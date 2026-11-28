@@ -566,9 +566,13 @@ export async function settleFailedBattle(db: Knex, battleId: string): Promise<vo
  * termina el torneo si procede. Cada torneo se trata en su transacción y con su cerrojo;
  * ejecutarlo dos veces no cambia nada la segunda. Devuelve los ids de torneos modificados.
  */
-export async function rescueStuckTournaments(db: Knex): Promise<string[]> {
+export async function rescueStuckTournaments(db: Knex, opts: { tournamentId?: string } = {}): Promise<string[]> {
   const stuck = (await db("tournaments")
     .where({ state: "running" })
+    .modify((q) => {
+      // V1 ADM-4 · el desatasco desde la web rescata SÓLO su torneo.
+      if (opts.tournamentId) q.where({ id: opts.tournamentId });
+    })
     .whereNotExists(function () {
       this.select(db.raw("1"))
         .from("battles")
@@ -621,4 +625,20 @@ export async function rescueStuckTournaments(db: Knex): Promise<string[]> {
     });
   }
   return touched;
+}
+
+/**
+ * V1 ADM-4 · Handler de `settle_tournament`: lo encola la API (en la MISMA transacción) al cancelar una batalla,
+ * descartar un trabajo `needs_review` o desatascar un torneo. Aplica la política ya existente de batalla `failed`
+ * definitiva (#299/#328): cierra los matches cuyos juegos son todos terminales —sin resultado si todos fallaron—,
+ * avanza brackets/suizo y termina el torneo (sin campeón si la final no tiene resultado). No inventa resultados ni
+ * encola Elo para batallas `failed`. Idempotente: reprocesarlo no cambia nada.
+ */
+export async function handleSettleTournament(job: JobRow, ctx: HandlerContext): Promise<void> {
+  const tournamentId = String(job.payload.tournamentId ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(tournamentId)) return; // payload inválido: nada que avanzar (y nada que reintentar)
+  const raw = job.payload.battleIds;
+  const ids = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string").slice(0, 1000) : [];
+  for (const id of ids) await settleFailedBattle(ctx.db as Knex, id);
+  await rescueStuckTournaments(ctx.db as Knex, { tournamentId });
 }

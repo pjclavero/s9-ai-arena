@@ -24,7 +24,8 @@ describe("MIGRATIONS: numeración y orden", () => {
   // Huecos RESERVADOS, explícitos y temporales: un número reservado por otro PR abierto
   // puede faltar, pero sólo ése. EQ5e · con `017_streaming_admin` (PR #227) integrada detrás
   // de `018_battle_reverted` (#229) ya no queda ninguno: la numeración vuelve a ser consecutiva.
-  const RESERVED_GAPS = new Set<number>();
+  // V1 ADM-4 · la 029 entra antes que 026 (#350), 027 (ADM-SETUP) y 028 (PR-6 de replays), reservadas por PR abiertos.
+  const RESERVED_GAPS = new Set<number>([26, 27, 28]);
 
   it("prefijos únicos, consecutivos desde 001 (salvo huecos reservados) y en orden de aplicación", () => {
     const prefixes = names.map((n) => Number(n.slice(0, 3)));

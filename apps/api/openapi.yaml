@@ -146,7 +146,12 @@ info:
   # account_blocked. `POST /auth/recover` se RETIRA (descartaba el token). ADM-1: se elimina el segundo admin de las
   # órdenes irreversibles (`requiresSecondAdmin` desaparece de las respuestas; confirmToken siempre obligatorio).
   # Migración 025.
-  version: 0.27.0
+  # 0.28.0 · ADM-4 (aditivo, admin; MODELO DE UN ADMINISTRADOR): batallas y cola desde la web. listAdminBattles,
+  # listAdminJobs, getAdminJob (lectura sin secretos: lastError redactado, sin payload ni titular del lease),
+  # cancelAdminBattle, requeueAdminJob, discardAdminJob, getTournamentStuckReport y unstickAdminTournament (escrituras
+  # con reautenticación fuerte, frase literal del servidor y audit_log). `Battle.failureKind` admite `cancelled`.
+  # Migración 029 (huecos 026-028 reservados).
+  version: 0.28.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -2513,6 +2518,191 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  # ------------------------------------------------- ADMIN · BATALLAS Y COLA (ADM-4)
+  /admin/battles:
+    get:
+      tags: [admin]
+      operationId: listAdminBattles
+      summary: >-
+        ADM-4 · Batallas con su trabajo `run_battle` para el administrador. Filtros: `status`, `failureKind`,
+        `tournamentId` y `needsReview` (su trabajo está en `needs_review`). Paginación por cursor (más recientes
+        primero). Sin secretos: `lastError` va REDACTADO, el lease sólo dice su estado (nunca el titular interno) y no
+        se devuelve el payload del trabajo. `actions` dice qué permite el servidor ahora y `confirmPhrases` la frase
+        literal de cada acción.
+      x-min-role: admin
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [scheduled, running, finished, failed] } }
+        - { name: failureKind, in: query, schema: { type: string, enum: [none, bot_timeout, bot_crash, infrastructure, cancelled] } }
+        - { name: tournamentId, in: query, schema: { type: string, format: uuid } }
+        - { name: needsReview, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Página de batallas, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBattlePage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/battles/{battleId}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminBattle
+      summary: >-
+        ADM-4 · Cancela una batalla `scheduled` o `running`. TERMINAL: `status = failed`, `failureKind = cancelled`,
+        sin resultado deportivo, sin Elo ni standings; reserva y lease liberados y su trabajo `run_battle` a `failed`.
+        Si estaba `running`, el worker titular pierde la reserva en su siguiente renovación del lease (≤ un tercio del
+        lease), aborta sin escribir resultado y su teardown —o el reaper— retira los contenedores (`stopping: true`).
+        En un torneo se encola `settle_tournament`: el enfrentamiento se cierra con la política de batalla fallida.
+        Idempotente: sobre una ya cancelada ⇒ 200 `changed: false`. `finished` o `failed` por otra causa ⇒ 409
+        `battle_not_cancellable`. Reautenticación fuerte (401) y frase `CANCELAR BATALLA <8 primeros del id>` (400).
+        Lo hace UN admin y queda en audit_log (`admin.battle.cancelled`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBattleCancelRequest' }
+      responses:
+        '200': { description: Batalla cancelada (o ya lo estaba), content: { application/json: { schema: { $ref: '#/components/schemas/AdminBattleCancelResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/jobs:
+    get:
+      tags: [admin]
+      operationId: listAdminJobs
+      summary: >-
+        ADM-4 · Trabajos de la cola (`jobs`) para el administrador. Filtros: `status` (incluido `needs_review`),
+        `kind`, `tournamentId` y `battleId`. Paginación por cursor. Sin payload crudo y con `lastError` REDACTADO.
+      x-min-role: admin
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, running, done, failed, needs_review] } }
+        - { name: kind, in: query, schema: { type: string, enum: [run_battle, generate_schedule, process_result, update_standings, tournament_dry_run, settle_tournament, bot_build] } }
+        - { name: tournamentId, in: query, schema: { type: string, format: uuid } }
+        - { name: battleId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Página de trabajos, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/jobs/{jobId}:
+    get:
+      tags: [admin]
+      operationId: getAdminJob
+      summary: >-
+        ADM-4 · Detalle de un trabajo: intentos y máximo, `lastError` REDACTADO, `errorClass`, fallos por clase, lock,
+        fechas y, si es de una batalla, su estado y el estado de su lease (sin titular). Sin payload crudo.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      responses:
+        '200': { description: Trabajo, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobDetail' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/jobs/{jobId}/requeue:
+    post:
+      tags: [admin]
+      operationId: requeueAdminJob
+      summary: >-
+        ADM-4 · Reencola un trabajo `needs_review` del tournament-worker con intentos NUEVOS y controlados
+        (`maxAttempts = attempts + base`, fallos por clase a cero, como mucho 5 reencolados por trabajo). Si es
+        `run_battle`, su batalla vuelve a `scheduled` sólo si nadie la ejecuta (sin lease vivo; si no, 409
+        `battle_busy`), no terminó (409 `battle_already_finished`), no se canceló (409 `battle_cancelled`) y su torneo y
+        su enfrentamiento siguen abiertos (409 `tournament_not_running` / `match_closed`). Nunca produce dos ejecuciones
+        de la misma batalla. Otro estado ⇒ 409 `job_not_in_review`; `bot_build` ⇒ 409 `job_kind_not_supported`;
+        límite ⇒ 409 `requeue_limit`. Reautenticación fuerte (401) y frase `REENCOLAR <8 primeros del id>` (400).
+        Auditado (`admin.job.requeued`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Trabajo reencolado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobRequeueResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/jobs/{jobId}/discard:
+    post:
+      tags: [admin]
+      operationId: discardAdminJob
+      summary: >-
+        ADM-4 · Descarta un trabajo `needs_review`: queda `failed` (terminal) y sin resultado. Si es `run_battle` y su
+        batalla seguía abierta sin lease vivo, pasa a `failed` / `cancelled`; con lease vivo ⇒ 409 `battle_busy`
+        (usa cancelar). En un torneo se encola `settle_tournament`. Reautenticación fuerte (401) y frase
+        `DESCARTAR <8 primeros del id>` (400). Auditado (`admin.job.discarded`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Trabajo descartado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobDiscardResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/stuck:
+    get:
+      tags: [admin]
+      operationId: getTournamentStuckReport
+      summary: >-
+        ADM-4 · Qué haría el desatasco de un torneo, sin cambiar nada: batallas abiertas que nada va a ejecutar, en
+        juego o en cola, batallas `failed` con su enfrentamiento aún abierto, enfrentamientos listos para cerrar y
+        trabajos `needs_review` del torneo, con el impacto y la frase de confirmación.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Diagnóstico, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentStuckReport' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/tournaments/{tournamentId}/unstick:
+    post:
+      tags: [admin]
+      operationId: unstickAdminTournament
+      summary: >-
+        ADM-4 · Desatasca un torneo `running` con calendario: cierra como `failed` (infraestructura, SIN resultado) las
+        batallas abiertas que nada va a ejecutar (su trabajo está `needs_review`, `failed`, `done` o no existe), pasa a
+        `failed` sus trabajos `needs_review` y encola `settle_tournament`, que aplica la política existente de batalla
+        fallida: enfrentamiento sin ganador (en eliminatorias avanza el mejor cabeza de serie) y, si la final queda sin
+        resultado, torneo terminado SIN campeón. No inventa resultados ni toca el Elo; no toca batallas en juego (lease
+        vivo) ni en cola. Sin nada que hacer ⇒ 200 `changed: false`. Torneo no `running` ⇒ 409
+        `tournament_not_running`. Reautenticación fuerte (401) y frase `DESATASCAR TORNEO <8 primeros del id>` (400).
+        Auditado (`admin.tournament.unstuck`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Resultado del desatasco, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentUnstickResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   # --------------------------------------------------------------- SYSTEM (R8)
   /system/status:
     get:
@@ -2557,6 +2747,7 @@ components:
     MapId: { name: mapId, in: path, required: true, schema: { type: string } }
     BattleId: { name: battleId, in: path, required: true, schema: { type: string } }
     TournamentId: { name: tournamentId, in: path, required: true, schema: { type: string } }
+    JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
 
@@ -3156,8 +3347,8 @@ components:
             endReason: { enum: [completed, walkover, sporting_failure, technical_limit] }
             agents: { enum: [container, in_process_stub, scripted], description: 'Quién condujo los vehículos (container = código real del bot).' }
         failureKind:
-          enum: [none, bot_timeout, bot_crash, infrastructure]
-          description: 'Distingue derrota deportiva de fallo técnico (cap. 19.2). Solo infrastructure se reintenta.'
+          enum: [none, bot_timeout, bot_crash, infrastructure, cancelled]
+          description: 'Distingue derrota deportiva de fallo técnico (cap. 19.2). Solo infrastructure se reintenta. ADM-4 · cancelled = cancelada por un administrador (terminal, sin resultado).'
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
         replayAvailable: { type: boolean }
@@ -3872,6 +4063,150 @@ components:
             D-OP-44 · «Restablecer también la 2FA». Por defecto NO. Si es true, AL CANJEAR el token (no al emitirlo) se
             borran el secreto TOTP y los códigos de recuperación de la cuenta (sirve a quien perdió móvil y códigos,
             también si es otro admin). Un token anulado no toca la 2FA. Queda en audit_log.
+    AdminConfirmedAction:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta del admin tiene 2FA.' }
+        confirmPhrase: { type: string, description: 'Frase literal fijada por el servidor (ver `confirmPhrases` o `confirmPhrase`). Sin ella o distinta, 400.' }
+    AdminBattleCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true }
+        confirmPhrase: { type: string, description: '`CANCELAR BATALLA <8 primeros caracteres del id>`.' }
+        reason: { type: string, maxLength: 200, description: 'Motivo opcional; se guarda redactado en audit_log.' }
+    AdminBattleCancelResult:
+      type: object
+      properties:
+        battleId: { type: string }
+        status: { type: string, enum: [failed] }
+        failureKind: { type: string, enum: [cancelled] }
+        changed: { type: boolean, description: 'false si ya estaba cancelada (idempotente, sin nueva auditoría).' }
+        stopping: { type: boolean, description: 'true si un worker la estaba ejecutando con lease vivo: se detiene en su siguiente renovación.' }
+    AdminLease:
+      type: object
+      properties:
+        state: { type: string, enum: [none, live, expired] }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    AdminJobSummary:
+      type: object
+      nullable: true
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        status: { type: string, enum: [queued, running, done, failed, needs_review] }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        errorClass: { type: string, nullable: true }
+        lastError: { type: string, nullable: true, description: 'REDACTADO: sin credenciales, rutas, direcciones ni identificadores largos; como mucho 500 caracteres.' }
+        adminRequeues: { type: integer }
+    AdminBattle:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [scheduled, running, finished, failed] }
+        failureKind: { type: string, enum: [none, bot_timeout, bot_crash, infrastructure, cancelled] }
+        tournament: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string, nullable: true } } }
+        matchId: { type: string, nullable: true }
+        mode: { type: string }
+        official: { type: boolean }
+        runAttempts: { type: integer }
+        lease: { $ref: '#/components/schemas/AdminLease' }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        job: { $ref: '#/components/schemas/AdminJobSummary' }
+        actions: { type: object, properties: { cancel: { type: boolean }, requeue: { type: boolean }, discard: { type: boolean } } }
+        confirmPhrases: { type: object, properties: { cancel: { type: string } } }
+    AdminBattlePage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminBattle' } }
+        nextCursor: { type: string }
+    AdminJob:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        status: { type: string, enum: [queued, running, done, failed, needs_review] }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        errorClass: { type: string, nullable: true }
+        lastError: { type: string, nullable: true, description: REDACTADO }
+        battleId: { type: string, nullable: true }
+        tournamentId: { type: string, nullable: true }
+        adminRequeues: { type: integer }
+        lock: { type: object, properties: { held: { type: boolean }, lockedAt: { type: string, format: date-time, nullable: true } } }
+        runAfter: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        actions: { type: object, properties: { requeue: { type: boolean }, discard: { type: boolean } } }
+        confirmPhrases: { type: object, properties: { requeue: { type: string }, discard: { type: string } } }
+    AdminJobPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminJob' } }
+        nextCursor: { type: string }
+    AdminJobDetail:
+      allOf:
+        - { $ref: '#/components/schemas/AdminJob' }
+        - type: object
+          properties:
+            failureCounts: { type: object, additionalProperties: { type: integer }, description: 'Fallos de infraestructura por código.' }
+            battle:
+              type: object
+              nullable: true
+              properties:
+                id: { type: string }
+                status: { type: string }
+                failureKind: { type: string }
+                tournamentId: { type: string, nullable: true }
+                matchId: { type: string, nullable: true }
+                runAttempts: { type: integer }
+                lease: { $ref: '#/components/schemas/AdminLease' }
+                startedAt: { type: string, format: date-time, nullable: true }
+                finishedAt: { type: string, format: date-time, nullable: true }
+    AdminJobRequeueResult:
+      type: object
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        maxAttempts: { type: integer }
+        adminRequeues: { type: integer }
+    AdminJobDiscardResult:
+      type: object
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [failed] }
+        battleClosed: { type: boolean, description: 'true si su batalla seguía abierta y se cerró como cancelada.' }
+    TournamentStuckReport:
+      type: object
+      properties:
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        stuckBattles: { type: array, items: { type: object, properties: { id: { type: string }, status: { type: string }, jobStatus: { type: string, nullable: true } } } }
+        liveBattles: { type: integer }
+        waitingBattles: { type: integer }
+        failedBattlesPendingSettle: { type: integer }
+        matchesReadyToClose: { type: integer }
+        needsReviewJobs: { type: array, items: { type: object, properties: { id: { type: string }, kind: { type: string }, lastErrorCode: { type: string, nullable: true } } } }
+        canUnstick: { type: boolean }
+        confirmPhrase: { type: string }
+        impact: { type: string }
+    TournamentUnstickResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        changed: { type: boolean }
+        closedBattles: { type: array, items: { type: string } }
+        failedBattlesPendingSettle: { type: integer }
+        matchesReadyToClose: { type: integer }
+        liveBattles: { type: integer }
+        waitingBattles: { type: integer }
     AdminRecoveryToken:
       type: object
       properties:

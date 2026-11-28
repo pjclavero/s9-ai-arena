@@ -24,7 +24,13 @@ import type { Knex } from "knex";
 import { workerMetrics } from "./worker-metrics.js";
 import { classifyFailure, hasOwnRetryPolicy, retryPolicyFor, type FailureCode } from "./errors.js";
 
-export type JobKind = "generate_schedule" | "run_battle" | "process_result" | "update_standings" | "tournament_dry_run";
+export type JobKind =
+  | "generate_schedule"
+  | "run_battle"
+  | "process_result"
+  | "update_standings"
+  | "tournament_dry_run"
+  | "settle_tournament";
 
 export const JOB_KINDS: JobKind[] = [
   "generate_schedule",
@@ -32,6 +38,9 @@ export const JOB_KINDS: JobKind[] = [
   "process_result",
   "update_standings",
   "tournament_dry_run",
+  // V1 ADM-4 · lo encola la API tras cancelar/descartar/desatascar: avanza el match y el torneo con la política
+  // de batalla `failed` definitiva (results.ts). Idempotente.
+  "settle_tournament",
 ];
 
 export interface JobRow {
@@ -290,27 +299,52 @@ export async function parkExhaustedStaleJobs(
   return parked;
 }
 
-/** El trabajo terminó bien (o con derrota deportiva ya registrada en la batalla). */
+/**
+ * V1 ADM-4 · TESTIGO DE TITULARIDAD del trabajo. `claimJob` deja `status='running'`, `locked_by` y un `attempts`
+ * recién incrementado: esa pareja identifica ESTA entrega. Toda escritura del final del trabajo va condicionada a
+ * que la fila siga siendo de esa entrega; si un administrador la canceló o descartó, o el barrido la reencoló y otro
+ * worker la reclamó, la escritura tardía del titular antiguo no casa y NO pisa nada (antes un UPDATE por `id`
+ * devolvía a `queued` un trabajo cancelado y lo hacía ejecutar de nuevo).
+ */
+export interface JobFence {
+  lockedBy: string | null;
+  attempts: number;
+}
+
+export function fenceOf(job: Pick<JobRow, "locked_by" | "attempts">): JobFence | undefined {
+  return job.locked_by ? { lockedBy: job.locked_by, attempts: job.attempts } : undefined;
+}
+
+function fenced(q: Knex.QueryBuilder, fence: JobFence | undefined): Knex.QueryBuilder {
+  if (!fence) return q;
+  return q.where({ status: "running", locked_by: fence.lockedBy, attempts: fence.attempts });
+}
+
+/**
+ * El trabajo terminó bien (o con derrota deportiva ya registrada en la batalla). Devuelve false si el testigo
+ * (`opts.fence`) ya no casa: otra parte se quedó con el trabajo y no se escribe nada.
+ */
 export async function completeJob(
   db: Knex,
   jobId: string,
-  opts: { sportingFailure?: FailureCode } = {},
-): Promise<void> {
-  await db("jobs")
-    .where({ id: jobId })
-    .update({
-      status: "done",
-      locked_by: null,
-      locked_at: null,
-      error_class: opts.sportingFailure ? "sporting" : null,
-      last_error: opts.sportingFailure ?? null,
-      updated_at: db.fn.now(),
-    });
+  opts: { sportingFailure?: FailureCode; fence?: JobFence } = {},
+): Promise<boolean> {
+  const n = await fenced(db("jobs").where({ id: jobId }), opts.fence).update({
+    status: "done",
+    locked_by: null,
+    locked_at: null,
+    error_class: opts.sportingFailure ? "sporting" : null,
+    last_error: opts.sportingFailure ?? null,
+    updated_at: db.fn.now(),
+  });
+  return n === 1;
 }
 
 export interface FailResult {
   /** true si el trabajo agotó los reintentos y quedó en revisión manual. */
   parked: boolean;
+  /** V1 ADM-4 · true si el testigo ya no casaba: el trabajo es de otro (cancelado, descartado, reentregado). */
+  fenced?: boolean;
 }
 
 /** Clave del payload donde se acumulan los fallos de infraestructura por clase. */
@@ -359,18 +393,17 @@ export async function failJobInfrastructure(
     parked = classFailures >= policy.maxFailures || job.attempts >= job.max_attempts;
   }
   const backoffMs = opts.backoffMs ?? policy.backoffMs(hasOwnRetryPolicy(code) ? classFailures : job.attempts);
-  await db("jobs")
-    .where({ id: job.id })
-    .update({
-      status: parked ? "needs_review" : "queued",
-      locked_by: null,
-      locked_at: null,
-      run_after: parked ? now : new Date(now.getTime() + backoffMs),
-      last_error: `[${code}] ${message}`,
-      error_class: "infrastructure",
-      payload: JSON.stringify({ ...job.payload, [FAILURE_COUNTS_KEY]: { ...counts, [code]: classFailures } }),
-      updated_at: now,
-    });
+  const n = await fenced(db("jobs").where({ id: job.id }), fenceOf(job)).update({
+    status: parked ? "needs_review" : "queued",
+    locked_by: null,
+    locked_at: null,
+    run_after: parked ? now : new Date(now.getTime() + backoffMs),
+    last_error: `[${code}] ${message}`,
+    error_class: "infrastructure",
+    payload: JSON.stringify({ ...job.payload, [FAILURE_COUNTS_KEY]: { ...counts, [code]: classFailures } }),
+    updated_at: now,
+  });
+  if (n !== 1) return { parked: false, fenced: true };
   return { parked };
 }
 
@@ -379,15 +412,14 @@ export async function failJobInfrastructure(
  * infraestructura conocida. El 19.2 solo autoriza reintentos ante fallos de
  * infraestructura, así que va directo a revisión manual sin reintentos.
  */
-export async function failJobUnclassified(db: Knex, job: JobRow, message: string): Promise<void> {
-  await db("jobs")
-    .where({ id: job.id })
-    .update({
-      status: "needs_review",
-      locked_by: null,
-      locked_at: null,
-      last_error: `[unclassified] ${message}`,
-      error_class: null,
-      updated_at: db.fn.now(),
-    });
+export async function failJobUnclassified(db: Knex, job: JobRow, message: string): Promise<boolean> {
+  const n = await fenced(db("jobs").where({ id: job.id }), fenceOf(job)).update({
+    status: "needs_review",
+    locked_by: null,
+    locked_at: null,
+    last_error: `[unclassified] ${message}`,
+    error_class: null,
+    updated_at: db.fn.now(),
+  });
+  return n === 1;
 }

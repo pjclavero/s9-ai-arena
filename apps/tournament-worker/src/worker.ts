@@ -19,6 +19,7 @@ import {
   completeJob,
   failJobInfrastructure,
   failJobUnclassified,
+  fenceOf,
   JOB_KINDS,
   type JobKind,
   type JobRow,
@@ -195,15 +196,18 @@ export class TournamentWorker {
 
     const ctx: HandlerContext = { db, workerId: this.workerId };
     const handler = this.config.handlers[job.kind];
+    // V1 ADM-4 · todo final se escribe con el testigo de ESTA entrega: si un admin canceló o descartó el trabajo
+    // mientras corría (o el barrido lo reentregó), la escritura no casa y no se reabre ni se aparca lo ajeno.
+    const fence = fenceOf(job);
     try {
       if (!handler) throw new Error(`Sin handler para el tipo de trabajo '${job.kind}'`);
       await handler(job, ctx);
-      await completeJob(db, job.id);
+      await completeJob(db, job.id, { fence });
     } catch (err) {
       if (err instanceof SportingFailure) {
         // Derrota deportiva (19.2): el handler ya la registró como resultado.
         // El trabajo está COMPLETO: no hay nada que reintentar.
-        await completeJob(db, job.id, { sportingFailure: err.code });
+        await completeJob(db, job.id, { sportingFailure: err.code, fence });
       } else if (err instanceof InfrastructureFailure) {
         const { parked } = await failJobInfrastructure(db, job, err.code, err.message, { now });
         if (parked) await this.config.onExhausted?.(job, ctx);
@@ -219,8 +223,8 @@ export class TournamentWorker {
         );
         if (parked) await this.config.onExhausted?.(job, ctx);
       } else {
-        await failJobUnclassified(db, job, err instanceof Error ? err.message : String(err));
-        await this.config.onExhausted?.(job, ctx);
+        const parked = await failJobUnclassified(db, job, err instanceof Error ? err.message : String(err));
+        if (parked) await this.config.onExhausted?.(job, ctx);
       }
     }
     return true;

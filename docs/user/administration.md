@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) y **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -82,6 +82,23 @@ y la operación en [streaming.md](../operations/streaming.md).
 - **La clave:** se escribe una vez en **Credenciales** y después sólo se ve «configurada (****ABCD)».
   Para cambiarla, escribe la nueva; se aplica en el siguiente inicio o reinicio.
 
+## Batallas y cola
+
+Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo administrador**, sin consola ni SQL, y sin que otro admin apruebe nada.
+
+**Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (el servidor lo **redacta**: nunca salen credenciales, rutas del servidor, direcciones ni identificadores largos), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar.
+
+Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija el servidor), **tu contraseña** (y el código 2FA si tu cuenta lo tiene) y queda en la **auditoría**. Si el código 2FA ya se usó, la pantalla lo dice («Ese código ya se ha usado»): espera al siguiente.
+
+| Acción | Cuándo | Qué hace |
+|---|---|---|
+| **Cancelar** | batalla programada, en cola o en juego | La batalla termina **cancelada** (`failed` / `cancelled`): **sin resultado, sin Elo ni clasificación**. Si se estaba jugando, el worker la detiene en unos segundos (al renovar su reserva) y retira sus contenedores; si el worker ya no existe, lo hace el recolector. Cancelar dos veces no hace nada más. Una batalla terminada no se cancela. Frase `CANCELAR BATALLA <8 primeros caracteres>`. |
+| **Reencolar** | trabajo pendiente de revisión | Vuelve a la cola con **intentos nuevos** (como mucho **5 reencolados** por trabajo). Si es una batalla, sólo se reabre si **nadie la está jugando**, no terminó, no se canceló y su enfrentamiento y su torneo siguen abiertos: **nunca se juega dos veces**. Frase `REENCOLAR <8 primeros>`. |
+| **Descartar** | trabajo pendiente de revisión | El trabajo queda **descartado** (terminal). Si su batalla seguía abierta, termina **cancelada** sin resultado. Frase `DESCARTAR <8 primeros>`. |
+| **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y el worker avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
+
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
+
 ## Acciones de organizador y moderador
 
 No son pantallas de administración, pero exigen roles altos:
@@ -91,6 +108,6 @@ No son pantallas de administración, pero exigen roles altos:
 
 ## Lo que no se hace desde la web
 
-Listar o buscar usuarios, bloquear cuentas, restablecer contraseñas, importar catálogos, suspender bots o activar la ejecución de batallas. Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
+Importar catálogos, suspender bots o activar la ejecución de batallas. Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
 
 Siguiente: [Cuentas](accounts.md).

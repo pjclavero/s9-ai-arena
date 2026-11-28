@@ -41,6 +41,7 @@ import { BattlesPage } from "./pages/BattlesPage.js";
 import { BattleNewPage } from "./pages/BattleNewPage.js";
 import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administración → Streaming
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
+import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -146,6 +147,7 @@ export type StaticPanelRoute =
   | "roles"
   | "streaming"
   | "settings"
+  | "queue"
   | "account"
   | "admin";
 
@@ -165,6 +167,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "streaming", pattern: /^#\/streaming(?:[/?].*)?$/ },
   // ADM-1 · Administración → Ajustes del sistema.
   { name: "settings", pattern: /^#\/settings(?:[/?].*)?$/ },
+  // ADM-4 · Administración → Batallas y cola.
+  { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   { name: "admin", pattern: /^#\/admin(?:[/?].*)?$/ },
@@ -391,6 +395,8 @@ export function App() {
         return admin(<StreamingPage me={me!} route={route} />);
       case "settings":
         return admin(<SettingsPage me={me!} />);
+      case "queue":
+        return admin(<BattleQueuePage me={me!} />);
       case "account":
         return <AccountPage />;
       case "admin":

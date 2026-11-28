@@ -194,7 +194,7 @@ Garantías (cada una con test que se pone rojo, ver Verificación): doble POST `
 
 | Tabla | Columnas relevantes | Estados (CHECK) |
 |---|---|---|
-| `battles` | `status`, `official`, `mode`, `ruleset_id`, `map_id`, `map_version`, `seed`, `result`, `failure_kind`, `replay_ref`, `replay_hash`, `final_state_hash`, `engine_versions`, `started_at`, `finished_at`, **`claimed_by`, `lease_expires_at`, `run_attempts`** (migración `013_battle_claim`) | `status ∈ scheduled, running, finished, failed`; `failure_kind ∈ none, bot_timeout, bot_crash, infrastructure` |
+| `battles` | `status`, `official`, `mode`, `ruleset_id`, `map_id`, `map_version`, `seed`, `result`, `failure_kind`, `replay_ref`, `replay_hash`, `final_state_hash`, `engine_versions`, `started_at`, `finished_at`, **`claimed_by`, `lease_expires_at`, `run_attempts`** (migración `013_battle_claim`) | `status ∈ scheduled, running, finished, failed`; `failure_kind ∈ none, bot_timeout, bot_crash, infrastructure, cancelled` (`cancelled`: migración 029, ADM-4, cancelada por un admin; terminal y sin resultado) |
 | `participants` | `battle_id`, `bot_id`, `version`, `team`, `outcome`, `cpu_ms`, `diagnostics` (jsonb, migración `014_battle_diagnostics`) | `outcome ∈ win, loss, draw, disqualified` |
 | `jobs` | `kind`, `payload`, `status`, `attempts`, `locked_by`, `locked_at`, `dedupe_key`, `last_error`, `error_class` | `queued, running, done, failed, needs_review` |
 | `battle_stats` | `battle_id`, `bot_id`, `stats` | — |

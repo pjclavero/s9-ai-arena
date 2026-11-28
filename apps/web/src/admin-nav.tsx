@@ -83,6 +83,23 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     operations: ["listSystemSettings", "updateSystemSettings"],
     minRole: "admin",
   },
+  // ADM-4 · Administración → Batallas y cola (cancelar, reencolar/descartar needs_review, desatascar torneos).
+  {
+    href: "#/queue",
+    label: "Batallas y cola",
+    testId: "queue-link",
+    operations: [
+      "listAdminBattles",
+      "listAdminJobs",
+      "getAdminJob",
+      "cancelAdminBattle",
+      "requeueAdminJob",
+      "discardAdminJob",
+      "getTournamentStuckReport",
+      "unstickAdminTournament",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

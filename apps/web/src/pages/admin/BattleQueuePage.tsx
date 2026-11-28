@@ -1,0 +1,588 @@
+/**
+ * V1 ADM-4 · Administración → Batallas y cola. UN admin ve y resuelve TODO desde aquí, sin consola ni SQL:
+ *
+ *  - Batallas con su trabajo (filtros: estado, tipo de fallo, `needs_review`, torneo) y la cola (`jobs`).
+ *  - Detalle de un trabajo: intentos, último error (ya REDACTADO por el servidor), clase, lease y fechas.
+ *  - Cancelar una batalla, reencolar o descartar un `needs_review` y desatascar un torneo con calendario.
+ *
+ * Cada acción pasa por `ConfirmDestructive`: la frase literal la fija el SERVIDOR (`confirmPhrases` /
+ * `confirmPhrase`), se pide la contraseña (y el TOTP si la cuenta lo tiene) y queda en la auditoría. Qué acciones
+ * están disponibles lo dice el servidor (`actions`); la UI no decide nada de seguridad: la API vuelve a comprobarlo.
+ */
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, type Me } from "../../api.js";
+import { describeApiError } from "../../errors.js";
+import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
+
+export interface AdminJobSummary {
+  id: string;
+  kind: string;
+  status: string;
+  attempts: number;
+  maxAttempts: number;
+  errorClass: string | null;
+  lastError: string | null;
+  adminRequeues: number;
+}
+export interface AdminBattle {
+  id: string;
+  status: string;
+  failureKind: string;
+  tournament: { id: string; name: string | null } | null;
+  mode: string;
+  runAttempts: number;
+  lease: { state: "none" | "live" | "expired"; expiresAt: string | null };
+  createdAt: string;
+  job: AdminJobSummary | null;
+  actions: { cancel: boolean; requeue: boolean; discard: boolean };
+  confirmPhrases: { cancel: string };
+}
+export interface AdminJob extends AdminJobSummary {
+  battleId: string | null;
+  tournamentId: string | null;
+  lock: { held: boolean; lockedAt: string | null };
+  runAfter: string | null;
+  createdAt: string;
+  updatedAt: string;
+  actions: { requeue: boolean; discard: boolean };
+  confirmPhrases: { requeue: string; discard: string };
+}
+export interface AdminJobDetail extends AdminJob {
+  failureCounts: Record<string, number>;
+  battle: null | {
+    id: string;
+    status: string;
+    failureKind: string;
+    runAttempts: number;
+    lease: { state: string; expiresAt: string | null };
+    startedAt: string | null;
+    finishedAt: string | null;
+  };
+}
+export interface StuckReport {
+  tournament: { id: string; name: string; state: string };
+  stuckBattles: { id: string; status: string; jobStatus: string | null }[];
+  liveBattles: number;
+  waitingBattles: number;
+  failedBattlesPendingSettle: number;
+  matchesReadyToClose: number;
+  needsReviewJobs: { id: string; kind: string; lastErrorCode: string | null }[];
+  canUnstick: boolean;
+  confirmPhrase: string;
+  impact: string;
+}
+
+type Action =
+  | { kind: "cancel"; battleId: string; phrase: string }
+  | { kind: "requeue"; jobId: string; phrase: string }
+  | { kind: "discard"; jobId: string; phrase: string }
+  | { kind: "unstick"; tournamentId: string; phrase: string; impact: string };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const short = (id: string) => id.slice(0, 8);
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+
+/** Mensaje claro de un fallo de una acción (reautenticación, código reutilizado, conflicto de estado…). */
+export function queueActionMessage(err: unknown): string {
+  const e = err as { status?: number; message?: string; body?: { error?: unknown; message?: unknown } };
+  if (e?.body?.error === "totp_code_reused") {
+    return "Ese código ya se ha usado: espera a que tu app muestre el siguiente (o usa un código de recuperación).";
+  }
+  if (e?.status === 401) return "Contraseña o código de verificación incorrectos: no se ha hecho nada.";
+  if (e?.status === 429) return "Demasiados intentos: espera unos minutos antes de volver a intentarlo.";
+  if (e?.status === 409) {
+    const msg = typeof e.body?.message === "string" ? e.body.message : (e.message ?? "");
+    return `No se puede ahora: ${msg} Recarga la lista para ver el estado actual.`;
+  }
+  const d = describeApiError(err);
+  return `${d.title}: ${d.detail}`;
+}
+
+function actionTitle(a: Action): string {
+  switch (a.kind) {
+    case "cancel":
+      return `Cancelar la batalla ${short(a.battleId)}`;
+    case "requeue":
+      return `Reencolar el trabajo ${short(a.jobId)}`;
+    case "discard":
+      return `Descartar el trabajo ${short(a.jobId)}`;
+    case "unstick":
+      return `Desatascar el torneo ${short(a.tournamentId)}`;
+  }
+}
+function actionImpact(a: Action): string {
+  switch (a.kind) {
+    case "cancel":
+      return "La batalla termina como cancelada, sin resultado, sin Elo ni clasificación. Si se está jugando, el worker la detiene en unos segundos y retira sus contenedores. En un torneo, su enfrentamiento se cierra con la regla de batalla fallida.";
+    case "requeue":
+      return "El trabajo vuelve a la cola con intentos nuevos (como mucho 5 reencolados). Si es una batalla, sólo se reabre si nadie la está jugando y su enfrentamiento sigue abierto: nunca se juega dos veces.";
+    case "discard":
+      return "El trabajo queda descartado (terminal). Si su batalla seguía abierta, termina cancelada sin resultado.";
+    case "unstick":
+      return a.impact;
+  }
+}
+
+export function BattleQueuePage(props: { me: Me }) {
+  const [filters, setFilters] = useState({ status: "", failureKind: "", needsReview: false, tournamentId: "" });
+  const [applied, setApplied] = useState(filters);
+  const [battles, setBattles] = useState<AdminBattle[]>([]);
+  const [jobStatus, setJobStatus] = useState("needs_review");
+  const [jobs, setJobs] = useState<AdminJob[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [detail, setDetail] = useState<AdminJobDetail | null>(null);
+  const [action, setAction] = useState<Action | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [stuckId, setStuckId] = useState("");
+  const [report, setReport] = useState<StuckReport | null>(null);
+  const [formError, setFormError] = useState("");
+
+  const reload = useCallback(async (f: typeof filters, js: string) => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const qs = new URLSearchParams({ limit: "50" });
+      if (f.status) qs.set("status", f.status);
+      if (f.failureKind) qs.set("failureKind", f.failureKind);
+      if (f.needsReview) qs.set("needsReview", "true");
+      if (f.tournamentId) qs.set("tournamentId", f.tournamentId);
+      const jq = new URLSearchParams({ limit: "50" });
+      if (js) jq.set("status", js);
+      const [b, j] = await Promise.all([
+        api<{ items: AdminBattle[] }>("GET", `/admin/battles?${qs.toString()}`),
+        api<{ items: AdminJob[] }>("GET", `/admin/jobs?${jq.toString()}`),
+      ]);
+      setBattles(b.items);
+      setJobs(j.items);
+    } catch (e) {
+      setLoadError(e);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload(applied, jobStatus);
+  }, [reload, applied, jobStatus]);
+
+  function applyFilters(e: FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    const tid = filters.tournamentId.trim();
+    if (tid && !UUID_RE.test(tid)) {
+      setFormError("El torneo debe ser un identificador (uuid) completo.");
+      return;
+    }
+    setApplied({ ...filters, tournamentId: tid });
+  }
+
+  async function openDetail(jobId: string) {
+    setActionError(null);
+    try {
+      setDetail(await api<AdminJobDetail>("GET", `/admin/jobs/${jobId}`));
+    } catch (e) {
+      setActionError(queueActionMessage(e));
+    }
+  }
+
+  async function diagnose(e: FormEvent) {
+    e.preventDefault();
+    setFormError("");
+    setReport(null);
+    const tid = stuckId.trim();
+    if (!UUID_RE.test(tid)) {
+      setFormError("Indica el identificador (uuid) completo del torneo.");
+      return;
+    }
+    try {
+      setReport(await api<StuckReport>("GET", `/admin/tournaments/${tid}/stuck`));
+    } catch (err) {
+      setFormError(queueActionMessage(err));
+    }
+  }
+
+  async function onConfirm(c: ConfirmCredentials) {
+    const a = action;
+    if (!a) return;
+    setBusy(true);
+    setActionError(null);
+    const body = { password: c.password, ...(c.totp ? { totp: c.totp } : {}), confirmPhrase: c.phrase };
+    try {
+      if (a.kind === "cancel") {
+        const r = await api<{ changed: boolean; stopping: boolean }>(
+          "POST",
+          `/admin/battles/${a.battleId}/cancel`,
+          body,
+          { reauth: true },
+        );
+        setNotice(
+          !r.changed
+            ? `La batalla ${short(a.battleId)} ya estaba cancelada.`
+            : r.stopping
+              ? `Batalla ${short(a.battleId)} cancelada: el worker la está deteniendo y retirará sus contenedores.`
+              : `Batalla ${short(a.battleId)} cancelada.`,
+        );
+      } else if (a.kind === "requeue") {
+        await api("POST", `/admin/jobs/${a.jobId}/requeue`, body, { reauth: true });
+        setNotice(`Trabajo ${short(a.jobId)} reencolado: el worker lo tomará en breve.`);
+      } else if (a.kind === "discard") {
+        await api("POST", `/admin/jobs/${a.jobId}/discard`, body, { reauth: true });
+        setNotice(`Trabajo ${short(a.jobId)} descartado.`);
+      } else {
+        const r = await api<{ changed: boolean; closedBattles: string[] }>(
+          "POST",
+          `/admin/tournaments/${a.tournamentId}/unstick`,
+          body,
+          { reauth: true },
+        );
+        setNotice(
+          r.changed
+            ? `Torneo ${short(a.tournamentId)}: ${r.closedBattles.length} batalla(s) cerrada(s) sin resultado; el worker avanzará el torneo.`
+            : `El torneo ${short(a.tournamentId)} no tenía nada atascado.`,
+        );
+        setReport(null);
+      }
+      setAction(null);
+      setDetail(null);
+      void reload(applied, jobStatus);
+    } catch (e) {
+      setActionError(queueActionMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading && battles.length === 0 && jobs.length === 0 && !loadError) return <LoadingState label="la cola" />;
+  if (loadError)
+    return (
+      <ErrorState label="las batallas y la cola" error={loadError} onRetry={() => void reload(applied, jobStatus)} />
+    );
+
+  return (
+    <Panel data-testid="queue-panel">
+      <h2>Batallas y cola</h2>
+      {notice && (
+        <p role="status" data-testid="queue-notice">
+          {notice}
+        </p>
+      )}
+      {actionError && (
+        <div role="alert" className="error" data-testid="queue-action-error">
+          {actionError}
+        </div>
+      )}
+      {formError && (
+        <div role="alert" className="error" data-testid="queue-form-error">
+          {formError}
+        </div>
+      )}
+
+      {action && (
+        <ConfirmDestructive
+          key={`${action.kind}-${action.phrase}`}
+          title={actionTitle(action)}
+          impact={{ summary: actionImpact(action), counts: {} }}
+          phrase={action.phrase}
+          needsTotp={props.me.twoFactorEnabled}
+          busy={busy}
+          onConfirm={onConfirm}
+          onCancel={() => {
+            setAction(null);
+            setActionError(null);
+          }}
+        />
+      )}
+
+      <h3>Batallas</h3>
+      <form onSubmit={applyFilters} data-testid="queue-filters">
+        <label>
+          Estado{" "}
+          <select
+            data-testid="filter-status"
+            value={filters.status}
+            onChange={(e) => setFilters({ ...filters, status: e.target.value })}
+          >
+            <option value="">todos</option>
+            <option value="scheduled">programada</option>
+            <option value="running">en juego</option>
+            <option value="finished">terminada</option>
+            <option value="failed">fallida</option>
+          </select>
+        </label>{" "}
+        <label>
+          Fallo{" "}
+          <select
+            data-testid="filter-failure"
+            value={filters.failureKind}
+            onChange={(e) => setFilters({ ...filters, failureKind: e.target.value })}
+          >
+            <option value="">cualquiera</option>
+            <option value="none">ninguno</option>
+            <option value="bot_timeout">bot sin respuesta</option>
+            <option value="bot_crash">bot caído</option>
+            <option value="infrastructure">infraestructura</option>
+            <option value="cancelled">cancelada</option>
+          </select>
+        </label>{" "}
+        <label>
+          <input
+            type="checkbox"
+            data-testid="filter-needs-review"
+            checked={filters.needsReview}
+            onChange={(e) => setFilters({ ...filters, needsReview: e.target.checked })}
+          />{" "}
+          Sólo pendientes de revisión
+        </label>{" "}
+        <label>
+          Torneo{" "}
+          <input
+            data-testid="filter-tournament"
+            value={filters.tournamentId}
+            maxLength={36}
+            placeholder="uuid del torneo"
+            onChange={(e) => setFilters({ ...filters, tournamentId: e.target.value })}
+          />
+        </label>{" "}
+        <Button type="submit" data-testid="filter-apply">
+          Filtrar
+        </Button>
+      </form>
+      {battles.length === 0 ? (
+        <EmptyState data-testid="battles-empty" message="Ninguna batalla con estos filtros." />
+      ) : (
+        <table className="stack-table" data-testid="admin-battles-table">
+          <thead>
+            <tr>
+              <th>Batalla</th>
+              <th>Estado</th>
+              <th>Trabajo</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {battles.map((b) => (
+              <tr key={b.id} data-testid={`admin-battle-${b.id}`}>
+                <td data-label="Batalla">
+                  <a href={`#/battles/${b.id}`}>{short(b.id)}</a>
+                  <br />
+                  <small>
+                    {b.tournament ? `torneo ${b.tournament.name ?? short(b.tournament.id)}` : "práctica"} · {b.mode}
+                  </small>
+                </td>
+                <td data-label="Estado">
+                  <StatusBadge variant={b.status === "failed" ? "error" : b.status === "finished" ? "ok" : "warn"}>
+                    {b.status}
+                    {b.failureKind !== "none" ? ` · ${b.failureKind}` : ""}
+                  </StatusBadge>
+                  {b.lease.state === "live" && <small> · en juego (lease vivo)</small>}
+                  {b.lease.state === "expired" && <small> · lease vencido</small>}
+                </td>
+                <td data-label="Trabajo">
+                  {b.job ? (
+                    <>
+                      {b.job.status} · {b.job.attempts}/{b.job.maxAttempts}
+                      {b.job.lastError && (
+                        <>
+                          <br />
+                          <small>{b.job.lastError}</small>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </td>
+                <td data-label="Acciones">
+                  {b.actions.cancel && (
+                    <Button
+                      data-testid={`cancel-${b.id}`}
+                      onClick={() => setAction({ kind: "cancel", battleId: b.id, phrase: b.confirmPhrases.cancel })}
+                    >
+                      Cancelar
+                    </Button>
+                  )}{" "}
+                  {b.job && (
+                    <Button
+                      variant="link"
+                      data-testid={`detail-${b.job.id}`}
+                      onClick={() => void openDetail(b.job!.id)}
+                    >
+                      Detalle
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3>Cola de trabajos</h3>
+      <label>
+        Estado del trabajo{" "}
+        <select data-testid="filter-job-status" value={jobStatus} onChange={(e) => setJobStatus(e.target.value)}>
+          <option value="needs_review">pendientes de revisión</option>
+          <option value="queued">en cola</option>
+          <option value="running">en curso</option>
+          <option value="failed">descartados o cancelados</option>
+          <option value="done">terminados</option>
+          <option value="">todos</option>
+        </select>
+      </label>
+      {jobs.length === 0 ? (
+        <EmptyState data-testid="jobs-empty" message="Ningún trabajo con este estado." />
+      ) : (
+        <table className="stack-table" data-testid="admin-jobs-table">
+          <thead>
+            <tr>
+              <th>Trabajo</th>
+              <th>Estado</th>
+              <th>Último error</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {jobs.map((j) => (
+              <tr key={j.id} data-testid={`admin-job-${j.id}`}>
+                <td data-label="Trabajo">
+                  {short(j.id)} · {j.kind}
+                  {j.battleId && <small> · batalla {short(j.battleId)}</small>}
+                </td>
+                <td data-label="Estado">
+                  {j.status} · {j.attempts}/{j.maxAttempts}
+                  {j.adminRequeues > 0 && <small> · reencolado {j.adminRequeues}×</small>}
+                </td>
+                <td data-label="Último error">
+                  <small>{j.lastError ?? "—"}</small>
+                </td>
+                <td data-label="Acciones">
+                  {j.actions.requeue && (
+                    <Button
+                      data-testid={`requeue-${j.id}`}
+                      onClick={() => setAction({ kind: "requeue", jobId: j.id, phrase: j.confirmPhrases.requeue })}
+                    >
+                      Reencolar
+                    </Button>
+                  )}{" "}
+                  {j.actions.discard && (
+                    <Button
+                      data-testid={`discard-${j.id}`}
+                      onClick={() => setAction({ kind: "discard", jobId: j.id, phrase: j.confirmPhrases.discard })}
+                    >
+                      Descartar
+                    </Button>
+                  )}{" "}
+                  <Button variant="link" data-testid={`detail-${j.id}`} onClick={() => void openDetail(j.id)}>
+                    Detalle
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      {detail && (
+        <div className="card" data-testid="job-detail">
+          <h3>
+            Trabajo {short(detail.id)} · {detail.kind}
+          </h3>
+          <ul>
+            <li>
+              Estado: {detail.status} · intentos {detail.attempts}/{detail.maxAttempts}
+              {detail.errorClass ? ` · clase ${detail.errorClass}` : ""}
+            </li>
+            <li data-testid="job-detail-error">Último error: {detail.lastError ?? "—"}</li>
+            {Object.keys(detail.failureCounts).length > 0 && (
+              <li>
+                Fallos por tipo:{" "}
+                {Object.entries(detail.failureCounts)
+                  .map(([k, v]) => `${k} ×${v}`)
+                  .join(", ")}
+              </li>
+            )}
+            <li>
+              Lock: {detail.lock.held ? `tomado desde ${when(detail.lock.lockedAt)}` : "libre"} · próximo intento{" "}
+              {when(detail.runAfter)}
+            </li>
+            <li>
+              Creado {when(detail.createdAt)} · actualizado {when(detail.updatedAt)}
+            </li>
+            {detail.battle && (
+              <li>
+                Batalla {short(detail.battle.id)}: {detail.battle.status} ({detail.battle.failureKind}) · lease{" "}
+                {detail.battle.lease.state}
+                {detail.battle.lease.expiresAt ? ` hasta ${when(detail.battle.lease.expiresAt)}` : ""} · ejecuciones{" "}
+                {detail.battle.runAttempts}
+              </li>
+            )}
+          </ul>
+          <Button variant="link" data-testid="job-detail-close" onClick={() => setDetail(null)}>
+            Cerrar
+          </Button>
+        </div>
+      )}
+
+      <h3>Desatascar un torneo</h3>
+      <p>
+        Para un torneo en juego que no avanza porque alguna batalla quedó pendiente de revisión o fallida. Primero se
+        diagnostica; nada cambia hasta que confirmas.
+      </p>
+      <form onSubmit={diagnose} data-testid="stuck-form">
+        <label>
+          Torneo{" "}
+          <input
+            data-testid="stuck-tournament"
+            value={stuckId}
+            maxLength={36}
+            placeholder="uuid del torneo"
+            onChange={(e) => setStuckId(e.target.value)}
+          />
+        </label>{" "}
+        <Button type="submit" data-testid="stuck-diagnose">
+          Diagnosticar
+        </Button>
+      </form>
+      {report && (
+        <div className="card" data-testid="stuck-report">
+          <p>
+            <strong>{report.tournament.name}</strong> ({report.tournament.state})
+          </p>
+          <ul>
+            <li data-testid="stuck-count">Batallas atascadas: {report.stuckBattles.length}</li>
+            <li>
+              En juego: {report.liveBattles} · en cola: {report.waitingBattles} (no se tocan)
+            </li>
+            <li>
+              Fallidas pendientes de cerrar su enfrentamiento: {report.failedBattlesPendingSettle} · enfrentamientos
+              listos para cerrar: {report.matchesReadyToClose}
+            </li>
+            <li>Trabajos pendientes de revisión: {report.needsReviewJobs.length}</li>
+          </ul>
+          <p data-testid="stuck-impact">{report.impact}</p>
+          {report.canUnstick ? (
+            <Button
+              data-testid="stuck-unstick"
+              onClick={() =>
+                setAction({
+                  kind: "unstick",
+                  tournamentId: report.tournament.id,
+                  phrase: report.confirmPhrase,
+                  impact: report.impact,
+                })
+              }
+            >
+              Desatascar
+            </Button>
+          ) : (
+            <p data-testid="stuck-nothing">No hay nada que desatascar.</p>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}

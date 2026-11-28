@@ -144,6 +144,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Roles y permisos",
       "Streaming", // EQ5b
       "Ajustes", // ADM-1
+      "Batallas y cola", // ADM-4
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });
