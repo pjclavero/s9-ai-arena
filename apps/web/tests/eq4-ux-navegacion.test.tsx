@@ -111,6 +111,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/roles",
       "#/streaming", // EQ5b
       "#/settings", // ADM-1
+      "#/queue", // ADM-4
     ]);
   });
 
