@@ -1,0 +1,632 @@
+/**
+ * V1 REPLAYS · PR-6 · Janitor del replay-service: limpieza programada, retención, papelera y reconciliación.
+ *
+ * PLANIFICACIÓN. `setTimeout` (nunca `setInterval`): al terminar cada pasada se relee
+ * `replays.janitor.interval_minutes` y se programa la siguiente. Mientras espera, un sondeo (`pollMs`, 30 s)
+ * relee la frecuencia y, si cambió, REPROGRAMA la próxima pasada desde el final de la última (en caliente, sin
+ * reiniciar). Una sola instancia trabaja a la vez: cada pasada toma `pg_try_advisory_lock` en una conexión
+ * propia; si otro replay-service lo tiene, la pasada termina como `locked` sin tocar nada.
+ *
+ * ORDEN DE CADA PASADA (diseño 3.4), con una INSTANTÁNEA de la configuración tomada al empezar:
+ *   1. Parciales de intentos muertos (`.partial/`): siempre, también con el janitor apagado y en la ventana.
+ *   2. Reconciliación BD ↔ disco: ficheros finales sin fila (huérfanos), filas sin fichero, incompletos (sin pie
+ *      válido), formato antiguo y entradas inseguras. Informa; sólo MUEVE a `.quarantine/` los incompletos
+ *      (siempre) y los huérfanos válidos (sólo con el janitor encendido), pasada la gracia, fuera de la ventana.
+ *   3-6. SÓLO con `janitor.enabled = true` y FUERA de la ventana silenciosa:
+ *      3. retención por clase → papelera (`published → trashed`, abortando si supera el tope por pasada);
+ *      4. ficheros de filas `trashed` que siguen en la raíz → `.trash/`;
+ *      5. papelera vencida → purga física (`trashed → purged`);
+ *      6. `participants.diagnostics = NULL` pasada `retention.logs_days`.
+ *   7. Auditoría (`replay.retention.run`) y estado (`replay_janitor_state`).
+ *
+ * FALLO SEGURO. Configuración ilegible ⇒ no borra nada (`settings_unreadable`). Nunca toca un replay protegido,
+ * uno de una batalla no terminada, uno con estadísticas pendientes ni nada fuera del volumen (ver janitor-fs.ts).
+ * Un fichero que no se puede comprobar se deja y se cuenta en `unsafe`.
+ */
+import type { Knex } from "knex";
+import { hostname } from "node:os";
+import { S9rReader } from "./s9r/reader.js";
+import { IncompleteReplayError, CorruptReplayError, UnsupportedFormatError } from "./s9r/errors.js";
+import {
+  FINAL_RE,
+  LEGACY_RE,
+  PARTIAL_DIR,
+  PARTIAL_RE,
+  QUARANTINE_DIR,
+  SafeVolume,
+  TRASH_DIR,
+  UnsafePathError,
+  finalName,
+} from "./janitor-fs.js";
+import {
+  JanitorSettingsError,
+  inQuietWindow,
+  loadJanitorConfig,
+  retentionPolicyOf,
+  type JanitorConfig,
+} from "./janitor-config.js";
+import { planRetention, trashExpiryCutoff, trashIfEligible } from "./janitor-policy.js";
+import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
+
+/** Clave del cerrojo de BD (una sola instancia de janitor a la vez). */
+export const JANITOR_LOCK_KEY = "s9-arena:replay-janitor";
+/** Un parcial de un intento muerto se borra pasado este plazo sin escribirse (diseño 2.3, fijo). */
+export const PARTIAL_TTL_MS = 2 * 3_600_000;
+/** Un fichero final sin fila se aparta tras esta gracia (un `COMMIT` puede ir por detrás del enlace). */
+export const ORPHAN_GRACE_MS = 30 * 60_000;
+/** Lote máximo de `participants.diagnostics` por pasada. */
+export const LOGS_BATCH = 5000;
+
+export type PassOutcome = "ok" | "blocked" | "locked" | "settings_unreadable" | "error";
+
+export interface PassResult {
+  outcome: PassOutcome;
+  trigger: "scheduled" | "manual" | "startup";
+  startedAt: string;
+  finishedAt: string;
+  enabled: boolean | null;
+  quiet: boolean | null;
+  partials: { deleted: number; kept: number; unsafe: number };
+  reconcile: {
+    published: number;
+    orphanFiles: number;
+    missingFiles: number;
+    sizeMismatch: number;
+    incomplete: number;
+    legacy: number;
+    unknown: number;
+    unsafe: number;
+    quarantined: number;
+  };
+  retention: { candidates: number; cap: number; trashed: number; skipped: Record<string, number> };
+  moved: number;
+  purged: number;
+  logsCleared: number;
+  errors: string[];
+}
+
+export interface JanitorTimers {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(h: unknown): void;
+}
+
+const realTimers: JanitorTimers = {
+  setTimeout: (fn, ms) => {
+    const t = setTimeout(fn, ms);
+    t.unref?.();
+    return t;
+  },
+  clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+};
+
+export interface JanitorOptions {
+  db: Knex;
+  /** `REPLAYS_DIR`. */
+  dir: string;
+  owner?: string;
+  now?: () => Date;
+  timers?: JanitorTimers;
+  /** Sondeo de la frecuencia mientras espera. */
+  pollMs?: number;
+  /** Primera pasada tras arrancar. */
+  initialDelayMs?: number;
+  partialTtlMs?: number;
+  orphanGraceMs?: number;
+  registry?: SettingsRegistry;
+  env?: NodeJS.ProcessEnv;
+  log?: (o: Record<string, unknown>) => void;
+  /** SÓLO tests: se espera con el cerrojo tomado (para probar dos instancias a la vez). */
+  afterLock?: () => Promise<void>;
+}
+
+const DEFAULT_INTERVAL_MIN = 60;
+
+function emptyResult(trigger: PassResult["trigger"], startedAt: Date): PassResult {
+  return {
+    outcome: "ok",
+    trigger,
+    startedAt: startedAt.toISOString(),
+    finishedAt: startedAt.toISOString(),
+    enabled: null,
+    quiet: null,
+    partials: { deleted: 0, kept: 0, unsafe: 0 },
+    reconcile: {
+      published: 0,
+      orphanFiles: 0,
+      missingFiles: 0,
+      sizeMismatch: 0,
+      incomplete: 0,
+      legacy: 0,
+      unknown: 0,
+      unsafe: 0,
+      quarantined: 0,
+    },
+    retention: { candidates: 0, cap: 0, trashed: 0, skipped: {} },
+    moved: 0,
+    purged: 0,
+    logsCleared: 0,
+    errors: [],
+  };
+}
+
+/** Mensaje de error sin rutas ni texto del driver: sólo un código estable. */
+function errCode(e: unknown): string {
+  if (e instanceof UnsafePathError) return `unsafe:${e.code}`;
+  if (e instanceof JanitorSettingsError) return "settings";
+  const c = (e as { code?: unknown })?.code;
+  return typeof c === "string" && /^[A-Za-z0-9_:-]{1,32}$/.test(c) ? c : "unknown";
+}
+
+interface ArtifactRow {
+  battle_id: string;
+  state: string;
+  attempt: number;
+  recipe_path: string;
+  recipe_bytes: string | number;
+  view_path: string | null;
+  view_bytes: string | number | null;
+  trashed_at: Date | null;
+}
+
+export class ReplayJanitor {
+  readonly owner: string;
+  private readonly now: () => Date;
+  private readonly timers: JanitorTimers;
+  private readonly pollMs: number;
+  private readonly initialDelayMs: number;
+  private readonly partialTtlMs: number;
+  private readonly orphanGraceMs: number;
+  private readonly registry: SettingsRegistry;
+  private readonly env: NodeJS.ProcessEnv;
+  private readonly log: (o: Record<string, unknown>) => void;
+  private timer: unknown = null;
+  private pollTimer: unknown = null;
+  private running = false;
+  private started = false;
+  private currentInterval: number | null = null;
+  private lastFinishedAt: Date | null = null;
+  private startedAtDate: Date | null = null;
+  /** Próxima pasada programada (ms epoch) y su retardo, observables. */
+  nextRunAt: Date | null = null;
+  lastResult: PassResult | null = null;
+
+  constructor(private readonly o: JanitorOptions) {
+    this.owner = o.owner ?? `replay-service:${hostname()}:${process.pid}`;
+    this.now = o.now ?? (() => new Date());
+    this.timers = o.timers ?? realTimers;
+    this.pollMs = o.pollMs ?? 30_000;
+    this.initialDelayMs = o.initialDelayMs ?? 60_000;
+    this.partialTtlMs = o.partialTtlMs ?? PARTIAL_TTL_MS;
+    this.orphanGraceMs = o.orphanGraceMs ?? ORPHAN_GRACE_MS;
+    this.registry = o.registry ?? SYSTEM_SETTINGS_REGISTRY;
+    this.env = o.env ?? process.env;
+    this.log = o.log ?? ((x) => console.log(JSON.stringify({ service: "replay-service", ...x })));
+  }
+
+  // ------------------------------------------------------------------ planificación
+
+  /** Arranca el planificador: primera pasada tras `initialDelayMs` y sondeo de la frecuencia. */
+  async start(): Promise<void> {
+    if (this.started) return;
+    this.started = true;
+    this.startedAtDate = this.now();
+    this.currentInterval = await this.readInterval();
+    this.schedule(this.initialDelayMs);
+    this.armPoll();
+  }
+
+  stop(): void {
+    this.started = false;
+    if (this.timer !== null) this.timers.clearTimeout(this.timer);
+    if (this.pollTimer !== null) this.timers.clearTimeout(this.pollTimer);
+    this.timer = null;
+    this.pollTimer = null;
+  }
+
+  private schedule(delayMs: number): void {
+    if (this.timer !== null) this.timers.clearTimeout(this.timer);
+    const d = Math.max(0, Math.trunc(delayMs));
+    this.nextRunAt = new Date(this.now().getTime() + d);
+    this.timer = this.timers.setTimeout(() => void this.tick(), d);
+    void this.writeState({ next_run_at: this.nextRunAt, interval_minutes: this.currentInterval }).catch(() => undefined);
+  }
+
+  private armPoll(): void {
+    if (!this.started) return;
+    this.pollTimer = this.timers.setTimeout(() => {
+      void this.checkInterval().finally(() => this.armPoll());
+    }, this.pollMs);
+  }
+
+  private async tick(): Promise<void> {
+    this.timer = null;
+    if (!this.started) return;
+    try {
+      await this.runPass("scheduled");
+    } catch (e) {
+      this.log({ level: "error", msg: "janitor: pasada fallida", code: errCode(e) });
+    }
+    this.lastFinishedAt = this.now();
+    this.currentInterval = await this.readInterval();
+    if (this.started) this.schedule(this.currentInterval * 60_000);
+  }
+
+  /**
+   * Relee la frecuencia; si cambió, reprograma la próxima pasada desde el final de la última (o desde el
+   * arranque). Lo llama el sondeo; los tests lo llaman directamente.
+   */
+  async checkInterval(): Promise<boolean> {
+    if (!this.started || this.running || this.timer === null) return false;
+    const iv = await this.readInterval();
+    if (iv === this.currentInterval) return false;
+    this.currentInterval = iv;
+    const base = (this.lastFinishedAt ?? this.startedAtDate ?? this.now()).getTime();
+    const due = Math.max(this.now().getTime(), base + iv * 60_000);
+    this.schedule(due - this.now().getTime());
+    this.log({ level: "info", msg: "janitor: frecuencia cambiada, próxima pasada reprogramada", intervalMinutes: iv });
+    return true;
+  }
+
+  private async readInterval(): Promise<number> {
+    try {
+      return (await loadJanitorConfig(this.o.db, this.registry, this.env)).intervalMinutes;
+    } catch {
+      return this.currentInterval ?? DEFAULT_INTERVAL_MIN;
+    }
+  }
+
+  // ------------------------------------------------------------------ pasada
+
+  /** Ejecuta UNA pasada con el cerrojo de BD. Nunca lanza: el resultado lleva el desenlace. */
+  async runPass(trigger: PassResult["trigger"] = "manual"): Promise<PassResult> {
+    const startedAt = this.now();
+    const res = emptyResult(trigger, startedAt);
+    this.running = true;
+    let conn: { query: (sql: string, params?: unknown[]) => Promise<{ rows: { ok: boolean }[] }> } | null = null;
+    const client = this.o.db.client as unknown as {
+      acquireConnection(): Promise<typeof conn>;
+      releaseConnection(c: unknown): Promise<void>;
+    };
+    try {
+      conn = await client.acquireConnection();
+      const got = await conn!.query("SELECT pg_try_advisory_lock(hashtext($1)) AS ok", [JANITOR_LOCK_KEY]);
+      if (!got.rows[0]?.ok) {
+        res.outcome = "locked";
+        res.finishedAt = this.now().toISOString();
+        this.lastResult = res;
+        await this.writeState({ last_outcome: "locked" }).catch(() => undefined);
+        return res;
+      }
+      try {
+        if (this.o.afterLock) await this.o.afterLock();
+        await this.writeState({ last_started_at: startedAt }).catch(() => undefined);
+        await this.work(res, startedAt);
+      } finally {
+        await conn!.query("SELECT pg_advisory_unlock(hashtext($1)) AS ok", [JANITOR_LOCK_KEY]).catch(() => undefined);
+      }
+    } catch (e) {
+      res.outcome = "error";
+      res.errors.push(errCode(e));
+    } finally {
+      if (conn) await client.releaseConnection(conn).catch(() => undefined);
+      this.running = false;
+    }
+    res.finishedAt = this.now().toISOString();
+    this.lastResult = res;
+    if (res.outcome !== "locked") await this.finish(res).catch((e) => res.errors.push(errCode(e)));
+    return res;
+  }
+
+  private async work(res: PassResult, now: Date): Promise<void> {
+    let cfg: JanitorConfig;
+    try {
+      cfg = await loadJanitorConfig(this.o.db, this.registry, this.env);
+    } catch (e) {
+      res.outcome = "settings_unreadable";
+      res.errors.push(errCode(e));
+      this.log({ level: "error", msg: "janitor: configuración ilegible; no se borra nada en esta pasada" });
+      return;
+    }
+    res.enabled = cfg.enabled;
+    const quiet = inQuietWindow(now, cfg.quietStartMinute, cfg.quietEndMinute);
+    res.quiet = quiet;
+    const vol = await SafeVolume.open(this.o.dir);
+
+    await this.cleanPartials(vol, res, now);
+    await this.reconcile(vol, res, now, cfg, quiet);
+    if (!cfg.enabled || quiet) return;
+
+    const policy = retentionPolicyOf(cfg);
+    const plan = await planRetention(this.o.db, policy, now);
+    res.retention.candidates = plan.candidates.length;
+    res.retention.cap = plan.cap;
+    res.retention.skipped = { ...plan.ineligible } as Record<string, number>;
+    if (plan.blocked) {
+      res.outcome = "blocked";
+      await this.o.db("audit_log").insert({
+        actor_id: null,
+        action: "replay.retention.blocked",
+        target: "replay-janitor",
+        detail: JSON.stringify({ candidates: plan.candidates.length, cap: plan.cap, publishedTotal: plan.publishedTotal }),
+      });
+      this.log({ level: "warn", msg: "janitor: la retención supera el tope por pasada; pasada abortada", ...res.retention });
+      return;
+    }
+    for (const c of plan.candidates) await this.trashOne(vol, res, c.battleId, c.attempt, policy, now);
+    await this.moveTrashed(vol, res);
+    await this.purgeTrash(vol, res, cfg, now);
+    await this.clearLogs(res, cfg, now);
+  }
+
+  private skip(res: PassResult, reason: string): void {
+    res.retention.skipped[reason] = (res.retention.skipped[reason] ?? 0) + 1;
+  }
+
+  /** Comprobación previa de los ficheros canónicos de un replay: ausentes o regulares; si no, null (no se toca). */
+  private async safeFiles(vol: SafeVolume, sub: "" | typeof TRASH_DIR, battleId: string, attempt: number) {
+    const names = [finalName(battleId, attempt, "s9r"), finalName(battleId, attempt, "s9v")];
+    for (const n of names) {
+      const s = await vol.stat(vol.path(sub, n));
+      if (s.kind === "unsafe") return null;
+    }
+    return names;
+  }
+
+  private async trashOne(
+    vol: SafeVolume,
+    res: PassResult,
+    battleId: string,
+    attempt: number,
+    policy: ReturnType<typeof retentionPolicyOf>,
+    now: Date,
+  ): Promise<void> {
+    // 1) Ficheros seguros ANTES de tocar la BD: un enlace simbólico o algo raro ⇒ no se toca nada.
+    const names = await this.safeFiles(vol, "", battleId, attempt);
+    if (!names) {
+      res.reconcile.unsafe++;
+      this.skip(res, "unsafe_path");
+      return;
+    }
+    // 2) Transición en BD con revalidación (manda la BD).
+    const out = await this.o.db.transaction((trx) =>
+      trashIfEligible(trx, battleId, { policy, now, actorId: null, trigger: "scheduled" }),
+    );
+    if (!out.trashed) {
+      this.skip(res, out.reason ?? "unknown");
+      return;
+    }
+    res.retention.trashed++;
+    // 3) Fuera de la transacción: a la papelera. Si falla, la fila queda `trashed` y el paso 4 lo reintenta.
+    for (const n of names) {
+      try {
+        if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
+      } catch (e) {
+        res.errors.push(errCode(e));
+      }
+    }
+  }
+
+  /** Filas `trashed` cuyos ficheros siguen en la raíz (limpieza manual, o un movimiento que falló). */
+  private async moveTrashed(vol: SafeVolume, res: PassResult): Promise<void> {
+    const rows = (await this.o.db("replay_artifacts").where({ state: "trashed" }).select("battle_id", "attempt")) as {
+      battle_id: string;
+      attempt: number;
+    }[];
+    for (const r of rows) {
+      const names = await this.safeFiles(vol, "", r.battle_id, Number(r.attempt));
+      if (!names) {
+        res.reconcile.unsafe++;
+        continue;
+      }
+      for (const n of names) {
+        try {
+          if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
+        } catch (e) {
+          res.errors.push(errCode(e));
+        }
+      }
+    }
+  }
+
+  private async purgeTrash(vol: SafeVolume, res: PassResult, cfg: JanitorConfig, now: Date): Promise<void> {
+    const cutoff = trashExpiryCutoff(cfg.trashDays, now);
+    const rows = (await this.o
+      .db("replay_artifacts")
+      .where({ state: "trashed" })
+      .where("trashed_at", "<", cutoff)
+      .orderBy("trashed_at", "asc")
+      .limit(cfg.maxDeletesPerRun)
+      .select("battle_id", "attempt")) as { battle_id: string; attempt: number }[];
+    for (const r of rows) {
+      const attempt = Number(r.attempt);
+      const inTrash = await this.safeFiles(vol, TRASH_DIR, r.battle_id, attempt);
+      const inRoot = await this.safeFiles(vol, "", r.battle_id, attempt);
+      if (!inTrash || !inRoot) {
+        res.reconcile.unsafe++;
+        continue;
+      }
+      try {
+        for (const n of inTrash) await vol.unlinkSafe(vol.path(TRASH_DIR, n));
+        for (const n of inRoot) await vol.unlinkSafe(vol.path("", n));
+      } catch (e) {
+        res.errors.push(errCode(e));
+        continue;
+      }
+      await this.o.db.transaction(async (trx) => {
+        const n = await trx("replay_artifacts")
+          .where({ battle_id: r.battle_id, state: "trashed" })
+          .update({ state: "purged", purged_at: now });
+        if (n !== 1) return;
+        await trx("audit_log").insert({
+          actor_id: null,
+          action: "replay.retention.purged",
+          target: `battle:${r.battle_id}`,
+          detail: JSON.stringify({ attempt, trashDays: cfg.trashDays }),
+        });
+        res.purged++;
+      });
+    }
+  }
+
+  private async clearLogs(res: PassResult, cfg: JanitorConfig, now: Date): Promise<void> {
+    const cutoff = new Date(now.getTime() - cfg.logsDays * 86_400_000);
+    const r = await this.o.db.raw(
+      `UPDATE participants SET diagnostics = NULL
+        WHERE ctid IN (
+          SELECT p.ctid FROM participants p JOIN battles b ON b.id = p.battle_id
+           WHERE p.diagnostics IS NOT NULL AND b.status IN ('finished', 'failed')
+             AND b.finished_at IS NOT NULL AND b.finished_at < ?
+           LIMIT ?)`,
+      [cutoff, LOGS_BATCH],
+    );
+    res.logsCleared = Number((r as { rowCount?: number }).rowCount ?? 0);
+  }
+
+  /**
+   * ¿Puede estar vivo el parcial? El intento vigente de una batalla `running` NUNCA se toca (viva o no su lease:
+   * recuperar la batalla es cosa del reaper, no del janitor). Un intento posterior al registrado tampoco (no
+   * debería existir: ante la duda, se conserva). Batalla inexistente o intento anterior: muerto.
+   */
+  private async partialAlive(battleId: string, attempt: number): Promise<boolean> {
+    const b = (await this.o.db("battles").where({ id: battleId }).first("status", "run_attempts")) as
+      | { status: string; run_attempts: number }
+      | undefined;
+    if (!b) return false;
+    const current = Number(b.run_attempts);
+    if (attempt > current) return true;
+    return b.status === "running" && attempt === current;
+  }
+
+  private async cleanPartials(vol: SafeVolume, res: PassResult, now: Date): Promise<void> {
+    const entries = await vol.list(PARTIAL_DIR);
+    for (const e of entries) {
+      const p = vol.path(PARTIAL_DIR, e.name);
+      const s = await vol.stat(p);
+      if (s.kind === "absent") continue;
+      if (s.kind === "unsafe") {
+        res.partials.unsafe++;
+        continue;
+      }
+      const m = PARTIAL_RE.exec(e.name);
+      if (m) {
+        const alive = await this.partialAlive(m[1]!, Number(m[2]));
+        if (alive) {
+          res.partials.kept++;
+          continue;
+        }
+      }
+      // Muerto (o temporal sin nombre de parcial): sólo pasado el TTL sin escribirse.
+      if (now.getTime() - s.st.mtimeMs < this.partialTtlMs) {
+        res.partials.kept++;
+        continue;
+      }
+      try {
+        if (await vol.unlinkSafe(p)) res.partials.deleted++;
+      } catch (err) {
+        res.partials.unsafe++;
+        res.errors.push(errCode(err));
+      }
+    }
+  }
+
+  private async reconcile(vol: SafeVolume, res: PassResult, now: Date, cfg: JanitorConfig, quiet: boolean): Promise<void> {
+    const rows = (await this.o
+      .db("replay_artifacts")
+      .select("battle_id", "state", "attempt", "recipe_path", "recipe_bytes", "view_path", "view_bytes", "trashed_at")) as ArtifactRow[];
+    const byId = new Map(rows.map((r) => [r.battle_id, r]));
+    const seen = new Set<string>();
+    const entries = await vol.list("");
+    for (const e of entries) {
+      if (e.name === PARTIAL_DIR || e.name === TRASH_DIR || e.name === QUARANTINE_DIR) continue;
+      const p = vol.path("", e.name);
+      const s = await vol.stat(p);
+      if (s.kind === "absent") continue;
+      if (s.kind === "unsafe") {
+        res.reconcile.unsafe++;
+        continue;
+      }
+      if (LEGACY_RE.test(e.name)) {
+        res.reconcile.legacy++;
+        continue;
+      }
+      const m = FINAL_RE.exec(e.name);
+      if (!m) {
+        res.reconcile.unknown++;
+        continue;
+      }
+      const [, battleId, att, kind] = m as unknown as [string, string, string, "s9r" | "s9v"];
+      const row = byId.get(battleId);
+      if (row && Number(row.attempt) === Number(att) && row.state !== "purged") {
+        seen.add(`${battleId}.${att}.${kind}`);
+        if (row.state === "published") {
+          const want = kind === "s9r" ? Number(row.recipe_bytes) : row.view_bytes === null ? null : Number(row.view_bytes);
+          if (want === null || s.st.size !== want) res.reconcile.sizeMismatch++;
+        }
+        continue;
+      }
+      // Sin fila coherente: huérfano. Se clasifica pasada la gracia (un COMMIT puede ir por detrás del enlace).
+      if (now.getTime() - s.st.mtimeMs < this.orphanGraceMs) continue;
+      const cls = await classifyFinal(p);
+      if (cls === "unknown") {
+        res.reconcile.unsafe++;
+        continue;
+      }
+      if (cls === "incomplete") res.reconcile.incomplete++;
+      else res.reconcile.orphanFiles++;
+      // Mover a cuarentena: incompletos siempre; huérfanos válidos sólo con el janitor encendido. Nunca en la
+      // ventana silenciosa ni si la batalla no ha terminado.
+      if (quiet || (cls === "valid" && !cfg.enabled)) continue;
+      const st = (await this.o.db("battles").where({ id: battleId }).first("status")) as { status: string } | undefined;
+      if (st && st.status !== "finished" && st.status !== "failed") continue;
+      try {
+        if (await vol.moveSafe(p, QUARANTINE_DIR)) res.reconcile.quarantined++;
+      } catch (err) {
+        res.errors.push(errCode(err));
+      }
+    }
+    for (const r of rows) {
+      if (r.state !== "published") continue;
+      res.reconcile.published++;
+      const name = `${r.battle_id}.${Number(r.attempt)}.s9r`;
+      if (!seen.has(name)) res.reconcile.missingFiles++;
+    }
+  }
+
+  // ------------------------------------------------------------------ auditoría y estado
+
+  private async finish(res: PassResult): Promise<void> {
+    const outcome = res.outcome;
+    await this.o.db("audit_log").insert({
+      actor_id: null,
+      action: "replay.retention.run",
+      target: "replay-janitor",
+      detail: JSON.stringify(res),
+    });
+    await this.writeState({
+      last_finished_at: new Date(res.finishedAt),
+      last_outcome: outcome,
+      last_result: JSON.stringify(res),
+      enabled: res.enabled ?? false,
+    });
+    this.log({ level: outcome === "ok" ? "info" : "warn", msg: "janitor: pasada", outcome, trashed: res.retention.trashed, purged: res.purged });
+  }
+
+  private async writeState(fields: Record<string, unknown>): Promise<void> {
+    const row = { owner: this.owner, ...fields, heartbeat_at: this.now() };
+    await this.o.db("replay_janitor_state").insert(row).onConflict("owner").merge();
+  }
+}
+
+/** Clasifica un fichero final sin fila: válido (pie correcto), incompleto/corrupto, o no comprobable. */
+async function classifyFinal(p: string): Promise<"valid" | "incomplete" | "unknown"> {
+  try {
+    const r = await S9rReader.open(p);
+    await r.close();
+    return "valid";
+  } catch (e) {
+    if (e instanceof IncompleteReplayError || e instanceof CorruptReplayError || e instanceof UnsupportedFormatError) {
+      return "incomplete";
+    }
+    return "unknown";
+  }
+}

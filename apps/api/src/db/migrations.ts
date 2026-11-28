@@ -1339,6 +1339,60 @@ const m024_replay_artifacts: Migration = {
   },
 };
 
+// V1 REPLAYS · PR-6 · 028_replay_janitor: estado del janitor del replay-service y planes de limpieza manual.
+//  - `replay_janitor_state`: UNA fila por proceso janitor (`owner`), con la última pasada, la próxima programada,
+//    su resultado (contadores, sin rutas absolutas) y un latido. La API la lee para «estado del janitor».
+//  - `replay_cleanup_plans`: la simulación (dry-run) de una limpieza manual: la LISTA EXACTA de battle_id
+//    candidatos, su sha256, la política con la que se calculó (y su hash) y la caducidad (10 min). El
+//    `confirmToken` (HMAC) firma plan, hash de la lista, política, admin y caducidad; la ejecución consume el plan
+//    UNA sola vez (`consumed_at`) y revalida cada elemento. No guarda rutas ni secretos.
+// NUMERACIÓN: 025 (#347), 026 (#350) y 027 (#352) están reservadas por PR abiertos (huecos declarados en
+// migrations-order.test.ts). Tablas NUEVAS e independientes (sólo FK a users): entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-028.test.ts`.
+const m028_replay_janitor: Migration = {
+  name: "028_replay_janitor",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE replay_janitor_state (
+        owner             text PRIMARY KEY CHECK (length(owner) BETWEEN 1 AND 200),
+        enabled           boolean NOT NULL DEFAULT false,
+        interval_minutes  integer,
+        last_started_at   timestamptz,
+        last_finished_at  timestamptz,
+        next_run_at       timestamptz,
+        last_outcome      text CHECK (last_outcome IS NULL OR last_outcome IN
+                            ('ok', 'blocked', 'locked', 'settings_unreadable', 'error')),
+        last_result       jsonb NOT NULL DEFAULT '{}'::jsonb,
+        heartbeat_at      timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE replay_cleanup_plans (
+        id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        created_by     uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at     timestamptz NOT NULL DEFAULT now(),
+        expires_at     timestamptz NOT NULL,
+        policy         jsonb NOT NULL,
+        policy_hash    text NOT NULL CHECK (policy_hash ~ '^[0-9a-f]{64}$'),
+        uses_overrides boolean NOT NULL DEFAULT false,
+        battle_ids     jsonb NOT NULL CHECK (jsonb_typeof(battle_ids) = 'array'),
+        ids_sha256     text NOT NULL CHECK (ids_sha256 ~ '^[0-9a-f]{64}$'),
+        total          integer NOT NULL CHECK (total >= 0),
+        bytes          bigint NOT NULL CHECK (bytes >= 0),
+        blocked        boolean NOT NULL DEFAULT false,
+        consumed_at    timestamptz,
+        consumed_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+        result         jsonb,
+        CHECK (expires_at > created_at),
+        CHECK ((consumed_at IS NULL) = (result IS NULL))
+      );
+      CREATE INDEX replay_cleanup_plans_created_idx ON replay_cleanup_plans (created_at);
+    `);
+  },
+  // Vuelta atrás: se pierden el estado del janitor y los planes (su rastro queda en audit_log).
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS replay_cleanup_plans; DROP TABLE IF EXISTS replay_janitor_state;`);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -1364,6 +1418,7 @@ export const MIGRATIONS: Migration[] = [
   m022_entries_team,
   m023_system_settings_operations,
   m024_replay_artifacts,
+  m028_replay_janitor,
 ];
 
 class ProgrammaticMigrationSource {
@@ -1442,6 +1497,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "023_system_settings_operations",
   // V1 REPLAYS PR-3 · tabla propia (replay_artifacts), sin dependencias posteriores.
   "024_replay_artifacts",
+  // V1 REPLAYS PR-6 · tablas propias (replay_janitor_state, replay_cleanup_plans), sin dependencias posteriores.
+  "028_replay_janitor",
 ]);
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

@@ -27,9 +27,19 @@ import {
   REPLAYS_QUOTA_MIN_FREE_BYTES,
   replayCrossErrors,
 } from "../../../../packages/system-settings/replay-settings.js";
+import {
+  RETENTION_OFFICIAL_DAYS,
+  janitorCrossErrors,
+} from "../../../../packages/system-settings/replay-janitor-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 
-const REPLAY_KEYS = [REPLAYS_QUOTA_MAX_BYTES, REPLAYS_QUOTA_MIN_FREE_BYTES, REPLAYS_LIMIT_MAX_BYTES_PER_BATTLE];
+const REPLAY_KEYS = [
+  REPLAYS_QUOTA_MAX_BYTES,
+  REPLAYS_QUOTA_MIN_FREE_BYTES,
+  REPLAYS_LIMIT_MAX_BYTES_PER_BATTLE,
+  // PR-6 · claves del janitor con regla cruzada (o de hueco de rango) sobre el valor efectivo.
+  RETENTION_OFFICIAL_DAYS,
+];
 export const SETTINGS_AUDIT_ACTION = "settings.system.update";
 export const MAX_PATCH_ITEMS = 50;
 
@@ -184,11 +194,13 @@ export async function patchSettings(
           const d = registry.get(key);
           return d ? Number(effectiveValue(d, byKey.get(key), env).value) : def;
         };
-        const errs = replayCrossErrors({
+        const errs: string[] = replayCrossErrors({
           quotaMaxBytes: eff(REPLAYS_QUOTA_MAX_BYTES, Infinity),
           minFreeBytes: eff(REPLAYS_QUOTA_MIN_FREE_BYTES, 0),
           maxBytesPerBattle: eff(REPLAYS_LIMIT_MAX_BYTES_PER_BATTLE, 0),
         });
+        // PR-6 · janitor: `retention.official_days` es 0 (indefinida) o 30-36500 (el registro sólo admite un rango).
+        errs.push(...janitorCrossErrors({ officialDays: eff(RETENTION_OFFICIAL_DAYS, 0) }));
         if (errs.length) throw badRequest(errs.join("; "));
       }
       for (const { item, value } of ordered) {

@@ -17,6 +17,7 @@
  */
 
 import { REPLAY_SETTING_DEFS } from "./replay-settings.js";
+import { REPLAY_JANITOR_SETTING_DEFS } from "./replay-janitor-settings.js";
 
 export type SettingType = "integer" | "number" | "boolean" | "enum";
 /** `hot`: el consumidor lo aplica al sondear (≈5 s). `restart`: sólo tras reiniciar el consumidor. */
@@ -184,6 +185,10 @@ export function effectiveValue(
 /**
  * Claves registradas de fábrica: sólo las que tienen un consumidor REAL (sin sondas). ADM-2 (worker)
  * y los demás PR de replays añaden AQUÍ las suyas. PR-5: cuota, reserva y tope por batalla del grabador
- * (`replay-settings.ts`). Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
+ * (`replay-settings.ts`). PR-6: retención, papelera, frecuencia, topes y ventana del janitor
+ * (`replay-janitor-settings.ts`). Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
  */
-export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry([...REPLAY_SETTING_DEFS]);
+export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry([
+  ...REPLAY_SETTING_DEFS,
+  ...REPLAY_JANITOR_SETTING_DEFS,
+]);

@@ -115,15 +115,31 @@ describe("registro de ajustes: construcción", () => {
     expect(() => createSettingsRegistry([{ ...INT, default: 99 }])).toThrow(/por defecto/);
   });
 
-  it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5: sólo replays.*)", () => {
+  it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: sólo replays.*)", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
+      "replays.janitor.enabled",
+      "replays.janitor.interval_minutes",
+      "replays.janitor.max_deletes_per_run",
+      "replays.janitor.max_fraction_per_run",
+      "replays.janitor.quiet_end_minute",
+      "replays.janitor.quiet_start_minute",
       "replays.limits.max_bytes_per_battle",
       "replays.quota.max_bytes",
       "replays.quota.min_free_bytes",
+      "replays.retention.logs_days",
+      "replays.retention.official_days",
+      "replays.retention.practice_days",
+      "replays.retention.tournament_days",
+      "replays.retention.trash_days",
     ]);
     for (const d of SYSTEM_SETTINGS_REGISTRY.defs) {
       expect(d.key.startsWith("replays.")).toBe(true);
-      expect(d.consumer).toBe("tournament-worker");
+      // PR-5: el grabador (worker); PR-6: el janitor (replay-service). Ninguna clave sin consumidor real.
+      expect(d.consumer).toBe(
+        d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.") ? "replay-service" : "tournament-worker",
+      );
+      // El janitor nace APAGADO: nunca borra publicados hasta que un admin lo active.
+      if (d.key === "replays.janitor.enabled") expect(d.default).toBe(false);
       expect(d.apply).toBe("hot");
       expect(d.consumer.length).toBeGreaterThan(0);
       expect(["hot", "restart"]).toContain(d.apply);

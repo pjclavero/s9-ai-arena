@@ -26,6 +26,8 @@ import { RuntimeSettingsStore } from "./runtime-settings.js";
 import { runtimeSettingsRoutes } from "./routes/runtime-settings.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
 import { adminOperationsRoutes } from "./routes/admin-operations.js";
+import { adminReplaysRoutes } from "./routes/admin-replays.js";
+import type { CleanupDeps } from "./replay-cleanup.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
@@ -119,6 +121,8 @@ export interface AppConfig {
   systemSettings?: { registry?: SettingsRegistry; env?: NodeJS.ProcessEnv };
   /** ADM-1 · Límite de intentos de `confirmAdminOperation` por admin (por defecto, compartido en BD). */
   adminConfirmLimiter?: RateLimiterLike;
+  /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
+  replayCleanup?: CleanupDeps;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
 }
@@ -216,6 +220,15 @@ export function createApp(cfg: AppConfig): express.Express {
     adminOperationsRoutes(cfg.db, {
       confirmLimiter:
         cfg.adminConfirmLimiter ?? new SharedRateLimiter(cfg.db, "admin.confirm", { max: 10, windowMs: 5 * 60_000 }),
+    }),
+  );
+  // V1 REPLAYS PR-6 · limpieza manual del janitor (dry-run + confirmToken + reautenticación) y su estado.
+  app.use(
+    adminReplaysRoutes(cfg.db, {
+      confirmLimiter:
+        cfg.adminConfirmLimiter ??
+        new SharedRateLimiter(cfg.db, "admin.replays.cleanup", { max: 10, windowMs: 5 * 60_000 }),
+      ...(cfg.replayCleanup ?? {}),
     }),
   );
   app.use(
