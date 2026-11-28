@@ -122,7 +122,8 @@ export function applyOverrides(
   if (overrides === undefined || overrides === null) {
     return { ok: true, config: buildJanitorConfig(base, registry, env), raw: new Map(base) };
   }
-  if (typeof overrides !== "object" || Array.isArray(overrides)) return { ok: false, errors: ["overrides debe ser un objeto"] };
+  if (typeof overrides !== "object" || Array.isArray(overrides))
+    return { ok: false, errors: ["overrides debe ser un objeto"] };
   const errors: string[] = [];
   const merged = new Map(base);
   for (const [k, v] of Object.entries(overrides as Record<string, unknown>)) {
@@ -163,7 +164,13 @@ export function retentionPolicyOf(c: JanitorConfig): RetentionPolicy {
 }
 
 export function policyHash(p: RetentionPolicy): string {
-  const canon = JSON.stringify([p.practiceDays, p.tournamentDays, p.officialDays, p.maxDeletesPerRun, p.maxFractionPerRun]);
+  const canon = JSON.stringify([
+    p.practiceDays,
+    p.tournamentDays,
+    p.officialDays,
+    p.maxDeletesPerRun,
+    p.maxFractionPerRun,
+  ]);
   return createHash("sha256").update(canon, "utf8").digest("hex");
 }
 

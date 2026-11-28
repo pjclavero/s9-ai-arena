@@ -52,7 +52,10 @@ export interface BattleForPolicy {
   tournament_id: string | null;
 }
 
-export function effectiveClass(a: Pick<ArtifactForPolicy, "class">, b: Pick<BattleForPolicy, "official" | "tournament_id">): RetentionClass {
+export function effectiveClass(
+  a: Pick<ArtifactForPolicy, "class">,
+  b: Pick<BattleForPolicy, "official" | "tournament_id">,
+): RetentionClass {
   if (a.class === "official" || b.official) return "official";
   if (a.class === "tournament" || b.tournament_id) return "tournament";
   return "practice";
@@ -76,7 +79,8 @@ export function ineligibleReason(
   const age = now.getTime() - created;
   if (!Number.isFinite(age) || age < MIN_ARTIFACT_AGE_MS) return "too_recent";
   const cls = effectiveClass(a, b);
-  const days = cls === "official" ? policy.officialDays : cls === "tournament" ? policy.tournamentDays : policy.practiceDays;
+  const days =
+    cls === "official" ? policy.officialDays : cls === "tournament" ? policy.tournamentDays : policy.practiceDays;
   if (cls === "official" && days === 0) return "official_indefinite";
   if (!(Number.isInteger(days) && days > 0)) return "not_expired"; // fallo seguro: una política rara no borra
   if (age < days * DAY_MS) return "not_expired";
@@ -130,8 +134,10 @@ export async function planRetention(db: Knex, policy: RetentionPolicy, now: Date
     .join("battles as b", "b.id", "ra.battle_id")
     .where("ra.state", "published")
     .select([...artifactCols, ...battleCols])
-    .orderBy([{ column: "ra.created_at", order: "asc" }, { column: "ra.battle_id", order: "asc" }])) as (ArtifactForPolicy &
-    BattleForPolicy)[];
+    .orderBy([
+      { column: "ra.created_at", order: "asc" },
+      { column: "ra.battle_id", order: "asc" },
+    ])) as (ArtifactForPolicy & BattleForPolicy)[];
   const byClass: RetentionPlan["byClass"] = {
     official: { count: 0, bytes: 0 },
     tournament: { count: 0, bytes: 0 },
@@ -185,13 +191,15 @@ export type TrashOutcome =
  * los lectores exigen `replay_ref`) y deja la fila `replay.retention.deleted` en `audit_log`, todo en la
  * transacción `trx` del llamador. NO toca ficheros (eso es del janitor, fuera de la transacción).
  */
-export async function trashIfEligible(trx: Knex | Knex.Transaction, battleId: string, ctx: TrashContext): Promise<TrashOutcome> {
+export async function trashIfEligible(
+  trx: Knex | Knex.Transaction,
+  battleId: string,
+  ctx: TrashContext,
+): Promise<TrashOutcome> {
   const b = (await trx("battles").where({ id: battleId }).forUpdate().first("status", "official", "tournament_id")) as
-    | BattleForPolicy
-    | undefined;
+    BattleForPolicy | undefined;
   const a = (await trx("replay_artifacts as ra").where("ra.battle_id", battleId).forUpdate().first(artifactCols)) as
-    | ArtifactForPolicy
-    | undefined;
+    ArtifactForPolicy | undefined;
   const why = ineligibleReason(a, b, ctx.policy, ctx.now);
   if (why) return { trashed: false, reason: why };
   const cls = effectiveClass(a!, b!);

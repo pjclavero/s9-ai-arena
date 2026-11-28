@@ -135,7 +135,10 @@ export class SafeVolume {
     } catch (e) {
       if (e instanceof UnsafePathError) throw e;
       if (isEnoent(e)) return false;
-      throw new UnsafePathError((e as NodeJS.ErrnoException).code === "ELOOP" ? "symlink" : "open_failed", `no se borra ${basename(p)}`);
+      throw new UnsafePathError(
+        (e as NodeJS.ErrnoException).code === "ELOOP" ? "symlink" : "open_failed",
+        `no se borra ${basename(p)}`,
+      );
     } finally {
       await fh?.close().catch(() => undefined);
     }
@@ -152,7 +155,11 @@ export class SafeVolume {
    * Mueve un fichero regular a `toSub` sin sobrescribir (`link` + `unlink`). Ausente = false. Destino existente:
    * si es el MISMO fichero (mismo inodo: un movimiento anterior a medias) se completa; si no, `UnsafePathError`.
    */
-  async moveSafe(p: string, toSub: typeof TRASH_DIR | typeof QUARANTINE_DIR | "", name = basename(p)): Promise<boolean> {
+  async moveSafe(
+    p: string,
+    toSub: typeof TRASH_DIR | typeof QUARANTINE_DIR | "",
+    name = basename(p),
+  ): Promise<boolean> {
     const s = await this.stat(p);
     if (s.kind === "absent") return false;
     if (s.kind === "unsafe") throw new UnsafePathError(s.code, `no se mueve ${basename(p)}: ${s.code}`);

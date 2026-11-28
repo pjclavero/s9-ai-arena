@@ -44,6 +44,13 @@ partir de `RESTIC_SSH_KEY_FILE` y `RESTIC_SSH_KNOWN_HOSTS_FILE` e imprime
 `SSH_BOOTSTRAP_RESULT=<OK|HOST_KEY_MISMATCH|AUTH_FAILURE|NETWORK_FAILURE|UNKNOWN_ENDPOINT>` antes
 de llamar a restic.
 
+Replays (V1 REPLAYS PR-6): la copia contiene los replays elegidos por `replay_artifacts` en `staging/replays/`
+con su nombre canónico. Tras restaurar la BD y el volumen del mismo instante son coherentes; si no lo son
+(por ejemplo, un replay borrado después de la copia que reaparece), el janitor del replay-service lo informa en
+su reconciliación (`replay.retention.run`: `orphanFiles`, `missingFiles`) y no borra nada por su cuenta: un
+fichero sin fila sólo se aparta a `.quarantine/`, y sólo con el janitor encendido. Para comprobar un replay
+restaurado: `npx tsx apps/replay-service/src/cli.ts verify --file <receta.s9r>`.
+
 `restore.sh` **no** escribe en volúmenes ni en la base de datos: deja los datos en un directorio;
 las fases 5 y 6 los colocan.
 

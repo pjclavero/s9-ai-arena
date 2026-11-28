@@ -54,7 +54,9 @@ export function adminReplaysRoutes(db: Db, deps: CleanupDeps & { confirmLimiter:
 
   defineOperation(router, "getReplayCleanupPlanItems", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json(await getCleanupPlanItems(db, String(req.params.id), { cursor: req.query.cursor, limit: req.query.limit }));
+    res.json(
+      await getCleanupPlanItems(db, String(req.params.id), { cursor: req.query.cursor, limit: req.query.limit }),
+    );
   });
 
   defineOperation(router, "getReplayJanitorStatus", async (_req, res) => {

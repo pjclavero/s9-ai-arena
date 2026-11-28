@@ -320,6 +320,8 @@ json_source() {
 _s9_backup_dir="${BASH_SOURCE[0]%/*}"
 [ "$_s9_backup_dir" = "${BASH_SOURCE[0]}" ] && _s9_backup_dir="."
 source "$_s9_backup_dir/lib/setup-ssh.sh"
+# V1 REPLAYS PR-6 · consulta de selección de replays (paso 3/5), junto a lib/setup-ssh.sh.
+REPLAY_SELECTION_SQL="$_s9_backup_dir/lib/replay-selection.sql"
 unset _s9_backup_dir
 
 write_metrics() { # $1 exit_code $2 duration_s $3 restic_snapshot_created(0/1)
@@ -590,7 +592,6 @@ classify_source assets "$ASSETS_DIR" 0
 # registra como aviso, no como error. Sin ningún `.s9r` en la raíz no se consulta la BD: fuente vacía.
 STAGING_REPLAYS="$STAGING/replays"
 mkdir -p "$STAGING_REPLAYS"
-REPLAY_SELECTION_SQL="$_s9_backup_dir/lib/replay-selection.sql"
 if [ ! -d "$REPLAYS_DIR" ]; then
   SRC_STATUS[replays]=empty
   SRC_FILES[replays]=0

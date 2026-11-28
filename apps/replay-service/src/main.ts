@@ -69,7 +69,11 @@ app.listen(port, (err?: Error) => {
       dir,
     }),
   );
-  janitor?.start().catch((e: Error) =>
-    console.error(JSON.stringify({ level: "error", service: "replay-service", msg: "janitor: no arrancó", reason: e.message })),
-  );
+  janitor
+    ?.start()
+    .catch((e: Error) =>
+      console.error(
+        JSON.stringify({ level: "error", service: "replay-service", msg: "janitor: no arrancó", reason: e.message }),
+      ),
+    );
 });

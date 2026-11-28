@@ -191,7 +191,10 @@ export async function createCleanupPlan(
     detail: { total: ids.length, bytes: plan.bytes, blocked: plan.blocked, cap: plan.cap, usesOverrides, policy },
     correlationId: ctx.correlationId,
   });
-  const confirmToken = sign({ v: 1, p: planId, h: sha, ph, a: ctx.actorId, e: expiresAt.getTime() }, (deps.secret ?? cleanupSecret)());
+  const confirmToken = sign(
+    { v: 1, p: planId, h: sha, ph, a: ctx.actorId, e: expiresAt.getTime() },
+    (deps.secret ?? cleanupSecret)(),
+  );
   return {
     mode: "dry_run" as const,
     planId,
@@ -225,10 +228,15 @@ export async function getCleanupPlanItems(db: Db, planId: string, query: { curso
     ? ((await db("replay_artifacts as ra")
         .join("battles as b", "b.id", "ra.battle_id")
         .whereIn("ra.battle_id", slice)
-        .select("ra.battle_id", "ra.class", "ra.created_at", "ra.recipe_bytes", "ra.view_bytes", "ra.state", "b.official")) as Record<
-        string,
-        unknown
-      >[])
+        .select(
+          "ra.battle_id",
+          "ra.class",
+          "ra.created_at",
+          "ra.recipe_bytes",
+          "ra.view_bytes",
+          "ra.state",
+          "b.official",
+        )) as Record<string, unknown>[])
     : [];
   const byId = new Map(rows.map((r) => [r.battle_id as string, r]));
   return {
@@ -271,8 +279,7 @@ export async function runCleanupPlan(
   return db.transaction(async (trx) => {
     const t = trx as unknown as Db;
     const plan = (await t("replay_cleanup_plans").where({ id: p.p }).forUpdate().first()) as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     if (!plan || plan.consumed_at !== null) {
       throw conflict("confirmation_token_invalid", "El plan no existe o ya se ejecutó");
     }

@@ -138,8 +138,7 @@ export const REPLAY_JANITOR_SETTING_DEFS: readonly SettingDef[] = [
     default: 7,
     consumer,
     apply: "hot",
-    description:
-      "Días en la papelera antes de la purga física (0 = purga tras una gracia mínima de 15 minutos).",
+    description: "Días en la papelera antes de la purga física (0 = purga tras una gracia mínima de 15 minutos).",
   },
   {
     key: RETENTION_LOGS_DAYS,

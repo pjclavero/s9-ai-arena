@@ -136,7 +136,9 @@ describe("registro de ajustes: construcción", () => {
       expect(d.key.startsWith("replays.")).toBe(true);
       // PR-5: el grabador (worker); PR-6: el janitor (replay-service). Ninguna clave sin consumidor real.
       expect(d.consumer).toBe(
-        d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.") ? "replay-service" : "tournament-worker",
+        d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.")
+          ? "replay-service"
+          : "tournament-worker",
       );
       // El janitor nace APAGADO: nunca borra publicados hasta que un admin lo active.
       if (d.key === "replays.janitor.enabled") expect(d.default).toBe(false);

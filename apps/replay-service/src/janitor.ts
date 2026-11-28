@@ -228,7 +228,9 @@ export class ReplayJanitor {
     const d = Math.max(0, Math.trunc(delayMs));
     this.nextRunAt = new Date(this.now().getTime() + d);
     this.timer = this.timers.setTimeout(() => void this.tick(), d);
-    void this.writeState({ next_run_at: this.nextRunAt, interval_minutes: this.currentInterval }).catch(() => undefined);
+    void this.writeState({ next_run_at: this.nextRunAt, interval_minutes: this.currentInterval }).catch(
+      () => undefined,
+    );
   }
 
   private armPoll(): void {
@@ -347,9 +349,17 @@ export class ReplayJanitor {
         actor_id: null,
         action: "replay.retention.blocked",
         target: "replay-janitor",
-        detail: JSON.stringify({ candidates: plan.candidates.length, cap: plan.cap, publishedTotal: plan.publishedTotal }),
+        detail: JSON.stringify({
+          candidates: plan.candidates.length,
+          cap: plan.cap,
+          publishedTotal: plan.publishedTotal,
+        }),
       });
-      this.log({ level: "warn", msg: "janitor: la retención supera el tope por pasada; pasada abortada", ...res.retention });
+      this.log({
+        level: "warn",
+        msg: "janitor: la retención supera el tope por pasada; pasada abortada",
+        ...res.retention,
+      });
       return;
     }
     for (const c of plan.candidates) await this.trashOne(vol, res, c.battleId, c.attempt, policy, now);
@@ -489,8 +499,7 @@ export class ReplayJanitor {
    */
   private async partialAlive(battleId: string, attempt: number): Promise<boolean> {
     const b = (await this.o.db("battles").where({ id: battleId }).first("status", "run_attempts")) as
-      | { status: string; run_attempts: number }
-      | undefined;
+      { status: string; run_attempts: number } | undefined;
     if (!b) return false;
     const current = Number(b.run_attempts);
     if (attempt > current) return true;
@@ -529,10 +538,25 @@ export class ReplayJanitor {
     }
   }
 
-  private async reconcile(vol: SafeVolume, res: PassResult, now: Date, cfg: JanitorConfig, quiet: boolean): Promise<void> {
+  private async reconcile(
+    vol: SafeVolume,
+    res: PassResult,
+    now: Date,
+    cfg: JanitorConfig,
+    quiet: boolean,
+  ): Promise<void> {
     const rows = (await this.o
       .db("replay_artifacts")
-      .select("battle_id", "state", "attempt", "recipe_path", "recipe_bytes", "view_path", "view_bytes", "trashed_at")) as ArtifactRow[];
+      .select(
+        "battle_id",
+        "state",
+        "attempt",
+        "recipe_path",
+        "recipe_bytes",
+        "view_path",
+        "view_bytes",
+        "trashed_at",
+      )) as ArtifactRow[];
     const byId = new Map(rows.map((r) => [r.battle_id, r]));
     const seen = new Set<string>();
     const entries = await vol.list("");
@@ -559,7 +583,8 @@ export class ReplayJanitor {
       if (row && Number(row.attempt) === Number(att) && row.state !== "purged") {
         seen.add(`${battleId}.${att}.${kind}`);
         if (row.state === "published") {
-          const want = kind === "s9r" ? Number(row.recipe_bytes) : row.view_bytes === null ? null : Number(row.view_bytes);
+          const want =
+            kind === "s9r" ? Number(row.recipe_bytes) : row.view_bytes === null ? null : Number(row.view_bytes);
           if (want === null || s.st.size !== want) res.reconcile.sizeMismatch++;
         }
         continue;
@@ -608,7 +633,13 @@ export class ReplayJanitor {
       last_result: JSON.stringify(res),
       enabled: res.enabled ?? false,
     });
-    this.log({ level: outcome === "ok" ? "info" : "warn", msg: "janitor: pasada", outcome, trashed: res.retention.trashed, purged: res.purged });
+    this.log({
+      level: outcome === "ok" ? "info" : "warn",
+      msg: "janitor: pasada",
+      outcome,
+      trashed: res.retention.trashed,
+      purged: res.purged,
+    });
   }
 
   private async writeState(fields: Record<string, unknown>): Promise<void> {

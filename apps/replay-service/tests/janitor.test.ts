@@ -7,7 +7,16 @@
  * hora real de la ejecución no cambie el resultado.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -159,6 +168,9 @@ describe("janitor PR-6 · fallo seguro", () => {
     const deadPart = join(dir, ".partial", partialName(dead, 1));
     writeFileSync(deadPart, "x");
     old(deadPart, 3 * 3_600_000);
+    // Parcial muerto pero escrito hace poco (dentro del TTL de 2 h): se conserva.
+    const freshDead = join(dir, ".partial", partialName(dead, 1, "s9v"));
+    writeFileSync(freshDead, "x");
     const incomplete = join(dir, `${randomUUID()}.1.s9r`);
     writeFileSync(incomplete, "no es un replay");
     old(incomplete, 3_600_000);
@@ -168,6 +180,7 @@ describe("janitor PR-6 · fallo seguro", () => {
     expect(r.enabled).toBe(false);
     expect(r.partials.deleted).toBe(1);
     expect(existsSync(deadPart)).toBe(false);
+    expect(existsSync(freshDead)).toBe(true);
     expect(r.reconcile.incomplete).toBe(1);
     expect(existsSync(incomplete)).toBe(false);
     expect(existsSync(join(dir, ".quarantine", incomplete.split("/").pop()!))).toBe(true);
@@ -459,7 +472,8 @@ describe("janitor PR-6 · instancia única y planificación", () => {
     expect(pass).toBeTruthy();
     pass.fn(); // primera pasada
     await new Promise((r) => setTimeout(r, 50));
-    for (let i = 0; i < 100 && !calls.some((c) => c.ms === 60 * 60_000); i++) await new Promise((r) => setTimeout(r, 50));
+    for (let i = 0; i < 100 && !calls.some((c) => c.ms === 60 * 60_000); i++)
+      await new Promise((r) => setTimeout(r, 50));
     const hourly = calls.find((c) => c.ms === 60 * 60_000 && !c.cleared);
     expect(hourly, "tras la pasada se programa la siguiente a 60 min").toBeTruthy();
     const firstNext = j.nextRunAt!.getTime();

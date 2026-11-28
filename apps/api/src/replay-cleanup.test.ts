@@ -58,7 +58,13 @@ async function set(key: string, value: unknown): Promise<void> {
 async function replay(o: { daysAgo: number; status?: string; cls?: string; protected?: boolean }): Promise<string> {
   const [b] = await h
     .db("battles")
-    .insert({ status: o.status ?? "finished", official: false, mode: "deathmatch", map_id: "mvp-arena-01", map_version: 1 })
+    .insert({
+      status: o.status ?? "finished",
+      official: false,
+      mode: "deathmatch",
+      map_id: "mvp-arena-01",
+      map_version: 1,
+    })
     .returning("id");
   made.push(b.id);
   await h.db("replay_artifacts").insert({
@@ -78,12 +84,18 @@ async function replay(o: { daysAgo: number; status?: string; cls?: string; prote
     stats_state: "ready",
     created_at: new Date(clock.getTime() - o.daysAgo * DAY),
   });
-  await h.db("battles").where({ id: b.id }).update({ replay_ref: `/data/replays/${b.id}.1.s9r`, replay_hash: SHA });
+  await h
+    .db("battles")
+    .where({ id: b.id })
+    .update({ replay_ref: `/data/replays/${b.id}.1.s9r`, replay_hash: SHA });
   return b.id as string;
 }
 
 const post = (body: unknown, token = admin) =>
-  request(app).post("/admin/replays/cleanup").set("Authorization", `Bearer ${token}`).send(body as object);
+  request(app)
+    .post("/admin/replays/cleanup")
+    .set("Authorization", `Bearer ${token}`)
+    .send(body as object);
 const state = async (id: string) => (await h.db("replay_artifacts").where({ battle_id: id }).first()).state as string;
 
 describe("PR-6 · limpieza manual (dry-run + confirmToken + reautenticación)", () => {
@@ -107,7 +119,9 @@ describe("PR-6 · limpieza manual (dry-run + confirmToken + reautenticación)", 
     expect(page2.status).toBe(200);
     expect(page2.body.items.map((i: { battleId: string }) => i.battleId)).toEqual([b]);
     for (const id of [a, b, keep, prot]) expect(await state(id)).toBe("published");
-    const aud = await h.db("audit_log").where({ action: "replay.cleanup.dry_run", target: `replay-cleanup-plan:${r.body.planId}` });
+    const aud = await h
+      .db("audit_log")
+      .where({ action: "replay.cleanup.dry_run", target: `replay-cleanup-plan:${r.body.planId}` });
     expect(aud).toHaveLength(1);
   });
 
@@ -126,7 +140,9 @@ describe("PR-6 · limpieza manual (dry-run + confirmToken + reautenticación)", 
     const del = await h.db("audit_log").where({ action: "replay.retention.deleted", target: `battle:${a}` });
     expect(del).toHaveLength(1);
     expect(del[0].detail).toMatchObject({ trigger: "manual", planId: dry.body.planId });
-    expect(await h.db("audit_log").where({ action: "replay.cleanup.run", target: `replay-cleanup-plan:${dry.body.planId}` })).toHaveLength(1);
+    expect(
+      await h.db("audit_log").where({ action: "replay.cleanup.run", target: `replay-cleanup-plan:${dry.body.planId}` }),
+    ).toHaveLength(1);
     // Un solo uso.
     const again = await post({ mode: "run", confirmToken: dry.body.confirmToken, password: DEV_PASSWORD });
     expect(again.status).toBe(409);
@@ -281,6 +297,8 @@ describe("PR-6 · claves del janitor y estado", () => {
       lastOutcome: "ok",
     });
     expect(r.body.lastRuns[0]).toMatchObject({ outcome: "ok" });
-    expect((await request(app).get("/admin/replays/janitor").set("Authorization", `Bearer ${moderator}`)).status).toBe(403);
+    expect((await request(app).get("/admin/replays/janitor").set("Authorization", `Bearer ${moderator}`)).status).toBe(
+      403,
+    );
   });
 });

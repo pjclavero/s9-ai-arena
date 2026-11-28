@@ -20,6 +20,7 @@ import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { s9rName, writeFakePsql } from "./fake-psql.js";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 
@@ -778,29 +779,25 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
   // desaparecer al resto de replays del backup. ──────────────────────────
   it("un nombre de fichero con salto de línea no excluye toda la fuente replays (M6)", () => {
     makeDirs();
-    const officialDir = join(root, "replays", "official");
-    mkdirSync(officialDir, { recursive: true });
-    writeFileSync(join(officialDir, "normal.jsonl"), '{"tick":1}\n');
-    // Nombre de fichero con un salto de línea literal embebido: rompe la
-    // lectura línea-a-línea de `xargs -I{}`, no la de `-print0`/`read -d ''`.
-    writeFileSync(join(officialDir, "raro\nnombre.jsonl"), '{"tick":2}\n');
+    // PR-6 · ahora se copian sólo los nombres CANÓNICOS que lista replay_artifacts; un fichero de nombre
+    // raro (salto de línea) en el volumen no rompe la fuente ni se cuela en la copia.
+    const replaysDir = join(root, "replays");
+    writeFileSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555")), "S9RP-receta\n");
+    writeFileSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555", 1, "s9v")), "S9RP-vista\n");
+    writeFileSync(join(replaysDir, "raro\nnombre.s9r"), "basura\n");
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 1"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const { code } = runReal({});
-    expect([0, 2]).toContain(code); // SUCCESS o PARTIAL, nunca FULL FAILURE
+    expect(code).toBe(0);
     const manifest = readManifest();
     expect(manifest.replays.status).toBe("ok");
-    expect(manifest.replays.files).toBe(2); // los DOS ficheros, no 0 ni 1
-    // `wc -l` cuenta SALTOS DE LÍNEA, y uno de los dos ficheros tiene un
-    // salto de línea embebido en su propio nombre: contar líneas de `find`
-    // infla el recuento en un asterisco falso. Se cuentan entradas NUL-
-    // delimitadas (`-print0`) para que el propio nombre "raro" no falsee la
-    // cuenta, igual que hace el script real al copiarlas.
-    const staged = join(store, "s9-arena-data", join(root, "work"), "staging", "replays", "official");
+    expect(manifest.replays.files).toBe(2); // receta y vista, no el raro
+    const staged = join(store, "s9-arena-data", join(root, "work"), "staging", "replays");
     const nulCount = execSync(`find "${staged}" -type f -print0 | tr -cd '\\0' | wc -c`, {
       encoding: "utf8",
     }).trim();
-    expect(nulCount).toBe("2"); // ambos llegaron de verdad a lo que restic guardó
+    expect(nulCount).toBe("2");
   });
 
   // ── M3 (supervisor): ningún test leía el fichero de métricas; por eso
@@ -991,49 +988,83 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     }
   });
 
-  // ── N4 (supervisor, cobertura nueva): REPLAY_RETENTION_DAYS no tenía NI
-  // UN test — era el titular de #110b ("nunca se había copiado ni un solo
-  // replay") y su semántica de ventana temporal quedó completamente sin
-  // ejercitar. Se crean un replay reciente (dentro de retención), uno
-  // antiguo (fuera de retención, y NO bajo official/) y se fija
-  // REPLAY_RETENTION_DAYS a un valor pequeño para no depender de fechas
-  // lejanas. ────────────────────────────────────────────────────────────
-  it("REPLAY_RETENTION_DAYS excluye replays antiguos fuera de official/ (N4)", () => {
+  // ── N4 · PR-6 (D-13): la RETENCIÓN de la copia la decide replay_artifacts (lib/replay-selection.sql, probada
+  // contra PostgreSQL real en backup-replay-selection.test.ts). Aquí, la parte del shell: copia EXACTAMENTE lo que
+  // lista la consulta (aunque haya otros ficheros en el volumen), pasa REPLAY_RETENTION_DAYS como variable psql
+  // y nunca copia .partial/ ni .trash/. ──────────────────────────────────────────────────────────────────────
+  it("[BK1-seleccion] copia sólo lo que selecciona replay_artifacts; nunca .partial/ ni .trash/ (N4)", () => {
     makeDirs();
     const replaysDir = join(root, "replays");
-    writeFileSync(join(replaysDir, "reciente.jsonl"), '{"tick":1}\n');
-    writeFileSync(join(replaysDir, "antiguo.jsonl"), '{"tick":0}\n');
-    // 10 días en el pasado; retención de la prueba = 2 días.
-    const oldTime = new Date(Date.now() - 10 * 24 * 3600 * 1000);
-    const touchStamp = `${oldTime.getFullYear()}${String(oldTime.getMonth() + 1).padStart(2, "0")}${String(oldTime.getDate()).padStart(2, "0")}0000`;
-    execSync(`touch -t ${touchStamp} "${join(replaysDir, "antiguo.jsonl")}"`);
+    const other = "99999999-8888-4777-8666-555555555555";
+    writeFileSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555")), "S9RP-seleccionado\n");
+    writeFileSync(join(replaysDir, s9rName(other)), "S9RP-fuera-de-retencion\n");
+    mkdirSync(join(replaysDir, ".partial"));
+    writeFileSync(
+      join(replaysDir, ".partial", `${"11111111-2222-4333-8444-555555555555"}.2.0a1b2c3d.s9r.part`),
+      "parcial\n",
+    );
+    mkdirSync(join(replaysDir, ".trash"));
+    writeFileSync(join(replaysDir, ".trash", s9rName(other, 3)), "papelera\n");
+    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const { code } = runReal({ REPLAY_RETENTION_DAYS: "2" });
-    expect([0, 2]).toContain(code);
+    expect(code).toBe(0);
     const manifest = readManifest();
     expect(manifest.replays.status).toBe("ok");
-    expect(manifest.replays.files).toBe(1); // sólo el reciente
+    expect(manifest.replays.files).toBe(1);
     const staged = join(store, "s9-arena-data", join(root, "work"), "staging", "replays");
-    expect(existsSync(join(staged, "reciente.jsonl"))).toBe(true);
-    expect(existsSync(join(staged, "antiguo.jsonl"))).toBe(false);
+    expect(execSync(`find "${staged}" -type f`, { encoding: "utf8" }).trim().split("\n")).toEqual([
+      join(staged, s9rName("11111111-2222-4333-8444-555555555555")),
+    ]);
+    expect(readFileSync(argsFile, "utf8")).toContain("retention_days=2");
   });
 
-  it("REPLAY_RETENTION_DAYS NO se aplica dentro de official/ (siempre preferente)", () => {
+  it("[BK2-fallo-seguro] un enlace simbólico seleccionado no se copia (error de fuente); un borrado entre medias es aviso", () => {
     makeDirs();
-    const officialDir = join(root, "replays", "official");
-    mkdirSync(officialDir, { recursive: true });
-    writeFileSync(join(officialDir, "muy-viejo.jsonl"), '{"tick":0}\n');
-    const oldTime = new Date(Date.now() - 400 * 24 * 3600 * 1000); // > 1 año
-    const touchStamp = `${oldTime.getFullYear()}${String(oldTime.getMonth() + 1).padStart(2, "0")}${String(oldTime.getDate()).padStart(2, "0")}0000`;
-    execSync(`touch -t ${touchStamp} "${join(officialDir, "muy-viejo.jsonl")}"`);
+    const replaysDir = join(root, "replays");
+    const outside = join(root, "fuera.txt");
+    writeFileSync(outside, "secreto de fuera del volumen\n");
+    execSync(`ln -s "${outside}" "${join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555"))}"`);
+    writeFileSync(join(replaysDir, s9rName("99999999-8888-4777-8666-555555555555")), "S9RP\n");
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
-    const { code } = runReal({ REPLAY_RETENTION_DAYS: "1" }); // retención mínima
-    expect([0, 2]).toContain(code);
-    const manifest = readManifest();
-    expect(manifest.replays.status).toBe("ok");
-    expect(manifest.replays.files).toBe(1); // official/ ignora la retención
+    const r1 = runReal({});
+    expect(r1.code).toBe(2); // PARTIAL: la fuente replays en error, el resto se guarda
+    expect(readManifest().replays.status).toBe("error");
+    expect(execSync(`grep -rl "secreto de fuera" "${store}" || true`, { encoding: "utf8" }).trim()).toBe("");
+    // Seleccionado pero ya no está (la retención lo mandó a la papelera): aviso, no error.
+    rmSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555")));
+    rmSync(store, { recursive: true, force: true });
+    mkdirSync(store);
+    const r2 = runReal({});
+    expect(r2.code).toBe(0);
+    expect(r2.out).toContain("ya no estaban en el volumen");
+    expect(readManifest().replays.status).toBe("empty");
+  });
+
+  it("[BK3-retencion-validada] REPLAY_RETENTION_DAYS no numérico es configuración inválida (no llega a psql)", () => {
+    makeDirs();
+    writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP\n");
+    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const r = runReal({ REPLAY_RETENTION_DAYS: "2) OR (1=1" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("REPLAY_RETENTION_DAYS debe ser un entero");
+    expect(existsSync(argsFile)).toBe(false);
+  });
+
+  it("[BK4-psql-falla] si la consulta de selección falla, la fuente replays es error (PARTIAL), no vacía", () => {
+    makeDirs();
+    writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP\n");
+    writeFakePsql(fakebin, [], { fail: true });
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const r = runReal({});
+    expect(r.code).toBe(2);
+    expect(readManifest().replays.status).toBe("error");
   });
 
   // ── D1-R5 (ronda 6, HALLAZGO DEL SUPERVISOR — bloqueante, ALTA): un
@@ -1195,13 +1226,15 @@ describe("backup.sh → restic falso fiel → restore.sh --restore/--verify (E2E
     workDir = join(root, "work");
     mkdirSync(fakebin, { recursive: true });
     mkdirSync(store, { recursive: true });
-    for (const dir of ["maps", "bot-sources", "replays/official", "assets", "secrets"]) {
+    for (const dir of ["maps", "bot-sources", "replays", "assets", "secrets"]) {
       mkdirSync(join(root, dir), { recursive: true });
     }
     writeFileSync(join(root, "maps", "mvp.json"), '{"map":"mvp"}\n');
     writeFileSync(join(root, "bot-sources", "bot.py"), "print('hola')\n");
     writeFileSync(join(root, "assets", "sprite.png"), "fake-png-bytes\n");
-    writeFileSync(join(root, "replays", "official", "battle-1.jsonl"), '{"tick":1}\n');
+    // PR-6 · replay canónico publicado; la selección la da replay_artifacts (psql falso).
+    writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), '{"tick":1}\n');
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
     writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-e2e", { mode: 0o600 });
     writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-e2e", { mode: 0o600 });
     writeFakePgDumpOk(fakebin);
@@ -1243,7 +1276,7 @@ describe("backup.sh → restic falso fiel → restore.sh --restore/--verify (E2E
     expect(verifyOut).toContain("mvp.json");
     expect(verifyOut).toContain("bot.py");
     expect(verifyOut).toContain("sprite.png"); // assets llega hasta la verificación (punto 6)
-    expect(verifyOut).toContain("battle-1.jsonl");
+    expect(verifyOut).toContain(s9rName("11111111-2222-4333-8444-555555555555"));
 
     // Los datos realmente están ahí, no sólo "el comando no lanzó excepción".
     const found = execSync(`find "${dest}" -name mvp.json -o -name sprite.png`, { encoding: "utf8" }).trim();
