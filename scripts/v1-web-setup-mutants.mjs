@@ -154,7 +154,7 @@ export const MUTANTES = [
   {
     id: "M-KIT-reusable",
     fichero: F_KIT,
-    de: "if (consumed.length !== 1) return null;",
+    de: 'if (consumed.length !== 1) return { fail: "already_consumed" as const };',
     a: "",
     test: T_KIT,
     nombre: "[K8-canje-simultaneo]",
@@ -162,8 +162,8 @@ export const MUTANTES = [
   {
     id: "M-KIT-not-consumed",
     fichero: F_KIT,
-    de: ".where({ user_id: user.id, kit_hash: row.kit_hash })\n          .del()",
-    a: ".where({ user_id: user.id, kit_hash: row.kit_hash })\n          .update({ created_at: trx.fn.now() })",
+    de: ".where({ user_id: user.id, kit_hash: row.kit_hash })\n            .del()",
+    a: ".where({ user_id: user.id, kit_hash: row.kit_hash })\n            .update({ created_at: t.fn.now() })",
     test: T_KIT,
     nombre: "[K2-un-solo-uso]",
   },
@@ -202,8 +202,8 @@ export const MUTANTES = [
   {
     id: "M-KIT-no-revoke-sessions",
     fichero: F_KIT,
-    de: 'return trx("sessions").where({ user_id: user.id }).whereNull("revoked_at").update({ revoked_at: trx.fn.now() });',
-    a: "return 0;",
+    de: 'const n = await t("sessions")\n            .where({ user_id: user.id })\n            .whereNull("revoked_at")\n            .update({ revoked_at: t.fn.now() });',
+    a: "const n = 0;",
     test: T_KIT,
     nombre: "[K1-canje-correcto]",
   },
@@ -319,8 +319,8 @@ export const MUTANTES = [
   {
     id: "M-KIT-block-no-revoke",
     fichero: "apps/api/src/services/account-recovery.ts",
-    de: "await revokeRecoveryKit(t, targetId, {\n          actorId",
-    a: "void (async (..._x: unknown[]) => false)(t, targetId, {\n          actorId",
+    de: 'await revokeRecoveryKit(t, targetId, {\n          actorId: ctx.actorId,\n          reason: "account_blocked",',
+    a: 'void (async (..._x: unknown[]) => false)(t, targetId, {\n          actorId: ctx.actorId,\n          reason: "account_blocked",',
     test: T_KIT,
     nombre: "[K13-bloquear-revoca-kit]",
   },
