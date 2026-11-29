@@ -75,6 +75,39 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // ADM-1 · Administración → Ajustes del sistema (claves registradas, en caliente / con reinicio).
+  {
+    href: "#/settings",
+    label: "Ajustes",
+    testId: "settings-link",
+    operations: ["listSystemSettings", "updateSystemSettings"],
+    minRole: "admin",
+  },
+  // V1 ADM-SETUP · D-5 · Administración → Kit de recuperación del propio admin (autorrecuperación).
+  {
+    href: "#/recovery-kit",
+    label: "Kit de recuperación",
+    testId: "recovery-kit-link",
+    operations: ["getRecoveryKitStatus", "regenerateRecoveryKit"],
+    minRole: "admin",
+  },
+  // ADM-4 · Administración → Batallas y cola (cancelar, reencolar/descartar needs_review, desatascar torneos).
+  {
+    href: "#/queue",
+    label: "Batallas y cola",
+    testId: "queue-link",
+    operations: [
+      "listAdminBattles",
+      "listAdminJobs",
+      "getAdminJob",
+      "cancelAdminBattle",
+      "requeueAdminJob",
+      "discardAdminJob",
+      "getTournamentStuckReport",
+      "unstickAdminTournament",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

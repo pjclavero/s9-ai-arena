@@ -123,12 +123,60 @@ info:
   # bots sueltos (409 team_enrollment_required; la sustitución de una versión pendiente no
   # elegible sigue). closeEntries revalida pertenencia (409 team_roster_changed) y estado de cada
   # versión (entries_not_eligible también si quedó suspendida o retirada), y es atómico.
+  # 0.25.0 · B3 (V1, D-OP-9, sin versión nueva): createTournament responde 400 tournament_mode_not_allowed para
+  # capture_the_flag y zone_control (los torneos ya creados con esos modos se leen igual).
   # Ronda 2: equipos de VARIOS dueños con autorización explícita por bot y versión
   # (listTeamEntryConsents, putTeamEntryConsent, deleteTeamEntryConsent; 409
   # team_consent_required en enterTournamentTeam); predicado único «compite» compartido por el
   # cierre, excludeTournamentEntry y la sustitución de versión (lo que bloquea el cierre siempre
   # se puede excluir); freeze condicional (una sola auditoría por versión).
-  version: 0.25.0
+  # BYE (D-OP-24, sin subir versión): TeamStanding gana played/byes/technical y el bye deja de sumar puntos/victorias.
+  # 0.26.0 · ADM-1 (aditivo, admin): listSystemSettings/updateSystemSettings (GET/PATCH /admin/settings),
+  # createAdminOperation/listAdminOperations/getAdminOperation/confirmAdminOperation/cancelAdminOperation
+  # (/admin/operations…). Ajustes funcionales persistidos (registro en código, techo del entorno, versión
+  # optimista, auditoría atómica) y órdenes administrativas de tipos cerrados con confirmación en dos pasos
+  # (token de un solo uso, frase literal, reautenticación y auditoría; las confirma el MISMO admin). Migración 023.
+  # 0.27.0 · ADM-3 (aditivo, admin; MODELO DE UN ADMINISTRADOR: ninguna operación exige un segundo admin, sin linajes
+  # ni aprobaciones cruzadas): listAdminUsers (GET /admin/users: búsqueda y paginación por cursor, sin hashes ni
+  # secretos), getAdminUser (GET /admin/users/{userId}), setUserStatus (PUT /admin/users/{userId}/status: bloquear/
+  # desbloquear a cualquier cuenta, también admin, con reautenticación), issueUserRecoveryToken (POST
+  # /admin/users/{userId}/recovery-token: token de un solo uso y 30 min para CUALQUIER cuenta, mostrado una vez).
+  # setUserRoles (cambio de contrato): conceder o quitar `admin` exige reautenticación; 409 last_admin si dejaría 0
+  # admins activos; cualquier cambio de roles o de estado anula los tokens de recuperación abiertos. Login 403
+  # account_blocked. `POST /auth/recover` se RETIRA (descartaba el token). ADM-1: se elimina el segundo admin de las
+  # órdenes irreversibles (`requiresSecondAdmin` desaparece de las respuestas; confirmToken siempre obligatorio).
+  # Migración 025.
+  # 0.28.0 · V1 TORNEOS POR INVITACIÓN (D-OP-43; va tras la 0.27.0 de ADM-3): `enrollment` (open | invitation)
+  # en TournamentInput/Tournament (no decide la visibilidad: todo torneo publicado se lista y se consulta igual);
+  # enterTournament y enterTournamentTeam aceptan `invitationToken` y, en un torneo por invitación, responden 403
+  # invitation_required / invitation_invalid sin una invitación válida y no revocada. Operaciones nuevas:
+  # setTournamentEnrollment (PUT …/enrollment), getTournamentInvitation / createTournamentInvitation /
+  # revokeTournamentInvitation (GET/POST/DELETE …/invitation, sólo dueño del torneo o staff) y
+  # checkTournamentInvitation (POST …/invitation/check). El token sólo aparece en la respuesta 201 de
+  # createTournamentInvitation (x-private). Migración 026.
+  # 0.29.0 · V1 ADM-SETUP (D-OP-44, aditivo; va tras la 0.27.0 de #347 y la 0.28.0 de #350): primer arranque desde el
+  # navegador y kit de recuperación del admin. getSetupStatus (GET /setup/status, público, sólo {open})
+  # y createFirstAdmin (POST /setup/admin, público con token de instalación; 410 setup_closed para
+  # siempre una vez completada la instalación). getRecoveryKitStatus/regenerateRecoveryKit
+  # (GET/POST /auth/recovery-kit, admin; regenerar exige reautenticación) y redeemRecoveryKit
+  # (POST /auth/recovery-kit/redeem, público, sin oráculo de existencia de cuenta). Migración 027.
+  # 0.30.0 · ACC-2FA (va tras la 0.29.0 de ADM-SETUP): alta de la 2FA en dos fases (start2faEnrollment POST
+  # /auth/2fa/setup con contraseña, confirm2faEnrollment POST /auth/2fa/confirm), regenerateRecoveryCodes (POST
+  # /auth/2fa/recovery-codes, reautenticación fuerte, invalida los anteriores), User.recoveryCodesRemaining en getMe,
+  # 429 en disable2fa y límite de intentos con reserva atómica; enable2fa RETIRADA (410 enable2fa_removed, D-OP-30).
+  # CAMBIO DE CONTRATO: todo código TOTP o de recuperación vale UNA vez (TOTP monótono por usuario; repetir el
+  # recién usado da 401 totp_code_reused, que no suma a los bloqueos), también en el canje del kit de recuperación.
+  # Respuestas con secretos: Cache-Control no-store. Sin migración.
+  # 0.31.0 · V1 REPLAYS PR-6 (aditivo, admin): replayCleanup (POST /admin/replays/cleanup, dry_run con confirmToken
+  # HMAC de 10 min y run con reautenticación fuerte), getReplayCleanupPlanItems y getReplayJanitorStatus; las claves
+  # `sensitive` de system_settings (janitor y retención) exigen password/totp en updateSystemSettings (401 sin ellos).
+  # Migración 028.
+  # 0.32.0 · ADM-4 (aditivo, admin; MODELO DE UN ADMINISTRADOR): batallas y cola desde la web. listAdminBattles,
+  # listAdminJobs, getAdminJob (lectura sin secretos: lastError redactado, sin payload ni titular del lease),
+  # cancelAdminBattle, requeueAdminJob, discardAdminJob, getTournamentStuckReport y unstickAdminTournament (escrituras
+  # con reautenticación fuerte, frase literal del servidor y audit_log). `Battle.failureKind` admite `cancelled`.
+  # Migración 029.
+  version: 0.32.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -161,6 +209,7 @@ tags:
   - name: admin
   - name: streaming
   - name: system
+  - name: setup
 
 security:
   - bearerAuth: []
@@ -247,18 +296,13 @@ paths:
     post:
       tags: [auth]
       operationId: enable2fa
-      summary: Activar 2FA TOTP
+      summary: 'RETIRADA en V1 (ACC-2FA, D-OP-30): el alta directa activaba sin confirmar un código. Responde siempre 410 enable2fa_removed y no cambia la cuenta. Usa /auth/2fa/setup + /auth/2fa/confirm.'
+      deprecated: true
       x-min-role: user
       responses:
-        '200':
-          description: Secreto TOTP y códigos de recuperación (se muestran una sola vez)
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  otpauthUrl: { type: string, x-private: true }
-                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '410':
+          description: Operación retirada
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     delete:
       tags: [auth]
       operationId: disable2fa
@@ -280,6 +324,197 @@ paths:
         '204': { description: Desactivado (el resto de sesiones quedan revocadas) }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/setup:
+    post:
+      tags: [auth]
+      operationId: start2faEnrollment
+      summary: 'ACC-2FA · Fase 1 del alta: exige la contraseña; genera un secreto TOTP nuevo y un token de alta sellado (10 min, atado a la sesión). NO activa nada.'
+      x-min-role: user
+      # Un access token robado no basta para poner una 2FA que deje fuera a la víctima.
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Secreto pendiente de confirmar (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [otpauthUrl, secret, enrollmentToken, expiresIn]
+                properties:
+                  otpauthUrl: { type: string, x-private: true }
+                  secret: { type: string, description: Secreto en base32 para escribirlo a mano, x-private: true }
+                  enrollmentToken: { type: string, description: Token opaco que se devuelve en confirm2faEnrollment, x-private: true }
+                  expiresIn: { type: integer, description: Segundos de validez del token de alta }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/confirm:
+    post:
+      tags: [auth]
+      operationId: confirm2faEnrollment
+      summary: 'ACC-2FA · Fase 2: activa la 2FA si el código TOTP es válido para el secreto del token de alta. Devuelve los códigos de recuperación UNA vez y revoca el resto de sesiones. 5 fallos ⇒ 429 durante 15 min.'
+      x-min-role: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrollmentToken, totp]
+              properties:
+                enrollmentToken: { type: string, x-private: true }
+                totp: { type: string, description: Código de 6 cifras de la app, x-private: true }
+      responses:
+        '200':
+          description: 2FA activa (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/recovery-codes:
+    post:
+      tags: [auth]
+      operationId: regenerateRecoveryCodes
+      summary: 'ACC-2FA · Regenera los códigos de recuperación: invalida TODOS los anteriores y devuelve los nuevos UNA vez. Exige reautenticación fuerte; auditado sin los códigos.'
+      x-min-role: user
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, totp]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, description: Código TOTP vigente o código de recuperación, x-private: true }
+      responses:
+        '200':
+          description: Códigos nuevos (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # V1 ADM-SETUP · D-5 · kit de recuperación del ADMIN (autorrecuperación sin consola).
+  /auth/recovery-kit:
+    get:
+      tags: [auth]
+      operationId: getRecoveryKitStatus
+      summary: ¿Tiene la cuenta (admin) un kit de recuperación activo? Nunca devuelve el kit
+      x-min-role: admin
+      responses:
+        '200': { description: Estado del kit, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryKitStatus' } } } }
+    post:
+      tags: [auth]
+      operationId: regenerateRecoveryKit
+      summary: Genera un kit de recuperación nuevo (sustituye al anterior) y lo muestra UNA vez
+      description: |
+        Exige reautenticación fuerte (contraseña y, con 2FA activa, TOTP o código de recuperación).
+        Respuesta con `Cache-Control: no-store`. Queda auditado (`auth.recovery_kit.generated`) sin el kit.
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, description: Código TOTP vigente o código de recuperación (si hay 2FA), x-private: true }
+      responses:
+        '200': { description: Kit nuevo (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryKitIssued' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/recovery-kit/redeem:
+    post:
+      tags: [auth]
+      operationId: redeemRecoveryKit
+      summary: Fija una contraseña nueva con el email y el kit de recuperación (sólo cuentas admin)
+      description: |
+        Un solo uso: el kit queda consumido y se revocan todas las sesiones de la cuenta. NO toca la 2FA:
+        si la cuenta la tiene, exige además un TOTP o un código de recuperación de la 2FA.
+        Sin oráculo: un email inexistente, una cuenta sin kit, una cuenta que no es admin y un kit erróneo
+        responden igual (401 `unauthorized`) y con el mismo coste. Límite de intentos por IP y global.
+      security: []
+      x-min-role: visitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryKitRedeemRequest' }
+      responses:
+        '204': { description: Contraseña cambiada; kit consumido y sesiones revocadas }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: 'Email o kit inválidos (`unauthorized`), o falta el segundo factor (`totp_required`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ----------------------------------------------------------------- SETUP
+  # V1 ADM-SETUP (D-OP-44) · asistente de primer arranque desde el navegador.
+  /setup/status:
+    get:
+      tags: [setup]
+      operationId: getSetupStatus
+      summary: ¿Está abierto el asistente de primer arranque? (sólo abierto/cerrado)
+      description: |
+        Abierto sólo con 0 administradores, la instalación sin completar y el token de instalación
+        presente. No dice cuál de las tres falta. `Cache-Control: no-store`.
+      security: []
+      x-min-role: visitor
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/SetupStatus' } } } }
+  /setup/admin:
+    post:
+      tags: [setup]
+      operationId: createFirstAdmin
+      summary: Crea el PRIMER administrador con el token de instalación y deja la sesión iniciada
+      description: |
+        Exige el contenido de `secrets/setup_token.txt` (comparación en tiempo constante). Aplica la
+        política de contraseñas. Crea la cuenta con roles user, developer y admin en una transacción con
+        cerrojo consultivo, cierra la instalación PARA SIEMPRE y emite el kit de recuperación (se muestra
+        una vez). Audita `admin.create_web_setup` (y `setup.token_rejected` en cada token erróneo) sin
+        contraseña ni token. Límite: 5 intentos cada 15 min por IP y 20 por hora en total.
+      security: []
+      x-min-role: visitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupAdminRequest' }
+      responses:
+        '201': { description: Admin creado y sesión iniciada, content: { application/json: { schema: { $ref: '#/components/schemas/SetupAdminResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'Asistente no disponible: no hay token de instalación', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { description: 'La instalación ya está completada (`setup_closed`): para siempre', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   # ----------------------------------------------------------------- USERS
   /users/me:
@@ -320,7 +555,12 @@ paths:
     put:
       tags: [admin]
       operationId: setUserRoles
-      summary: Asignar roles (queda en audit_log)
+      summary: >-
+        Asignar roles (queda en audit_log). ADM-3 (cambia el contrato; modelo de UN administrador): lo hace UN admin, sin
+        aprobación de otro. CONCEDER `admin` y QUITARLO (a otra cuenta o a uno mismo) exigen reautenticación fuerte
+        (`password`, `totp`; 401, límite por admin 429). Cualquier cambio del conjunto de roles anula los tokens de
+        recuperación abiertos de la cuenta. 409 `last_admin` si dejaría 0 admins activos (quitar el rol al último admin,
+        también a uno mismo), bajo cerrojo y sin carreras. Queda en audit_log.
       x-min-role: admin
       parameters: [{ $ref: '#/components/parameters/UserId' }]
       requestBody:
@@ -332,9 +572,19 @@ paths:
               required: [roles]
               properties:
                 roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+                password: { type: string, x-private: true, description: 'Reautenticación: obligatoria al conceder o quitar `admin`.' }
+                totp: { type: string, x-private: true }
+                confirmPhrase:
+                  type: string
+                  description: >-
+                    Confirmación explícita, obligatoria (junto a la reautenticación) al conceder o quitar `admin`: la frase
+                    literal `CAMBIAR ROLES <email de la cuenta>`. Sin ella o distinta, 400.
       responses:
         '200': { description: Roles actualizados, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # ----------------------------------------------------------------- TEAMS
   /teams:
@@ -1061,6 +1311,15 @@ paths:
                 required: [modes, items]
                 properties:
                   modes: { type: array, items: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control] } }
+                  disabledModes:
+                    type: array
+                    description: 'V1 · Modos de `modes` cuya CREACIÓN está bloqueada temporalmente (hoy capture_the_flag salvo S9_CTF_PRACTICE_ENABLED=1), con el motivo. Aditivo; lista vacía si no hay bloqueos. Las batallas existentes de esos modos se siguen leyendo.'
+                    items:
+                      type: object
+                      required: [mode, reason]
+                      properties:
+                        mode: { type: string }
+                        reason: { type: string }
                   items:
                     type: array
                     items:
@@ -1125,7 +1384,7 @@ paths:
             schema: { $ref: '#/components/schemas/TournamentInput' }
       responses:
         '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
-        '400': { description: 'Datos inválidos · ADR-022 rules_invalid / rules_team_size', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Datos inválidos · tournament_mode_not_allowed (B3: capture_the_flag y zone_control no se admiten en torneos; detalle mode y allowedModes) · ADR-022 rules_invalid / rules_team_size', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'ADR-022 · rules_mode_mismatch (el preset juega otro modo)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /tournaments/{tournamentId}/entries:
@@ -1145,9 +1404,14 @@ paths:
               properties:
                 botId: { type: string }
                 version: { type: integer }
+                invitationToken:
+                  type: string
+                  description: 'V1 · INVITACIÓN · obligatorio para un ALTA en un torneo `enrollment: invitation` (el del enlace); no hace falta para cambiar la versión de una inscripción ya admitida. Se ignora en un torneo abierto. Va en el CUERPO, nunca en la URL.'
       responses:
         '200': { description: 'ELIG · el bot ya tenía una inscripción PENDIENTE con una versión que hoy no es elegible: se cambia por la versión pedida (auditado; `replacedVersion`). Nunca se sustituye sola.', content: { application/json: { schema: { $ref: '#/components/schemas/Entry' } } } }
         '201': { description: Inscrito, content: { application/json: { schema: { $ref: '#/components/schemas/Entry' } } } }
+        '429': { description: 'V1 INVITACIÓN · too_many_requests: límite de intentos por usuario de las inscripciones que presentan `invitationToken` (compartido con checkTournamentInvitation). Una inscripción sin token no cuenta.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'forbidden (el bot no es tuyo) · V1 INVITACIÓN invitation_required (torneo por invitación sin `invitationToken`) · invitation_invalid (token que no es el de la invitación activa: revocado, sustituido al regenerar o inventado). Sólo para un ALTA nueva: cambiar la versión pendiente de una inscripción YA admitida del propio bot (200) no exige el enlace, aunque se haya revocado, y sigue sujeto a todas las reglas. No inscribe nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'entries_closed · bot_not_published (FROZEN-REUSE: la versión no existe o su estado no es `published` ni `frozen` —borrador, en validación, suspendida, retirada…—; con `currentState`) · already_entered · bot_version_not_eligible (ELIG, con `notEligible`) · team_enrollment_required (#287: torneo `teams` con reglas NvN, se inscribe el equipo completo con enterTournamentTeam). Una versión `frozen` de un torneo anterior SÍ se inscribe, tal cual y sin cambiar de estado.', content: { application/json: { schema: { $ref: '#/components/schemas/NotEligibleError' } } } }
 
   /tournaments/{tournamentId}/team-entries:
@@ -1174,6 +1438,9 @@ paths:
               required: [teamId, members]
               properties:
                 teamId: { type: string }
+                invitationToken:
+                  type: string
+                  description: 'V1 · INVITACIÓN · obligatorio si el torneo es `enrollment: invitation`; se ignora en uno abierto.'
                 members:
                   type: array
                   minItems: 1
@@ -1198,7 +1465,8 @@ paths:
                   teamName: { type: string }
                   entries: { type: array, items: { $ref: '#/components/schemas/Entry' } }
         '400': { description: 'teamId o members mal formados, o un bot repetido', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '403': { description: 'forbidden (no eres miembro del equipo)', content: { application/json: { schema: { $ref: '#/components/schemas/TeamEntryError' } } } }
+        '429': { description: 'V1 INVITACIÓN · too_many_requests: límite de intentos con `invitationToken` (por usuario; compartido con checkTournamentInvitation)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'forbidden (no eres miembro del equipo) · V1 INVITACIÓN invitation_required / invitation_invalid (torneo por invitación sin una invitación válida y no revocada; no entra nadie)', content: { application/json: { schema: { $ref: '#/components/schemas/TeamEntryError' } } } }
         '404': { description: 'Torneo o equipo inexistente', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'entries_closed · not_a_team_tournament · team_size_undefined (reglas sin tamaño de equipo) · rules_team_size (no son exactamente N; `teamSize`, `got`) · team_bot_not_member (`botIds`) · bot_retired (`botIds`) · bot_not_published (`notPublished` con `currentState`) · bot_version_not_eligible (`notEligible`) · team_consent_required (algún bot de otro dueño sin su autorización de esa versión; `botIds`) · team_already_entered · already_entered (`botIds`). Ninguno inscribe nada.', content: { application/json: { schema: { $ref: '#/components/schemas/TeamEntryError' } } } }
 
@@ -1289,6 +1557,107 @@ paths:
                   withdrawnEntries: { type: integer }
         '404': { description: No hay autorización tuya para ese bot, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'entries_closed · not_a_team_tournament', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/enrollment:
+    put:
+      tags: [tournaments]
+      operationId: setTournamentEnrollment
+      summary: >-
+        V1 · INVITACIÓN · Cambia la modalidad de inscripción (`open` | `invitation`). Sólo quien creó el torneo o el
+        staff (canManageTournament) y sólo en `draft` u `open`. Pasar a `open` revoca el enlace activo (al volver a
+        `invitation` hay que generar otro). No cambia la visibilidad del torneo ni las inscripciones ya hechas. Auditado
+        (`tournament.enrollment_changed`, sin token).
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrollment]
+              properties:
+                enrollment: { $ref: '#/components/schemas/TournamentEnrollment' }
+      responses:
+        '200': { description: Modalidad aplicada (o ya lo estaba), content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
+        '400': { description: enrollment no es open ni invitation, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: Ni quien creó el torneo ni staff, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'tournament_enrollment_locked (estado distinto de draft/open; `currentState`, `editableStates`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/invitation:
+    get:
+      tags: [tournaments]
+      operationId: getTournamentInvitation
+      summary: 'V1 · INVITACIÓN · Si hay un enlace vigente y desde cuándo. NUNCA devuelve el token (no se guarda) ni su hash. Sólo quien creó el torneo o el staff.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Estado del enlace, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentInvitationStatus' } } } }
+        '403': { description: Ni quien creó el torneo ni staff, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [tournaments]
+      operationId: createTournamentInvitation
+      summary: >-
+        V1 · INVITACIÓN · Genera un enlace NUEVO (256 bits de aleatoriedad criptográfica; se guarda sólo su sha256) y
+        revoca el anterior en la misma transacción. El token en claro se devuelve SÓLO en esta respuesta (no se puede
+        volver a leer: para copiarlo otra vez se genera otro). Sólo en `draft`/`open` y con `enrollment: invitation`.
+        Sólo quien creó el torneo o el staff. Auditado (`tournament.invitation_created`, con `invitationId`, sin token).
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '201': { description: Enlace generado (Cache-Control no-store), content: { application/json: { schema: { $ref: '#/components/schemas/TournamentInvitationCreated' } } } }
+        '403': { description: Ni quien creó el torneo ni staff, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'tournament_not_invitation (torneo abierto) · tournament_enrollment_locked (estado distinto de draft/open)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [tournaments]
+      operationId: revokeTournamentInvitation
+      summary: 'V1 · INVITACIÓN · Revoca el enlace activo DE INMEDIATO (idempotente). Las inscripciones hechas antes se mantienen. Sólo quien creó el torneo o el staff. Auditado si revoca algo.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200':
+          description: Sin enlace activo
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  active: { type: boolean, const: false }
+                  revoked: { type: boolean, description: 'true si había un enlace activo y se revocó' }
+        '403': { description: Ni quien creó el torneo ni staff, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/invitation/check:
+    post:
+      tags: [tournaments]
+      operationId: checkTournamentInvitation
+      summary: 'V1 · INVITACIÓN · El invitado (con sesión) comprueba si su enlace es válido antes de ver el formulario. El token va en el cuerpo. No inscribe nada.'
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                invitationToken: { type: string }
+      responses:
+        '200':
+          description: Resultado de la comprobación
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enrollment: { $ref: '#/components/schemas/TournamentEnrollment' }
+                  valid: { type: boolean, description: 'true sólo si el torneo es por invitación y el token es el de la invitación activa' }
+                  entriesOpen: { type: boolean }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { description: 'too_many_requests: límite de intentos por usuario (compartido con las inscripciones que presentan token)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /tournaments/{tournamentId}/actions/close-entries:
     post:
@@ -1553,7 +1922,7 @@ paths:
             schema: { $ref: '#/components/schemas/PracticeBattleInput' }
       responses:
         '202': { description: Encolada (la ejecuta el tournament-worker con el código real de cada bot), content: { application/json: { schema: { $ref: '#/components/schemas/Battle' } } } }
-        '400': { description: 'Modo/participantes/team/ruleset/mapa inválidos o bot repetido. 4v4 · team_composition_invalid (un modo de equipo sin exactamente 2 bandos) · team_too_large (más de 4 bots por bando). R-RULES · rules_invalid (detalle errors[] por campo: tipo, rango, campo desconocido o combinación incompatible) · rules_team_size (el preset/personalizado NvN exige 2 bandos de exactamente N).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Modo/participantes/team/ruleset/mapa inválidos o bot repetido. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, con reglas clásicas, preset o personalizado; se reactiva con S9_CTF_PRACTICE_ENABLED=1). 4v4 · team_composition_invalid (un modo de equipo sin exactamente 2 bandos) · team_too_large (más de 4 bots por bando). R-RULES · rules_invalid (detalle errors[] por campo: tipo, rango, campo desconocido o combinación incompatible) · rules_team_size (el preset/personalizado NvN exige 2 bandos de exactamente N).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'R-RULES · composition_invalid · algún bot o bando supera los topes de créditos o masa de las reglas (detalle composition, informe por bando y bot calculado con los loadouts REALES; mismas reglas de privacidad que rules-check: cifras exactas sólo de bots propios o para el staff, sin cifras de bots ajenos ni totales de bandos mixtos).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: 'bot_not_found · un bot inexistente o privado ajeno (TD-005); indistinguibles a propósito', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { content: { application/json: { schema: { $ref: '#/components/schemas/NotEligibleError' } } }, description: 'bot_not_published · bot_version_not_eligible (ELIG: publicada pero su loadout histórico no cumple hoy la validación; `notEligible` con el motivo) · ruleset_mode_mismatch · map_mode_unsupported (checkBattleContent, misma regla que la web) · 4v4 · deathmatch_shared_team (deathmatch con bandos compartidos: usa team_deathmatch) · R-RULES · rules_mode_mismatch (el preset juega otro modo) · loadout_unavailable / catalog_unavailable (con topes de composición no se puede calcular coste o masa) · ADR-022 map_team_mismatch (en CTF un bando no tiene base y bandera en el mapa)' }
@@ -1590,7 +1959,7 @@ paths:
                   rules: { $ref: '#/components/schemas/BattleRules' }
                   composition: { type: object, nullable: true, additionalProperties: true }
                   errors: { type: array, items: { type: object, additionalProperties: true } }
-        '400': { description: Contenido o participantes inválidos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Contenido o participantes inválidos. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, igual que createPracticeBattle; se reactiva con S9_CTF_PRACTICE_ENABLED=1).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: bot_not_found, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: bot_not_published · ruleset_mode_mismatch · map_mode_unsupported · map_team_mismatch · loadout_unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -1776,7 +2145,7 @@ paths:
                         battleId: { type: string }
                         ticks: { type: integer }
                         winner: { type: string, description: "Equipo ganador, \"draw\", o \"none\" si se detuvo sin resultado deportivo (ADR-022)" }
-                        endReason: { type: string, description: "ADR-022 · technical_limit: detenida por la salvaguarda técnica de la prórroga (sin resultado deportivo)" }
+                        endReason: { type: string, description: "ADR-022 · technical_limit: detenida por la salvaguarda técnica de la prórroga; PR-5 · recording_limit: replay truncado por su tope de bytes (ambas sin resultado deportivo)" }
                         official: { type: boolean }
                         createdAt: { type: string, format: date-time }
                         sizeBytes: { type: integer }
@@ -1830,11 +2199,11 @@ paths:
       security: []
       parameters:
         - { $ref: '#/components/parameters/BattleId' }
-        - { name: fromTick, in: query, schema: { type: integer, minimum: 0 } }
-        - { name: toTick, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: fromTick, in: query, description: "Tick inicial (defecto 0)", schema: { type: integer, minimum: 0 } }
+        - { name: toTick, in: query, description: "Tick final, incluido. Defecto fromTick + 599. La anchura (toTick - fromTick + 1) no puede pasar de 1200 ticks", schema: { type: integer, minimum: 0 } }
       responses:
         '200': { description: Segmento, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
-        '400': { description: rango de ticks inválido, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: "rango de ticks inválido (`bad_request`) o demasiado ancho: más de 1200 ticks (`segment_range_too_large`)", content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
 
   /replays/{battleId}/verify:
@@ -2259,6 +2628,473 @@ paths:
         '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/PublicAccessSettings' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
 
+  # ------------------------------------------- ADM-1 · ajustes del sistema y órdenes (admin)
+  /admin/settings:
+    get:
+      tags: [admin]
+      operationId: listSystemSettings
+      summary: >-
+        ADM-1 · Ajustes funcionales del sistema (`system_settings`): cada clave del REGISTRO en código con
+        su valor vigente, origen (database|environment|default), versión, techo duro del entorno, servicio
+        consumidor y si el cambio `requiresRestart` del consumidor. Sin secretos.
+      x-min-role: admin
+      responses:
+        '200': { description: Ajustes, content: { application/json: { schema: { $ref: '#/components/schemas/SystemSettingsList' } } } }
+    patch:
+      tags: [admin]
+      operationId: updateSystemSettings
+      summary: >-
+        ADM-1 · Cambia ajustes del sistema, ATÓMICO (todo o nada): clave registrada, tipo estricto, rango y
+        techo del entorno (400); concurrencia optimista por `expectedVersion` (0 = sin valor guardado; 409
+        version_conflict). Una fila de `audit_log` por clave cambiada (`settings.system.update`, antes y
+        después) en la misma transacción. La respuesta lista en `pendingRestart` las claves cuyo consumidor
+        debe reiniciarse para verlas; el resto se aplica en caliente (sondeo ≤ 5 s).
+        V1 REPLAYS PR-6 (R355-01, D-OP-44): si el cambio incluye una clave marcada `sensitive` en el registro (las
+        `replays.janitor.*` y `replays.retention.*`), exige REAUTENTICACIÓN FUERTE en el mismo cuerpo (`password` y,
+        con 2FA, `totp`) antes de validar nada: sin ella, 401 y no se guarda. Límite de intentos por admin (429).
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SystemSettingsPatch' }
+      responses:
+        '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/SystemSettingsPatchResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de reautenticación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/operations:
+    post:
+      tags: [admin]
+      operationId: createAdminOperation
+      summary: >-
+        ADM-1 · Crea una orden administrativa de un tipo CERRADO (`kind`), sin rutas ni comandos en `params`.
+        El servidor calcula el resumen de impacto. Si la acción es destructiva devuelve `awaiting_confirmation`,
+        la frase literal y un `confirmToken` de UN SOLO USO (2 min; sólo se entrega aquí). Sin impacto pasa
+        directa a `pending`. `dryRun:true` sólo devuelve el impacto (200, no crea orden). Las irreversibles
+        se confirman igual (token de un solo uso, frase, reautenticación): las confirma el MISMO admin, sin segundo admin.
+        Una orden activa por tipo (409 operation_in_progress). La API no ejecuta nada: la consume el servicio que posee
+        el privilegio.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminOperationCreate' }
+      responses:
+        '200': { description: Simulación (dryRun), content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperationDryRun' } } } }
+        '201': { description: Orden creada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperationCreated' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    get:
+      tags: [admin]
+      operationId: listAdminOperations
+      summary: ADM-1 · Historial de órdenes administrativas (más recientes primero; `limit` ≤ 100). Nunca devuelve tokens.
+      x-min-role: admin
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Órdenes, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/AdminOperation' } } } } }
+
+  /admin/operations/{id}:
+    get:
+      tags: [admin]
+      operationId: getAdminOperation
+      summary: ADM-1 · Estado de una orden administrativa (la frase de confirmación sólo mientras espera confirmación).
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Orden, content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperation' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/operations/{id}/confirm:
+    post:
+      tags: [admin]
+      operationId: confirmAdminOperation
+      summary: >-
+        ADM-1 · Confirma una orden en `awaiting_confirmation`: token de un solo uso (consumo atómico), frase
+        literal EXACTA y REAUTENTICACIÓN FUERTE (contraseña + TOTP si lo tiene; sin credenciales frescas, 401).
+        Límite de intentos por admin (429). Token caducado o ya usado:
+        409 confirmation_expired / confirmation_token_invalid. Pasa a `pending`.
+      x-min-role: admin
+      x-reauth: true
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminOperationConfirm' }
+      responses:
+        '200': { description: Confirmada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de confirmación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/operations/{id}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminOperation
+      summary: >-
+        ADM-1 · Cancela una orden en `awaiting_confirmation` o `pending` (si ya la tomó un ejecutor, 409 not_cancellable).
+        Cancelar la orden de OTRO admin exige reautenticación (body `password`, `totp`; 401) y límite por admin (429); la
+        cancelación se audita con quién la hizo.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Cancelada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperation' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # --------------------------------------------------------------- ADMIN · USUARIOS (ADM-3)
+  /admin/users:
+    get:
+      tags: [admin]
+      operationId: listAdminUsers
+      summary: >-
+        ADM-3 · Usuarios para el administrador: búsqueda por nombre o email (`q`, sin distinguir mayúsculas; `%` y `_`
+        son literales) y paginación por cursor (`limit` ≤ 100). Nunca devuelve hashes, secretos TOTP ni códigos de
+        recuperación (el 2FA sólo como booleano).
+      x-min-role: admin
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Página de usuarios, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUserPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/users/{userId}:
+    get:
+      tags: [admin]
+      operationId: getAdminUser
+      summary: ADM-3 · Un usuario por id (misma proyección que el listado, con sus roles ACTUALES). Sin secretos.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      responses:
+        '200': { description: Usuario, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUser' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/users/{userId}/status:
+    put:
+      tags: [admin]
+      operationId: setUserStatus
+      summary: >-
+        ADM-3 · Bloquea o desbloquea una cuenta. Bloquear cierra todas sus sesiones, anula sus tokens de recuperación
+        abiertos e impide entrar (login 403 `account_blocked`). Reautenticación fuerte. Lo hace UN admin, a cualquier
+        cuenta (también admin y también a uno mismo); 409 `last_admin` si dejaría 0 admins activos (bloquear al último,
+        incluido uno mismo). Desbloquear o bloquear anula los tokens de recuperación abiertos. Cambio auditado.
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminUserStatusChange' }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminUserStatusResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/users/{userId}/recovery-token:
+    post:
+      tags: [admin]
+      operationId: issueUserRecoveryToken
+      summary: >-
+        ADM-3 (B5, D-OP-8) · Emite un token de recuperación de contraseña de UN solo uso y 30 min para la cuenta
+        indicada. El token se devuelve UNA vez (`Cache-Control: no-store`); en BD sólo queda su hash y el administrador
+        no conoce la contraseña: la elige el usuario al canjearlo en `POST /auth/reset`. Emitir uno anula los anteriores.
+        Reautenticación fuerte y límite de intentos por admin. Vale para CUALQUIER cuenta, también la de otro admin, y lo
+        hace UN admin (queda en audit_log). Cuenta bloqueada: 409 `account_blocked`. Para la propia cuenta: 400 (usar
+        «Mi cuenta»).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminRecoveryTokenRequest' }
+      responses:
+        '201': { description: Token emitido (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/AdminRecoveryToken' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # ---------------------------------------------------- ADMIN · REPLAYS (V1 REPLAYS PR-6)
+  /admin/replays/cleanup:
+    post:
+      tags: [admin, replays]
+      operationId: replayCleanup
+      summary: >-
+        V1 REPLAYS PR-6 · Limpieza MANUAL de replays con simulación previa. `{mode:"dry_run", overrides?, limit?}`
+        NO cambia nada: calcula con la política vigente (o con valores PROPUESTOS sin guardar en `overrides`, claves
+        `replays.janitor.*`/`replays.retention.*`) qué replays publicados irían a la papelera, con recuento, bytes,
+        desglose por clase, si el tope por pasada lo bloquearía y la lista EXACTA paginada; guarda el plan 10 min y
+        devuelve un `confirmToken` (HMAC del plan, la lista, la política, el admin y la caducidad; null si el plan
+        está bloqueado o usa overrides). `{mode:"run", confirmToken, password, totp?}` exige REAUTENTICACIÓN FUERTE
+        (va primero: sin credenciales frescas, 401), consume el plan UNA vez y revalida cada elemento (lo que dejó
+        de ser elegible no se toca). 409 `confirmation_token_invalid` (manipulado, de otro admin, ya usado o lista
+        alterada), `confirmation_expired`, `policy_changed`, `cleanup_blocked`, `settings_unreadable`. La API sólo
+        pasa filas a la papelera; el janitor mueve y purga los ficheros (con `replays.janitor.enabled=false`, no).
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayCleanupRequest' }
+      responses:
+        '200':
+          description: Simulación (dry_run) o resultado de la ejecución (run)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ReplayCleanupPlan' }
+                  - { $ref: '#/components/schemas/ReplayCleanupRunResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de confirmación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/replays/cleanup/plans/{id}/items:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayCleanupPlanItems
+      summary: V1 REPLAYS PR-6 · Página de la lista EXACTA de un plan de limpieza (sólo lectura), con su estado actual.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        '200': { description: Página, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayCleanupPlanItems' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/replays/janitor:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayJanitorStatus
+      summary: >-
+        V1 REPLAYS PR-6 · Estado del janitor del replay-service: si está habilitado, frecuencia y ventana silenciosa
+        vigentes, procesos que han informado (última pasada, próxima programada, desenlace, latido) y las últimas
+        pasadas auditadas (`replay.retention.run`).
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayJanitorStatus' } } } }
+
+  # ------------------------------------------------- ADMIN · BATALLAS Y COLA (ADM-4)
+  /admin/battles:
+    get:
+      tags: [admin]
+      operationId: listAdminBattles
+      summary: >-
+        ADM-4 · Batallas con su trabajo `run_battle` para el administrador. Filtros: `status`, `failureKind`,
+        `tournamentId` y `needsReview` (su trabajo está en `needs_review`). Paginación por cursor (más recientes
+        primero). Sin secretos: `lastError` va REDACTADO, el lease sólo dice su estado (nunca el titular interno) y no
+        se devuelve el payload del trabajo. `actions` dice qué permite el servidor ahora y `confirmPhrases` la frase
+        literal de cada acción.
+      x-min-role: admin
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [scheduled, running, finished, failed] } }
+        - { name: failureKind, in: query, schema: { type: string, enum: [none, bot_timeout, bot_crash, infrastructure, cancelled] } }
+        - { name: tournamentId, in: query, schema: { type: string, format: uuid } }
+        - { name: needsReview, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Página de batallas, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBattlePage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/battles/{battleId}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminBattle
+      summary: >-
+        ADM-4 · Cancela una batalla `scheduled` o `running`. TERMINAL: `status = failed`, `failureKind = cancelled`,
+        sin resultado deportivo, sin Elo ni standings; reserva y lease liberados y su trabajo `run_battle` a `failed`.
+        Si estaba `running`, el worker titular pierde la reserva en su siguiente renovación del lease (≤ un tercio del
+        lease), aborta sin escribir resultado y su teardown —o el reaper— retira los contenedores (`stopping: true`).
+        En un torneo se encola `settle_tournament`: el enfrentamiento se cierra con la política de batalla fallida.
+        Idempotente: sobre una ya cancelada ⇒ 200 `changed: false`. `finished` o `failed` por otra causa ⇒ 409
+        `battle_not_cancellable`. Reautenticación fuerte (401) y frase `CANCELAR BATALLA <8 primeros del id>` (400).
+        Lo hace UN admin y queda en audit_log (`admin.battle.cancelled`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBattleCancelRequest' }
+      responses:
+        '200': { description: Batalla cancelada (o ya lo estaba), content: { application/json: { schema: { $ref: '#/components/schemas/AdminBattleCancelResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/jobs:
+    get:
+      tags: [admin]
+      operationId: listAdminJobs
+      summary: >-
+        ADM-4 · Trabajos de la cola (`jobs`) para el administrador. Filtros: `status` (incluido `needs_review`),
+        `kind`, `tournamentId` y `battleId`. Paginación por cursor. Sin payload crudo y con `lastError` REDACTADO.
+      x-min-role: admin
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [queued, running, done, failed, needs_review] } }
+        - { name: kind, in: query, schema: { type: string, enum: [run_battle, generate_schedule, process_result, update_standings, tournament_dry_run, settle_tournament, bot_build] } }
+        - { name: tournamentId, in: query, schema: { type: string, format: uuid } }
+        - { name: battleId, in: query, schema: { type: string, format: uuid } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Página de trabajos, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/jobs/{jobId}:
+    get:
+      tags: [admin]
+      operationId: getAdminJob
+      summary: >-
+        ADM-4 · Detalle de un trabajo: intentos y máximo, `lastError` REDACTADO, `errorClass`, fallos por clase, lock,
+        fechas y, si es de una batalla, su estado y el estado de su lease (sin titular). Sin payload crudo.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      responses:
+        '200': { description: Trabajo, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobDetail' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/jobs/{jobId}/requeue:
+    post:
+      tags: [admin]
+      operationId: requeueAdminJob
+      summary: >-
+        ADM-4 · Reencola un trabajo `needs_review` del tournament-worker con intentos NUEVOS y controlados
+        (`maxAttempts = attempts + base`, fallos por clase a cero, como mucho 5 reencolados por trabajo). Si es
+        `run_battle`, su batalla vuelve a `scheduled` sólo si nadie la ejecuta (sin lease vivo; si no, 409
+        `battle_busy`), no terminó (409 `battle_already_finished`), no se canceló (409 `battle_cancelled`) y su torneo y
+        su enfrentamiento siguen abiertos (409 `tournament_not_running` / `match_closed`). Nunca produce dos ejecuciones
+        de la misma batalla. Otro estado ⇒ 409 `job_not_in_review`; `bot_build` ⇒ 409 `job_kind_not_supported`;
+        límite ⇒ 409 `requeue_limit`. Reautenticación fuerte (401) y frase `REENCOLAR <8 primeros del id>` (400).
+        Auditado (`admin.job.requeued`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Trabajo reencolado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobRequeueResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/jobs/{jobId}/discard:
+    post:
+      tags: [admin]
+      operationId: discardAdminJob
+      summary: >-
+        ADM-4 · Descarta un trabajo `needs_review`: queda `failed` (terminal) y sin resultado. Si es `run_battle` y su
+        batalla seguía abierta sin lease vivo, pasa a `failed` / `cancelled`; con lease vivo ⇒ 409 `battle_busy`
+        (usa cancelar). En un torneo se encola `settle_tournament`. Reautenticación fuerte (401) y frase
+        `DESCARTAR <8 primeros del id>` (400). Auditado (`admin.job.discarded`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/JobId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Trabajo descartado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminJobDiscardResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/stuck:
+    get:
+      tags: [admin]
+      operationId: getTournamentStuckReport
+      summary: >-
+        ADM-4 · Qué haría el desatasco de un torneo, sin cambiar nada: batallas abiertas que nada va a ejecutar, en
+        juego o en cola, batallas `failed` con su enfrentamiento aún abierto, enfrentamientos listos para cerrar y
+        trabajos `needs_review` del torneo, con el impacto y la frase de confirmación.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Diagnóstico, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentStuckReport' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/tournaments/{tournamentId}/unstick:
+    post:
+      tags: [admin]
+      operationId: unstickAdminTournament
+      summary: >-
+        ADM-4 · Desatasca un torneo `running` con calendario: cierra como `failed` (infraestructura, SIN resultado) las
+        batallas abiertas que nada va a ejecutar (su trabajo está `needs_review`, `failed`, `done` o no existe), pasa a
+        `failed` sus trabajos `needs_review` y encola `settle_tournament`, que aplica la política existente de batalla
+        fallida: enfrentamiento sin ganador (en eliminatorias avanza el mejor cabeza de serie) y, si la final queda sin
+        resultado, torneo terminado SIN campeón. No inventa resultados ni toca el Elo; no toca batallas en juego (lease
+        vivo) ni en cola. Sin nada que hacer ⇒ 200 `changed: false`. Torneo no `running` ⇒ 409
+        `tournament_not_running`. Reautenticación fuerte (401) y frase `DESATASCAR TORNEO <8 primeros del id>` (400).
+        Auditado (`admin.tournament.unstuck`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Resultado del desatasco, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentUnstickResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   # --------------------------------------------------------------- SYSTEM (R8)
   /system/status:
     get:
@@ -2303,6 +3139,7 @@ components:
     MapId: { name: mapId, in: path, required: true, schema: { type: string } }
     BattleId: { name: battleId, in: path, required: true, schema: { type: string } }
     TournamentId: { name: tournamentId, in: path, required: true, schema: { type: string } }
+    JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
 
@@ -2408,6 +3245,10 @@ components:
         email: { type: string, format: email, x-private: true }
         roles: { type: array, items: { $ref: '#/components/schemas/Role' }, x-private: true }
         twoFactorEnabled: { type: boolean, x-private: true }
+        recoveryCodesRemaining:
+          type: integer
+          x-private: true
+          description: 'ACC-2FA · sólo en getMe y con la 2FA activa: códigos de recuperación sin usar.'
         createdAt: { type: string, format: date-time }
 
     PublicProfile:
@@ -2431,7 +3272,16 @@ components:
       required: [email, password, displayName]
       properties:
         email: { type: string, format: email }
-        password: { type: string, minLength: 12, x-private: true }
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          x-private: true
+          description: >
+            Política única de contraseñas (registro, cambio, recuperación y primer administrador):
+            de 12 a 128 caracteres (puntos de código Unicode, normalizados a NFC), que no esté en la lista
+            de contraseñas comunes (sin distinguir mayúsculas) y que no sea el email o el nombre visible de
+            la cuenta. No hay reglas de composición: no se exigen mayúsculas, cifras ni símbolos.
         displayName: { type: string, maxLength: 48 }
 
     LoginRequest:
@@ -2440,7 +3290,54 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, x-private: true }
-        totp: { type: string, pattern: '^[0-9]{6}$' }
+        totp:
+          type: string
+          x-private: true
+          description: 'Código TOTP de 6 cifras o un código de recuperación (12 caracteres hexadecimales; se admiten espacios, guiones y mayúsculas). Cada código vale una sola vez.'
+
+    SetupStatus:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
+
+    SetupAdminRequest:
+      type: object
+      required: [setupToken, email, displayName, password]
+      properties:
+        setupToken: { type: string, description: Contenido de secrets/setup_token.txt, x-private: true }
+        email: { type: string, format: email }
+        displayName: { type: string, maxLength: 48 }
+        password: { type: string, minLength: 12, maxLength: 128, x-private: true }
+
+    SetupAdminResult:
+      type: object
+      properties:
+        accessToken: { type: string, x-private: true }
+        refreshToken: { type: string, x-private: true }
+        expiresIn: { type: integer }
+        recoveryKit: { type: string, description: Kit de recuperación del admin; se muestra una sola vez, x-private: true }
+
+    RecoveryKitStatus:
+      type: object
+      properties:
+        active: { type: boolean }
+        createdAt: { type: [string, 'null'], format: date-time }
+
+    RecoveryKitIssued:
+      type: object
+      properties:
+        recoveryKit: { type: string, x-private: true }
+        createdAt: { type: string, format: date-time }
+
+    RecoveryKitRedeemRequest:
+      type: object
+      required: [email, recoveryKit, newPassword]
+      properties:
+        email: { type: string, format: email }
+        recoveryKit: { type: string, x-private: true }
+        newPassword: { type: string, minLength: 12, maxLength: 128, x-private: true }
+        totp: { type: string, description: Código TOTP o de recuperación de la 2FA (obligatorio si la cuenta la tiene), x-private: true }
 
     TokenPair:
       type: object
@@ -2761,7 +3658,14 @@ components:
       properties:
         name: { type: string, maxLength: 64 }
         format: { enum: [league, round_robin, single_elimination, double_elimination, swiss, teams] }
-        mode: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control] }
+        mode:
+          enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control]
+          description: >-
+            Sólo `deathmatch` y `team_deathmatch` se admiten en torneos (V1, D-OP-9). `capture_the_flag` y
+            `zone_control` siguen en el enum por compatibilidad del esquema (existen torneos antiguos con
+            esos modos y se leen igual), pero crear uno responde 400 `tournament_mode_not_allowed` con
+            `mode` y `allowedModes`. Lo mismo vale si el `rulesetId` resuelve a un ruleset del motor de
+            otro modo. Las batallas sueltas NO dependen de esta restricción.
         rulesetId: { type: string }
         budgetCredits:
           type: integer
@@ -2780,6 +3684,14 @@ components:
         seedCommitment:
           type: string
           description: 'Hash del lote de semillas, publicado ANTES del cierre (commit-reveal, E9/T9.4).'
+        enrollment:
+          allOf: [{ $ref: '#/components/schemas/TournamentEnrollment' }]
+          default: open
+          description: >-
+            V1 · INVITACIÓN · modalidad de inscripción. `open`: cualquiera inscribe desde la ficha. `invitation`: sólo
+            con un enlace de invitación válido (createTournamentInvitation). NO decide la visibilidad: todo torneo se
+            lista y se consulta igual, y sus directos y resultados públicos no dependen de ella. Se cambia con
+            setTournamentEnrollment en `draft`/`open`. Los torneos anteriores son `open`.
         broadcast:
           type: boolean
           default: false
@@ -2809,6 +3721,24 @@ components:
             state: { enum: [draft, open, closed, running, finished, cancelled] }
             seedsRevealed: { type: array, items: { type: string }, description: 'Se rellena al cerrar inscripciones.' }
             rules: { $ref: '#/components/schemas/BattleRules' }
+    TournamentEnrollment:
+      enum: [open, invitation]
+    TournamentInvitationStatus:
+      type: object
+      properties:
+        enrollment: { $ref: '#/components/schemas/TournamentEnrollment' }
+        active: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    TournamentInvitationCreated:
+      type: object
+      required: [invitationToken, createdAt]
+      properties:
+        invitationToken:
+          type: string
+          x-private: true
+          description: 'Token del enlace (43 caracteres base64url, 256 bits). SÓLO en esta respuesta; la API guarda su sha256. El enlace de la web lo lleva en el fragmento (#), que el navegador no envía al servidor.'
+        createdAt: { type: string, format: date-time }
+        revokedPrevious: { type: boolean, description: 'true si había un enlace activo y ha quedado revocado' }
     TournamentPage:
       type: object
       properties:
@@ -2888,15 +3818,15 @@ components:
           description: 'BATTLE_RESULT v1 (docs/technical/battles.md). El ganador POR BOT es participants[].outcome.'
           properties:
             schema: { enum: [battle-result/v1] }
-            winner: { type: string, nullable: true, description: 'Equipo ganador o "draw"; null SÓLO con endReason technical_limit (ADR-022: detenida sin resultado deportivo).' }
+            winner: { type: string, nullable: true, description: 'Equipo ganador o "draw"; null SÓLO con endReason technical_limit (ADR-022) o recording_limit (replay truncado por su tope de bytes): detenida sin resultado deportivo.' }
             score: { type: object, additionalProperties: { type: number } }
             ticks: { type: integer }
             disqualified: { type: array, items: { type: string } }
-            endReason: { enum: [completed, walkover, sporting_failure, technical_limit] }
+            endReason: { enum: [completed, walkover, sporting_failure, technical_limit, recording_limit], description: 'recording_limit (V1 REPLAYS PR-5, D-3): la batalla superó su tope de bytes de grabación; el replay queda TRUNCADO, sin resultado deportivo ni Elo, y no se reintenta.' }
             agents: { enum: [container, in_process_stub, scripted], description: 'Quién condujo los vehículos (container = código real del bot).' }
         failureKind:
-          enum: [none, bot_timeout, bot_crash, infrastructure]
-          description: 'Distingue derrota deportiva de fallo técnico (cap. 19.2). Solo infrastructure se reintenta.'
+          enum: [none, bot_timeout, bot_crash, infrastructure, cancelled]
+          description: 'Distingue derrota deportiva de fallo técnico (cap. 19.2). Solo infrastructure se reintenta. ADM-4 · cancelled = cancelada por un administrador (terminal, sin resultado).'
         startedAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time }
         replayAvailable: { type: boolean }
@@ -3231,15 +4161,18 @@ components:
     # H6 (issue #10) · Fila de la tabla por equipos (leagueTable de E9, isTeams).
     TeamStanding:
       type: object
-      required: [rank, teamId, points, wins, losses, draws, scoreDiff]
+      required: [rank, teamId, points, wins, losses, draws, played, byes, technical, scoreDiff]
       properties:
         rank: { type: integer }
         teamId: { type: string }
         teamName: { type: string }
-        points: { type: integer, description: 'Liga: victoria 3, empate 1 (formats.ts de E9)' }
-        wins: { type: integer }
+        points: { type: integer, description: 'Liga: victoria 3, empate 1 (formats.ts de E9). El bye NO suma puntos (D-OP-24).' }
+        wins: { type: integer, description: 'Victorias JUGADAS. Un bye no es victoria (D-OP-24; antes se contaba).' }
         losses: { type: integer }
         draws: { type: integer }
+        played: { type: integer, description: 'Enfrentamientos disputados = wins + draws + losses (el bye no cuenta)' }
+        byes: { type: integer, description: 'Descansos/avances administrativos: ni victoria, derrota ni empate; 0 puntos; sin Elo' }
+        technical: { type: integer, description: 'Enfrentamientos sin resultado deportivo (match failed o sólo límite técnico); no puntúan' }
         scoreDiff: { type: number, description: Diferencia de puntuación agregada de las series }
         seed: { type: integer, description: Orden de inscripción (último desempate) }
 
@@ -3477,6 +4410,410 @@ components:
       properties:
         publicSpectateEnabled: { type: boolean }
         publicReplaysEnabled: { type: boolean }
+
+    # ADM-1 · ajustes del sistema y órdenes administrativas
+    SystemSettingValue:
+      description: 'Valor tipado: número, booleano o cadena de un enumerado (según `type` de la clave).'
+      oneOf: [{ type: number }, { type: boolean }, { type: string }]
+    SystemSetting:
+      type: object
+      properties:
+        key: { type: string }
+        type: { type: string, enum: [integer, number, boolean, enum] }
+        min: { type: number, nullable: true }
+        max: { type: number, nullable: true }
+        options: { type: array, nullable: true, items: { type: string } }
+        default: { $ref: '#/components/schemas/SystemSettingValue' }
+        consumer: { type: string, description: 'Servicio que lee la clave.' }
+        apply: { type: string, enum: [hot, restart] }
+        requiresRestart: { type: boolean }
+        sensitive: { type: boolean, description: 'R355-01 · cambiarla exige reautenticación fuerte (password/totp en el PATCH).' }
+        description: { type: string }
+        envCeiling: { type: number, nullable: true, description: 'Techo duro del entorno vigente (el valor guardado no puede superarlo).' }
+        envCeilingInvalid: { type: boolean, description: 'La variable de entorno del techo está mal formada: la clave queda BLOQUEADA para escritura y vale su valor por defecto (fail-closed).' }
+        value: { $ref: '#/components/schemas/SystemSettingValue' }
+        source: { type: string, enum: [database, environment, default] }
+        version: { type: integer, description: 'Versión guardada (0 = sin fila); es el `expectedVersion` del próximo PATCH.' }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedBy: { type: string, format: uuid, nullable: true }
+    SystemSettingsList:
+      type: object
+      properties:
+        settings: { type: array, items: { $ref: '#/components/schemas/SystemSetting' } }
+    SystemSettingsPatch:
+      type: object
+      additionalProperties: false
+      required: [changes]
+      properties:
+        changes:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, value, expectedVersion]
+            properties:
+              key: { type: string }
+              value: { $ref: '#/components/schemas/SystemSettingValue' }
+              expectedVersion: { type: integer, minimum: 0 }
+        password: { type: string, x-private: true, description: 'R355-01 · obligatoria si el cambio incluye una clave sensible.' }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA (claves sensibles).' }
+    SystemSettingsPatchResult:
+      type: object
+      properties:
+        settings: { type: array, items: { $ref: '#/components/schemas/SystemSetting' } }
+        changed:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              before: { nullable: true }
+              after: { $ref: '#/components/schemas/SystemSettingValue' }
+              version: { type: integer }
+              requiresRestart: { type: boolean }
+        pendingRestart: { type: array, items: { type: string }, description: 'Claves cambiadas cuyo consumidor debe reiniciarse.' }
+    AdminOperationImpact:
+      type: object
+      properties:
+        summary: { type: string }
+        counts: { type: object, additionalProperties: { type: integer } }
+    AdminOperationCreate:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [system.noop], description: 'Lista CERRADA de tipos (los reales los añaden ADM-4/6/7). `system.noop` es de PRUEBA: sólo se acepta en tests (NODE_ENV=test); en producción la API no admite ningún tipo todavía.' }
+        params:
+          type: object
+          description: 'Sólo valores de un conjunto cerrado, UUID o enteros con rango; nunca rutas ni comandos. Para system.noop: {impactClass: none|destructive|irreversible}.'
+        dryRun: { type: boolean }
+    AdminUser:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string }
+        roles: { type: array, items: { $ref: '#/components/schemas/Role' } }
+        status: { type: string, enum: [active, blocked] }
+        twoFactorEnabled: { type: boolean }
+        recoveryPending: { type: boolean, description: 'Hay un token de recuperación vigente sin usar.' }
+        recoveryResetsTwoFactor: { type: boolean, description: 'Ese token pendiente restablecerá también la 2FA al canjearse (D-OP-44).' }
+        createdAt: { type: string, format: date-time }
+        blockedAt: { type: string, format: date-time, nullable: true }
+    AdminUserPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminUser' } }
+        nextCursor: { type: string }
+    AdminUserStatusChange:
+      type: object
+      additionalProperties: false
+      required: [status, password, confirmPhrase]
+      properties:
+        status: { type: string, enum: [active, blocked] }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta del admin tiene 2FA.' }
+        confirmPhrase:
+          type: string
+          description: 'Confirmación explícita: la frase literal `BLOQUEAR <email>` o `DESBLOQUEAR <email>` de la cuenta. Sin ella o distinta, 400.'
+    AdminUserStatusResult:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [active, blocked] }
+        changed: { type: boolean }
+        sessionsRevoked: { type: integer }
+    AdminRecoveryTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true }
+        confirmPhrase:
+          type: string
+          description: >-
+            Confirmación explícita: la frase literal `RECUPERAR <email>` o, con `resetTwoFactor: true`,
+            `RESTABLECER 2FA <email>`. Sin ella o distinta, 400.
+        resetTwoFactor:
+          type: boolean
+          default: false
+          description: >-
+            D-OP-44 · «Restablecer también la 2FA». Por defecto NO. Si es true, AL CANJEAR el token (no al emitirlo) se
+            borran el secreto TOTP y los códigos de recuperación de la cuenta (sirve a quien perdió móvil y códigos,
+            también si es otro admin). Un token anulado no toca la 2FA. Queda en audit_log.
+    AdminConfirmedAction:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta del admin tiene 2FA.' }
+        confirmPhrase: { type: string, description: 'Frase literal fijada por el servidor (ver `confirmPhrases` o `confirmPhrase`). Sin ella o distinta, 400.' }
+    AdminBattleCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true }
+        confirmPhrase: { type: string, description: '`CANCELAR BATALLA <8 primeros caracteres del id>`.' }
+        reason: { type: string, maxLength: 200, description: 'Motivo opcional; se guarda redactado en audit_log.' }
+    AdminBattleCancelResult:
+      type: object
+      properties:
+        battleId: { type: string }
+        status: { type: string, enum: [failed] }
+        failureKind: { type: string, enum: [cancelled] }
+        changed: { type: boolean, description: 'false si ya estaba cancelada (idempotente, sin nueva auditoría).' }
+        stopping: { type: boolean, description: 'true si un worker la estaba ejecutando con lease vivo: se detiene en su siguiente renovación.' }
+    AdminLease:
+      type: object
+      properties:
+        state: { type: string, enum: [none, live, expired] }
+        expiresAt: { type: string, format: date-time, nullable: true }
+    AdminJobSummary:
+      type: object
+      nullable: true
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        status: { type: string, enum: [queued, running, done, failed, needs_review] }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        errorClass: { type: string, nullable: true }
+        lastError: { type: string, nullable: true, description: 'REDACTADO: sin credenciales, rutas, direcciones ni identificadores largos; como mucho 500 caracteres.' }
+        adminRequeues: { type: integer }
+    AdminBattle:
+      type: object
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [scheduled, running, finished, failed] }
+        failureKind: { type: string, enum: [none, bot_timeout, bot_crash, infrastructure, cancelled] }
+        tournament: { type: object, nullable: true, properties: { id: { type: string }, name: { type: string, nullable: true } } }
+        matchId: { type: string, nullable: true }
+        mode: { type: string }
+        official: { type: boolean }
+        runAttempts: { type: integer }
+        lease: { $ref: '#/components/schemas/AdminLease' }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        job: { $ref: '#/components/schemas/AdminJobSummary' }
+        actions: { type: object, properties: { cancel: { type: boolean }, requeue: { type: boolean }, discard: { type: boolean } } }
+        confirmPhrases: { type: object, properties: { cancel: { type: string } } }
+    AdminBattlePage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminBattle' } }
+        nextCursor: { type: string }
+    AdminJob:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string }
+        status: { type: string, enum: [queued, running, done, failed, needs_review] }
+        attempts: { type: integer }
+        maxAttempts: { type: integer }
+        errorClass: { type: string, nullable: true }
+        lastError: { type: string, nullable: true, description: REDACTADO }
+        battleId: { type: string, nullable: true }
+        tournamentId: { type: string, nullable: true }
+        adminRequeues: { type: integer }
+        lock: { type: object, properties: { held: { type: boolean }, lockedAt: { type: string, format: date-time, nullable: true } } }
+        runAfter: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        actions: { type: object, properties: { requeue: { type: boolean }, discard: { type: boolean } } }
+        confirmPhrases: { type: object, properties: { requeue: { type: string }, discard: { type: string } } }
+    AdminJobPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminJob' } }
+        nextCursor: { type: string }
+    AdminJobDetail:
+      allOf:
+        - { $ref: '#/components/schemas/AdminJob' }
+        - type: object
+          properties:
+            failureCounts: { type: object, additionalProperties: { type: integer }, description: 'Fallos de infraestructura por código.' }
+            battle:
+              type: object
+              nullable: true
+              properties:
+                id: { type: string }
+                status: { type: string }
+                failureKind: { type: string }
+                tournamentId: { type: string, nullable: true }
+                matchId: { type: string, nullable: true }
+                runAttempts: { type: integer }
+                lease: { $ref: '#/components/schemas/AdminLease' }
+                startedAt: { type: string, format: date-time, nullable: true }
+                finishedAt: { type: string, format: date-time, nullable: true }
+    AdminJobRequeueResult:
+      type: object
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        maxAttempts: { type: integer }
+        adminRequeues: { type: integer }
+    AdminJobDiscardResult:
+      type: object
+      properties:
+        jobId: { type: string }
+        status: { type: string, enum: [failed] }
+        battleClosed: { type: boolean, description: 'true si su batalla seguía abierta y se cerró como cancelada.' }
+    TournamentStuckReport:
+      type: object
+      properties:
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        stuckBattles: { type: array, items: { type: object, properties: { id: { type: string }, status: { type: string }, jobStatus: { type: string, nullable: true } } } }
+        liveBattles: { type: integer }
+        waitingBattles: { type: integer }
+        failedBattlesPendingSettle: { type: integer }
+        matchesReadyToClose: { type: integer }
+        needsReviewJobs: { type: array, items: { type: object, properties: { id: { type: string }, kind: { type: string }, lastErrorCode: { type: string, nullable: true } } } }
+        canUnstick: { type: boolean }
+        confirmPhrase: { type: string }
+        impact: { type: string }
+    TournamentUnstickResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        changed: { type: boolean }
+        closedBattles: { type: array, items: { type: string } }
+        failedBattlesPendingSettle: { type: integer }
+        matchesReadyToClose: { type: integer }
+        liveBattles: { type: integer }
+        waitingBattles: { type: integer }
+    AdminRecoveryToken:
+      type: object
+      properties:
+        resetTwoFactor: { type: boolean }
+        token: { type: string, x-private: true, description: 'Un solo uso, 30 min; sólo se entrega aquí.' }
+        expiresAt: { type: string, format: date-time }
+        userId: { type: string, format: uuid }
+    ReplayCleanupRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [dry_run, run] }
+        overrides:
+          type: object
+          description: 'Sólo dry_run. Valores propuestos (sin guardar) de claves replays.janitor.* / replays.retention.*.'
+          additionalProperties: true
+        limit: { type: integer, minimum: 1, maximum: 200, description: 'Sólo dry_run: tamaño de la primera página.' }
+        confirmToken: { type: string, x-private: true, description: 'Sólo run: el token del dry_run (10 min, un solo uso).' }
+        password: { type: string, x-private: true, description: 'Sólo run: reautenticación fuerte.' }
+        totp: { type: string, x-private: true, description: 'Sólo run: código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    ReplayCleanupItem:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        class: { type: string, enum: [official, tournament, practice], nullable: true }
+        state: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        bytes: { type: integer }
+        reason: { type: string }
+    ReplayCleanupPlan:
+      type: object
+      properties:
+        mode: { type: string, enum: [dry_run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        bytes: { type: integer }
+        byClass: { type: object, additionalProperties: { type: object, properties: { count: { type: integer }, bytes: { type: integer } } } }
+        publishedTotal: { type: integer }
+        cap: { type: integer, description: 'Tope efectivo: min(max_deletes_per_run, ceil(max_fraction_per_run × publicados)).' }
+        blocked: { type: boolean }
+        usesOverrides: { type: boolean }
+        janitorEnabled: { type: boolean }
+        policy: { type: object }
+        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+        confirmToken: { type: string, nullable: true, x-private: true }
+    ReplayCleanupRunResult:
+      type: object
+      properties:
+        mode: { type: string, enum: [run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        trashed: { type: integer }
+        bytes: { type: integer }
+        skipped: { type: array, items: { type: object, properties: { battleId: { type: string, format: uuid }, reason: { type: string } } } }
+        janitorEnabled: { type: boolean }
+        physicalCleanup: { type: string, enum: [scheduled, deferred_until_enabled] }
+    ReplayCleanupPlanItems:
+      type: object
+      properties:
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+    ReplayJanitorStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        intervalMinutes: { type: integer, nullable: true }
+        quietWindow: { type: object, nullable: true, properties: { startMinuteUtc: { type: integer }, endMinuteUtc: { type: integer } } }
+        settingsError: { type: string, nullable: true }
+        instances:
+          type: array
+          items:
+            type: object
+            properties:
+              owner: { type: string }
+              lastStartedAt: { type: string, format: date-time, nullable: true }
+              lastFinishedAt: { type: string, format: date-time, nullable: true }
+              nextRunAt: { type: string, format: date-time, nullable: true }
+              lastOutcome: { type: string, nullable: true, description: "ok | blocked | locked | settings_unreadable | error" }
+              heartbeatAt: { type: string, format: date-time, nullable: true }
+        lastRuns: { type: array, items: { type: object } }
+    AdminOperationConfirm:
+      type: object
+      additionalProperties: false
+      required: [phrase, password]
+      properties:
+        confirmToken: { type: string, x-private: true, description: 'Obligatorio: el de un solo uso que devolvió la creación de la orden.' }
+        phrase: { type: string, description: 'Frase literal devuelta por el servidor al crear la orden.' }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    AdminOperation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        params: { type: object }
+        status: { type: string, enum: [awaiting_confirmation, pending, running, done, failed, expired, cancelled] }
+        impact: { $ref: '#/components/schemas/AdminOperationImpact' }
+        confirmPhrase: { type: string, nullable: true }
+        requestedBy: { type: string, format: uuid, nullable: true }
+        confirmedBy: { type: string, format: uuid, nullable: true }
+        result: { nullable: true }
+        attempts: { type: integer }
+        createdAt: { type: string, format: date-time }
+        confirmExpiresAt: { type: string, format: date-time, nullable: true }
+        confirmedAt: { type: string, format: date-time, nullable: true }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    AdminOperationCreated:
+      type: object
+      properties:
+        dryRun: { type: boolean, enum: [false] }
+        operation: { $ref: '#/components/schemas/AdminOperation' }
+        confirmToken: { type: string, nullable: true, x-private: true, description: 'Un solo uso; sólo se entrega aquí. Null si la orden no necesita confirmación.' }
+    AdminOperationDryRun:
+      type: object
+      properties:
+        dryRun: { type: boolean, enum: [true] }
+        kind: { type: string }
+        impactClass: { type: string, enum: [none, destructive, irreversible] }
+        impact: { $ref: '#/components/schemas/AdminOperationImpact' }
+        confirmPhrase: { type: string }
 
     StreamingIngests:
       type: object

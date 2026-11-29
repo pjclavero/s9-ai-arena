@@ -12,13 +12,14 @@
  *  - cualquier otro error (bug) → needs_review directo (solo se reintenta infraestructura).
  */
 import { randomUUID } from "node:crypto";
-import { cpus, totalmem } from "node:os";
+import { AUTO_CONCURRENCY, DEFAULT_CONCURRENCY, computeAutoConcurrency, effectiveResources } from "./concurrency.js";
 import type { Knex } from "knex";
 import {
   claimJob,
   completeJob,
   failJobInfrastructure,
   failJobUnclassified,
+  fenceOf,
   JOB_KINDS,
   type JobKind,
   type JobRow,
@@ -38,7 +39,7 @@ export interface WorkerConfig {
   handlers: Partial<Record<JobKind, JobHandler>>;
   workerId?: string;
   kinds?: JobKind[];
-  /** Huecos de ejecución simultánea (9.4). Por defecto, derivado de CPU/RAM. */
+  /** Huecos de ejecución simultánea (9.4). Por defecto 1 (`DEFAULT_CONCURRENCY`). */
   concurrency?: number;
   lockTimeoutMs?: number;
   pollMs?: number;
@@ -69,13 +70,16 @@ export interface WorkerConfig {
 }
 
 /**
- * 9.4: una batalla por worker; concurrencia según CPU/RAM configurada.
- * Reserva un núcleo para el motor/SO y presupuesta ~2 GB por batalla.
+ * Cálculo automático (sólo con `TOURNAMENT_WORKER_CONCURRENCY=auto`): recursos EFECTIVOS
+ * del cgroup y tamaño de batalla (4v4 = 8 bots). Ver `concurrency.ts`. El defecto del
+ * worker NO es éste: es `DEFAULT_CONCURRENCY` (1).
  */
-export function computeConcurrency(env: { cpuCount?: number; memMb?: number } = {}): number {
-  const cpuCount = env.cpuCount ?? cpus().length;
-  const memMb = env.memMb ?? Math.floor(totalmem() / (1024 * 1024));
-  return Math.max(1, Math.min(cpuCount - 1, Math.floor(memMb / 2048)));
+export function computeConcurrency(env: { cpuCount?: number; memGiB?: number; botsPerBattle?: number } = {}): number {
+  const efectivos = effectiveResources();
+  return computeAutoConcurrency(
+    { cpus: env.cpuCount ?? efectivos.cpus, memGiB: env.memGiB ?? efectivos.memGiB },
+    env.botsPerBattle,
+  );
 }
 
 /** Variable de entorno del número de batallas simultáneas por worker. */
@@ -85,15 +89,16 @@ export const MAX_CONFIGURED_CONCURRENCY = 16;
 
 /**
  * Lee `TOURNAMENT_WORKER_CONCURRENCY`: ausente o vacía ⇒ `undefined` (el worker usa
- * `computeConcurrency`). Presente ⇒ entero decimal en [1, MAX_CONFIGURED_CONCURRENCY];
+ * `DEFAULT_CONCURRENCY` = 1); `auto` ⇒ `"auto"` (cálculo por cgroup). Presente ⇒ entero decimal en [1, MAX_CONFIGURED_CONCURRENCY];
  * cualquier otra cosa es un ERROR (no se sustituye en silencio: el worker no arranca).
  */
-export function concurrencyFromEnv(env: Record<string, string | undefined>): number | undefined {
+export function concurrencyFromEnv(env: Record<string, string | undefined>): number | "auto" | undefined {
   const raw = env[CONCURRENCY_ENV]?.trim();
   if (raw === undefined || raw === "") return undefined;
+  if (raw.toLowerCase() === AUTO_CONCURRENCY) return AUTO_CONCURRENCY;
   if (!/^[0-9]+$/.test(raw)) {
     throw new Error(
-      `${CONCURRENCY_ENV} inválida (${JSON.stringify(raw)}): entero entre 1 y ${MAX_CONFIGURED_CONCURRENCY}`,
+      `${CONCURRENCY_ENV} inválida (${JSON.stringify(raw)}): entero entre 1 y ${MAX_CONFIGURED_CONCURRENCY} o "auto"`,
     );
   }
   const n = Number(raw);
@@ -167,20 +172,42 @@ export class TournamentWorker {
       kinds: this.kinds,
       lockTimeoutMs: this.config.lockTimeoutMs,
       now,
+      // V1-P0 (H1) · los trabajos que este claim aparca cierran su torneo YA (onExhausted).
+      onParked: async (parked) => {
+        for (const p of parked) {
+          try {
+            await this.config.onExhausted?.(p, { db, workerId: this.workerId });
+          } catch (err) {
+            // El trabajo ya está en needs_review; si el cierre del torneo falla lo recoge el rescate (5 min), pero queda traza.
+            console.error(
+              JSON.stringify({
+                level: "error",
+                service: "tournament-worker",
+                msg: "on_exhausted_error",
+                jobId: p.id,
+                err: err instanceof Error ? err.message : String(err),
+              }),
+            );
+          }
+        }
+      },
     });
     if (!job) return false;
 
     const ctx: HandlerContext = { db, workerId: this.workerId };
     const handler = this.config.handlers[job.kind];
+    // V1 ADM-4 · todo final se escribe con el testigo de ESTA entrega: si un admin canceló o descartó el trabajo
+    // mientras corría (o el barrido lo reentregó), la escritura no casa y no se reabre ni se aparca lo ajeno.
+    const fence = fenceOf(job);
     try {
       if (!handler) throw new Error(`Sin handler para el tipo de trabajo '${job.kind}'`);
       await handler(job, ctx);
-      await completeJob(db, job.id);
+      await completeJob(db, job.id, { fence });
     } catch (err) {
       if (err instanceof SportingFailure) {
         // Derrota deportiva (19.2): el handler ya la registró como resultado.
         // El trabajo está COMPLETO: no hay nada que reintentar.
-        await completeJob(db, job.id, { sportingFailure: err.code });
+        await completeJob(db, job.id, { sportingFailure: err.code, fence });
       } else if (err instanceof InfrastructureFailure) {
         const { parked } = await failJobInfrastructure(db, job, err.code, err.message, { now });
         if (parked) await this.config.onExhausted?.(job, ctx);
@@ -196,8 +223,8 @@ export class TournamentWorker {
         );
         if (parked) await this.config.onExhausted?.(job, ctx);
       } else {
-        await failJobUnclassified(db, job, err instanceof Error ? err.message : String(err));
-        await this.config.onExhausted?.(job, ctx);
+        const parked = await failJobUnclassified(db, job, err instanceof Error ? err.message : String(err));
+        if (parked) await this.config.onExhausted?.(job, ctx);
       }
     }
     return true;
@@ -213,7 +240,7 @@ export class TournamentWorker {
   start(): void {
     if (this.running) return;
     this.running = true;
-    const slots = this.config.concurrency ?? computeConcurrency();
+    const slots = this.config.concurrency ?? DEFAULT_CONCURRENCY;
     for (let i = 0; i < slots; i++) this.loops.push(this.loop());
   }
 

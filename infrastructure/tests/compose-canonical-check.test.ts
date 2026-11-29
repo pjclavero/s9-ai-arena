@@ -42,7 +42,7 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "..", "..");
-const FIXTURE = JSON.parse(readFileSync(join(here, "fixtures", "drift-facts-vm108.json"), "utf8"));
+const FIXTURE = JSON.parse(readFileSync(join(here, "fixtures", "drift-facts-production.json"), "utf8"));
 const COMPOSE = parse(readFileSync(join(REPO, "infrastructure", "docker-compose.yml"), "utf8"), { merge: true });
 
 /** El compose de producción tal y como lo renderiza el despliegue real. */
@@ -268,7 +268,7 @@ describe("CONTRATO · el conjunto canónico lo fija deploy-contract.json, no est
     const tmp = join(tmpdir(), `contrato-sin-perfiles-${process.pid}.json`);
     writeFileSync(tmp, JSON.stringify({ ...CONTRATO, perfiles: [] }));
     try {
-      expect(main(["--facts", join(here, "fixtures", "drift-facts-vm108.json"), "--contract", tmp])).toBe(2);
+      expect(main(["--facts", join(here, "fixtures", "drift-facts-production.json"), "--contract", tmp])).toBe(2);
     } finally {
       rmSync(tmp, { force: true });
     }
@@ -486,6 +486,7 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       "CORS_ORIGIN",
       "S9_PUBLIC_SPECTATE_ENABLED",
       "S9_PUBLIC_REPLAYS_ENABLED",
+      "S9_CTF_PRACTICE_ENABLED",
       // MG · intervalo de relectura de los ajustes de runtime (llega con la recreación de la API).
       "S9_RUNTIME_SETTINGS_REFRESH_MS",
       "S9_METRICS_ENABLED",
@@ -495,16 +496,30 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       "STREAMER_CONTROL_SECRET_FILE",
       "STREAM_SECRETS_PUBLIC_KEY_FILE",
       "STREAMER_BROADCAST_BASE_URL",
+      // V1 ADM-SETUP · token del asistente de primer arranque (llega con la recreación de la API).
+      "SETUP_TOKEN_FILE",
     ];
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);
     expect(envFalta.length).toBe(esperadas.length);
     const otros = api.filter((x: any) => x.code !== CODIGOS.ENV_FALTA);
-    expect(codigos(otros)).toEqual([CODIGOS.SECRETO_FALTA, CODIGOS.SECRETO_FALTA, CODIGOS.SECRETO_FALTA]);
+    // V1 BLOCK-RUN: la API canónica ya NO monta `arena_engine_internal_secret`, pero
+    // el contenedor vivo (hechos de producción) sí: deriva SECRETO_INESPERADO hasta
+    // que se despliegue el compose nuevo.
+    // V1 ADM-SETUP · y `setup_token` (nuevo, sólo en `api`) falta en el vivo hasta desplegar.
+    expect(codigos(otros)).toEqual([
+      CODIGOS.SECRETO_FALTA,
+      CODIGOS.SECRETO_FALTA,
+      CODIGOS.SECRETO_FALTA,
+      CODIGOS.SECRETO_FALTA,
+      CODIGOS.SECRETO_INESPERADO,
+    ]);
     const secretos = otros.map((x: any) => String(x.detail)).join(" | ");
-    for (const s of ["artifact_verify_key", "stream_secrets_public", "streamer_control_secret"]) {
+    for (const s of ["artifact_verify_key", "setup_token", "stream_secrets_public", "streamer_control_secret"]) {
       expect(secretos, s).toContain(s);
     }
+    const inesperado = otros.find((x: any) => x.code === CODIGOS.SECRETO_INESPERADO);
+    expect(String(inesperado.detail)).toContain("arena_engine_internal_secret");
   });
 
   it("backup diverge en imagen, hostname de restic y healthcheck", () => {
@@ -526,7 +541,7 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
   });
 
   it("el fixture no lleva ninguna ruta física del anfitrión ni ninguna IP", () => {
-    const crudo = readFileSync(join(here, "fixtures", "drift-facts-vm108.json"), "utf8");
+    const crudo = readFileSync(join(here, "fixtures", "drift-facts-production.json"), "utf8");
     expect(crudo).not.toMatch(/\/(opt|root|home)\//);
     expect(crudo).not.toMatch(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
   });

@@ -416,8 +416,11 @@ vía de custodia convierte un olvido en una pérdida total.
 - `arena_build_cache` NO se copia (decisión de retención del dosier 23.1): se
   regenera. Los replays SÍ se copian en su totalidad desde #110b (antes sólo
   se copiaba `official/`, un subdirectorio que en producción no existe, así
-  que nunca se había copiado ni un solo replay); quedan sujetos a
-  `REPLAY_RETENTION_DAYS`, salvo `official/` que se conserva sin límite.
+  que nunca se había copiado ni un solo replay). Desde V1 REPLAYS PR-6 la
+  selección la decide `replay_artifacts`: oficiales y protegidos publicados
+  siempre, el resto dentro de `REPLAY_RETENTION_DAYS`; nunca `.partial/`,
+  `.trash/` ni `.quarantine/`. Si falta el fichero de un oficial o protegido
+  seleccionado, la fuente de replays queda en error (no es una copia válida).
 - El staging temporal de `backup.sh` ($WORK_DIR, por defecto
   `/tmp/backup-work`) puede llegar a pesar como la suma de
   maps+bot_sources+assets+replays retenidos: está en el volumen dedicado

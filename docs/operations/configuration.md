@@ -48,14 +48,15 @@ Ningún valor secreto aparece aquí.
 | `S9_ENABLE_REAL_BATTLE_RUNS` | `api` | vacío (apagado) | no | **legado**: sólo cambia `realBattleRuns.enabled` en `/system/status`; `POST /battles/{id}/run` ya sólo delega en la cola |
 | `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | límite de `/run` concurrentes |
 | `REPLAY_SERVICE_URL` | `api` | `http://replay-service:8083` | no | ingesta del replay del camino `/run` |
-| `REPLAY_INGEST_REQUIRED` | `api` | vacío | no | `1` = la batalla falla si la ingesta falla |
+| `REPLAY_INGEST_REQUIRED` | `api` | vacío | no | camino legado `/run` (apagado): `1` = la batalla es `failed` (la ingesta está retirada desde V1 REPLAYS PR-4b; nunca hay archivo) |
 | `DOCKER_PROXY_URL` | `tournament-worker` | vacío (sin defecto a propósito) | **sí** para ejecutar batallas | vacío = el worker NO reclama `run_battle` y lo anuncia al arrancar (`battleExecution: disabled`); con valor, ejecuta cada batalla con el artefacto firmado de cada bot |
 | `DOCKER_PROXY_URL` | `bot-build-worker` | `http://docker-proxy.internal:2375` | **sí** para validar bots | sin proxy, todo build se rechaza «sandbox no verificado» |
 | `DOCKER_PROXY_URL` | `arena-engine` | vacío | no | camino legado; vacío = el motor no lanza contenedores |
+| `ARENA_ENGINE_RUN_ENABLED` | `arena-engine` | sin definir (**apagado**) | no | interruptor de `POST /run` (vía legada, fuera de V1, a retirar: [TD-074](../roadmap/technical-debt.md#td-074)). Sólo `1`/`true` lo enciende; apagado responde 404 antes de comprobar el secreto. El compose no lo define a propósito: `/run` se salta el límite de concurrencia del worker. No encenderlo en producción |
 | `DOCKER_PROXY_URL` | `bot-manager` | `http://docker-proxy.internal:2375` | no | sólo se exige no vacía y se publica en `/healthz`; `bot-manager` no consume el proxy y no está en `bot-control` (desde él es ENETUNREACH). El proxy vive en el host ([docker-proxy.md](docker-proxy.md)) |
 | `SANDBOX_STARTUP_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `30000` | no | reloj de **plataforma** del arranque de cada bot ([TD-034](../roadmap/technical-debt.md#td-034)): petición de lanzamiento del contenedor → señal `ready` del bootstrap (create/start de la Engine, runtime, descarga y sha256 del artefacto, SDK). Agotarlo es infraestructura (build: reintento → «no verificable»; batalla: `container_unavailable`, se reintenta), nunca rechazo del bot. Entero `1..600000`; inválido → el sandbox no arranca (build-worker no arranca; tournament-worker no ejecuta batallas y lo anuncia). Subirlo sólo si la Engine es lenta de forma sostenida: no afecta al límite del bot |
 | `BOT_EXECUTION_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `5000` | no | reloj del **bot** ([TD-034](../roadmap/technical-debt.md#td-034)): empieza en la señal `ready` (nunca antes) y cubre import del código del usuario, constructor, conexión y HELLO. Agotarlo es culpa del bot (`protocol_test` rechazado / `bot_timeout`). Es también el `handshakeTimeoutMs` del ProtocolServer. Las decisiones tienen su propio límite (`maxDecisionMs`, deadline del protocolo). Entero `1..600000`; inválido → como arriba |
-| `TOURNAMENT_WORKER_CONCURRENCY` | `tournament-worker` | vacío (automático: `min(vCPU-1, RAM/2 GB)`) | no | batallas simultáneas por worker. Entero `1..16`; vacío = automático; cualquier otra cosa **impide arrancar** el worker (no se degrada al automático). En un host de pocas vCPU compartidas con Postgres/dockerd conviene fijarlo explícitamente (diagnóstico 0.5.0: 3 batallas en 4 vCPU ahogaron la VM). |
+| `TOURNAMENT_WORKER_CONCURRENCY` | `tournament-worker` | `1` (compose y worker) | no | batallas simultáneas por worker. Entero `1..16` o `auto`; vacío = `1`; cualquier otra cosa **impide arrancar** el worker (no se degrada). `auto` calcula `min((CPU_cgroup − 0,5) / (0,5·bots), RAM_libre_cgroup / (0,25 GiB·bots + 0,5 GiB))` con `bots` = 8 (una 4v4), leyendo los límites efectivos del cgroup (v2 y v1) y no los del host; en 4 vCPU da 1. Cada bot reserva 0,5 CPU / 256 MiB / 64 PIDs, así que una 4v4 son 4 CPU y 2 GiB de límites más el motor en proceso. El defecto 1 viene de AUD2-10 (3 batallas 4v4 en 4 vCPU provocaron soft lockups en el diagnóstico 0.5.0). Instalaciones existentes: el valor de su `.env` manda; si estaba vacío, el worker pasa ahora a 1. **Advertencia:** los contenedores de bot los crea el docker-proxy fuera del cgroup del worker, así que `auto` es optimista; no lo uses en producción sin medir. Medición y límites: `docs/operations/worker-concurrency.md`. |
 | `TOURNAMENT_WORKER_CPU_SAMPLE_MS` | `tournament-worker` | `2000` | no | intervalo del muestreo de CPU de cada contenedor de bot (`GET stats?stream=false` vía docker-proxy). Entero `1000..10000`; inválido impide arrancar. Sólo alimenta `participants.cpu_ms` (informativo, cota inferior); no aplica límites ni decide resultados. Antes era fijo, 500 ms. |
 | `ARENA_NETWORK` | `arena-engine` | `arena` | no | red de los contenedores de bots (nombre fijo) |
 | `ARENA_ENGINE_HOST` | `arena-engine` | `arena-engine` | no | nombre con el que los bots alcanzan al motor |
@@ -69,7 +70,7 @@ Ningún valor secreto aparece aquí.
 | `RESTIC_REPOSITORY` | `backup` | vacío | **sí** para tener copias | `sftp:usuario@host:/ruta` (ruta dentro del chroot) o ruta montada |
 | `RESTIC_HOSTNAME` | `backup` | un nombre lógico fijo | **sí** (vacío aborta el arranque) | agrupa la retención; no cambiarlo en producción |
 | `BACKUP_CRON` | `backup` | `15 4 * * *` | no | hora del contenedor (UTC) |
-| `REPLAY_RETENTION_DAYS` | `backup` | `180` | no | replays de más edad no se copian (`official/` sin límite) |
+| `REPLAY_RETENTION_DAYS` | `backup` | `180` | no | entero 1-36500 (validado antes del `pg_dump`); replays publicados de más edad no se copian; oficiales y protegidos (`replay_artifacts`) siempre |
 | `BUILD_COMMIT` / `BUILD_DATE` | `build.args` de todas las imágenes propias | `unknown` | **sí al construir** | identidad ADR-016; sólo afecta a `build` |
 | `BROADCAST_URL`, `RTMPS_URL`, `STREAM_MODE`, `STREAM_ENCODER`, `STREAM_AUTOSTART` | `streamer` (perfil `streaming`) | ver compose | no | fuera del perfil `production` |
 | `ALERT_WEBHOOK_URL`, `ALERT_EMAIL`, `PG_EXPORTER_URI` | perfil `observability` | — | no | observabilidad no desplegada en producción |
@@ -119,8 +120,8 @@ Ficheros en `infrastructure/secrets/` (generados por `init-secrets.sh`), montado
 |---|---|---|
 | `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
 | `jwt_secret` | api, tournament-worker (verifica el ticket de espectador, TD-028) | `JWT_SECRET_FILE` |
-| `arena_engine_internal_secret` | api, arena-engine | `ARENA_ENGINE_SHARED_SECRET_FILE` / `ARENA_ENGINE_INTERNAL_SECRET_FILE` |
-| `replay_ingest_secret` | api, replay-service | `REPLAY_INGEST_SECRET_FILE` |
+| `arena_engine_internal_secret` | arena-engine (la API **ya no lo monta**: V1 BLOCK-RUN) | `ARENA_ENGINE_INTERNAL_SECRET_FILE` (`ARENA_ENGINE_SHARED_SECRET_FILE` en la API queda como residuo del modelo de readiness, sin fichero montado: [TD-074](../roadmap/technical-debt.md#td-074)) |
+| `replay_ingest_secret` | api, replay-service (**sin efecto** desde V1 REPLAYS PR-4b: nadie lo lee; retirarlo del Compose es deuda post-V1) | `REPLAY_INGEST_SECRET_FILE` |
 | `artifact_signing_key` | bot-build-worker (firma) | `ARTIFACT_SIGNING_KEY_FILE` |
 | `artifact_verify_key` (pública, PEM SPKI; la deriva `init-secrets.sh` de la anterior) | api (`/keys/artifact-signing`), tournament-worker (verifica antes de lanzar) | `ARTIFACT_VERIFY_KEY_FILE` |
 | `restic_password`, `restic_ssh_key`, `restic_ssh_known_hosts` | backup | `RESTIC_PASSWORD_FILE`, `RESTIC_SSH_KEY_FILE`, `RESTIC_SSH_KNOWN_HOSTS_FILE` |
@@ -154,8 +155,8 @@ sea la copia de root y que nada de lo que ejecuta o lee el proxy sea escribible 
 ## Variables sólo de desarrollo y tests
 
 `ARENA_DEV_INSECURE_SECRETS=1` (secretos efímeros por proceso), `RUN_SLOW=1`, `REDIS_TEST_URL`,
-`S9_RUN_REAL_DOCKER_E2E`, `SMOKE_*`, `REPLAY_INGEST_ENABLED`, `REPLAY_INGEST_RETRIES` (estas dos
-las lee sólo `scripts/e2e-real-battle-smoke.ts`, no la API). Ver
+`S9_RUN_REAL_DOCKER_E2E`, `SMOKE_*`, `REPLAY_OUT_DIR`, `REPLAY_VERIFY_REQUIRED` (estas dos las lee
+sólo `scripts/e2e-real-battle-smoke.ts`; `REPLAY_INGEST_ENABLED`/`RETRIES` se retiraron con la ingesta en V1 REPLAYS PR-4b). Ver
 [../development/testing.md](../development/testing.md). **Nunca** en producción.
 
 ## Errores / limitaciones
@@ -182,6 +183,6 @@ las lee sólo `scripts/e2e-real-battle-smoke.ts`, no la API). Ver
 | `SPECTATE_WS_URL` relativa aceptada; `ws://` y `//host` rechazadas en producción | CODE_VERIFIED | `apps/api/src/routes/battles.ts` (`spectateWsBase`); `apps/api/src/public-api.test.ts` (R2.6) |
 | `TRUST_PROXY_HOPS`: compose `1`, código `0` si falta, `0..8`, inválido no arranca | CODE_VERIFIED | `apps/api/src/middleware/proxy-trust.ts:15-27`; `server.ts:20` |
 | `/run` ya no ejecuta; la API no cablea el launcher HTTP | CODE_VERIFIED | `apps/api/src/server.ts`; `apps/api/src/server-wiring.test.ts` (AST) |
-| `REPLAY_INGEST_ENABLED/RETRIES` sólo en el smoke | CODE_VERIFIED | `scripts/e2e-real-battle-smoke.ts:151,157`; `battle-run-http-launcher.ts:367-370` |
+| `REPLAY_OUT_DIR`/`REPLAY_VERIFY_REQUIRED` sólo en el smoke (ingesta retirada, PR-4b) | CODE_VERIFIED | `scripts/e2e-real-battle-smoke.ts` (`readHarnessConfig`) |
 | `/system/status` lee `GIT_COMMIT`/`COMMIT_SHA` | CODE_VERIFIED | `apps/api/src/routes/system.ts:50-51` |
 | Secreto de ticket derivado por HKDF | CODE_VERIFIED | `apps/api/src/auth/tokens.ts:84-97` |

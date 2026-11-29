@@ -37,15 +37,21 @@
  */
 import { randomUUID } from "node:crypto";
 import type { Knex } from "knex";
-import { fromJsonl } from "../../arena-engine/src/replay.js";
-import { ingestReplay } from "../../replay-service/src/store.js";
+import { isS9rReplayRef, publishRecording } from "../../replay-service/src/artifacts.js";
+import { discardRecordingFiles, type ClosedRecording } from "../../replay-service/src/s9r/recorder.js";
+import type { S9rFs } from "../../replay-service/src/s9r/io.js";
 import { runStatsJob } from "../../replay-service/src/stats.js";
 import { administrativeDisqualifications } from "../../bot-manager/src/suspension.js";
-import { eligibilityOf, evaluateVersionsEligibility } from "../../api/src/services/version-eligibility.js";
+import {
+  eligibilityKey,
+  eligibilityOf,
+  evaluateTournamentBudget,
+  evaluateVersionsEligibility,
+} from "../../api/src/services/version-eligibility.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
 import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
-import { enqueueJob, type JobRow } from "./queue.js";
+import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
 import { isTournamentCancelled } from "./scheduler.js";
 import type { HandlerContext, JobHandler } from "./worker.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
@@ -74,6 +80,8 @@ export interface BattleRow {
   /** E9/008: 'delayed' (anti-coaching E8.M) o 'visible' (la final, en claro). */
   spectator_mode?: string;
   claimed_by?: string | null;
+  /** Nº de reclamaciones (lo incrementa `claimBattle`): identifica el INTENTO en los ficheros del replay. */
+  run_attempts?: number;
 }
 
 export interface ParticipantRow {
@@ -97,15 +105,24 @@ export type AgentsKind = "container" | "in_process_stub" | "scripted";
 export interface BattleExecution {
   /** Equipo ganador, "draw", o null si la batalla se detuvo sin resultado deportivo. */
   winner: string | "draw" | null;
-  /** ADR-022 · `technical_limit` si la salvaguarda técnica del motor la detuvo. */
-  endReason?: "technical_limit";
+  /**
+   * ADR-022 · `technical_limit` si la salvaguarda técnica del motor la detuvo. V1 REPLAYS PR-5 (D-3) ·
+   * `recording_limit` si la batalla superó su tope de bytes de grabación (replay TRUNCADO, `winner: null`).
+   * En ambos casos: sin resultado deportivo.
+   */
+  endReason?: "technical_limit" | "recording_limit";
   ticks: number;
   score: Record<string, number>;
   finalStateHash: string;
   disqualified: string[]; // botIds descalificados por el motor
   versions: Record<string, string>;
-  /** Replay JSONL (T2.6). El runner lo archiva vía el almacén de E8 (política 23.1). */
-  replayJsonl?: string;
+  /**
+   * V1 REPLAYS PR-3 · replay S9R/1 YA CERRADO por el grabador (parciales `.part` con su prueba de
+   * cierre). `finishBattle` lo publica sólo si el cierre de la fila casa; en cualquier otro final
+   * el runner descarta los parciales. Un fallo de grabación nunca llega aquí: el ejecutor lo
+   * convierte antes en `InfrastructureFailure`.
+   */
+  recording?: ClosedRecording;
   /**
    * CPU REAL consumida por el contenedor de cada bot (ms, cgroup), por botId.
    * `null` = no medida. Se persiste en `participants.cpu_ms` en la MISMA
@@ -152,6 +169,8 @@ export interface BattleRunnerDeps {
   artifactGuard?: ArtifactLaunchCheck;
   /** Directorio de replays (política 23.1: archivos, no BD). */
   replaysDir?: string;
+  /** Sólo tests: sistema de ficheros inyectable de la publicación del replay (fallos de disco). */
+  replayFs?: S9rFs;
   /** Duración del lease de la reserva (ms). Se renueva cada leaseMs/3. Def. 45 s. */
   leaseMs?: number;
   /** OLA2-MF · registro de recursos de batalla (def. el del proceso). */
@@ -257,7 +276,7 @@ export async function renewBattleLease(
   battleId: string,
   owner: string,
   leaseMs: number = DEFAULT_LEASE_MS,
-  job?: { id?: string; workerId?: string },
+  job?: { id?: string; workerId?: string; attempts?: number },
 ): Promise<boolean> {
   const n = await db("battles")
     .where({ id: battleId, status: "running", claimed_by: owner })
@@ -266,7 +285,12 @@ export async function renewBattleLease(
     // Mantiene vivo el lock del trabajo: sin esto, una batalla real (minutos) se
     // vería "huérfana" a los lockTimeoutMs y otro worker re-reclamaría el trabajo.
     await db("jobs")
+      // V1 ADM-4 (H-REV354-3) · testigo COMPLETO de la entrega: con el mismo workerId (otro hueco del mismo
+      // proceso) una entrega antigua no puede refrescar el lock de la nueva.
       .where({ id: job.id, locked_by: job.workerId, status: "running" })
+      .modify((q) => {
+        if (typeof job.attempts === "number") q.where({ attempts: job.attempts });
+      })
       .update({ locked_at: db.fn.now(), updated_at: db.fn.now() });
   }
   return n === 1;
@@ -298,6 +322,7 @@ async function adminDisqualifications(
   battleId: string,
   participants: ParticipantRow[],
   deps: BattleRunnerDeps,
+  tournamentId: string | null = null,
 ): Promise<string[]> {
   const adminDq: string[] = [];
   for (const p of participants) {
@@ -313,6 +338,42 @@ async function adminDisqualifications(
   for (const p of participants) {
     if (!adminDq.includes(p.bot_id) && !eligibilityOf(elig, { botId: p.bot_id, version: p.version }).eligible) {
       adminDq.push(p.bot_id);
+    }
+  }
+  // V1 · B4 (D-OP-18 c) · ÚLTIMA GARANTÍA del presupuesto del torneo: con la versión y la
+  // revisión de loadout FIJADAS en la inscripción y el MISMO cálculo que la inscripción y el cierre
+  // (`evaluateTournamentBudget`), un participante que supera `budgetCredits` (total o tope por
+  // pieza) no juega: descalificación administrativa explícita (walkover), igual que ELIG. Sólo LEE;
+  // no toca resultados históricos ni la versión. Sin presupuesto propio no restringe.
+  if (tournamentId) {
+    const t = await db("tournaments").where({ id: tournamentId }).first("budget_credits");
+    const budget = t?.budget_credits as number | null | undefined;
+    if (typeof budget === "number") {
+      const live = participants.filter((p) => !adminDq.includes(p.bot_id));
+      const entries = (await db("entries")
+        .where({ tournament_id: tournamentId })
+        .whereIn(
+          "bot_id",
+          live.map((p) => p.bot_id),
+        )
+        .select("bot_id", "version", "loadout_revision")) as {
+        bot_id: string;
+        version: number;
+        loadout_revision: number;
+      }[];
+      const revOf = new Map(entries.map((e) => [`${e.bot_id}@${e.version}`, e.loadout_revision]));
+      const verdicts = await evaluateTournamentBudget(
+        db,
+        live.map((p) => ({
+          botId: p.bot_id,
+          version: p.version,
+          loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),
+        })),
+        budget,
+      );
+      for (const p of live) {
+        if (verdicts.get(eligibilityKey(p.bot_id, p.version))?.over) adminDq.push(p.bot_id);
+      }
     }
   }
   if (deps.suspensions) {
@@ -375,7 +436,7 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
     const timer = setInterval(() => {
       if (renewing) return;
       renewing = true;
-      renewBattleLease(db, battleId, owner, leaseMs, { id: job.id, workerId: ctx.workerId })
+      renewBattleLease(db, battleId, owner, leaseMs, { id: job.id, workerId: ctx.workerId, attempts: job.attempts })
         .then((ok) => {
           if (!ok) aborter.abort(new LostBattleClaim(battleId, owner));
         })
@@ -389,7 +450,13 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
 
     try {
       const participants = await loadBattleParticipants(db, battleId);
-      const adminDq = await adminDisqualifications(db, battleId, participants, deps);
+      const adminDq = await adminDisqualifications(
+        db,
+        battleId,
+        participants,
+        deps,
+        (battle.tournament_id as string | null) ?? null,
+      );
       const activeTeams = new Set(participants.filter((p) => !adminDq.includes(p.bot_id)).map((p) => p.team));
 
       // Walkover: si tras las DQ administrativas queda un solo bando, no hay batalla que lanzar.
@@ -470,13 +537,28 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
         throw toInfrastructureFailure(err, "engine_start_failure");
       }
 
-      if (aborter.signal.aborted) {
-        throw new InfrastructureFailure("battle_busy", String(aborter.signal.reason));
+      try {
+        if (aborter.signal.aborted) {
+          throw new InfrastructureFailure("battle_busy", String(aborter.signal.reason));
+        }
+        // ADR-022 · la salvaguarda técnica del motor no es un resultado deportivo.
+        const endReason: EndReason =
+          execution.endReason === "technical_limit" || execution.endReason === "recording_limit"
+            ? execution.endReason
+            : "completed";
+        await finishBattle(db, battle, participants, execution, adminDq, "none", owner, endReason, deps);
+        endOk = true;
+      } finally {
+        // V1 REPLAYS PR-3 · los `.part` del intento nunca sobreviven: publicados, `publishPair` ya
+        // quitó sus nombres (esto no encuentra nada); en cualquier otro final, se borran.
+        const rec = execution.recording;
+        if (rec) {
+          await discardRecordingFiles(
+            { recipePartial: rec.recipe.partial, viewPartial: rec.view.partial },
+            deps.replayFs,
+          );
+        }
       }
-      // ADR-022 · la salvaguarda técnica del motor no es un resultado deportivo.
-      const endReason: EndReason = execution.endReason === "technical_limit" ? "technical_limit" : "completed";
-      await finishBattle(db, battle, participants, execution, adminDq, "none", owner, endReason, deps.replaysDir);
-      endOk = true;
     } catch (err) {
       if (endErr === undefined) endErr = err;
       if (err instanceof LostBattleClaim) throw new InfrastructureFailure("battle_busy", err.message);
@@ -523,8 +605,11 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
 async function ensureRichStats(db: Knex, battleId: string, deps: BattleRunnerDeps): Promise<void> {
   if (!deps.replaysDir) return;
   const row = await db("battles").where({ id: battleId }).first();
-  // Solo replays del almacén de E8 (<id>.replay); refs antiguas u otras rutas no se tocan.
-  if (!row?.replay_ref || !String(row.replay_ref).endsWith(`${battleId}.replay`)) return;
+  // V1 REPLAYS PR-4 · sólo recetas S9R/1 (`.s9r`, leídas por fragmentos); una referencia de otro
+  // formato es «sin replay» (corte D-OP-30): no hay estadísticas que calcular.
+  if (!row?.replay_ref || !isS9rReplayRef(row.replay_ref)) return;
+  // PR-5 · un replay TRUNCADO (`recording_limit`) no se puede re-simular: sin estadísticas que calcular.
+  if ((row.result as { endReason?: unknown } | null)?.endReason === "recording_limit") return;
   try {
     await runStatsJob(db, deps.replaysDir, battleId);
   } catch (err) {
@@ -537,7 +622,7 @@ async function ensureRichStats(db: Knex, battleId: string, deps: BattleRunnerDep
 }
 
 /** Motivo de cierre que queda en `battles.result.endReason`. */
-export type EndReason = "completed" | "walkover" | "sporting_failure" | "technical_limit";
+export type EndReason = "completed" | "walkover" | "sporting_failure" | "technical_limit" | "recording_limit";
 
 /**
  * BATTLE_RESULT · forma de `battles.result` (jsonb), versión 1. Documentada en
@@ -582,7 +667,7 @@ async function finishBattle(
   failureKind: string,
   owner: string,
   endReason: EndReason,
-  replaysDir?: string,
+  deps: Pick<BattleRunnerDeps, "replaysDir" | "replayFs"> = {},
 ): Promise<void> {
   const disqualified = new Set([...adminDq, ...execution.disqualified]);
 
@@ -602,21 +687,6 @@ async function finishBattle(
         lease_expires_at: null,
       });
     if (closed !== 1) throw new LostBattleClaim(battle.id, owner);
-
-    // Replay: SOLO quien acaba de cerrar la batalla lo escribe (dentro de la
-    // transacción con la fila bloqueada): un finalizador perdedor jamás pisa el
-    // archivo `<battleId>.replay` del ganador. Si la ingesta falla, rollback.
-    if (execution.replayJsonl && replaysDir) {
-      // H2 (issue #6) · Ingesta por el almacén REAL de E8 (T8.1): valida,
-      // comprime y persiste con índice; battles.replay_ref/replay_hash siguen el
-      // convenio del almacén (hash del archivo comprimido).
-      const stored = ingestReplay(replaysDir, fromJsonl(execution.replayJsonl), {
-        official: battle.official,
-      });
-      await trx("battles")
-        .where({ id: battle.id })
-        .update({ replay_ref: stored.path, replay_hash: stored.index.sha256 });
-    }
 
     for (const p of participants) {
       const cpu = execution.cpuMsByBot ? execution.cpuMsByBot[p.bot_id] : undefined;
@@ -641,6 +711,27 @@ async function finishBattle(
     // 19.1: el resultado se procesa (avance de rondas, ratings) en su propio
     // trabajo, encolado en la MISMA transacción que el cierre.
     await enqueueJob(trx, "process_result", { battleId: battle.id }, { dedupeKey: `process_result:${battle.id}` });
+
+    // V1 REPLAYS PR-3 · Replay S9R/1: SÓLO quien acaba de cerrar la batalla (el UPDATE de arriba
+    // casó) lo publica, y como ÚLTIMO paso de la transacción (sólo el COMMIT puede ir detrás).
+    // `publishRecording` inserta `replay_artifacts`, fija replay_ref/replay_hash y enlaza vista y
+    // receta con las pruebas de cierre del escritor (nunca sin prueba). Un fallo hace ROLLBACK:
+    // nada queda publicado ni cerrado y es un FALLO TÉCNICO (`storage_unavailable`), nunca un
+    // resultado deportivo.
+    if (execution.recording && deps.replaysDir) {
+      try {
+        await publishRecording(trx, battle, execution.recording, {
+          ...(deps.replayFs ? { fs: deps.replayFs } : {}),
+          // PR-5 · un replay TRUNCADO sólo se publica bajo `recording_limit` (nunca bajo un resultado normal).
+          allowTruncated: endReason === "recording_limit",
+        });
+      } catch (err) {
+        throw new InfrastructureFailure(
+          "storage_unavailable",
+          `replay_publish_failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
   });
 }
 
@@ -652,16 +743,17 @@ async function finishBattle(
 export async function markBattleForReview(db: Knex, job: JobRow): Promise<void> {
   if (job.kind !== "run_battle") return;
   const battleId = String(job.payload.battleId ?? "");
-  await db("battles")
-    .where({ id: battleId })
-    .where((q) =>
-      q
-        .where({ status: "scheduled" })
-        .orWhere((r) =>
-          r
-            .where({ status: "running" })
-            .andWhere((s) => s.whereNull("lease_expires_at").orWhere("lease_expires_at", "<", db.fn.now())),
-        ),
-    )
-    .update({ status: "failed", failure_kind: "infrastructure", claimed_by: null, lease_expires_at: null });
+  // V1-P0 · mismo guard de antes (sólo `scheduled` o `running` con lease vencido), ahora con
+  // rastro en `audit_log` y el motivo explícito del trabajo.
+  if (!battleId) return;
+  await db.transaction(async (trx) => {
+    // V1 ADM-4 (H-REV354-2) · respeta la entrega: si entre el aparcado y este cierre un admin REENCOLÓ el trabajo
+    // (o lo descartó, o otra entrega lo tomó), no se cierra la batalla. Cerrojo `jobs → battles`, el orden único.
+    if (job.id) {
+      const cur = (await trx("jobs").where({ id: job.id }).forUpdate().first("status", "attempts")) as
+        { status: string; attempts: number } | undefined;
+      if (cur && (cur.status !== "needs_review" || cur.attempts !== job.attempts)) return;
+    }
+    await failBattleInfrastructure(trx, battleId, job.last_error ?? "reintentos de infraestructura agotados");
+  });
 }

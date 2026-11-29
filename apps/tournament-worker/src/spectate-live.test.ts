@@ -25,7 +25,7 @@ import { seedDev } from "../../api/src/db/seeds/dev.js";
 import { createApp } from "../../api/src/app.js";
 import { FakeBotManager } from "../../api/src/services/bot-manager.js";
 import { SpectateGateway, type AttachOptions, type SpectatableBattle } from "../../api/src/spectate/gateway.js";
-import { readIndex } from "../../replay-service/src/store.js";
+import { verifyFile } from "../../replay-service/src/s9r/verify.js";
 import { TournamentWorker } from "./worker.js";
 import { makeDefaultHandlers } from "./engine-executor.js";
 import { enqueueJob } from "./queue.js";
@@ -125,13 +125,30 @@ describe("H2 · el worker cablea el espectador en vivo y las stats ricas de E8",
     await enqueueJob(h.db, "run_battle", { battleId }, { dedupeKey: `h2:${battleId}` });
 
     // La batalla corre en el worker; el espectador se conecta MIENTRAS corre.
-    const drained = worker.drain();
+    //
+    // CARRERA DEL TEST (CI de #345, fe46eb53, job unit): el ticket ANÓNIMO sólo se emite para una
+    // batalla `running` (directo público, battle-access.ts vía 5). Antes se arrancaba `drain()` y
+    // se exigía 201 al PRIMER intento: si el worker aún no había reclamado la batalla
+    // (`scheduled`), la API respondía 404 —correcto— y el test caía, y con él el siguiente (lee
+    // `replay_ref` de una batalla sin cerrar). Ahora es DETERMINISTA: el worker se arranca sólo
+    // después de ver ese 404 con la batalla `scheduled`, y un 404 sólo se tolera mientras la
+    // batalla siga `scheduled`; en `running` el ticket TIENE que ser 201.
+    let drained: Promise<unknown> | null = null;
 
     let ws: WebSocket | null = null;
+    let notYetRunning = 0;
     const deadline = Date.now() + 60_000;
     while (!ws && Date.now() < deadline) {
       // Ticket de UN SOLO USO: uno nuevo por intento (el jti se quema al conectar).
       const tk = await request(app).post(`/battles/${battleId}/spectate-ticket`);
+      if (tk.status === 404) {
+        const st = (await h.db("battles").where({ id: battleId }).first("status")).status;
+        expect(st, "404 del ticket anónimo con la batalla ya en curso").toBe("scheduled");
+        notYetRunning++;
+        drained ??= worker.drain();
+        await new Promise((r) => setTimeout(r, 10));
+        continue;
+      }
       expect(tk.status).toBe(201);
       // R2.6 (ERR-SEC-16): el ticket viaja como subprotocolo, nunca en la URL.
       const candidate = new WebSocket(`ws://127.0.0.1:${gateway.port}/spectate/${battleId}`, [
@@ -150,6 +167,8 @@ describe("H2 · el worker cablea el espectador en vivo y las stats ricas de E8",
       else await new Promise((r) => setTimeout(r, 10));
     }
     expect(ws, "el espectador no llegó a conectarse al feed en vivo").toBeTruthy();
+    // El camino de la carrera se ejercita SIEMPRE (el primer ticket es anterior al drain).
+    expect(notYetRunning).toBeGreaterThanOrEqual(1);
     ws!.on("message", (d) => messages.push(JSON.parse(d.toString())));
 
     // Stream hasta el resultado (o hasta que la cola termine y el pump vacíe).
@@ -199,13 +218,17 @@ describe("H2 · el worker cablea el espectador en vivo y las stats ricas de E8",
 
   it("al archivar el replay quedan el almacén de E8 y las stats RICAS de runStatsJob", async () => {
     const battle = await h.db("battles").where({ id: battleId }).first();
-    // Replay en el almacén REAL de E8 (T8.1): archivo comprimido + índice.
-    expect(String(battle.replay_ref).endsWith(`${battleId}.replay`)).toBe(true);
+    // V1 REPLAYS PR-4 · replay S9R/1 publicado (receta + vista) y su fila de inventario: mismas
+    // garantías que el almacén JSONL (fichero en disco, oficial, sha de la BD = sha del fichero).
+    expect(String(battle.replay_ref)).toBe(join(replaysDir, `${battleId}.${battle.run_attempts}.s9r`));
     expect(existsSync(battle.replay_ref)).toBe(true);
-    const index = readIndex(replaysDir, battleId);
-    expect(index).not.toBeNull();
-    expect(index!.official).toBe(true);
-    expect(index!.sha256).toBe(battle.replay_hash);
+    const art = await h.db("replay_artifacts").where({ battle_id: battleId }).first();
+    expect(art).toBeTruthy();
+    expect(art.class).toBe("official");
+    expect(art.recipe_sha256).toBe(battle.replay_hash);
+    expect((await verifyFile(battle.replay_ref, { expectSha256: battle.replay_hash })).ok).toBe(true);
+    expect((await verifyFile(art.view_path, { expectSha256: art.view_sha256 })).ok).toBe(true);
+    expect(art.stats_state).toBe("ready");
 
     // Stats ricas de E8 (T8.4): los campos que leen los agregados de E9.
     const rows = await h.db("battle_stats").where({ battle_id: battleId });

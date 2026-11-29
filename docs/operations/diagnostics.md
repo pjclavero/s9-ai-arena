@@ -90,6 +90,11 @@ No hay agregación desplegada (Loki/Grafana están en el perfil `observability`,
 
 ## Base de datos y cola
 
+La vía habitual para ver y resolver la cola es la web: **Administración → Batallas y cola** (batallas y trabajos
+filtrables por estado, `needs_review`, tipo de fallo y torneo; cancelar, reencolar, descartar y desatascar torneos;
+ver [administración](../user/administration.md#batallas-y-cola)). Las consultas siguientes son sólo de diagnóstico
+de último recurso, de **solo lectura**, para cuando la API no responde; nunca escribas en `battles` ni en `jobs` a mano.
+
 ```bash
 $DC exec postgres psql -U arena -d arena -tAc "SELECT status, count(*) FROM battles GROUP BY 1;"
 $DC exec postgres psql -U arena -d arena -tAc "SELECT status, count(*) FROM jobs GROUP BY 1;"

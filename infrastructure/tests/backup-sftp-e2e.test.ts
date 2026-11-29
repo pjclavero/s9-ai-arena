@@ -324,6 +324,12 @@ async function buildMutant(tag: string, patch: (original: string) => string) {
   copyFileSync(join(REPO_ROOT, "infrastructure", "backup", "healthcheck.sh"), join(backupDir, "healthcheck.sh"));
   copyFileSync(join(REPO_ROOT, "infrastructure", "backup", "evidence.sh"), join(backupDir, "evidence.sh"));
   writeFileSync(join(libDir, "setup-ssh.sh"), patch(readFileSync(LIB_SETUP_SSH_PATH, "utf8")));
+  // V1 REPLAYS PR-6 (RR-01): backup.sh consulta SIEMPRE la selección de replays con lib/replay-selection.sql; el
+  // mutante necesita el MISMO lib/ que la imagen real o su backup daría PARTIAL por un fichero ausente (utillaje).
+  copyFileSync(
+    join(REPO_ROOT, "infrastructure", "backup", "lib", "replay-selection.sql"),
+    join(libDir, "replay-selection.sql"),
+  );
   copyFileSync(DOCKERFILE, join(dockerDir, "Dockerfile"));
   const build = await phase(`build mutante ${tag}`, () =>
     sh("docker", ["build", "-f", join(dockerDir, "Dockerfile"), "-t", tag, root], { timeoutMs: 120_000, stream: true }),

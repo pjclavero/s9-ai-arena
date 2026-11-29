@@ -36,10 +36,23 @@ explotación. Los gates de activación de la ejecución real (Carril I) y del es
 |---|---|
 | Contraseñas | Argon2id (`apps/api/src/auth/passwords.ts`) |
 | Token de acceso | JWT HS256, `iss = s9-ai-arena`, `aud = s9-arena/session`; caduca en **15 min**; enviado como `Authorization: Bearer` |
-| 2FA | TOTP (`otplib`) con códigos de recuperación hasheados. Sólo está disponible por API (`enable2fa`, `disable2fa`) |
+| 2FA | TOTP (`otplib`, ±30 s) con 8 códigos de recuperación hasheados (SHA-256). Pantalla en «Mi cuenta» (ACC-2FA): alta en dos fases (`start2faEnrollment` devuelve un token de alta AES-256-GCM con clave HKDF del secreto de sesión, atado a usuario y sesión, 10 min; `confirm2faEnrollment` activa sólo con un código válido), `regenerateRecoveryCodes` y `disable2fa` con reautenticación fuerte. Límite de 5 intentos por usuario ⇒ 429 15 min, con el intento RESERVADO de forma atómica antes de comprobar nada (`INSERT … ON CONFLICT … RETURNING` en `api_usage`, ruta `auth.2fa.attempts`): una ráfaga simultánea no evalúa más de 5; además `rateLimit` de 60/min por usuario en las cuatro rutas de 2FA. Anti-replay MONÓTONO: se guarda el último paso TOTP aceptado por usuario (`auth.totp.last_step`) y sólo vale un paso estrictamente posterior; repetir el código recién usado responde 401 `totp_code_reused` («ese código ya se ha usado») y NO cuenta para ningún bloqueo (login, 2FA, cambio de contraseña). El token de alta va atado además a `users.updated_at`: tras confirmar o desactivar ya no se abre (un solo uso) y, en general, **cualquier cambio de la cuenta** que escriba `updated_at` (contraseña, nombre, estado bloqueado o activo, 2FA) invalida un alta en curso (OBS-D1: hay que pedir otro setup). El canje del kit de recuperación usa el mismo segundo factor de un uso (`verifySecondFactor`) y toma los cerrojos en el orden de ADM-3 (cerrojo consultivo de cambios de admin → fila de `users` FOR UPDATE → kit), revalidando estado y rol dentro de la transacción; quitar el rol `admin` revoca el kit. Cada código de recuperación se borra en la misma sentencia que lo acepta. Respuestas con secretos: `Cache-Control: no-store`. `start2faEnrollment` exige la contraseña (un access token robado no basta para poner una 2FA que deje fuera a la víctima). `enable2fa` (alta directa) está RETIRADA: responde 410 `enable2fa_removed`. **Cambio de contrato V1:** el mismo código TOTP no vale dos veces en el login ni en ninguna reautenticación ([known-issues](../roadmap/known-issues.md)) |
 | Registro | `POST /auth/register`, abierto a `visitor`, **sin interruptor ni invitación**; concede `user` + `developer` ([TD-012](../roadmap/technical-debt.md#td-012)) |
-| Recuperación | `POST /auth/recover` crea un token de un solo uso, con la misma respuesta exista o no la cuenta; `POST /auth/reset` lo consume (contraseña ≥ 12). **No hay canal** que entregue el token al usuario |
-| Cambio de contraseña | **no existe** |
+| Recuperación | Sin correo. Un admin emite desde la web (`POST /admin/users/{id}/recovery-token`, reautenticación + límite) un token de **192 bits, un solo uso y 30 min** para CUALQUIER cuenta (también la de otro admin); en BD sólo su hash SHA-256; el usuario lo canjea en `POST /auth/reset` (consumo atómico, política de contraseñas, límite por IP, cierra todas sus sesiones; por defecto sin tocar la 2FA, salvo que el admin marcara «restablecer también la 2FA» al emitir: entonces el canje borra el secreto y los códigos y lo audita). Cada acción sensible exige reautenticación y la frase de confirmación (`confirmPhrase`) en el servidor, y revalida al admin que actúa bajo el cerrojo del último admin. Modelo de un administrador: ninguna operación exige un segundo admin; nunca queda 0 admins activos (409 `last_admin`). La consola (`reset-password`) es el último recurso. `POST /auth/recover` se retiró. Detalle en [account-recovery](../operations/account-recovery.md) |
+| Cambio de contraseña | `POST /auth/password` (usuario autenticado): exige la contraseña actual (y TOTP o código de recuperación si hay 2FA), aplica la [política de contraseñas](#política-de-contraseñas), limita los intentos fallidos (429) y cierra las demás sesiones |
+
+### Política de contraseñas
+
+Una única función, `passwordPolicyViolation` (`apps/api/src/auth/passwords.ts`), la aplican el registro, el cambio (`/auth/password`), la recuperación (`/auth/reset`), el servicio de primer administrador, el CLI `create-admin` y el CLI `reset-password` (que además rechaza el email o el nombre visible de la cuenta con el código de salida 2). No hay copias de la política.
+
+- **Longitud: 12 a 128 caracteres.** Se cuenta en puntos de código Unicode tras normalizar a NFC: un emoji o una letra acentuada cuentan 1, y «é» precompuesta y «e»+acento combinante son lo mismo. El tope es de 128 caracteres (hasta 512 bytes en UTF-8), no de bytes.
+- **Algoritmo y límite de bytes:** Argon2id no trunca la entrada (bcrypt sí, a 72 bytes), así que no hace falta prehash ni un límite de bytes distinto; el tope sólo acota el coste de procesar una petición. La normalización NFC se usa **sólo** para evaluar la política: el hash y el login usan la cadena tal como llega.
+- **Texto bien formado:** se rechazan los sustitutos UTF-16 solitarios (Argon2 los codificaría como U+FFFD y claves distintas colisionarían). Las entradas de más de 512 unidades UTF-16 se rechazan sin normalizar.
+- **Lista de contraseñas comunes:** `apps/api/src/auth/common-passwords.ts` (versionada con `COMMON_PASSWORDS_VERSION`; unas 10 000 entradas de 12 o más caracteres tomadas de listas públicas de contraseñas filtradas, ver la cabecera del fichero y [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md); sin direcciones de email ni dominios, vigilado por `common-passwords.test.ts`). Se compara en minúsculas y NFC, sin distinguir mayúsculas. Es un módulo estático: sin servicios externos y sin red en ejecución. Contraseñas como `aaaaaaaaaaaa` o `qwertyqwerty` se rechazan **por estar en la lista**, no por composición.
+- **Derivadas de la cuenta:** se rechaza la contraseña igual al email, a su parte local o al nombre visible (también con cifras o signos al final, p. ej. `nombre2024!`). La comprobación sale de la cuenta (usuario autenticado, dueño del token de recuperación o datos de alta), nunca de datos del cuerpo ajenos a ella. Al recuperar la contraseña, un rechazo no consume el token.
+- **Sin reglas de composición:** no se exigen mayúsculas, cifras ni símbolos (recomendación NIST SP 800-63B).
+- **Mensajes:** dicen qué regla falló, sin repetir la contraseña ni indicar qué entrada de la lista coincidió.
+- **Alcance:** la política se evalúa al fijar una contraseña. Las contraseñas ya guardadas no se revisan y siguen sirviendo para entrar.
 
 ## Sesiones y refresh
 
@@ -57,19 +70,22 @@ Los roles son jerárquicos (rango = posición en la lista):
 
 `visitor` (0) < `user` (1) < `developer` (2) < `team_captain` (3) < `organizer` (4) < `moderator` (5) < `admin` (6)
 
+- **El rol `organizer` no es staff** (D-OP-7, #306): `isReplayStaff` empieza en `moderator` (`replay-access.ts:57-59`). Sobre lo ajeno, el organizador sólo ve las batallas, los replays y el nombre de los bots de los torneos que creó (`replay-access.ts:70-78,90-96`; `battle-access.ts:114-115,157-166`); nunca ficha ni código de un bot privado, ni diagnóstico ni CPU (`canSeeBotDiagnostics`, `battle-access.ts:88-91`). Moderador y admin no cambian.
 - Cada operación del contrato `apps/api/openapi.yaml` declara `x-min-role`. `defineOperation` aplica el guard, de modo que un usuario pasa si **su rango máximo** ≥ el exigido.
 - Un `x-min-role` desconocido hace que el arranque falle (fallo cerrado contra `__proto__` y erratas).
 - Reparto actual en el contrato:
 
   | `x-min-role` | Operaciones |
   |---|---|
-  | `visitor` | 29 |
-  | `user` | 16 |
-  | `developer` | 5 |
-  | `team_captain` | 2 |
+  | `visitor` | 36 |
+  | `user` | 30 |
+  | `developer` | 6 |
+  | `team_captain` | 4 |
   | `organizer` | 5 |
   | `moderator` | 1 |
-  | `admin` | 7 |
+  | `admin` | 24 |
+
+  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` en `main` eb1a3f9f (106). Las 5 de `organizer` son `generateMap`, `createTournament`, `closeEntries`, `cancelTournament` y `dryRunTournament`; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
 - **Excepción conocida:** la composición de participantes de una batalla no comprueba la propiedad ni la visibilidad ([TD-005](../roadmap/technical-debt.md#td-005)).
@@ -155,8 +171,8 @@ Procedimientos: [docs/operations/configuration.md](../operations/configuration.m
 | Flag | Por defecto | Gate | Estado |
 |---|---|---|---|
 | `S9_ENABLE_REAL_BATTLE_RUNS` | apagada ⇒ `/run` responde 503 `real_battle_runs_disabled` | Carril I: reserva atómica `scheduled→running`, techo de concurrencia (`S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, por defecto 1), auditoría y liberación en caso de error. **Pendientes:** I-8 (cierre del ciclo de vida) e I-9 (autorización por propiedad) | **no activar** antes de resolver [TD-002](../roadmap/technical-debt.md#td-002) |
-| `S9_PUBLIC_SPECTATE_ENABLED` | apagada | Carril J: la API no emite tickets anónimos y el gateway de espectador rechaza los marcados `anon` | en `main`; **no desplegado** ([TD-006](../roadmap/technical-debt.md#td-006)) |
-| `S9_PUBLIC_REPLAYS_ENABLED` | apagada | encendida, deja **leer** (anónimos incluidos) **sólo** la proyección pública de competición de las batallas `finished` mostrables en público (todos sus bots `public` o torneo con `broadcast`); nunca el replay crudo ([PRE-1](replays.md#replay-crudo-y-proyección-pública-pre-1)); el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) | integración `integration/production-readiness`, **no desplegado** |
+| `S9_PUBLIC_SPECTATE_ENABLED` | apagada (sólo **valor inicial**: el control vigente es la fila `app_runtime_settings`, Administración → «Acceso público / Broadcast») | Carril J: la API no emite tickets anónimos y el gateway de espectador rechaza los marcados `anon` | en `main`; **no desplegado** ([TD-006](../roadmap/technical-debt.md#td-006)) |
+| `S9_PUBLIC_REPLAYS_ENABLED` | apagada (sólo **valor inicial**; el control vigente es la fila `app_runtime_settings`) | encendido el acceso público, deja **leer** (anónimos incluidos) **sólo** la proyección pública de competición de las batallas `finished` mostrables en público (todos sus bots `public` o torneo con `broadcast`); nunca el replay crudo ([PRE-1](replays.md#replay-crudo-y-proyección-pública-pre-1)); el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) | integración `integration/production-readiness`, **no desplegado** |
 | `S9_METRICS_ENABLED` | apagada ⇒ `/metrics` no existe | — | — |
 
 La activación es una decisión de operación con sus precondiciones. Ver
@@ -166,7 +182,7 @@ La activación es una decisión de operación con sus precondiciones. Ver
 
 [TD-004](../roadmap/technical-debt.md#td-004), PR #158 (incluida en el commit de producción RC5.5).
 
-- **Una autoridad**: la API (`apps/api/src/replay-access.ts`) decide **antes** de leer el fichero. Leen el replay de una batalla: staff (rol ≥ `organizer`), el dueño de un bot participante, los miembros del equipo de un bot participante no `private`, y cualquiera sólo si `S9_PUBLIC_REPLAYS_ENABLED` está encendida y todos los bots de la batalla son públicos.
+- **Una autoridad**: la API (`apps/api/src/replay-access.ts`) decide **antes** de leer el fichero. Leen el replay de una batalla: staff (rol ≥ `moderator`: `moderator`, `admin`); un `organizer` **sólo** en las batallas de los torneos que él creó (`tournaments.created_by`, #306/D-OP-7: el rol es global, lo que concede sobre datos ajenos no); el dueño de un bot participante; los miembros del equipo de un bot participante no `private`; y cualquiera sólo si el acceso público a replays está activado (ajuste `app_runtime_settings`; `S9_PUBLIC_REPLAYS_ENABLED` sólo siembra el valor inicial) y la batalla es mostrable en público.
 - **Crudo restringido (PRE-1)**: leer no es recibir el fichero. El replay crudo (semilla, comandos de los bots con radio y minas, loadouts) sólo lo reciben `moderator`/`admin` y el dueño de **todos** los bots de la batalla, con la bandera pública activada o no. Todos los demás lectores, y toda ruta pública, reciben la proyección saneada de competición (`apps/api/src/replay-projection.ts`): lo que ya ve un espectador, sin nada que permita re-simular la batalla. La decisión es del backend; el visor no la toma.
 - **Sin enumeración**: «no autorizado», «no existe» e «id inválido» responden el mismo 404 (código, `error` y mensaje).
 - **Borde cerrado**: el gateway responde 404 en `/replays` y `/replays/*` (cualquier método). El replay-service sólo es alcanzable por la red interna `platform`; su ingesta sigue autenticada con `replay_ingest_secret`.

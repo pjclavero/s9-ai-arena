@@ -37,6 +37,7 @@ a polling de la BD y lo dice en sus logs.
 | `tournament_dry_run` | api | tournament-worker | `{ tournamentId }` |
 | `process_result` | tournament-worker (al terminar una batalla; `dedupe_key = process_result:<battleId>`) | tournament-worker | `{ battleId }` |
 | `update_standings` | tournament-worker (desde `process_result`) | tournament-worker | `{ tournamentId }` |
+| `settle_tournament` | api (ADM-4: al cancelar una batalla, descartar un `needs_review` o desatascar un torneo, en la misma transacción) | tournament-worker | `{ tournamentId, battleIds }` |
 | `bot_build` | api (`QueueBotManager`, al enviar una versión a validación) | **bot-build-worker** | `{ buildId, botId, version, runtime }` |
 
 ## Ciclo de un trabajo
@@ -79,7 +80,8 @@ Hay más datos sobre Redis que conviene saber:
 ## Errores / limitaciones
 
 - Sin productor del aviso, la latencia mínima es el polling (~1 s).
-- Un trabajo `needs_review` exige intervención manual. No hay pantalla web para ello ([TD-023](../roadmap/technical-debt.md#td-023)).
+- Un trabajo `needs_review` exige intervención manual, desde la web: **Administración → Batallas y cola** (ADM-4) permite verlo, **reencolarlo** (intentos nuevos `max_attempts = attempts + base`, fallos por clase a cero, máx. 5 reencolados) o **descartarlo** (`failed`, terminal), con reautenticación, frase del servidor y auditoría.
+- **Testigo de titularidad (ADM-4).** El final de un trabajo (`completeJob`, `failJobInfrastructure`, `failJobUnclassified`) sólo escribe si la fila sigue `running` con el mismo `locked_by` y `attempts` que dejó su claim. Si un admin canceló o descartó el trabajo, o el barrido lo reentregó, la escritura tardía del titular antiguo no pisa nada (antes devolvía a `queued` un trabajo cancelado).
 - `POST /battles` y `POST /battles/{id}/run` sólo encolan; hay un único camino de ejecución (el worker), con reserva atómica y dedupe `run_battle:<id>` ([TD-002](../roadmap/technical-debt.md#td-002), cerrada).
 
 ## Extensión
