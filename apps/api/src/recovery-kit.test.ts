@@ -54,6 +54,19 @@ async function login(email: string, password: string, totp?: string) {
     .send({ email, password, ...(totp ? { totp } : {}) });
 }
 
+/**
+ * ACC-2FA (REV352-15) · motivo del ÚLTIMO rechazo auditado de un email. Con la revalidación dentro de la
+ * transacción hay dos capas; el motivo dice cuál rechazó (la respuesta es la misma 401 genérica en ambas).
+ */
+async function lastRejectReason(email: string): Promise<string | undefined> {
+  const row = await h
+    .db("audit_log")
+    .where({ action: "auth.recovery_kit.rejected", target: `email:${email.toLowerCase()}` })
+    .orderBy("id", "desc")
+    .first();
+  return row?.detail?.reason;
+}
+
 function redeem(b: Record<string, unknown>, target: Express = app) {
   return request(target).post("/auth/recovery-kit/redeem").send(b);
 }
@@ -180,6 +193,8 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     const a = await newAccount(true);
     await h.db("user_roles").where({ user_id: a.id, role: "admin" }).del();
     expect((await redeem({ email: a.email, recoveryKit: a.kit, newPassword: NEW_PW })).status).toBe(401);
+    // el rol se comprueba YA antes de tocar el kit (la revalidación en la transacción, K19, es la segunda capa)
+    expect(await lastRejectReason(a.email)).toBe("invalid");
     expect((await login(a.email, PW)).status).toBe(200);
     const s = await login(a.email, PW);
     const r = await request(app)
@@ -242,6 +257,8 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     const r = await redeem({ email: a.email, recoveryKit: a.kit, newPassword: NEW_PW });
     expect(r.status).toBe(401);
     expect(strip(r.body)).toEqual(strip(wrong.body));
+    // el estado se comprueba YA antes de tocar el kit (la revalidación en la transacción, K16, es la segunda capa)
+    expect(await lastRejectReason(a.email)).toBe("invalid");
     expect(await h.db("admin_recovery_kits").where({ user_id: a.id })).toHaveLength(1);
     await h.db("users").where({ id: a.id }).update({ status: "active", blocked_at: null });
     expect((await login(a.email, PW)).status).toBe(200); // la contraseña no cambió
