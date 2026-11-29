@@ -167,7 +167,11 @@ info:
   # CAMBIO DE CONTRATO: todo código TOTP o de recuperación vale UNA vez (TOTP monótono por usuario; repetir el
   # recién usado da 401 totp_code_reused, que no suma a los bloqueos), también en el canje del kit de recuperación.
   # Respuestas con secretos: Cache-Control no-store. Sin migración.
-  version: 0.30.0
+  # 0.31.0 · V1 REPLAYS PR-6 (aditivo, admin): replayCleanup (POST /admin/replays/cleanup, dry_run con confirmToken
+  # HMAC de 10 min y run con reautenticación fuerte), getReplayCleanupPlanItems y getReplayJanitorStatus; las claves
+  # `sensitive` de system_settings (janitor y retención) exigen password/totp en updateSystemSettings (401 sin ellos).
+  # Migración 028.
+  version: 0.31.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -2640,6 +2644,9 @@ paths:
         version_conflict). Una fila de `audit_log` por clave cambiada (`settings.system.update`, antes y
         después) en la misma transacción. La respuesta lista en `pendingRestart` las claves cuyo consumidor
         debe reiniciarse para verlas; el resto se aplica en caliente (sondeo ≤ 5 s).
+        V1 REPLAYS PR-6 (R355-01, D-OP-44): si el cambio incluye una clave marcada `sensitive` en el registro (las
+        `replays.janitor.*` y `replays.retention.*`), exige REAUTENTICACIÓN FUERTE en el mismo cuerpo (`password` y,
+        con 2FA, `totp`) antes de validar nada: sin ella, 401 y no se guarda. Límite de intentos por admin (429).
       x-min-role: admin
       requestBody:
         required: true
@@ -2649,7 +2656,9 @@ paths:
       responses:
         '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/SystemSettingsPatchResult' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de reautenticación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/operations:
     post:
@@ -2830,6 +2839,71 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # ---------------------------------------------------- ADMIN · REPLAYS (V1 REPLAYS PR-6)
+  /admin/replays/cleanup:
+    post:
+      tags: [admin, replays]
+      operationId: replayCleanup
+      summary: >-
+        V1 REPLAYS PR-6 · Limpieza MANUAL de replays con simulación previa. `{mode:"dry_run", overrides?, limit?}`
+        NO cambia nada: calcula con la política vigente (o con valores PROPUESTOS sin guardar en `overrides`, claves
+        `replays.janitor.*`/`replays.retention.*`) qué replays publicados irían a la papelera, con recuento, bytes,
+        desglose por clase, si el tope por pasada lo bloquearía y la lista EXACTA paginada; guarda el plan 10 min y
+        devuelve un `confirmToken` (HMAC del plan, la lista, la política, el admin y la caducidad; null si el plan
+        está bloqueado o usa overrides). `{mode:"run", confirmToken, password, totp?}` exige REAUTENTICACIÓN FUERTE
+        (va primero: sin credenciales frescas, 401), consume el plan UNA vez y revalida cada elemento (lo que dejó
+        de ser elegible no se toca). 409 `confirmation_token_invalid` (manipulado, de otro admin, ya usado o lista
+        alterada), `confirmation_expired`, `policy_changed`, `cleanup_blocked`, `settings_unreadable`. La API sólo
+        pasa filas a la papelera; el janitor mueve y purga los ficheros (con `replays.janitor.enabled=false`, no).
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayCleanupRequest' }
+      responses:
+        '200':
+          description: Simulación (dry_run) o resultado de la ejecución (run)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ReplayCleanupPlan' }
+                  - { $ref: '#/components/schemas/ReplayCleanupRunResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de confirmación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/replays/cleanup/plans/{id}/items:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayCleanupPlanItems
+      summary: V1 REPLAYS PR-6 · Página de la lista EXACTA de un plan de limpieza (sólo lectura), con su estado actual.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        '200': { description: Página, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayCleanupPlanItems' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/replays/janitor:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayJanitorStatus
+      summary: >-
+        V1 REPLAYS PR-6 · Estado del janitor del replay-service: si está habilitado, frecuencia y ventana silenciosa
+        vigentes, procesos que han informado (última pasada, próxima programada, desenlace, latido) y las últimas
+        pasadas auditadas (`replay.retention.run`).
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayJanitorStatus' } } } }
 
   # --------------------------------------------------------------- SYSTEM (R8)
   /system/status:
@@ -4162,6 +4236,7 @@ components:
         consumer: { type: string, description: 'Servicio que lee la clave.' }
         apply: { type: string, enum: [hot, restart] }
         requiresRestart: { type: boolean }
+        sensitive: { type: boolean, description: 'R355-01 · cambiarla exige reautenticación fuerte (password/totp en el PATCH).' }
         description: { type: string }
         envCeiling: { type: number, nullable: true, description: 'Techo duro del entorno vigente (el valor guardado no puede superarlo).' }
         envCeilingInvalid: { type: boolean, description: 'La variable de entorno del techo está mal formada: la clave queda BLOQUEADA para escritura y vale su valor por defecto (fail-closed).' }
@@ -4191,6 +4266,8 @@ components:
               key: { type: string }
               value: { $ref: '#/components/schemas/SystemSettingValue' }
               expectedVersion: { type: integer, minimum: 0 }
+        password: { type: string, x-private: true, description: 'R355-01 · obligatoria si el cambio incluye una clave sensible.' }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA (claves sensibles).' }
     SystemSettingsPatchResult:
       type: object
       properties:
@@ -4283,6 +4360,84 @@ components:
         token: { type: string, x-private: true, description: 'Un solo uso, 30 min; sólo se entrega aquí.' }
         expiresAt: { type: string, format: date-time }
         userId: { type: string, format: uuid }
+    ReplayCleanupRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [dry_run, run] }
+        overrides:
+          type: object
+          description: 'Sólo dry_run. Valores propuestos (sin guardar) de claves replays.janitor.* / replays.retention.*.'
+          additionalProperties: true
+        limit: { type: integer, minimum: 1, maximum: 200, description: 'Sólo dry_run: tamaño de la primera página.' }
+        confirmToken: { type: string, x-private: true, description: 'Sólo run: el token del dry_run (10 min, un solo uso).' }
+        password: { type: string, x-private: true, description: 'Sólo run: reautenticación fuerte.' }
+        totp: { type: string, x-private: true, description: 'Sólo run: código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    ReplayCleanupItem:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        class: { type: string, enum: [official, tournament, practice], nullable: true }
+        state: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        bytes: { type: integer }
+        reason: { type: string }
+    ReplayCleanupPlan:
+      type: object
+      properties:
+        mode: { type: string, enum: [dry_run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        bytes: { type: integer }
+        byClass: { type: object, additionalProperties: { type: object, properties: { count: { type: integer }, bytes: { type: integer } } } }
+        publishedTotal: { type: integer }
+        cap: { type: integer, description: 'Tope efectivo: min(max_deletes_per_run, ceil(max_fraction_per_run × publicados)).' }
+        blocked: { type: boolean }
+        usesOverrides: { type: boolean }
+        janitorEnabled: { type: boolean }
+        policy: { type: object }
+        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+        confirmToken: { type: string, nullable: true, x-private: true }
+    ReplayCleanupRunResult:
+      type: object
+      properties:
+        mode: { type: string, enum: [run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        trashed: { type: integer }
+        bytes: { type: integer }
+        skipped: { type: array, items: { type: object, properties: { battleId: { type: string, format: uuid }, reason: { type: string } } } }
+        janitorEnabled: { type: boolean }
+        physicalCleanup: { type: string, enum: [scheduled, deferred_until_enabled] }
+    ReplayCleanupPlanItems:
+      type: object
+      properties:
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+    ReplayJanitorStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        intervalMinutes: { type: integer, nullable: true }
+        quietWindow: { type: object, nullable: true, properties: { startMinuteUtc: { type: integer }, endMinuteUtc: { type: integer } } }
+        settingsError: { type: string, nullable: true }
+        instances:
+          type: array
+          items:
+            type: object
+            properties:
+              owner: { type: string }
+              lastStartedAt: { type: string, format: date-time, nullable: true }
+              lastFinishedAt: { type: string, format: date-time, nullable: true }
+              nextRunAt: { type: string, format: date-time, nullable: true }
+              lastOutcome: { type: string, nullable: true, description: "ok | blocked | locked | settings_unreadable | error" }
+              heartbeatAt: { type: string, format: date-time, nullable: true }
+        lastRuns: { type: array, items: { type: object } }
     AdminOperationConfirm:
       type: object
       additionalProperties: false

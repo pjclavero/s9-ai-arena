@@ -64,14 +64,18 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync as existsSyncPsql } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { writeFakePsql } from "./fake-psql.js";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const BACKUP = join(here, "..", "backup", "backup.sh");
 
 function writeFakePgDumpOk(fakebin: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSyncPsql(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   writeFileSync(
     join(fakebin, "pg_dump"),
     `#!/usr/bin/env bash\nfor ((i=1;i<=$#;i++)); do if [ "\${!i}" = "-f" ]; then j=$((i+1)); : > "\${!j}"; fi; done\nexit 0\n`,

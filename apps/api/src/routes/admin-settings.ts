@@ -12,12 +12,17 @@
 import { Router } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
-import { listSettings, parsePatchBody, patchSettings } from "../settings/system-settings.js";
+import { listSettings, parsePatchBody, patchSettings, patchTouchesSensitive } from "../settings/system-settings.js";
 import type { SettingsRegistry } from "../../../../packages/system-settings/registry.js";
+import { requireStrongReauth } from "./auth.js";
+import { tooMany } from "../errors.js";
+import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 
 export interface AdminSettingsDeps {
   registry: SettingsRegistry;
   env?: NodeJS.ProcessEnv;
+  /** R355-01 · límite de intentos de reautenticación por admin (claves sensibles). */
+  confirmLimiter?: RateLimiterLike;
 }
 
 export function adminSettingsRoutes(db: Db, deps: AdminSettingsDeps): Router {
@@ -31,11 +36,22 @@ export function adminSettingsRoutes(db: Db, deps: AdminSettingsDeps): Router {
 
   defineOperation(router, "updateSystemSettings", async (req, res) => {
     const items = parsePatchBody(req.body);
+    // R355-01 (D-OP-44) · una clave SENSIBLE del registro (janitor y retención de replays) exige reautenticación
+    // fuerte ANTES de validar o guardar nada: un access token robado no basta para encender el borrado.
+    const sensitive = patchTouchesSensitive(deps.registry, items);
+    if (sensitive) {
+      if (deps.confirmLimiter && !(await deps.confirmLimiter.hit(`settings-reauth:${req.auth!.userId}`))) {
+        throw tooMany("Demasiados intentos de reautenticación: espera unos minutos");
+      }
+      const body = req.body as Record<string, unknown>;
+      const user = await db("users").where({ id: req.auth!.userId }).first();
+      await requireStrongReauth(db, user, { password: body.password, totp: body.totp });
+    }
     const r = await patchSettings(
       db,
       deps.registry,
       items,
-      { actorId: req.auth?.userId ?? null, correlationId: req.correlationId },
+      { actorId: req.auth?.userId ?? null, correlationId: req.correlationId, reauthenticated: sensitive },
       env(),
     );
     res.setHeader("Cache-Control", "no-store");

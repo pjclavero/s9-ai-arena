@@ -405,7 +405,7 @@ describe("STREAMER · §17 · errores estables y §31 PERMISSION_DENIED / INVALI
 });
 
 describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
-  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027", () => {
+  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028", () => {
     // VISIBILIDAD (#244, P2-1): la 019 entra mientras ninguna migración posterior
     // reescriba `s9_bot_version_guard` (su down lo reescribe; ver migrations.ts).
     expect([...NAMED_ROLLBACK_ALLOWED]).toEqual([
@@ -425,6 +425,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "026_tournament_invitations",
       // V1 ADM-SETUP · install_state + admin_recovery_kits: tablas propias (migration-027.test.ts).
       "027_web_setup_recovery_kit",
+      // V1 REPLAYS PR-6 · replay_janitor_state + replay_cleanup_plans: tablas propias.
+      "028_replay_janitor",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

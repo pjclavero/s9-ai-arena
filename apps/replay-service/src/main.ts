@@ -5,11 +5,16 @@
  * directamente en el volumen y la API los lee por fragmentos (TD-004: /api/v1/replays). Las
  * rutas antiguas (`/replays*`, `/retention/sweep`) leían y escribían el formato JSONL anterior
  * (corte D-OP-30); su código (server.ts, store.ts, segment.ts, auth.ts) se RETIRÓ en PR-4b.
- * Quedan `/healthz` y `/version`, y el preflight del volumen (el janitor de PR-6 vivirá aquí).
+ * Quedan `/healthz` y `/version`, y el preflight del volumen.
+ * V1 REPLAYS PR-6 · aquí vive el JANITOR (janitor.ts): limpieza de parciales, retención, papelera y
+ * reconciliación, gobernado por `replays.janitor.*`/`replays.retention.*` de `system_settings`. Nace APAGADO
+ * (`replays.janitor.enabled = false`): así sólo limpia parciales e incompletos.
  */
 import express from "express";
 import { requireWritableDataDir } from "./data-dir.js";
 import { mountVersionEndpoint } from "../../../packages/build-info/index.js";
+import { createDb } from "../../api/src/db/connection.js";
+import { ReplayJanitor } from "./janitor.js";
 
 const dir = process.env.REPLAYS_DIR ?? "/data/replays";
 const port = Number(process.env.PORT ?? 8083);
@@ -19,8 +24,25 @@ const port = Number(process.env.PORT ?? 8083);
 // el servicio se niega a arrancar en vez de seguir como si nada.
 requireWritableDataDir("replay-service", dir);
 
+// PR-6 · janitor. Sin BD configurada el servicio sigue sirviendo /healthz, pero lo dice (no se finge un janitor).
+let janitor: ReplayJanitor | null = null;
+try {
+  janitor = new ReplayJanitor({ db: createDb(), dir });
+} catch (e) {
+  console.error(
+    JSON.stringify({
+      level: "error",
+      service: "replay-service",
+      msg: "janitor desactivado: sin conexión a PostgreSQL configurada",
+      reason: (e as Error).message,
+    }),
+  );
+}
+
 const app = express();
-app.get("/healthz", (_req, res) => res.json({ status: "ok", service: "replay-service", dir }));
+app.get("/healthz", (_req, res) =>
+  res.json({ status: "ok", service: "replay-service", dir, janitor: janitor ? "scheduled" : "unavailable" }),
+);
 // ADR-016 · identidad de build embebida en la imagen, observable en ejecución.
 mountVersionEndpoint(app, "replay-service");
 
@@ -47,4 +69,11 @@ app.listen(port, (err?: Error) => {
       dir,
     }),
   );
+  janitor
+    ?.start()
+    .catch((e: Error) =>
+      console.error(
+        JSON.stringify({ level: "error", service: "replay-service", msg: "janitor: no arrancó", reason: e.message }),
+      ),
+    );
 });

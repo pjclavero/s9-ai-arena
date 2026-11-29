@@ -37,9 +37,10 @@ afterAll(async () => {
 });
 
 describe("migración 027_web_setup_recovery_kit", () => {
-  it("está aplicada, es la última y se puede revertir por nombre", async () => {
+  it("está aplicada, va seguida de la 028 (V1 REPLAYS PR-6) y se puede revertir por nombre", async () => {
     const names = MIGRATIONS.map((m) => m.name);
-    expect(names[names.length - 1]).toBe(NAME);
+    // V1 REPLAYS PR-6 · ya no es la última: la 028_replay_janitor (tablas propias) va justo detrás.
+    expect(names[names.indexOf(NAME) + 1]).toBe("028_replay_janitor");
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
     expect(await tables()).toEqual(expect.arrayContaining(["install_state", "admin_recovery_kits"]));
   });

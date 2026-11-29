@@ -27,8 +27,10 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync as existsSyncPsql } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { s9rName, writeFakePsql } from "./fake-psql.js";
 import { fileURLToPath } from "node:url";
 
 import { assessBackupEvidence, observationsFromEvidenceJson } from "../../packages/readiness/backup-evidence.ts";
@@ -43,6 +45,8 @@ const DUMP_CONTENT = "PGDMP-carga-de-verdad-no-un-fichero-vacio\n";
 const idForTag = (tag: string) => createHash("sha256").update(tag).digest("hex");
 
 function writeFakePgDump(fakebin: string, content: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSyncPsql(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   const escaped = content.replace(/'/g, `'\\''`);
   writeFileSync(
     join(fakebin, "pg_dump"),
@@ -175,7 +179,9 @@ function runRealBackup(snapTime: string): Fixture {
   for (const d of ["maps", "bot-sources", "replays", "assets", "secrets", "metrics"]) {
     mkdirSync(join(root, d), { recursive: true });
   }
-  writeFileSync(join(root, "replays", "battle-1.jsonl"), '{"tick":1}\n');
+  // PR-6 · la selección de replays la decide replay_artifacts (psql falso): un replay canónico publicado.
+  writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP-fake\n");
+  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
   writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-carril-e", { mode: 0o600 });
   writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-carril-e", { mode: 0o600 });
   writeFakePgDump(fakebin, DUMP_CONTENT);

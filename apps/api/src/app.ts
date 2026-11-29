@@ -31,6 +31,8 @@ import { runtimeSettingsRoutes } from "./routes/runtime-settings.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
 import { adminOperationsRoutes } from "./routes/admin-operations.js";
 import { adminUsersRoutes } from "./routes/admin-users.js";
+import { adminReplaysRoutes } from "./routes/admin-replays.js";
+import type { CleanupDeps } from "./replay-cleanup.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
@@ -130,6 +132,8 @@ export interface AppConfig {
   adminUsersLimiter?: RateLimiterLike;
   /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
   invitationLimiter?: RateLimiterLike;
+  /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
+  replayCleanup?: CleanupDeps;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
   /**
@@ -267,6 +271,9 @@ export function createApp(cfg: AppConfig): express.Express {
     adminSettingsRoutes(cfg.db, {
       registry: cfg.systemSettings?.registry ?? SYSTEM_SETTINGS_REGISTRY,
       env: cfg.systemSettings?.env,
+      confirmLimiter:
+        cfg.adminConfirmLimiter ??
+        new SharedRateLimiter(cfg.db, "admin.settings.reauth", { max: 10, windowMs: 5 * 60_000 }),
     }),
   );
   app.use(
@@ -274,6 +281,15 @@ export function createApp(cfg: AppConfig): express.Express {
       actionLimiter: adminUsersLimiter,
       confirmLimiter:
         cfg.adminConfirmLimiter ?? new SharedRateLimiter(cfg.db, "admin.confirm", { max: 10, windowMs: 5 * 60_000 }),
+    }),
+  );
+  // V1 REPLAYS PR-6 · limpieza manual del janitor (dry-run + confirmToken + reautenticación) y su estado.
+  app.use(
+    adminReplaysRoutes(cfg.db, {
+      confirmLimiter:
+        cfg.adminConfirmLimiter ??
+        new SharedRateLimiter(cfg.db, "admin.replays.cleanup", { max: 10, windowMs: 5 * 60_000 }),
+      ...(cfg.replayCleanup ?? {}),
     }),
   );
   // ADM-3 · usuarios (listado, bloqueo) y emisión del token de recuperación (sólo admin).
