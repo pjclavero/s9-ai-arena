@@ -42,6 +42,8 @@ import { BattleNewPage } from "./pages/BattleNewPage.js";
 import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administración → Streaming
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
+import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
+import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -158,6 +160,8 @@ export type StaticPanelRoute =
   | "streaming"
   | "settings"
   | "queue"
+  | "moderation"
+  | "content"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -180,6 +184,9 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "settings", pattern: /^#\/settings(?:[/?].*)?$/ },
   // ADM-4 · Administración → Batallas y cola.
   { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
+  // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
+  { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
+  { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -251,7 +258,10 @@ export function App() {
   // de bots lo dice y ofrece reintentar (antes se quedaba en "Cargando…" eterno).
   const [catalogRes, reloadCatalog] = useResource<{ version: string; modules: ModuleDefinition[] }>(async () => {
     if (!me) return { version: "mvp@1", modules: [] };
-    const versions = await api<{ catalogVersion: string }[]>("GET", "/catalog/versions");
+    // V1 MOD-WEB · el editor usa la ÚLTIMA versión NO retirada (una retirada no admite loadouts nuevos: 409).
+    const all = await api<{ catalogVersion: string; retired?: boolean }[]>("GET", "/catalog/versions");
+    const active = all.filter((c) => !c.retired);
+    const versions = active.length > 0 ? active : all;
     if (versions.length === 0) return { version: "mvp@1", modules: [] };
     const v = versions[versions.length - 1].catalogVersion;
     return { version: v, modules: await api<ModuleDefinition[]>("GET", `/catalog/${encodeURIComponent(v)}/modules`) };
@@ -451,6 +461,10 @@ export function App() {
         return admin(<SettingsPage me={me!} />);
       case "queue":
         return admin(<BattleQueuePage me={me!} />);
+      case "moderation":
+        return admin(<ModerationPage me={me!} />);
+      case "content":
+        return admin(<ContentPage me={me!} />);
       case "account":
         return <AccountPage />;
       case "recoveryKit":

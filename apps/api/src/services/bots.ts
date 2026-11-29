@@ -145,6 +145,8 @@ export async function applyTransition(
   action: string,
   patch: Record<string, unknown> = {},
   correlationId?: string,
+  /** V1 MOD-WEB · datos extra del rastro (p. ej. el motivo de una suspensión); nunca secretos. */
+  auditExtra: Record<string, unknown> = {},
 ): Promise<Record<string, unknown>> {
   const to = assertTransition(action, version.state as BotState);
   // #287 (ronda 4, R3-1) · Transición CONDICIONAL: sólo si la versión sigue en el estado
@@ -173,7 +175,7 @@ export async function applyTransition(
     actorId: auth?.userId ?? null,
     action: `bot.version.${action}`,
     target: `bot:${version.bot_id}@${version.version}`,
-    detail: { from: version.state, to },
+    detail: { ...auditExtra, from: version.state, to },
     correlationId,
   });
   return updated;

@@ -1752,6 +1752,42 @@ const m029_battle_admin_cancel: Migration = {
   },
 };
 
+// V1 MOD-WEB + sesiones · 034_moderation_content (número RESERVADO por el coordinador: 030-033 son de otros carriles
+// abiertos; la integración los coloca delante sin renumerar esta). Sólo columnas NUEVAS y nullable; ninguna fila cambia:
+//  - `bot_versions.suspended_from`: estado que tenía la versión al suspenderla. Reactivar la devuelve a ese estado
+//    (nunca a uno que no tuvo). Las suspensiones anteriores a la 034 quedan con NULL y se infieren (ver moderation.ts).
+//    El guardián `s9_bot_version_guard` NO se reescribe (no protege columnas de moderación): la 019 sigue en
+//    NAMED_ROLLBACK_ALLOWED.
+//  - `map_versions.retired_at` / `retired_reason`: una versión PUBLICADA retirada no se elige para batallas ni torneos
+//    NUEVOS, pero sigue `published` (las batallas ya agendadas, en curso y los replays la resuelven igual). No hay borrado
+//    (TD-042): retirar es reversible y no toca nada con batallas asociadas.
+//  - `catalog_versions.retired_at`: un catálogo retirado no admite loadouts ni torneos NUEVOS; los loadouts anclados a él
+//    siguen evaluándose contra él (inmutable).
+// Vuelta atrás: quita las columnas. Las versiones suspendidas siguen `suspended` (pierden sólo el estado previo), los
+// mapas y catálogos retirados vuelven a ser seleccionables. Independiente de las demás: entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-034.test.ts`.
+const m034_moderation_content: Migration = {
+  name: "034_moderation_content",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE bot_versions ADD COLUMN suspended_from text
+        CHECK (suspended_from IS NULL OR suspended_from IN ('draft','validating','rejected','validated','published','frozen'));
+      ALTER TABLE map_versions ADD COLUMN retired_at timestamptz, ADD COLUMN retired_reason text;
+      ALTER TABLE map_versions ADD CONSTRAINT map_versions_retired_published
+        CHECK (retired_at IS NULL OR state = 'published');
+      ALTER TABLE catalog_versions ADD COLUMN retired_at timestamptz;
+    `);
+  },
+  async down(db) {
+    await db.raw(`
+      ALTER TABLE catalog_versions DROP COLUMN IF EXISTS retired_at;
+      ALTER TABLE map_versions DROP CONSTRAINT IF EXISTS map_versions_retired_published;
+      ALTER TABLE map_versions DROP COLUMN IF EXISTS retired_reason, DROP COLUMN IF EXISTS retired_at;
+      ALTER TABLE bot_versions DROP COLUMN IF EXISTS suspended_from;
+    `);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -1782,6 +1818,7 @@ export const MIGRATIONS: Migration[] = [
   m027_web_setup_recovery_kit,
   m028_replay_janitor,
   m029_battle_admin_cancel,
+  m034_moderation_content,
 ];
 
 class ProgrammaticMigrationSource {
@@ -1870,6 +1907,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "028_replay_janitor",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
+  // V1 MOD-WEB · columnas propias y nullable (suspended_from, retired_at, retired_reason), sin dependencias posteriores.
+  "034_moderation_content",
 ]);
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

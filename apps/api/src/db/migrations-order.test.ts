@@ -26,7 +26,9 @@ describe("MIGRATIONS: numeración y orden", () => {
   // de `018_battle_reverted` (#229) ya no queda ninguno: la numeración vuelve a ser consecutiva.
   // V1 · con la 025 (ADM-3, #347) integrada, la 026 (torneos por invitación) va detrás: sin huecos.
   // V1 REPLAYS PR-6 · la 028 va justo detrás de la 027 (#352); V1 ADM-4 · la 029 justo detrás de la 028: sin huecos.
-  const RESERVED_GAPS = new Set<number>();
+  // V1 MOD-WEB · la 034 la reservó el coordinador; 030-033 son de carriles abiertos (PR-7/8, ADM-6, ADM-2/4b, ADM-8).
+  // Al integrarlos, sus números dejan de ser hueco (la condición `!prefixes.includes(n)` lo cubre) y esta línea se borra.
+  const RESERVED_GAPS = new Set<number>([30, 31, 32, 33]);
 
   it("prefijos únicos, consecutivos desde 001 (salvo huecos reservados) y en orden de aplicación", () => {
     const prefixes = names.map((n) => Number(n.slice(0, 3)));

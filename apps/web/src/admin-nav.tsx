@@ -46,7 +46,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     href: "#/admin",
     label: "Usuarios y seguridad",
     testId: "admin-link",
-    operations: ["setUserRoles", "listSecurityFindings", "listAuditLog", "listCatalogVersions"],
+    operations: ["setUserRoles", "listSecurityFindings", "listAuditLog", "listCatalogVersions", "revokeUserSessions"],
     minRole: "admin",
   },
   { href: "#/system", label: "Sistema", testId: "system-link", operations: ["getSystemStatus"], minRole: "admin" },
@@ -105,6 +105,30 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       "discardAdminJob",
       "getTournamentStuckReport",
       "unstickAdminTournament",
+    ],
+    minRole: "admin",
+  },
+  // V1 MOD-WEB · Administración → Moderación de bots: suspender/reactivar versiones. El moderador ya podía suspender por
+  // API (x-min-role moderator): ve SÓLO esta pantalla del apartado.
+  {
+    href: "#/moderation",
+    label: "Moderación",
+    testId: "moderation-link",
+    operations: ["listBots", "listBotVersions", "suspendBotVersion", "reinstateBotVersion"],
+    minRole: "moderator",
+  },
+  // V1 MOD-WEB · Administración → Catálogo y mapas: importar/derivar/retirar catálogos y retirar mapas publicados.
+  {
+    href: "#/content",
+    label: "Catálogo y mapas",
+    testId: "content-link",
+    operations: [
+      "listCatalogVersions",
+      "listModules",
+      "importCatalogVersion",
+      "setCatalogVersionStatus",
+      "listMaps",
+      "setMapVersionRetirement",
     ],
     minRole: "admin",
   },

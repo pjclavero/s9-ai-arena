@@ -14,7 +14,7 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
-import { seedDev, DEV_USERS } from "./db/seeds/dev.js";
+import { seedDev, DEV_USERS, DEV_PASSWORD } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
@@ -60,6 +60,11 @@ const BAD_AMMO = L("chassis.heavy@1", [
 
 let seq = 0;
 const as = (tok: string) => ({ Authorization: `Bearer ${tok}` });
+/** V1 MOD-WEB (contrato 0.33.0) · suspender exige reautenticación y la frase literal `SUSPENDER <bot> v<n>`. */
+async function suspendBody(botId: string, version: number): Promise<Record<string, unknown>> {
+  const bot = await h.db("bots").where({ id: botId }).first("name");
+  return { reason: "t287", password: DEV_PASSWORD, confirmPhrase: `SUSPENDER ${bot.name} v${version}` };
+}
 
 /** Bot con UNA versión v1 en `state`, anclada a la revisión 1 de `loadout`. */
 async function mkBot(
@@ -836,7 +841,7 @@ describe("#287 ronda 2 · H2/H4 · lo que bloquea el cierre siempre se puede des
     const sus = await request(app)
       .post(`/bots/${A.bots[0]}/versions/1/actions/suspend`)
       .set(as(adminTok))
-      .send({ reason: "t287" });
+      .send(await suspendBody(A.bots[0], 1));
     expect(sus.status, JSON.stringify(sus.body)).toBe(200);
     const c1 = await closeEntries(t);
     expect(c1.status).toBe(409);
@@ -1190,7 +1195,7 @@ describe("#287 ronda 3 · R2-3 · cambios de equipo o de versión durante el cie
     const pSus = request(app)
       .post(`/bots/${A.bots[0]}/versions/1/actions/suspend`)
       .set(as(adminTok))
-      .send({ reason: "t287" })
+      .send(await suspendBody(A.bots[0], 1))
       .then((r) => r);
     await lockWaiters(2, 1500);
     await release();
@@ -1209,7 +1214,7 @@ describe("#287 ronda 3 · R2-3 · cambios de equipo o de versión durante el cie
     const again = await request(app)
       .post(`/bots/${A.bots[0]}/versions/1/actions/suspend`)
       .set(as(adminTok))
-      .send({ reason: "t287" });
+      .send(await suspendBody(A.bots[0], 1));
     expect(again.status).toBe(200);
   });
 
@@ -1256,7 +1261,7 @@ describe("#287 ronda 3 · R2-3 · cambios de equipo o de versión durante el cie
       const pSus = request(app)
         .post(`/bots/${a}/versions/1/actions/suspend`)
         .set(as(adminTok))
-        .send({ reason: "t287" })
+        .send(await suspendBody(a, 1))
         .then((r) => r);
       const [pub, sus] = await Promise.all([pPub, pSus]);
       expect(pub.status, JSON.stringify(pub.body)).toBe(200);

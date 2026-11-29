@@ -31,6 +31,7 @@ import { runtimeSettingsRoutes } from "./routes/runtime-settings.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
 import { adminOperationsRoutes } from "./routes/admin-operations.js";
 import { adminUsersRoutes } from "./routes/admin-users.js";
+import { moderationRoutes } from "./routes/moderation.js";
 import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
 import { adminBattlesRoutes } from "./routes/admin-battles.js";
@@ -264,6 +265,9 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(buildRoutes(cfg.db));
   app.use(keyRoutes());
   app.use(catalogRoutes(cfg.db));
+  // V1 MOD-WEB + sesiones · suspender/reactivar versiones, importar/retirar catálogos, retirar mapas y cerrar las sesiones
+  // de otra cuenta: reautenticación fuerte con el MISMO límite por actor que ADM-3 (claves `moderation:*`).
+  app.use(moderationRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(adminRoutes(cfg.db));
   const streamer = cfg.streamer ?? streamerClientFromEnv();
   app.use(runtimeSettingsRoutes(cfg.db, runtimeSettings, { streamerConfigured: streamer.configured }));

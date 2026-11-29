@@ -82,6 +82,9 @@ export async function listCatalogVersions(db: Knex) {
     catalogVersion: r.catalog_version,
     moduleCount: r.module_count,
     frozen: r.frozen,
+    // V1 MOD-WEB (034) · retirado = no admite loadouts ni torneos NUEVOS.
+    retired: r.retired_at != null,
+    retiredAt: r.retired_at ? (r.retired_at as Date).toISOString() : null,
     importedAt: (r.imported_at as Date).toISOString(),
   }));
 }
