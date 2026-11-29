@@ -189,3 +189,17 @@ describe("EQ5b · alertas del streamer condicionadas al streaming activo", () =>
     expect(tests).toContain(`alertname: ${name}`);
   });
 });
+
+// V1 ADM-8 · la API caída es lo único que el panel «Estado y avisos» no puede avisar: alerta de Prometheus con guarda
+// de presencia (no salta con las métricas apagadas) y caso promtool (alerts-platform.test.yml, job contracts).
+describe("ADM-8 · alerta de API caída", () => {
+  it("ApiDown existe, es crítica, lleva su guarda de presencia y tiene casos promtool", () => {
+    const rule = alerts.groups.flatMap((g: any) => g.rules).find((r: any) => r.alert === "ApiDown");
+    expect(rule).toBeDefined();
+    expect(rule.labels.severity).toBe("critical");
+    expect(rule.expr).toMatch(/up\{job="api"\} == 0 and on\(\) \(max_over_time\(up\{job="api"\}\[1h\]\) == 1\)/);
+    const tests = readFileSync(obs("prometheus", "alerts-platform.test.yml"), "utf8");
+    expect(tests).toContain("alertname: ApiDown");
+    expect(readFileSync(join(here, "..", "..", ".github", "workflows", "ci.yml"), "utf8")).toContain("alerts-platform.test.yml");
+  });
+});

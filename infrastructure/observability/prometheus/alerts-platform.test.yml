@@ -1,0 +1,50 @@
+# V1 ADM-8 · Pruebas con promtool (Prometheus real) de la alerta de plataforma que el panel web no puede dar:
+#   docker run --rm -v "$PWD/infrastructure/observability/prometheus:/p:ro" --entrypoint promtool \
+#     prom/prometheus:v2.53.0 test rules /p/alerts-platform.test.yml
+# Cada caso: uno que DISPARA y otros que NO (API sana, o métricas de la API apagadas desde siempre).
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  # ── ApiDown: la API exportaba métricas y deja de responder ─────────────────
+  - interval: 15s
+    input_series:
+      # 10 min sana (up=1) y después caída (up=0) durante 10 min.
+      - series: 'up{job="api", instance="api:8080"}'
+        values: "1x40 0x40"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ApiDown
+        exp_alerts: []
+      # 1 min caída: todavía dentro del `for: 2m`.
+      - eval_time: 11m
+        alertname: ApiDown
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: api, instance: "api:8080" }
+            exp_annotations:
+              summary: "La API no responde al scrape: la web y su panel de estado están caídos"
+
+  # ── ApiDown NO salta con las métricas de la API apagadas (scrape 404 ⇒ up=0 desde siempre) ──
+  - interval: 15s
+    input_series:
+      - series: 'up{job="api", instance="api:8080"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApiDown
+        exp_alerts: []
+
+  # ── ApiDown NO salta con la API sana ──────────────────────────────────────
+  - interval: 15s
+    input_series:
+      - series: 'up{job="api", instance="api:8080"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ApiDown
+        exp_alerts: []

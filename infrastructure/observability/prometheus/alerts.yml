@@ -44,6 +44,17 @@ groups:
         annotations:
           summary: "PostgreSQL caído (pg_up=0 o exporter inaccesible)"
 
+      # V1 ADM-8 · la API dejó de responder al scrape. Es lo único que el panel «Estado y avisos» de la web NO puede
+      # avisar (lo sirve la propia API). Guarda de presencia: sólo si la API exportaba métricas en la última hora
+      # (S9_METRICS_ENABLED=1); con la capability apagada el scrape da 404 (up=0 siempre) y NO salta.
+      # Probada con promtool: alerts-platform.test.yml.
+      - alert: ApiDown
+        expr: up{job="api"} == 0 and on() (max_over_time(up{job="api"}[1h]) == 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "La API no responde al scrape: la web y su panel de estado están caídos"
+
       # Stream caído (solo aplica con el perfil streaming activo): el contenedor
       # del streamer dejó de verse en cAdvisor.
       - alert: StreamDown

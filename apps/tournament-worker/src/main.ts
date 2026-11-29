@@ -35,6 +35,7 @@ import { reapAtStartup, startReaper } from "./battle-reaper.js";
 import { startOrphanSweeper } from "./orphan-recovery.js";
 import { startMetricsServer, workerMetricsEnabled } from "./worker-metrics.js";
 import { DEFAULT_LOCK_TIMEOUT_MS } from "./queue.js";
+import { makeDbHeartbeat } from "./service-heartbeat.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
 // ADR-016 · el worker NO expone HTTP (su señal de vida es un fichero), así que
@@ -49,15 +50,21 @@ function publicarIdentidadDeBuild(): void {
   writeFileSync(VERSION_PATH, JSON.stringify(versionPayload(process.env, "tournament-worker")));
 }
 
-function beat(): void {
-  writeFileSync(HEARTBEAT_PATH, String(Math.floor(Date.now() / 1000)));
-}
 
 function log(msg: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ level: "info", service: "tournament-worker", msg, ...extra }));
 }
 
 const db = createDb();
+
+// V1 ADM-8 · el MISMO latido, también en la BD (`service_heartbeats`, 033): el panel «Estado del sistema» de la web lo
+// lee sin privilegios nuevos. Un fallo de la BD no impide escribir el fichero del healthcheck (ver service-heartbeat.ts).
+const dbBeat = makeDbHeartbeat({ db, commit: versionPayload(process.env, "tournament-worker").commit, log });
+
+function beat(): void {
+  writeFileSync(HEARTBEAT_PATH, String(Math.floor(Date.now() / 1000)));
+  void dbBeat();
+}
 const replaysDir = process.env.REPLAYS_DIR ?? "/data/replays";
 
 // B7 · Este worker INGESTA replays en disco (battle-runner.finishBattle →

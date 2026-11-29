@@ -1752,6 +1752,33 @@ const m029_battle_admin_cancel: Migration = {
   },
 };
 
+// V1 ADM-8 · Estado del sistema desde la web: LATIDO de los procesos sin HTTP que la API no puede observar.
+//  - `service_heartbeats`: una fila por servicio (hoy sólo `tournament-worker`), que el propio servicio refresca cada
+//    30 s (el mismo ritmo que su fichero /tmp/heartbeat del healthcheck del Compose). La API la LEE para el panel
+//    «Estado del sistema» y su aviso «worker sin latido»; sin ella el latido sólo existía dentro del contenedor y la
+//    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
+//  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
+//    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
+// NUMERACIÓN: la 030, 031 y 032 las reservan PR abiertos (#357 PR-7, #359 ADM-6, #356 ADM-2/4b); esta es la 033.
+// Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.
+const m033_service_heartbeats: Migration = {
+  name: "033_service_heartbeats",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE service_heartbeats (
+        service     text PRIMARY KEY CHECK (service IN ('tournament-worker')),
+        beat_at     timestamptz NOT NULL DEFAULT now(),
+        started_at  timestamptz NOT NULL DEFAULT now(),
+        build_commit text CHECK (build_commit IS NULL OR build_commit ~ '^[0-9a-zA-Z._-]{1,64}$')
+      );
+    `);
+  },
+  // Vuelta atrás: se pierde sólo el último latido (el worker lo vuelve a escribir si la tabla existe).
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS service_heartbeats;`);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -1782,6 +1809,7 @@ export const MIGRATIONS: Migration[] = [
   m027_web_setup_recovery_kit,
   m028_replay_janitor,
   m029_battle_admin_cancel,
+  m033_service_heartbeats,
 ];
 
 class ProgrammaticMigrationSource {
@@ -1870,6 +1898,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "028_replay_janitor",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
+  // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
+  "033_service_heartbeats",
 ]);
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */
