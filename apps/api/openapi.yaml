@@ -1818,7 +1818,7 @@ paths:
                         battleId: { type: string }
                         ticks: { type: integer }
                         winner: { type: string, description: "Equipo ganador, \"draw\", o \"none\" si se detuvo sin resultado deportivo (ADR-022)" }
-                        endReason: { type: string, description: "ADR-022 · technical_limit: detenida por la salvaguarda técnica de la prórroga (sin resultado deportivo)" }
+                        endReason: { type: string, description: "ADR-022 · technical_limit: detenida por la salvaguarda técnica de la prórroga; PR-5 · recording_limit: replay truncado por su tope de bytes (ambas sin resultado deportivo)" }
                         official: { type: boolean }
                         createdAt: { type: string, format: date-time }
                         sizeBytes: { type: integer }
@@ -2685,7 +2685,16 @@ components:
       required: [email, password, displayName]
       properties:
         email: { type: string, format: email }
-        password: { type: string, minLength: 12, x-private: true }
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          x-private: true
+          description: >
+            Política única de contraseñas (registro, cambio, recuperación y primer administrador):
+            de 12 a 128 caracteres (puntos de código Unicode, normalizados a NFC), que no esté en la lista
+            de contraseñas comunes (sin distinguir mayúsculas) y que no sea el email o el nombre visible de
+            la cuenta. No hay reglas de composición: no se exigen mayúsculas, cifras ni símbolos.
         displayName: { type: string, maxLength: 48 }
 
     LoginRequest:
@@ -3149,11 +3158,11 @@ components:
           description: 'BATTLE_RESULT v1 (docs/technical/battles.md). El ganador POR BOT es participants[].outcome.'
           properties:
             schema: { enum: [battle-result/v1] }
-            winner: { type: string, nullable: true, description: 'Equipo ganador o "draw"; null SÓLO con endReason technical_limit (ADR-022: detenida sin resultado deportivo).' }
+            winner: { type: string, nullable: true, description: 'Equipo ganador o "draw"; null SÓLO con endReason technical_limit (ADR-022) o recording_limit (replay truncado por su tope de bytes): detenida sin resultado deportivo.' }
             score: { type: object, additionalProperties: { type: number } }
             ticks: { type: integer }
             disqualified: { type: array, items: { type: string } }
-            endReason: { enum: [completed, walkover, sporting_failure, technical_limit] }
+            endReason: { enum: [completed, walkover, sporting_failure, technical_limit, recording_limit], description: 'recording_limit (V1 REPLAYS PR-5, D-3): la batalla superó su tope de bytes de grabación; el replay queda TRUNCADO, sin resultado deportivo ni Elo, y no se reintenta.' }
             agents: { enum: [container, in_process_stub, scripted], description: 'Quién condujo los vehículos (container = código real del bot).' }
         failureKind:
           enum: [none, bot_timeout, bot_crash, infrastructure]

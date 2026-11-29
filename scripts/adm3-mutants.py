@@ -975,6 +975,11 @@ M = [
         [(SVC, 'throw new ApiError(403, "actor_not_admin", "Tu cuenta ya no es un administrador activo");', 'throw new ApiError(403, "forbidden", "Tu cuenta ya no es un administrador activo");')],
         T2, 'TOCTOU_EMITIR_ACTOR_BLOQUEADO',
     ),
+    (
+        'N67 el canje no aplica la política con el contexto de la cuenta (#348)',
+        [(SVC, '      if (ownerViolation) throw badRequest(ownerViolation);\n', '')],
+        T, 'POLITICA_COMUN_Y_DE_LA_CUENTA',
+    ),
 ]
 
 

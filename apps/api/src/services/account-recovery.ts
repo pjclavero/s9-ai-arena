@@ -362,7 +362,10 @@ export async function redeemRecoveryToken(
       // Mismo orden de bloqueos que bloquear/emitir (primero la fila de `users`, luego los tokens): sin interbloqueo.
       const found = await t("password_resets").where({ token_hash: hash }).first("user_id");
       if (!found) throw unauthorized(INVALID_TOKEN);
-      const user = await t("users").where({ id: found.user_id }).forUpdate().first("id", "status");
+      const user = await t("users")
+        .where({ id: found.user_id })
+        .forUpdate()
+        .first("id", "status", "email", "display_name");
       const [reset] = await t("password_resets")
         .where({ token_hash: hash })
         .whereNull("used_at")
@@ -371,6 +374,13 @@ export async function redeemRecoveryToken(
         .returning(["id", "user_id", "created_by", "reset_two_factor"]);
       if (!reset) throw unauthorized(INVALID_TOKEN);
       if (!user || user.status !== "active") throw unauthorized(INVALID_TOKEN); // deshace el consumo
+      // Política única con el contexto de la CUENTA (#348): una contraseña igual al email o al nombre visible se rechaza.
+      // El rechazo deshace la transacción, así que el token NO se consume y se puede reintentar.
+      const ownerViolation = passwordPolicyViolation(newPassword, "La nueva contraseña", {
+        email: user.email as string,
+        displayName: user.display_name as string,
+      });
+      if (ownerViolation) throw badRequest(ownerViolation);
       await t("users").where({ id: user.id }).update({ password_hash: passwordHash, updated_at: t.fn.now() });
       const sessionsRevoked = await revokeAllSessions(t, user.id);
       const voided = await voidOpenResets(t, user.id);
