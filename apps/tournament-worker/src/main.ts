@@ -14,8 +14,9 @@ import { requireWritableDataDir } from "../../replay-service/src/data-dir.js";
 import { createDb } from "../../api/src/db/connection.js";
 import { SpectateGateway } from "../../api/src/spectate/gateway.js";
 import { startWorkerRuntimeSettings } from "./runtime-settings-wiring.js";
+import { buildReplayLimits } from "./replay-limits.js";
 import { makeRunBattleHandler } from "./battle-runner.js";
-import { onBattleJobExhausted, startTournamentRescue } from "./battle-failure.js";
+import { onBattleJobExhausted, settleOrphanFailed, startTournamentRescue } from "./battle-failure.js";
 import { makeEngineExecutor } from "./engine-executor.js";
 import { containerAgents } from "./container-agents.js";
 import { startupTimeoutsFromEnv } from "../../bot-manager/src/startup-clock.js";
@@ -25,12 +26,15 @@ import { DbArtifactLaunchGuard } from "../../bot-manager/src/launch-verify.js";
 import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { RedisSignal } from "./redis-signal.js";
 import { handleGenerateSchedule, handleTournamentDryRun } from "./scheduler.js";
-import { handleProcessResult } from "./results.js";
+import { handleProcessResult, handleSettleTournament } from "./results.js";
 import { handleUpdateStandings } from "./standings.js";
 import { TournamentWorker } from "./worker.js";
 import { buildLoadConfig, executorLoadOptions, workerLoadOptions } from "./load-config.js";
 import { defaultBattleResources } from "./battle-resources.js";
-import { startReaper } from "./battle-reaper.js";
+import { reapAtStartup, startReaper } from "./battle-reaper.js";
+import { startOrphanSweeper } from "./orphan-recovery.js";
+import { startMetricsServer, workerMetricsEnabled } from "./worker-metrics.js";
+import { DEFAULT_LOCK_TIMEOUT_MS } from "./queue.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
 // ADR-016 · el worker NO expone HTTP (su señal de vida es un fichero), así que
@@ -57,13 +61,18 @@ const db = createDb();
 const replaysDir = process.env.REPLAYS_DIR ?? "/data/replays";
 
 // B7 · Este worker INGESTA replays en disco (battle-runner.finishBattle →
-// ingestReplay(replaysDir, …)) y guarda la ruta resultante en
+// (V1 REPLAYS PR-3/PR-4: hoy publica S9R/1 con el ReplayRecorder) y guarda la ruta resultante en
 // battles.replay_ref. Hasta B7 el servicio ni siquiera tenía montado
 // `arena_replays`: escribía en el sistema de ficheros efímero del contenedor
 // —cuando podía— y la API, que lee ese replay_ref de otro contenedor, jamás
 // encontraba el archivo. El preflight falla RUIDOSAMENTE si el volumen no es
 // escribible, en vez de tumbar cada batalla al final con un EACCES.
 requireWritableDataDir("tournament-worker", replaysDir);
+
+// V1 REPLAYS PR-5 · cuota, reserva de espacio libre y tope por batalla del grabador: claves `replays.*` de
+// `system_settings`, releídas por sondeo (en caliente) y FAIL-CLOSED a los defectos del código. Un fallo de la
+// primera lectura no es fatal (valen los defectos). La compuerta previa y el grabador las aplican.
+const { config: replayLimits } = await buildReplayLimits(db, replaysDir);
 
 // Espectador en vivo (E8/T8.2): el gateway vive AQUÍ porque las batallas se
 // simulan en este proceso; attachBattle() necesita el objeto Battle en memoria.
@@ -115,6 +124,9 @@ async function buildExecutor() {
     const executor = makeEngineExecutor({
       db,
       spectate,
+      // V1 REPLAYS PR-3 · el motor graba S9R/1 por fragmentos en este directorio (parciales en .partial/).
+      replaysDir,
+      replayLimits,
       agents: containerAgents({
         runner: (proxyRunner = new ProxyContainerRunner(proxyUrl)),
         provider,
@@ -150,6 +162,8 @@ if (process.env.REDIS_URL) {
 
 const worker = new TournamentWorker({
   db,
+  // El MISMO lock vencido para el claim y para el barrido de huérfanos (R329-10).
+  lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
   ...workerLoadOptions(loadConfig),
   handlers: {
     ...(executor
@@ -180,6 +194,8 @@ const worker = new TournamentWorker({
       : {}),
     generate_schedule: handleGenerateSchedule,
     process_result: handleProcessResult,
+    // V1 ADM-4 · avance del torneo tras cancelar/descartar/desatascar desde la web.
+    settle_tournament: handleSettleTournament,
     update_standings: handleUpdateStandings,
     tournament_dry_run: handleTournamentDryRun,
   },
@@ -215,12 +231,41 @@ const stopRescue = startTournamentRescue(db, (touched, err) => {
   else if (touched.length) log("tournament_rescue", { tournaments: touched });
 });
 let stopReaper: (() => void) | undefined;
+// V1-P0 · barrido de batallas huérfanas (`running` con el lease vencido): reencola (si quedan intentos) o cierra
+// como terminal (`failed`/infraestructura). Una pasada ahora y otra cada 60 s.
+const stopSweeper = startOrphanSweeper({
+  db,
+  everyMs: 60_000,
+  lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
+  onReport: (r, err) => {
+    if (err) log("orphan_sweep_error", { err: String(err) });
+    else if (r.requeued.length || r.failed.length || r.skipped.length)
+      log("orphan_sweep", { requeued: r.requeued, failed: r.failed, skipped: r.skipped });
+  },
+  onBattleFailed: settleOrphanFailed(db),
+});
+// V1-P0 · métricas (heap/RSS, reintentos, aparcados, huérfanas): sólo con S9_METRICS_ENABLED.
+if (workerMetricsEnabled()) {
+  const metricsPort = Number(process.env.WORKER_METRICS_PORT ?? 8086);
+  if (Number.isInteger(metricsPort) && metricsPort > 0 && metricsPort < 65536) {
+    startMetricsServer(metricsPort, undefined, (err) => log("worker_metrics_error", { err: String(err) }));
+    log("worker_metrics", { port: metricsPort });
+  } else {
+    log("worker_metrics_error", { err: `WORKER_METRICS_PORT invalido: ${process.env.WORKER_METRICS_PORT}` });
+  }
+}
 if (proxyRunner) {
   const runner = proxyRunner;
   defaultBattleResources.setVerifier(async (battleId) =>
     (await runner.list({ [LABEL_ROLE]: ROLE_BATTLE_BOT, [LABEL_BATTLE_ID]: battleId }))
       .filter((c) => c.state !== "removing")
       .map((c) => c.id.slice(0, 12)),
+  );
+  // V1-P0 · al arrancar, ANTES de reclamar trabajo: retira los contenedores de bot de cualquier
+  // batalla que no esté `running` con lease vigente (restos de la ejecución anterior).
+  await reapAtStartup({ db, runner }).then(
+    (r) => log("battle_reaper_startup", { removed: r.removed, errors: r.errors }),
+    (err: unknown) => log("battle_reaper_startup_error", { err: String(err) }),
   );
   stopReaper = startReaper({
     db,
@@ -248,6 +293,7 @@ async function shutdown(sig: string): Promise<void> {
   log(`${sig}: parando`);
   clearInterval(heartbeat);
   stopReaper?.();
+  stopSweeper();
   stopRescue();
   // OLA2-MF · las batallas vivas se abortan (WORKER_ERROR): cada una pasa por su
   // teardown en el finally del handler y vuelve a `scheduled` para otro worker.

@@ -203,6 +203,8 @@ services:
       # MG · valor INICIAL (bootstrap) de los ajustes de runtime; después manda la BD.
       S9_PUBLIC_SPECTATE_ENABLED: ${S9_PUBLIC_SPECTATE_ENABLED:-}
       S9_PUBLIC_REPLAYS_ENABLED: ${S9_PUBLIC_REPLAYS_ENABLED:-}
+      # V1 · BLOQUEO TEMPORAL de la creación de batallas CTF: vacío/0 = bloqueado (defecto); 1 = permitido.
+      S9_CTF_PRACTICE_ENABLED: ${S9_CTF_PRACTICE_ENABLED:-}
       S9_RUNTIME_SETTINGS_REFRESH_MS: ${S9_RUNTIME_SETTINGS_REFRESH_MS:-}
       S9_METRICS_ENABLED: ${S9_METRICS_ENABLED:-}
       # GET /keys/artifact-signing publica la clave PÚBLICA de verificación.
@@ -215,6 +217,8 @@ services:
       # sigue en 503 runner_unavailable aunque S9_ENABLE_REAL_BATTLE_RUNS=1
       # (que sigue apagada por defecto y NO se enciende aquí).
       ARENA_ENGINE_URL: ${ARENA_ENGINE_URL:-http://arena-engine:8081}
+      # V1 · RESIDUO: ya no se monta ese secreto en la API (el fichero no existe aquí);
+      # se conserva sólo porque el modelo de readiness aún lo declara (TD-074).
       ARENA_ENGINE_SHARED_SECRET_FILE: /run/secrets/arena_engine_internal_secret
       S9_ENABLE_REAL_BATTLE_RUNS: ${S9_ENABLE_REAL_BATTLE_RUNS:-}
       # CARRIL I · techo de batallas REALES simultáneas (límite de recursos del
@@ -246,7 +250,13 @@ services:
       STREAMER_CONTROL_SECRET_FILE: /run/secrets/streamer_control_secret
       STREAM_SECRETS_PUBLIC_KEY_FILE: /run/secrets/stream_secrets_public
       STREAMER_BROADCAST_BASE_URL: ${BROADCAST_URL:-http://web:3000/broadcast}
-    secrets: [postgres_password, jwt_secret, arena_engine_internal_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public]
+      # V1 ADM-SETUP (D-OP-44) · token del asistente de primer arranque (#/setup). Sólo
+      # en `api`. Sin fichero (o vacío) el asistente está cerrado; el log muestra sólo su
+      # huella. Tras crear el primer administrador deja de tener efecto.
+      SETUP_TOKEN_FILE: /run/secrets/setup_token
+    # V1 · SIN arena_engine_internal_secret: la API ya no llama a POST /run de
+    # arena-engine (launcher HTTP retirado de server.ts) y no debe poder hacerlo.
+    secrets: [postgres_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token]
     volumes:
       # B7 · SOLO LECTURA, y justificado por el código: getReplay y
       # verifyReplay (apps/api/src/routes/battles.ts) hacen
@@ -303,8 +313,9 @@ services:
       # real aquí a propósito): sin configurar, /run sigue en 503
       # runner_unavailable. ARENA_NETWORK/ARENA_ENGINE_HOST tienen defaults
       # seguros (los mismos que ya usaba B1 como fallback en cfg). El secreto
-      # interno de /run va POR ARCHIVO (mismo secreto Docker que usa la API para
-      # llamar aquí — así ambos lados coinciden sin ponerlo en claro).
+      # interno de /run va POR ARCHIVO (secreto Docker; sólo lo monta este
+      # servicio: la API ya no lo recibe, V1 BLOCK-RUN, y /run está apagado por
+      # defecto salvo ARENA_ENGINE_RUN_ENABLED, que este compose no define).
       DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:-}
       ARENA_NETWORK: ${ARENA_NETWORK:-arena}
       ARENA_ENGINE_HOST: ${ARENA_ENGINE_HOST:-arena-engine}
@@ -373,9 +384,21 @@ services:
       # desde `ready` hasta su HELLO (docs/operations/configuration.md).
       SANDBOX_STARTUP_TIMEOUT_MS: ${SANDBOX_STARTUP_TIMEOUT_MS:-30000}
       BOT_EXECUTION_TIMEOUT_MS: ${BOT_EXECUTION_TIMEOUT_MS:-5000}
-      # Carga del host (PR C): vacío = automático; ver .env.example.
-      TOURNAMENT_WORKER_CONCURRENCY: ${TOURNAMENT_WORKER_CONCURRENCY:-}
+      # Carga del host (AUD2-10): defecto 1 batalla simultánea; `auto` o 1..16 sólo explícito; ver .env.example.
+      TOURNAMENT_WORKER_CONCURRENCY: ${TOURNAMENT_WORKER_CONCURRENCY:-1}
       TOURNAMENT_WORKER_CPU_SAMPLE_MS: ${TOURNAMENT_WORKER_CPU_SAMPLE_MS:-2000}
+      # V1-P0 · heap de V8 coherente con el límite del contenedor (`memory: 1G`, más abajo): 640 MiB
+      # de old-space dejan ~380 MiB para new-space, código, Buffers/sockets y RSS no-heap. Con el
+      # defecto de V8 (~512 MiB de tope según la memoria visible) el worker caía por OOM en lugar de
+      # degradar; con un heap MAYOR que el límite del cgroup, lo mataría el kernel (SIGKILL, sin
+      # `finally`). NO es la solución a la retención de memoria por batalla (fase 3: grabación de
+      # replays en streaming): sólo evita que el límite sea un accidente. Lo verifica
+      # apps/tournament-worker/src/v1-worker-stability.test.ts (heap < memory).
+      NODE_OPTIONS: "--max-old-space-size=640"
+      # V1-P0 · métricas del worker (heap/RSS, reintentos, aparcados, huérfanas): sólo con
+      # S9_METRICS_ENABLED; sirve GET /metrics en WORKER_METRICS_PORT (scrape: job tournament-worker).
+      S9_METRICS_ENABLED: ${S9_METRICS_ENABLED:-}
+      WORKER_METRICS_PORT: "8086"
       # Sólo VERIFICA artefactos: recibe la clave PÚBLICA, no la de firma.
       ARTIFACT_VERIFY_KEY_FILE: /run/secrets/artifact_verify_key
       # El gateway de espectador (en este proceso) aplica la MISMA capability
@@ -408,7 +431,7 @@ services:
     volumes:
       # B7 · ESCRITURA, y justificado por el código: finishBattle
       # (apps/tournament-worker/src/battle-runner.ts) llama a
-      # `ingestReplay(replaysDir, …)` y guarda la ruta devuelta en
+      # `publishPair` (S9R/1, ReplayRecorder) en replaysDir y guarda la ruta en
       # battles.replay_ref. El servicio declaraba REPLAYS_DIR=/data/replays
       # desde siempre pero NO montaba el volumen: escribía en el sistema de
       # ficheros efímero del contenedor y la API (otro contenedor) nunca
@@ -1320,3 +1343,7 @@ secrets:
   # montado en ambos servicios. Lo genera init-secrets.sh.
   replay_ingest_secret:
     file: ./secrets/replay_ingest_secret.txt
+  # V1 ADM-SETUP (D-OP-44) · token de instalación del asistente de primer arranque web.
+  # Lo genera init-secrets.sh; se monta SÓLO en `api`.
+  setup_token:
+    file: ./secrets/setup_token.txt

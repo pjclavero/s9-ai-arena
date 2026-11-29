@@ -27,6 +27,13 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Documentación relacionada](#documentación-relacionada)
 - [Verificación](#verificación)
 
+> **Cambio de comportamiento (concurrencia del tournament-worker):** con
+> `TOURNAMENT_WORKER_CONCURRENCY` vacío o ausente, el worker pasaba antes a cálculo
+> automático (`min(vCPU-1, RAM/2 GB)`, con la vista del host) y ahora ejecuta **1** batalla
+> simultánea. Los torneos serán más lentos pero estables. Para subirlo, fija un entero
+> 1..16 explícito tras medir, o `auto` (cgroup y tamaño de batalla). Ver
+> [concurrencia del worker](worker-concurrency.md).
+
 ## Principios
 
 1. **Nunca `latest`** ni `v0.0.0` (móvil): siempre `sha-<commit>`.
@@ -84,7 +91,9 @@ arrancado en aislado. Para `postgres`/`queue` no aplica (imágenes oficiales por
 En el host productivo, como usuario de despliegue, desde el clon productivo:
 
 1. Preflight: [shutdown.md](shutdown.md#1-preflight) (sin trabajo en vuelo) y copia manual.
-2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override).
+2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
+   **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
+   (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -297,7 +306,7 @@ Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical
 1. Elegir un commit de `main` con CI completa (todas las conclusiones `success`).
 2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
-   en su propia ventana.
+   en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
 4. Desplegar los servicios de aplicación por grupos (`web gateway`, `api`, `replay-service map-service`,
    `bot-manager bot-build-worker`, `arena-engine`, `tournament-worker`) con `--no-deps`, verificando
    cada grupo.
@@ -386,6 +395,24 @@ esquema ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
   - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones. Decidir qué se hace con los replays `formatVersion: 1` de producción (archivar o borrar): el motor 0.5.0 no los lee y dan `format_version_mismatch`, que no es «manipulado».
   - **Tras desplegar:** las batallas nuevas graban `engine: "0.5.0"`. Las copias de reglas que ya existían conservan `engineVersion: "0.4.0"`: es sólo un metadato, y se juegan con 0.5.0 y `rearmPolicy` `self` si no la declaran.
   - **Vuelta atrás:** el motor anterior no re-simula los replays 0.5.0. Antes, vaciar las batallas `scheduled` con copia de reglas (procedimiento de 0.4.0, arriba).
+
+- **Primer arranque web y kit de recuperación (V1 ADM-SETUP, migración 027, 0.5.0):**
+  - **Antes de desplegar (OBLIGATORIO):** ejecutar `infrastructure/scripts/init-secrets.sh`
+    (idempotente: no toca los secretos que ya existen). Genera el secreto nuevo
+    `infrastructure/secrets/setup_token.txt`, que el compose monta en `api`. **Sin ese fichero
+    Compose no arranca la API** (`secrets: file:` exige que exista).
+  - **Comprobarlo:** `node infrastructure/scripts/check-secrets.mjs` (rc 0 = todos los ficheros de
+    secreto que declara el compose existen; rc 1 lista los que faltan; no lee su contenido). Si falta
+    `setup_token.txt`, vuelve a ejecutar `init-secrets.sh`; no lo crees a mano.
+  - **Migración 027** (`027_web_setup_recovery_kit`) crea `install_state` y `admin_recovery_kits`. En
+    una instalación que **ya tiene administrador** la instalación nace **completada**
+    (`via='migration'`): el asistente de primer arranque no se abre nunca, aunque el token exista.
+  - **Tras desplegar:** desde la web, `https://<host-arena>/api/v1/setup/status` responde
+    `{"open":false}`; el log de la API no muestra ninguna línea `[setup]`. Cada admin genera su kit en
+    Administración → Kit de recuperación.
+  - **Vuelta atrás:** `rollback:name 027_web_setup_recovery_kit` borra el estado de instalación y los
+    kits (no las cuentas). Con 0 administradores y el token presente, volver a migrar **reabre** el
+    asistente: sólo con acceso al host, que ya es prueba de titularidad ([break-glass.md](break-glass.md)).
 
 - **Administración de streaming (ADR-023, migración 017):**
   - **Antes de desplegar:** ejecutar `infrastructure/scripts/init-secrets.sh` (idempotente): genera

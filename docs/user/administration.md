@@ -2,16 +2,42 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) y **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
-No hay gestión de usuarios propiamente dicha: no hay listado, búsqueda, bloqueo ni borrado.
+Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
 ## Usuarios y seguridad
 
-- **Roles de usuario**: escribe el identificador del usuario y los **roles separados por coma** (por ejemplo `user, developer, organizer`) y pulsa **«Asignar roles»**. La lista **sustituye** los roles del usuario, y una lista vacía le deja sin acceso. Sólo se muestran los errores; no hay mensaje de éxito. Hay que conocer el identificador del usuario: la web no lo muestra.
+- **Usuarios**: listado, búsqueda, roles, bloqueo y recuperación de cuentas (sección siguiente).
 - **Catálogo importado**: las versiones del catálogo de equipamiento, con su número de piezas.
 - **Hallazgos de seguridad**: lo que detecta la validación de bots (dependencias no permitidas, secretos en el código…), con fecha, tipo, gravedad y detalle.
 - **Auditoría (solo inserción)**: las últimas acciones registradas.
+
+## Usuarios
+
+La tabla **«Usuarios»** (la primera de *Usuarios y seguridad*) lista las cuentas de 20 en 20 (**«Cargar más»** pide la página siguiente) y se filtra con **«Buscar por nombre o email»** (no distingue mayúsculas; `%` y `_` se buscan tal cual). Cada fila muestra nombre, email, roles, si tiene 2FA y su estado (**activa** o **bloqueada**, y **recuperación pendiente** si hay un token vigente sin usar; si ese token restablecerá también la 2FA, lo dice: «recuperación pendiente (restablece la 2FA)»). Nunca se muestran contraseñas, secretos ni códigos de recuperación.
+
+**Un solo administrador gestiona todo.** No hace falta que otro admin apruebe nada: puedes dar o quitar el rol `admin`, bloquear o desbloquear (también a otro admin) y recuperar la cuenta de cualquiera. Cada acción importante pide **escribir una frase exacta**, **tu contraseña** (y el código 2FA si tu cuenta lo tiene) cuando el servidor reautentica, y queda en la **auditoría**. Sólo hay un límite de seguridad: **nunca puede quedar 0 administradores activos** (ver abajo).
+
+| Acción | Qué hace |
+|---|---|
+| **Roles** | pulsa **«Roles»** (se cargan los roles REALES de la cuenta), marca los roles y pulsa **«Guardar roles»**. La lista **sustituye** a la actual; vacía deja a la cuenta sin acceso. Cualquier cambio **anula los tokens de recuperación abiertos** de la cuenta. **Dar o quitar el rol `admin` (a quien sea, también a ti) pide tu contraseña** (y el 2FA si lo tienes); el resto de cambios, no. Pide la frase `CAMBIAR ROLES <email>`. |
+| **Bloquear / Desbloquear** | un usuario bloqueado **no puede iniciar sesión** (aunque acierte la contraseña, ve «Cuenta bloqueada»), se le **cierran todas las sesiones** y se anulan sus tokens de recuperación. Puedes bloquear o desbloquear a cualquier cuenta, también a otro admin y a ti mismo. Frase `BLOQUEAR <email>` / `DESBLOQUEAR <email>`. |
+| **Token de recuperación** | para un usuario que olvidó su contraseña (ver [abajo](#recuperar-la-cuenta-de-un-usuario)); vale también para la cuenta de otro admin. Frase `RECUPERAR <email>`. |
+
+**Último admin protegido.** Quitar el rol `admin` o bloquear al **último administrador activo** (también a ti mismo) se rechaza con **409 `last_admin`**: la plataforma nunca se queda sin administrador. Se comprueba con un cerrojo, así que dos admins que se degraden a la vez no pueden dejarla vacía.
+
+Todas las acciones quedan en la **auditoría** con quién las hizo (`admin.user.roles_set`, `admin.user.blocked`, `admin.user.unblocked`, `admin.user.recovery_token_issued`).
+
+### Recuperar la cuenta de un usuario
+
+No hay correo: el token se entrega **en persona o por un canal que controle el usuario**.
+
+1. En la fila del usuario, **«Token de recuperación»**, escribe la frase y tu contraseña. Aparece el **token** una sola vez, con su caducidad (**30 minutos**). Si ya había uno vigente, queda anulado. No hay token para tu propia cuenta (usa «Mi cuenta»).
+2. Dáselo al usuario. Él abre **«¿Has olvidado la contraseña?… canjéalo aquí»** en la pantalla de acceso (`#/reset`), pega el token y **elige él su contraseña** (mínimo 12 caracteres): tú nunca la conoces. El token vale **una sola vez**; al canjearlo se **cierran todas sus sesiones**. Si tiene 2FA, sigue necesitando su código para entrar, **salvo** que al emitir hayas marcado **«Restablecer también la 2FA»** (casilla visible si la cuenta tiene 2FA; por defecto desmarcada): entonces, al canjear, se desactiva la 2FA y se borran sus códigos (la activación de la 2FA tiene hoy su operación en la API; la pantalla propia llega con ACC-2FA, #351). Pide la frase `RESTABLECER 2FA <email>` en lugar de `RECUPERAR <email>`.
+3. Un token caducado, usado, anulado (por un cambio de roles o de estado de la cuenta) o de una cuenta bloqueada se rechaza siempre con el mismo mensaje.
+
+La **consola** (`reset-password`) es sólo el último recurso, para cuando ningún admin puede entrar: ver [recuperación de cuentas](../operations/account-recovery.md).
 
 ## Sistema
 
@@ -56,6 +82,36 @@ y la operación en [streaming.md](../operations/streaming.md).
 - **La clave:** se escribe una vez en **Credenciales** y después sólo se ve «configurada (****ABCD)».
   Para cambiarla, escribe la nueva; se aplica en el siguiente inicio o reinicio.
 
+## Batallas y cola
+
+Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo administrador**, sin consola ni consultas a mano a la base de datos, y sin que otro admin apruebe nada.
+
+**Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (redactado por el servidor, ver abajo), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar. En la fila de una batalla de torneo, **«Diagnosticar torneo»** abre el diagnóstico de su torneo sin tener que copiar su identificador.
+
+**Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye, en este orden:
+
+- las credenciales de una dirección (`esquema://usuario:clave@` queda `esquema://***@`);
+- los tokens JWT (`[jwt]`); el valor entero de la cabecera `Authorization` o `Proxy-Authorization` con cualquier esquema (`Bearer`, `Basic`, `token`…) y el de `Cookie` o `Set-Cookie`, hasta el final de la línea (o hasta `,` o `;` en `Authorization`); y lo que sigue a `Bearer` o `Basic` sueltos;
+- el valor de una clave sensible, escrita como `clave=valor`, `clave: valor`, `"clave":"valor"` (también con comillas escapadas dentro del valor) o `?clave=` en una dirección. El nombre de la clave se trocea en palabras (por `_`, `-`, `.` y por la mayúscula de en medio de `authToken`) y es sensible si **contiene** `password`, `passwd`, `secret`, `credential`, `apikey`, `streamkey`, `passwort`, `kennwort`, `senha`, `contraseña` (o `contrasena`) o `motdepasse`, o si **una de sus palabras** es `pwd`, `pw`, `pass`, `token`, `auth`, `key`, `session` o `clave`. Así se tapan `access_token=`, `client_secret=`, `db_password=`, `PGPASSWORD=`, `x-api-key:`, `mot_de_passe=`, `?pass=`, `?key=` o `authToken=`, pero no `Unauthorized:`, `author:`, `AuthorizationError:` ni `tokenizer:`, que conservan lo que sigue. Con `host` o `hostname` el valor queda `[host]`;
+- los tokens con formato conocido (`ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `sk-…`), que quedan `[token]`;
+- las rutas `file:///…` y `unix:///…` (quedan `file://[ruta]`, `unix://[ruta]`), las rutas absolutas (`/…/…`) y las de usuario (`~/…`), que quedan `[ruta]`;
+- los nombres de host: el de una dirección, el que acompaña a un error de red (`ENOTFOUND`, `ECONNREFUSED`…) y cualquier nombre con dos o más puntos (`db.internal.lan`), que quedan `[host]`. **No** se tocan los nombres de fichero que acaban en una extensión conocida (`rules.v1.json`, `standings.test.ts`, `.js`, `.yaml`, `.log`, `.s9r`…) ni las rutas de propiedad con una palabra en `camelCase` (`battle.result.endReason`);
+- las direcciones IPv4 e IPv6, con o sin corchetes y puerto, que quedan `[ip]`;
+- los identificadores largos: hexadecimal de 40 caracteres o más (`[id]`); base64 de 40 o más, y base64url (con `-`) de 40 o más que mezcle mayúsculas, minúsculas y dígitos (`[redactado]`).
+
+El texto se recorta a 500 caracteres. Se conserva el código inicial entre corchetes (`[engine_start_failure]`…), los identificadores de batalla, las horas y los códigos de error. Nunca se muestra quién tiene la reserva de una batalla.
+
+Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija el servidor), **tu contraseña** (y el código 2FA si tu cuenta lo tiene) y queda en la **auditoría**. Si el código 2FA ya se usó, la pantalla lo dice («Ese código ya se ha usado»): espera al siguiente.
+
+| Acción | Cuándo | Qué hace |
+|---|---|---|
+| **Cancelar** | batalla programada, en cola o en juego | La batalla termina **cancelada** (`failed` / `cancelled`): **sin resultado, sin Elo ni clasificación**. Si se estaba jugando, el servicio que la ejecuta la detiene en unos segundos (al renovar su reserva) y retira los procesos de los bots; si ese servicio ya no existe, los retira el recolector automático. Cancelar dos veces no hace nada más. Una batalla terminada no se cancela. Frase `CANCELAR BATALLA <8 primeros caracteres>`. |
+| **Reencolar** | trabajo pendiente de revisión | Vuelve a la cola con **intentos nuevos** (como mucho **5 reencolados** por trabajo). Si es una batalla, sólo se reabre si **nadie la está jugando**, no terminó, no se canceló y su enfrentamiento y su torneo siguen abiertos: **nunca se juega dos veces**. Frase `REENCOLAR <8 primeros>`. |
+| **Descartar** | trabajo pendiente de revisión | El trabajo queda **descartado** (terminal). Si su batalla seguía abierta, termina **cancelada** sin resultado. Frase `DESCARTAR <8 primeros>`. |
+| **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y la plataforma avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
+
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
+
 ## Acciones de organizador y moderador
 
 No son pantallas de administración, pero exigen roles altos:
@@ -65,6 +121,6 @@ No son pantallas de administración, pero exigen roles altos:
 
 ## Lo que no se hace desde la web
 
-Listar o buscar usuarios, bloquear cuentas, restablecer contraseñas, importar catálogos, suspender bots o activar la ejecución de batallas. Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
+Importar catálogos, suspender bots o activar la ejecución de batallas. Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
 
 Siguiente: [Cuentas](accounts.md).

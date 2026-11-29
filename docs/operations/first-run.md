@@ -3,16 +3,23 @@
 ## Resumen
 
 Lo que hay que hacer **una sola vez** después de [installation.md](installation.md) para que la
-instalación sea usable: contenido base en la base de datos, primer administrador, repositorio
-de copias inicializado y comprobación de readiness. Incluye los comandos que **no** deben
-usarse en producción.
+instalación sea usable: contenido base en la base de datos, primer administrador **desde el
+navegador**, repositorio de copias inicializado y comprobación de readiness. Incluye los comandos
+que **no** deben usarse en producción.
+
+El recorrido es: instalar → abrir el navegador → crear el primer administrador en el asistente con
+el token de instalación del host → gestionar todo desde la web con esa cuenta (D-OP-44). La consola
+queda para la instalación técnica y como **último recurso** ([break-glass.md](break-glass.md)).
 
 ## Índice
 
 - [Orden](#orden)
 - [1. Contenido base (`bootstrap`)](#1-contenido-base-bootstrap)
-- [2. Primera cuenta](#2-primera-cuenta)
+- [2. Cuentas normales](#2-cuentas-normales)
 - [3. Primer administrador](#3-primer-administrador)
+  - [Asistente web (vía normal)](#asistente-web-vía-normal)
+  - [Kit de recuperación](#kit-de-recuperación)
+  - [Último recurso: `create-admin` por consola](#último-recurso-create-admin-por-consola)
 - [4. Repositorio de copias](#4-repositorio-de-copias)
 - [5. Readiness](#5-readiness)
 - [6. Opcional: equipos de demostración](#6-opcional-equipos-de-demostración)
@@ -24,8 +31,9 @@ usarse en producción.
 
 ## Orden
 
-1. secretos y `.env` (ya hechos en la instalación) → 2. `up -d` → 3. `bootstrap` → 4. registrar la
-primera cuenta → 5. promoverla a administrador → 6. `backup.sh --init-repo` → 7. readiness.
+1. secretos (`init-secrets.sh`, que genera también `setup_token.txt`) y `.env` (ya hechos en la
+instalación) → 2. `up -d` → 3. `bootstrap` → 4. abrir el navegador en `#/setup` y crear el primer
+administrador con el token de instalación → 5. `backup.sh --init-repo` → 6. readiness.
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
@@ -56,9 +64,10 @@ Limitación conocida: la web crea batallas con identificadores de modo que no so
 `mvp-default` sembrado, y la creación devuelve `400 rulesetId desconocido`
 ([TD-003](../roadmap/technical-debt.md#td-003)).
 
-## 2. Primera cuenta
+## 2. Cuentas normales
 
-Registro normal desde la web, o por API:
+El primer administrador se crea en el paso 3 (asistente web). Las demás cuentas se registran desde la
+web, o por API:
 
 ```bash
 curl -s -H 'content-type: application/json' \
@@ -71,31 +80,118 @@ alcance la web ([TD-012](../roadmap/technical-debt.md#td-012)).
 
 ## 3. Primer administrador
 
-No hay comando ni pantalla para crear el primer administrador
-([TD-023](../roadmap/technical-debt.md#td-023)). El único camino que funciona hoy es SQL directo.
+### Asistente web (vía normal)
 
-> **DANGER** — escritura directa en la tabla de roles de producción.
->
-> **PRECONDITION:** la cuenta existe (paso 2) y has comprobado el email exacto; ventana sin otros
-> cambios de roles en curso.
->
-> **EFFECT:** añade el rol `admin` a esa cuenta (no quita los otros). La cuenta gana acceso total
-> al panel de administración.
->
-> **ROLLBACK:** `DELETE FROM user_roles WHERE role = 'admin' AND user_id = (SELECT id FROM users WHERE email = '<email>');`
+Con una instalación recién hecha (0 administradores) la API abre un **asistente de primer arranque**
+en el navegador. Está abierto sólo si se cumplen las tres condiciones: no hay ningún administrador,
+la instalación no está completada (`install_state`, migración 027) y el token de instalación está
+presente. Si falta cualquiera, está cerrado.
+
+1. Al arrancar con el asistente abierto, el log de la API lo anuncia con la **huella** del token
+   (nunca el token):
+
+   ```bash
+   $DC logs api | grep '\[setup\]'
+   # [setup] Abre la web de la plataforma, ruta #/setup y pega el contenido de secrets/setup_token.txt (huella sha256:…)
+   ```
+
+2. Abre la web (`https://<host-arena>/#/setup`; la pantalla de acceso también avisa con un enlace).
+3. Pega el contenido de `infrastructure/secrets/setup_token.txt` del host (lo genera
+   `init-secrets.sh`, 40 caracteres, `0400`, montado **sólo** en `api` como secreto Docker). Es la
+   prueba de que quien crea el administrador controla la máquina.
+4. Escribe email, nombre visible y la contraseña dos veces. La política es la única de la plataforma
+   (`passwordPolicyViolation`, validada en el servidor; con #348, 12-128 caracteres y lista de
+   contraseñas comunes).
+5. Al pulsar «Crear administrador» la cuenta nace con `user`, `developer` y `admin`, la sesión queda
+   iniciada y se muestra **una sola vez** el [kit de recuperación](#kit-de-recuperación). Guárdalo
+   antes de seguir.
+
+Garantías (tests en `apps/api/src/setup-web.test.ts`; mutantes en `scripts/v1-web-setup-mutants.mjs`):
+
+- el token se compara en tiempo constante; cada token erróneo responde 401 y queda auditado
+  (`setup.token_rejected`) sin su valor; límite de 5 intentos cada 15 min por IP y 20 por hora en total;
+- el alta reutiliza `createAdmin` (transacción + cerrojo consultivo): dos envíos simultáneos crean
+  **un** administrador; queda auditada (`admin.create_web_setup`, con IP, user-agent y huella del
+  token, sin contraseña ni token);
+- al completarse, la instalación queda cerrada **para siempre**: `GET /setup/status` dice
+  `{"open":false}` y `POST /setup/admin` responde `410 setup_closed`, aunque después se borren todos
+  los administradores (el cierre lo marca `install_state`, no el recuento);
+- una instalación que ya tenía administrador al migrar a la 027 nace completada (`via='migration'`):
+  nunca abre el asistente.
+
+Tras el alta el fichero `setup_token.txt` ya no tiene efecto. **No lo borres**: Compose exige que el
+fichero del secreto exista para arrancar. Vaciarlo (`: > infrastructure/secrets/setup_token.txt`)
+cierra el asistente aunque no se haya usado. Ojo: `init-secrets.sh` vuelve a rellenar un fichero
+vacío. Con la instalación **ya completada** eso no reabre nada; **antes** de crear el primer
+administrador, el token nuevo vuelve a abrir el asistente (con otra huella).
+
+Comprobación desde la web: entra con la cuenta; la barra muestra los roles de la sesión
+(`user, developer, admin`) y aparece **Administración**. Los roles se leen de la base de datos en cada
+petición autenticada, así que el login es efectivo de inmediato. No hace falta `psql`.
+
+### Kit de recuperación
+
+Código de un solo uso (`S9RK-XXXX-…`, 160 bits), guardado sólo como hash Argon2id. Sirve para que un
+administrador que olvida su contraseña la recupere **desde la web** (`#/recover-kit`) sin consola:
+email + kit + contraseña nueva. Si la cuenta tiene verificación en dos pasos, exige además un código
+TOTP o uno de sus códigos de recuperación: el kit **no** desactiva la 2FA. Al canjearlo se revocan
+todas las sesiones y el kit queda consumido; después se genera otro en **Administración → Kit de
+recuperación** (con reautenticación). Detalle y límites en [break-glass.md](break-glass.md).
+
+### Último recurso: `create-admin` por consola
+
+`create-admin` sigue existiendo, pero **no** es el paso normal: es la instalación técnica sin
+navegador o la recuperación cuando no queda ningún administrador capaz de autenticarse
+([break-glass.md](break-glass.md)). Crear el admin por consola **también cierra el asistente** para
+siempre (`install_state` con `via='cli'`). Crea el administrador **sin SQL**
+([TD-023](../roadmap/technical-debt.md#td-023)); si el email ya existe, se niega y no lo promueve.
+
+Forma recomendada: **prompt sin eco** (con terminal, sin `-T`). Pide la contraseña dos veces y no la
+escribe en pantalla ni en el historial:
 
 ```bash
-$DC exec postgres psql -U arena -d arena -v ON_ERROR_STOP=1 -c \
-  "INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users WHERE email = lower('<email>') ON CONFLICT DO NOTHING;"
-# Comprobar: debe listar admin entre sus roles
-$DC exec postgres psql -U arena -d arena -tAc \
-  "SELECT role FROM user_roles WHERE user_id = (SELECT id FROM users WHERE email = lower('<email>')) ORDER BY role;"
+$DC exec -w /app api npx tsx apps/api/src/db/cli.ts create-admin <email> "<nombre visible>" --password-stdin
 ```
 
-Los roles se leen de la base de datos en cada petición autenticada, así que el cambio es
-efectivo sin volver a iniciar sesión (basta recargar la web). A partir de ahí el resto de roles
-se gestionan desde la web
-([../user/administration.md](../user/administration.md)), indicando el identificador del usuario.
+Alternativas no interactivas:
+
+```bash
+# Fichero 0600 (recomendada en scripts): dentro del contenedor, créalo con el mismo usuario que
+# ejecuta el comando y con umask 077 (un `docker cp` lo dejaría como root y el CLI lo rechaza).
+# Escribir la contraseña aquí exige una fuente que no deje rastro (p. ej. un gestor de secretos).
+$DC exec -T api sh -c 'umask 077; cat > /tmp/s9-admin.pw' < <fichero-0600-del-host>
+$DC exec -w /app api npx tsx apps/api/src/db/cli.ts create-admin <email> "<nombre visible>" \
+  --password-file /tmp/s9-admin.pw
+$DC exec -T api rm -f /tmp/s9-admin.pw
+
+# Tubería: sólo si el valor NO se teclea en un shell interactivo. Un `printf '%s' "<clave>" | …`
+# escrito a mano SÍ queda en `~/.bash_history` (aunque no en `ps`, porque `printf` es interno
+# del shell); usa `read -rs P` y `printf '%s' "$P" | …`, o un espacio inicial con
+# `HISTCONTROL=ignorespace`.
+printf '%s' "$P" | $DC exec -T -w /app api \
+  npx tsx apps/api/src/db/cli.ts create-admin <email> "<nombre visible>" --password-stdin
+```
+
+(El procedimiento del fichero dentro del contenedor no se ha ejercitado con el stack Compose
+completo; la lectura del fichero sí está probada. Si `/tmp` del contenedor no es escribible,
+usa el prompt.)
+
+- La contraseña **nunca** va en argv (`--password=…`, `-p…` y similares se rechazan con rc 2, sin
+  repetir el valor). El fichero se abre sin seguir enlaces simbólicos y se valida sobre el
+  descriptor abierto: debe ser regular, del mismo usuario y sin permisos de grupo/otros (`0600`).
+- Aplica la misma política que el registro (12-128 caracteres, fuera de la lista de contraseñas comunes y distinta de tu email o nombre; sin reglas de composición; ver [seguridad](../technical/security.md#política-de-contraseñas)). Roles resultantes: `user`,
+  `developer` y `admin`.
+- **Códigos de salida:** `0` creado · `1` ya existe un administrador · `2` uso o entrada inválidos
+  (argumentos, fichero de contraseña inexistente, con permisos/propietario/tipo inválidos o enlace
+  simbólico, política de contraseñas, contraseñas del prompt distintas) · `3` precondición de
+  estado (el email ya existe, o faltan los roles base: ejecuta antes `bootstrap`) · `4` error
+  inesperado (sin traza). Para añadir otro administrador por esta vía: `--allow-additional-admin`; queda auditado
+  (`admin.create_cli`, con `additional: true`, sin la contraseña). Lo normal es gestionar roles
+  desde la web ([../user/administration.md](../user/administration.md)).
+- No usa `seed` ni credenciales del repositorio, y no emite kit de recuperación (genéralo después en
+  la web).
+- Alta y recuento van en una transacción con cerrojo: dos ejecuciones simultáneas no producen dos
+  «primeros» administradores.
 
 ## 4. Repositorio de copias
 
@@ -123,7 +219,9 @@ npx tsx scripts/readiness.ts
 
 Requiere Node ≥ 22.15 y `npm ci` en el clon. Hoy el veredicto **nunca** es `READY`: varias
 comprobaciones obligatorias no se pueden ejercer desde el CLI. Qué mide y qué no en
-[readiness.md](readiness.md).
+[readiness.md](readiness.md). El CLI **no consulta** si existe un administrador: compruébalo en la
+web, como indica el paso 3 (el sondeo `admin.bootstrap_identity` de `packages/first-run` no está cableado
+al CLI; [TD-024](../roadmap/technical-debt.md#td-024)).
 
 ## 6. Opcional: equipos de demostración
 
@@ -139,7 +237,7 @@ de la creación por API ([TD-011](../roadmap/technical-debt.md#td-011)).
 
 | Comando | Por qué |
 |---|---|
-| `cli.ts seed` | migra y crea **usuarios de desarrollo con contraseña conocida del repositorio** |
+| `cli.ts seed` | (usa `create-admin`, no `seed`) migra y crea **usuarios de desarrollo con contraseña conocida del repositorio** |
 | `cli.ts rollback:all` | revierte todas las migraciones: **destruye el esquema completo** |
 | `cli.ts rollback:1` | revierte la última migración; sólo con un plan de vuelta atrás probado |
 | `cli.ts rollback:name <NNN_tema>` | revierte esa migración concreta, esté donde esté; mismo requisito |
@@ -157,11 +255,13 @@ la instalación. El diseño original está archivado en
 
 ## Estado actual
 
-- **FUNCIONA ACTUALMENTE:** `bootstrap`, registro, promoción por SQL, `--init-repo`.
+- **IMPLEMENTADO (rama `feat/v1-web-setup`, sin integrar ni desplegar):** asistente web de primer
+  arranque con token de instalación (`#/setup`), cierre para siempre (`install_state`, migración 027)
+  y kit de recuperación del administrador (`#/recover-kit`, Administración → Kit de recuperación).
+- **FUNCIONA ACTUALMENTE:** `bootstrap`, registro, `create-admin` (último recurso, sin SQL), `--init-repo`.
 - **PARCIAL:** readiness (CLI, sin `READY` posible).
-- **PENDIENTE:** alta de administrador sin SQL; cierre del registro abierto; asistente de primer
-  arranque usable ([TD-023](../roadmap/technical-debt.md#td-023),
-  [TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).
+- **PENDIENTE:** cierre del registro abierto; readiness desplegado
+  ([TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).
 
 ## Documentación relacionada
 
@@ -176,9 +276,11 @@ la instalación. El diseño original está archivado en
 | `bootstrap` = `migrateToLatest` + `seedContent`, sin usuarios; idempotente | CODE_VERIFIED + RUNTIME_VERIFIED | `apps/api/src/db/cli.ts:56-59`; ejecutado dos veces en el entorno aislado |
 | `seed` crea usuarios de desarrollo; `rollback:all` destruye el esquema; `rollback` a secas rechazado; `rollback:name` revierte una migración concreta | CODE_VERIFIED | `apps/api/src/db/cli.ts:12-22,37-67` |
 | Los roles los crean las migraciones | CODE_VERIFIED | `apps/api/src/db/migrations.ts:20,97-105` |
-| El registro asigna `user` + `developer` | CODE_VERIFIED | `apps/api/src/routes/auth.ts:167-171` |
-| No existe endpoint ni comando para el primer admin; roles por `PUT /users/{id}/roles` | CODE_VERIFIED | `apps/api/src/routes/users.ts:51-53`; `cli.ts` sin comando |
-| Promoción por SQL y login posterior | RUNTIME_VERIFIED | entorno aislado (`INSERT … user_roles`) |
+| El registro asigna `user` + `developer` | CODE_VERIFIED | `apps/api/src/routes/auth.ts` (`register`) |
+| `create-admin`: sin SQL, contraseña por stdin/fichero 0600 (nunca argv), política ≥12, se niega con admin existente, auditado | TEST (PostgreSQL real, proceso real) | `apps/api/src/db/create-admin.test.ts`; mutantes `scripts/v1-first-admin-mutants.mjs` |
+| Asistente web: abierto sólo con 0 admins + instalación sin completar + token; token en tiempo constante, con límite y auditado sin valor; una sola alta ante carreras; cierre para siempre; el CLI también cierra; el log sólo lleva la huella | TEST (PostgreSQL real) | `apps/api/src/setup-web.test.ts`; `apps/api/src/db/migration-027.test.ts`; mutantes `scripts/v1-web-setup-mutants.mjs` |
+| Kit de recuperación: un solo uso, hash Argon2id, sólo admins, sin oráculo, exige el segundo factor con 2FA, regenerar con reautenticación | TEST (PostgreSQL real) | `apps/api/src/recovery-kit.test.ts`; mutantes `scripts/v1-web-setup-mutants.mjs` |
+| Roles de otros usuarios: `PUT /users/{id}/roles` (exige admin) | CODE_VERIFIED | `apps/api/src/routes/users.ts:51-53` |
 | Los roles se leen de BD en cada petición | CODE_VERIFIED | `apps/api/src/middleware/authenticate.ts:30,47-48` |
 | El usuario de BD es `arena`; `postgres` no existe | CODE_VERIFIED + RUNTIME_VERIFIED | compose `POSTGRES_USER: arena`; `SELECT rolname FROM pg_roles` en el entorno aislado; auditoría 2026-10-15 en producción |
 | `--init-repo` idempotente y no automático | CODE_VERIFIED | `infrastructure/backup/backup.sh:505-517` |

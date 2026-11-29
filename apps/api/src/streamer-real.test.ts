@@ -405,7 +405,7 @@ describe("STREAMER · §17 · errores estables y §31 PERMISSION_DENIED / INVALI
 });
 
 describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
-  it("la lista es exactamente 016/017/018/019/020/021/022", () => {
+  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028/029", () => {
     // VISIBILIDAD (#244, P2-1): la 019 entra mientras ninguna migración posterior
     // reescriba `s9_bot_version_guard` (su down lo reescribe; ver migrations.ts).
     expect([...NAMED_ROLLBACK_ALLOWED]).toEqual([
@@ -418,6 +418,17 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "021_runtime_settings",
       // #287 · entries.team_id: columna propia y nullable.
       "022_entries_team",
+      // ADM-1 · la 023 salió de la lista con la 025 (ADM-3), que depende de `admin_operations`.
+      // V1 REPLAYS PR-3 · replay_artifacts: tabla propia .
+      "024_replay_artifacts",
+      // V1 · torneos por invitación: columna y tabla propias (detrás de la 025 de ADM-3).
+      "026_tournament_invitations",
+      // V1 ADM-SETUP · install_state + admin_recovery_kits: tablas propias (migration-027.test.ts).
+      "027_web_setup_recovery_kit",
+      // V1 REPLAYS PR-6 · replay_janitor_state + replay_cleanup_plans: tablas propias.
+      "028_replay_janitor",
+      // V1 ADM-4 · sólo su CHECK de battles.failure_kind y su índice de jobs.
+      "029_battle_admin_cancel",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

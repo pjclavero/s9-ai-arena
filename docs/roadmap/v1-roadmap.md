@@ -132,7 +132,7 @@ Sin merge no hay V1 con estas piezas. Ninguna está en `main` hoy.
 | DEF-5 | `listBots` devuelve páginas más cortas que `limit` y el cursor podía exponer ids privados | P3 | `apps/api/src/routes/bots.ts` | TD-068, PR #316 |
 | DEF-6 | El filtro `result=aborted` de replays no incluye `technical_limit` | P3 | `apps/api/src/services/replay-list.ts` | TD-071 |
 | DEF-7 | `nightly` en rojo; `smoke.sh` comprueba rutas que no existen | P2 | `.github/workflows/nightly.yml`, `infrastructure/scripts/smoke.sh` | TD-019, TD-020, PR #314 |
-| DEF-8 | La tabla por equipos cuenta el bye como victoria y la clasificación de temporada no | pregunta de producto | `apps/tournament-worker/src/results.ts` | PR #317 (documentado como contrato) |
+| DEF-8 | La tabla por equipos contaba el bye como victoria y la clasificación de temporada no | RESUELTO por decisión D-OP-24 (el bye no puntúa, va en su columna `byes`) | `apps/tournament-worker/src/results.ts` | PR #328 |
 | DEF-9 | La emisión a YouTube sale con imagen blanca aunque el streamer publica | P2 | issue abierta | [#256](https://github.com/pjclavero/s9-ai-arena/issues/256) |
 | DEF-10 | La API revela por la respuesta si un bot existe (`enterTournament` 400 frente a 403) | P3 | issue abierta | #247 |
 
@@ -168,4 +168,4 @@ Comprobado contra `main` (`80f4952`) antes de clasificarlos como futuros:
 | Los PR #307, #308, #311–#317 y #295 están abiertos y en borrador | RUNTIME_VERIFIED (GitHub, 2026-11-20) | `gh pr list --state all` |
 | `POST /tournaments` acepta CTF y zona con reglas clásicas | TEST (en el PR #317, abierto) | `v1-tournament-ctf-zone.e2e.test.ts`; `apps/api/src/services/battle-rules.ts` |
 | La política `failed` cierra el torneo | CODE_VERIFIED | `apps/tournament-worker/src/results.ts` (`settleMatch`); `tournament-lifecycle-failed.test.ts` |
-| Contrato OpenAPI 0.25.0 con 106 operaciones, motor 0.5.0, migraciones 001–022 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato OpenAPI 0.32.0 con 141 operaciones, motor 0.5.0, migraciones 001–029 (ADM-1 #334, ADM-3, invitaciones #350, ADM-SETUP #352, janitor #355 y ADM-4) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

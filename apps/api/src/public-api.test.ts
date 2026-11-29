@@ -86,7 +86,8 @@ beforeAll(async () => {
 
   const replayDir = mkdtempSync(join(tmpdir(), "e7-replays-"));
   replayBytes = Buffer.from("replay-comprimido-de-prueba");
-  const replayPath = join(replayDir, "battle.replay.zst");
+  // V1 REPLAYS PR-4 · sólo una receta S9R/1 (`.s9r`) es un replay; el crudo se sirve tal cual (bytes opacos).
+  const replayPath = join(replayDir, "battle.1.s9r");
   writeFileSync(replayPath, replayBytes);
   const [done] = await h
     .db("battles")
@@ -348,10 +349,10 @@ describe("T7.5 torneos (cap. 17.2) y batallas de práctica", () => {
       format: "round_robin",
       mode: "deathmatch",
       rulesetId: DEFAULT_RULESET_ID,
-      budgetCredits: 600,
+      budgetCredits: 950,
     });
     expect(t.status).toBe(201);
-    expect(t.body.budgetCredits).toBe(600);
+    expect(t.body.budgetCredits).toBe(950);
     expect(t.body.state).toBe("open");
 
     const entry = await request(app)

@@ -38,7 +38,13 @@ Cada ejecución de `backup.sh`:
 
 1. `pg_dump -Fc` de la base `arena` con el usuario `arena` (**fuente crítica**).
 2. Copia al staging de `arena_maps`, `arena_bot_sources`, `arena_assets` y `arena_replays`
-   (replays de menos de `REPLAY_RETENTION_DAYS` días; los de `official/` siempre).
+   (replays **seleccionados por `replay_artifacts`**, V1 REPLAYS PR-6/D-13: oficiales y protegidos publicados
+   siempre; el resto de publicados creados en los últimos `REPLAY_RETENTION_DAYS` días; consulta en
+   `infrastructure/backup/lib/replay-selection.sql`. Sólo se copian los nombres canónicos
+   `<battle_id>.<intento>.s9r|s9v` de la raíz del volumen: `.partial/`, `.trash/`, `.quarantine/` y el formato
+   anterior nunca entran. Un enlace simbólico seleccionado es error de la fuente y no se copia; un fichero que
+   desapareció entre la consulta y la copia es un aviso. Borrar un replay desde la web **no** lo purga de las
+   copias ya hechas, que lo conservan hasta su propia retención).
 3. `manifest.sha256` (incluye el dump) y `manifest.json` (cobertura por fuente).
 4. `restic backup --tag s9-arena-data --host $RESTIC_HOSTNAME <staging>` y, aparte,
    `restic backup --tag s9-arena-secrets` de `infrastructure/secrets` (**fuente crítica**).
