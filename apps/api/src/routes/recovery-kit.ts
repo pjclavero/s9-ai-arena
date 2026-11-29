@@ -21,14 +21,14 @@ import { ApiError, badRequest, tooMany, unauthorized } from "../errors.js";
 import { rateLimit } from "../middleware/rate-limit.js";
 import type { LoginGuardLike, RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import { hashPassword, passwordPolicyViolation, verifyPassword } from "../auth/passwords.js";
-import { verifyTotp } from "../auth/totp.js";
 import {
   issueRecoveryKit,
   normalizeRecoveryKit,
   recoveryKitMatches,
   recoveryKitStatus,
 } from "../services/recovery-kit.js";
-import { consumeRecoveryCode, requireStrongReauth } from "./auth.js";
+import { requireStrongReauth, totpReused, verifySecondFactor } from "./auth.js";
+import { lockAdminChanges, mapDeadlock } from "../services/account-recovery.js";
 
 export interface RecoveryKitDeps {
   db: Db;
@@ -169,12 +169,14 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
           await reject("second_factor_blocked");
           throw tooMany("Demasiados códigos erróneos para esta cuenta: bloqueo temporal");
         }
-        // PUNTO DE INTEGRACIÓN con #351 (REV352-02): sustituir estas dos llamadas por su `verifySecondFactor`
-        // (anti-replay del TOTP y consumo atómico del código de recuperación), con `replay` ⇒ 401 propio, y
-        // quitar el `export` de `consumeRecoveryCode` si #351 lo deja privado.
-        const second =
-          (typeof totp === "string" && (await verifyTotp(totp, String(user.totp_secret)))) ||
-          (typeof totp === "string" && (await consumeRecoveryCode(db, user, totp)));
+        // REV352-02 · el MISMO segundo factor de un uso que el login (ACC-2FA): TOTP monótono por usuario y código
+        // de recuperación consumido en una sola sentencia. Repetir el código recién usado ⇒ 401 propio
+        // (`totp_code_reused`), que no suma al bloqueo del canje.
+        const second = await verifySecondFactor(db, user, totp);
+        if (second === "replay") {
+          await reject("second_factor_reused");
+          throw totpReused();
+        }
         if (!second) {
           const blocked = await deps.secondFactorGuard.recordFailure(guardKey);
           await reject(blocked ? "second_factor_blocked" : "second_factor");
@@ -188,22 +190,40 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
       }
 
       const newHash = await hashPassword(newPassword);
-      const revoked = await db.transaction(async (trx) => {
-        // UN SOLO USO también ante canjes simultáneos: sólo una petición borra la fila con ESE hash.
-        const consumed = await trx("admin_recovery_kits")
-          .where({ user_id: user.id, kit_hash: row.kit_hash })
-          .del()
-          .returning("user_id");
-        if (consumed.length !== 1) return null;
-        await trx("users").where({ id: user.id }).update({ password_hash: newHash, updated_at: trx.fn.now() });
-        // Ningún token de recuperación anterior puede deshacer el cambio.
-        await trx("password_resets").where({ user_id: user.id }).whereNull("used_at").update({ used_at: trx.fn.now() });
-        return trx("sessions").where({ user_id: user.id }).whereNull("revoked_at").update({ revoked_at: trx.fn.now() });
-      });
-      if (revoked === null) {
-        await reject("already_consumed");
+      // REV352-15 · MISMO orden de cerrojos que setUserStatus / setUserRoles / issueRecoveryToken (ADM-3):
+      //   1) cerrojo consultivo de cambios de admin; 2) fila de `users` FOR UPDATE; 3) kit y demás tablas.
+      // Así un canje y un bloqueo (o quitar el rol) simultáneos se SERIALIZAN en vez de interbloquearse, y el
+      // estado y el rol se revalidan DENTRO de la transacción: lo comprobado antes (sin cerrojo) puede haber
+      // cambiado mientras se esperaba. Un 40P01 residual ⇒ 409 `concurrent_change`, nunca 500.
+      const outcome = await mapDeadlock(
+        db.transaction(async (trx) => {
+          const t = trx as unknown as Db;
+          await lockAdminChanges(t);
+          const locked = await t("users").where({ id: user.id }).forUpdate().first("id", "status");
+          if (!locked || !accountIsActive(locked)) return { fail: "blocked_meanwhile" as const };
+          const stillAdmin = await t("user_roles").where({ user_id: user.id, role: "admin" }).first("user_id");
+          if (!stillAdmin) return { fail: "not_admin_meanwhile" as const };
+          // UN SOLO USO también ante canjes simultáneos: sólo una petición borra la fila con ESE hash.
+          const consumed = await t("admin_recovery_kits")
+            .where({ user_id: user.id, kit_hash: row.kit_hash })
+            .del()
+            .returning("user_id");
+          if (consumed.length !== 1) return { fail: "already_consumed" as const };
+          await t("users").where({ id: user.id }).update({ password_hash: newHash, updated_at: t.fn.now() });
+          // Ningún token de recuperación anterior puede deshacer el cambio.
+          await t("password_resets").where({ user_id: user.id }).whereNull("used_at").update({ used_at: t.fn.now() });
+          const n = await t("sessions")
+            .where({ user_id: user.id })
+            .whereNull("revoked_at")
+            .update({ revoked_at: t.fn.now() });
+          return { revoked: n };
+        }),
+      );
+      if ("fail" in outcome) {
+        await reject(outcome.fail);
         throw unauthorized(GENERIC);
       }
+      const revoked = outcome.revoked;
       await audit(db, {
         actorId: user.id,
         action: "auth.recovery_kit.redeemed",

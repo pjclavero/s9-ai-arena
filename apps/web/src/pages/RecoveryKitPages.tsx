@@ -11,7 +11,7 @@
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Me } from "../api.js";
-import { describeApiError } from "../errors.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../errors.js";
 import { PASSWORD_MIN } from "./LoginPage.js";
 import { PASSWORD_MAX } from "./SetupPage.js";
 import { RecoveryKitReveal } from "./recovery-kit-ui.js";
@@ -81,7 +81,9 @@ export function RecoveryKitRedeemPage() {
     } catch (err) {
       const e2 = err as { status?: number; body?: { error?: string } };
       const code = e2.body?.error;
-      if (e2.status === 401 && code === "totp_required") {
+      if (isTotpReusedError(err)) {
+        setError(TOTP_REUSED_MESSAGE);
+      } else if (e2.status === 401 && code === "totp_required") {
         setNeedsTotp(true);
         setError("La cuenta tiene verificación en dos pasos: añade un código TOTP o un código de recuperación.");
       } else if (e2.status === 401) {
@@ -223,7 +225,8 @@ export function RecoveryKitAdminPage(props: { me: Me }) {
       setKit(r.recoveryKit);
     } catch (err) {
       const status = (err as { status?: number }).status;
-      if (status === 401) setError("Contraseña o código TOTP incorrectos.");
+      if (isTotpReusedError(err)) setError(TOTP_REUSED_MESSAGE);
+      else if (status === 401) setError("Contraseña o código TOTP incorrectos.");
       else if (status === 429) setError("Demasiados intentos fallidos: espera unos minutos.");
       else {
         const d = describeApiError(err);

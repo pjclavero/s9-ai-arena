@@ -494,6 +494,15 @@ export async function setUserRoles(
         if (wanted.length > 0) await t("user_roles").insert(wanted.map((role) => ({ user_id: targetId, role })));
         voided = await voidOpenResets(t, targetId);
       }
+      // ACC-2FA · REV352-15 · el kit es SÓLO de admins: quitar el rol lo revoca (auditado aparte). Si no, un kit
+      // emitido mientras era admin «revivía» al volver a concederle el rol, sin que el nuevo admin lo regenerara.
+      if (plan.revokesAdmin) {
+        await revokeRecoveryKit(t, targetId, {
+          actorId: ctx.actorId,
+          reason: "admin_role_revoked",
+          correlationId: ctx.correlationId,
+        });
+      }
       await audit(t, {
         actorId: ctx.actorId,
         action: "admin.user.roles_set",

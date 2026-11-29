@@ -15,6 +15,7 @@ import { hashPassword } from "../auth/passwords.js";
 import { generateTotpSecret } from "../auth/totp.js";
 import { SharedRateLimiter } from "../middleware/shared-rate-limit.js";
 import { insertOperationInState } from "../testing/admin-ops.js";
+import { freshTotp } from "../testing/totp-codes.js";
 import { OPERATION_KINDS, buildOperationKinds, sha256 } from "./admin-operations.js";
 import {
   claimOperation,
@@ -295,6 +296,46 @@ describe("ADM-1 · confirmación en dos pasos", () => {
       expect((await confirm(id, { confirmToken: token, phrase, password: DEV_PASSWORD, totp: "000000" })).status).toBe(
         401,
       );
+    } finally {
+      await h.db("users").where({ email: DEV_USERS.admin }).update({ totp_secret: null });
+    }
+  });
+
+  it("REAUTENTICACION_TOTP_REUTILIZADO: por la ruta real, el código recién usado da totp_code_reused, no gasta el token y no bloquea", async () => {
+    // ACC-2FA (OBS-D3) · dos confirmaciones seguidas en menos de 30 s necesitan dos códigos distintos (sin periodo
+    // de gracia, decisión del coordinador); el error es propio y la orden sigue esperando su confirmación.
+    const secret = generateTotpSecret();
+    await h.db("users").where({ email: DEV_USERS.admin }).update({ totp_secret: secret });
+    try {
+      const first = await createAndTake(destructive);
+      const code = await freshTotp(secret);
+      const ok1 = await confirm(first.id, {
+        confirmToken: first.token,
+        phrase: first.phrase,
+        password: DEV_PASSWORD,
+        totp: code,
+      });
+      expect(ok1.status, JSON.stringify(ok1.body)).toBe(200);
+      await h.db("admin_operations").delete(); // deja libre el hueco de «una activa por tipo»
+      const second = await createAndTake(destructive);
+      for (let i = 0; i < 6; i++) {
+        const r = await confirm(second.id, {
+          confirmToken: second.token,
+          phrase: second.phrase,
+          password: DEV_PASSWORD,
+          totp: code,
+        });
+        expect(r.status).toBe(401);
+        expect(r.body.error).toBe("totp_code_reused");
+      }
+      expect((await h.db("admin_operations").where({ id: second.id }).first()).status).toBe("awaiting_confirmation");
+      const ok2 = await confirm(second.id, {
+        confirmToken: second.token,
+        phrase: second.phrase,
+        password: DEV_PASSWORD,
+        totp: await freshTotp(secret),
+      });
+      expect(ok2.status, JSON.stringify(ok2.body)).toBe(200);
     } finally {
       await h.db("users").where({ email: DEV_USERS.admin }).update({ totp_secret: null });
     }

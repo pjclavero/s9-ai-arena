@@ -48,8 +48,10 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   // Contrato 0.25.0 (B/0.5.0): sólo documenta el 409 not_enough_participants de closeEntries; no añade operaciones.
   // + 5 de primer arranque web y kit de recuperación (V1 ADM-SETUP, contrato 0.29.0: getSetupStatus,
   //   createFirstAdmin, getRecoveryKitStatus, regenerateRecoveryKit, redeemRecoveryKit).
-  it("el contrato tiene 127 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP)", () => {
-    expect(loadContract().operations.length).toBe(127);
+  // + 3 de verificación en dos pasos (ACC-2FA, contrato 0.30.0: start2faEnrollment, confirm2faEnrollment,
+  //   regenerateRecoveryCodes).
+  it("el contrato tiene 130 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA)", () => {
+    expect(loadContract().operations.length).toBe(130);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {
