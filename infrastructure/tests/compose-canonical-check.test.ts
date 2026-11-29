@@ -525,8 +525,15 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
   it("backup diverge en imagen, hostname de restic y healthcheck", () => {
     const res = r();
     const b = res.hallazgos.filter((x: any) => x.service === "backup" && x.code !== CODIGOS.CONFIG_FILES_DIVERGENTE);
+    // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
+    // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
     expect(codigos(b).sort()).toEqual(
-      [CODIGOS.ENV_FALTA, CODIGOS.HEALTHCHECK_DIVERGENTE, CODIGOS.IMAGEN_DIVERGENTE].sort(),
+      [
+        CODIGOS.ENV_FALTA,
+        CODIGOS.HEALTHCHECK_DIVERGENTE,
+        CODIGOS.IMAGEN_DIVERGENTE,
+        ...Array(5).fill(CODIGOS.MONTAJE_FALTA),
+      ].sort(),
     );
   });
 

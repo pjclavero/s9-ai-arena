@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) y **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)) y **Backups** (ver [Backups](#backups)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -112,6 +112,71 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 
 Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
 
+## Backups
+
+Pantalla **Administración → Backups** (`#/backups`). **Es el procedimiento normal** para las copias de seguridad, verificarlas, ensayar una restauración y **restaurar los datos vivos**. Lo hace **un solo administrador** desde la web, sin consola y sin que otro admin apruebe nada (D-2, D-OP-44). La consola queda sólo como último recurso ([restauración](../operations/restore.md#último-recurso-por-consola)).
+
+La plataforma no da a la web las credenciales del repositorio de copias: la web encarga la operación y la ejecuta el servicio de copias, que es el único que las tiene. Nunca aparecen en pantalla, en el historial ni en la auditoría.
+
+**Ver.**
+
+- Si el servicio de copias responde y cuándo dio el último latido.
+- La salud del repositorio.
+- La última copia: resultado, cuándo, cuánto tardó y el último éxito.
+- La **próxima copia programada** (hora UTC).
+- La retención.
+- Los **snapshots**, cada uno con su fecha, tamaño y la última vez que se verificó y se ensayó.
+- El historial de operaciones.
+
+Mientras haya algo en marcha, la pantalla se refresca sola.
+
+**Una operación a la vez.** Mientras haya una copia, una verificación, un ensayo o una restauración en marcha, los botones se desactivan y la API responde 409 `backup_busy`. La web y la copia programada comparten un cerrojo, así que nunca hay dos copias a la vez. Si el servicio de copias no responde, no se encarga nada (409 `executor_unavailable`).
+
+| Acción | Qué hace | Riesgo |
+|---|---|---|
+| **Hacer una copia ahora** | La misma copia completa que la programada: base de datos, mapas, fuentes, replays y secretos cifrados. | Ninguno. Queda en la auditoría. |
+| **Verificar el repositorio** | `restic check` leyendo el porcentaje de datos que elijas (0 % sólo comprueba la estructura). Desde la fila de un snapshot, además restaura ese snapshot en un directorio temporal y comprueba su manifiesto. | Ninguno. |
+| **Ensayar restauración** | **Lo seguro por defecto.** Restaura el snapshot en un directorio temporal, aislado y borrado al terminar, y comprueba: el manifiesto, que el volcado de la BD se lee, las filas de cada tabla, las migraciones frente a las de esta versión y el sha256 de cada replay frente a lo que la BD del snapshot dice que debe ser. **No toca la base de datos viva ni los ficheros.** | Ninguno. |
+| **Restaurar…** | **Restauración viva** del snapshot sobre los datos reales (ver abajo). | **Crítica.** |
+
+### Restaurar un snapshot (restauración viva)
+
+1. Haz antes un **ensayo** del mismo snapshot. Si dice «migraciones NO compatibles», el snapshot es de otra versión y la restauración viva se rechazará.
+2. Pulsa **«Restaurar…»** en su fila. Escribe la frase que fija el servidor, `RESTAURAR <id corto del snapshot>`, tu **contraseña** y el código 2FA si tu cuenta lo tiene. Sin reautenticación la API responde 401; sin la frase exacta, 400. En ambos casos no se hace nada.
+3. La plataforma entra en **modo mantenimiento** (ver abajo) y se para la emisión en curso. El servicio de copias sigue estos pasos:
+   1. espera a que no quede ninguna batalla en juego (como mucho 15 minutos);
+   2. valida el snapshot igual que el ensayo;
+   3. hace una **copia previa automática** del estado actual y la **verifica**. **Sin copia previa verificada no toca nada**: la orden falla con «Rechazada sin tocar nada» y se sale del mantenimiento;
+   4. restaura la **base de datos en una sola transacción**: o entra entera o no entra nada;
+   5. copia los ficheros de datos (mapas, fuentes, recursos y replays). La copia es **aditiva**: sobrescribe los del snapshot y **nunca borra** nada;
+   6. **verifica** las filas por tabla, las migraciones y el sha256 de lo copiado;
+   7. sale del modo mantenimiento.
+4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». Si también fallara la vuelta atrás, el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa. Puedes restaurar esa copia desde esta misma pantalla o salir del mantenimiento.
+5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. La auditoría de la propia restauración se reescribe tras restaurar, y una copia queda en el resultado de la orden.
+
+La restauración viva **no** restaura los **secretos** (contraseñas de servicios, claves): cambiarlos con los servicios en marcha los dejaría sin acceso. Eso, y montar la plataforma en un **host nuevo**, son de la consola ([restauración](../operations/restore.md)).
+
+### Modo mantenimiento
+
+Con el modo mantenimiento activo, todos ven un aviso arriba («Plataforma en mantenimiento»):
+
+- **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento.
+- **El worker no empieza ninguna batalla ni reclama trabajos.**
+- **La limpieza automática de replays se detiene.**
+
+| Acción | Qué hace |
+|---|---|
+| **Activar mantenimiento** | Contraseña (y 2FA). Útil antes de un cambio delicado. Para la emisión en curso. |
+| **Salir del mantenimiento** | Contraseña (y 2FA). Si la restauración aún no había empezado, se cancela. Si está **en curso**, no se puede salir (409 `restore_in_progress`): termina sola y sale del mantenimiento. Si el servicio de copias **murió a mitad**, se puede salir igualmente: la orden queda fallida y su resultado dice qué copia previa usar. **Nunca queda bloqueado para siempre.** |
+
+Auditoría:
+
+- las órdenes: `admin.op.requested`, `admin.op.confirmed`, `admin.op.started`, `admin.op.succeeded` y `admin.op.failed`;
+- la restauración: `backup.restore.applied`, con la fase (`target` o `precopy`) y el snapshot;
+- el mantenimiento: `maintenance.enter`, `maintenance.exit` y `maintenance.handover`.
+
+Nunca aparecen credenciales.
+
 ## Acciones de organizador y moderador
 
 No son pantallas de administración, pero exigen roles altos:
@@ -121,6 +186,6 @@ No son pantallas de administración, pero exigen roles altos:
 
 ## Lo que no se hace desde la web
 
-Importar catálogos, suspender bots o activar la ejecución de batallas. Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
+Importar catálogos, suspender bots o activar la ejecución de batallas. Tampoco restaurar los secretos ni montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)). Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
 
 Siguiente: [Cuentas](accounts.md).

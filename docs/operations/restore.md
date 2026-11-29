@@ -2,7 +2,10 @@
 
 ## Resumen
 
-Cómo recuperar la plataforma en un **host nuevo** (o un entorno aislado de ensayo) a partir del
+**Con la plataforma en marcha, la restauración se hace desde la web** (Administración → Backups:
+copia previa automática verificada, modo mantenimiento, verificación y vuelta atrás; ver
+[Procedimiento normal: desde la web](#procedimiento-normal-desde-la-web)). Esta página describe además el **último
+recurso por consola**: cómo recuperar la plataforma en un **host nuevo** (o un entorno aislado de ensayo) a partir del
 repositorio restic: secretos, datos, base de datos y volúmenes, con verificación de integridad.
 Corrige los errores de los runbooks anteriores: los volúmenes reales se llaman
 `infrastructure_*`, el usuario de base de datos es `arena`, la versión a desplegar es un
@@ -10,6 +13,8 @@ Corrige los errores de los runbooks anteriores: los volúmenes reales se llaman
 
 ## Índice
 
+- [Procedimiento normal: desde la web](#procedimiento-normal-desde-la-web)
+- [Último recurso por consola](#último-recurso-por-consola)
 - [Qué es](#qué-es)
 - [Custodia](#custodia)
 - [Elegir el snapshot](#elegir-el-snapshot)
@@ -25,6 +30,57 @@ Corrige los errores de los runbooks anteriores: los volúmenes reales se llaman
 - [Estado actual](#estado-actual)
 - [Documentación relacionada](#documentación-relacionada)
 - [Verificación](#verificación)
+
+## Procedimiento normal: desde la web
+
+**Con la plataforma en marcha, la restauración se hace desde la web** (D-2): **Administración → Backups**. Allí está, paso a paso, en [administration.md](../user/administration.md#backups). Un solo admin, con reautenticación fuerte, la frase `RESTAURAR <id corto>` y auditoría.
+
+Cómo funciona por dentro:
+
+- **Canal.** La API **no** recibe las credenciales de restic. Inserta una orden de tipo cerrado (`backup.run`, `backup.verify`, `restore.rehearsal` o `restore.live`) en `admin_operations`, con un id de snapshot de la lista que publica el servicio. El ejecutor `infrastructure/backup/admin-executor.sh`, que corre dentro del contenedor `backup` junto al cron, la reclama con lease y vuelve a validar sus parámetros. Después llama a los mismos `backup.sh` y `restore.sh` de esta página, bajo el mismo cerrojo (`flock`) que la copia programada. Publica su latido, el horario, la última copia y los snapshots en `backup_executor_state`, sin rutas ni secretos.
+- **Ensayo aislado.** Restaura en un directorio temporal y verifica:
+  - el manifiesto (`restore.sh --verify`);
+  - `pg_restore --list`;
+  - las filas por tabla, leídas del propio volcado sin cargarlo en ninguna base;
+  - las migraciones del volcado frente a las de la BD viva;
+  - el sha256 de cada replay frente a `replay_artifacts` del volcado.
+
+  No escribe en la BD viva ni en los volúmenes.
+- **Restauración viva.**
+  - **Mantenimiento.** Exige el modo mantenimiento ligado a la orden; la API lo activa al confirmarla.
+  - **Espera y validación.** Espera a que no haya batallas con lease vivo ni trabajos en curso y valida el snapshot. Sus migraciones deben ser **iguales** a las de la BD viva; si no, se rechaza sin tocar nada.
+  - **Copia previa.** Hace una copia previa con `backup.sh` (exit 0 obligatorio) y la verifica igual. **Sin copia previa verificada no toca nada.**
+  - **BD.** Aplica `pg_restore --clean --if-exists --no-owner --no-acl -f -` y lo ejecuta con `psql --single-transaction`. Al final de esa misma transacción reescribe la orden en curso, el modo mantenimiento y la auditoría de la orden, que la restauración pisaría, y añade `backup.restore.applied`. Además, para la sesión de streaming activa del snapshot.
+  - **Volúmenes.** Copia los volúmenes de forma **aditiva** (`cp -a`, nunca borra) a `/restore-target/*`, el único montaje en escritura del servicio.
+  - **Verificación y salida.** Verifica las filas, las migraciones y los sha256, y sale del mantenimiento.
+  - **Fallo.** Si algo falla tras tocar la BD o los volúmenes, aplica la **copia previa** por el mismo camino. Si también eso falla, deja el mantenimiento activo con el id de la copia previa en el resultado de la orden.
+- **Modo mantenimiento** (`maintenance_state`):
+  - la API rechaza las escrituras con 503 `maintenance`;
+  - el claim del worker y el de las batallas llevan `NOT EXISTS (… maintenance_state WHERE active)` en la misma sentencia;
+  - el janitor de replays no hace pasadas.
+
+  Se sale desde la web, salvo mientras un ejecutor **vivo** restaura. Si el ejecutor murió, su lease caduca y salir marca la orden como fallida.
+- **Qué no hace la web.** No restaura los **secretos** ni monta un **host nuevo**. Eso es lo que describe el resto de esta página.
+
+### Último recurso por consola
+
+Sólo si la web no está disponible: la API no arranca, no queda ningún admin que pueda entrar o el contenedor `backup` no funciona.
+
+- **Modo mantenimiento atascado.** Si se queda activo y la web no responde:
+
+  ```bash
+  $DC exec postgres psql -U arena -d arena -c "UPDATE maintenance_state SET active=false, reason=NULL, operation_id=NULL, message=NULL, started_by=NULL, started_at=NULL;"
+  ```
+
+  Antes, comprueba que ninguna orden `restore.live` está `running` con lease vivo:
+
+  ```bash
+  $DC exec postgres psql -U arena -d arena -c "SELECT id, status, lease_expires_at FROM admin_operations WHERE kind='restore.live' ORDER BY created_at DESC LIMIT 3;"
+  ```
+
+  (`$DC` se define en la [fase 4](#fase-4--configuración-imágenes-y-contenedores).)
+
+- **Restauración completa.** Para restaurar sin API viva, o en un host nuevo, sigue las fases de abajo.
 
 ## Qué es
 
@@ -209,7 +265,10 @@ no hay uno posterior ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 - **FUNCIONA ACTUALMENTE:** `restore.sh` con selección de snapshot, preparación SSH y verificación
   de manifest (cubierto por E2E en CI: `e2e-restore-sftp-bootstrap`).
-- **PARCIAL:** la colocación en BD y volúmenes es manual; el último ensayo completo es de agosto.
+- **IMPLEMENTADO (V1 ADM-6, sin desplegar):** copia, verificación, ensayo aislado y restauración viva desde la web
+  (`admin-executor.sh`), probados con PostgreSQL real y dobles fieles de restic/pg_dump/pg_restore
+  (`infrastructure/tests/admin-executor.test.ts`). Pendiente de validar con la imagen real en el laboratorio.
+- **PARCIAL:** en un host nuevo, la colocación en BD y volúmenes sigue siendo manual; el último ensayo completo es de agosto.
 - **PENDIENTE:** ensayo periódico registrado ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 ## Documentación relacionada

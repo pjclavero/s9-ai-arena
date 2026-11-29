@@ -135,6 +135,8 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
           status = 'queued'
           OR (status = 'running' AND locked_at < :staleBefore AND attempts < max_attempts)
         )
+        -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no se reclama NADA, en la MISMA sentencia.
+        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active)
       ORDER BY created_at, id
       LIMIT 1
       FOR UPDATE SKIP LOCKED

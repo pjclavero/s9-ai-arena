@@ -58,6 +58,18 @@ export const ORPHAN_GRACE_MS = 30 * 60_000;
 /** Lote máximo de `participants.diagnostics` por pasada. */
 export const LOGS_BATCH = 5000;
 
+/** V1 ADM-6 · ¿Modo mantenimiento activo? Si no se puede leer, se trata como activo (no se limpia a ciegas). */
+async function maintenanceActive(conn: {
+  query: (sql: string) => Promise<{ rows: { ok: boolean }[] }>;
+}): Promise<boolean> {
+  try {
+    const r = await conn.query("SELECT EXISTS (SELECT 1 FROM maintenance_state WHERE active) AS ok");
+    return r.rows[0]?.ok === true;
+  } catch {
+    return true;
+  }
+}
+
 export type PassOutcome = "ok" | "blocked" | "locked" | "settings_unreadable" | "error";
 
 export interface PassResult {
@@ -298,6 +310,11 @@ export class ReplayJanitor {
     try {
       conn = await client.acquireConnection();
       const got = await conn!.query("SELECT pg_try_advisory_lock(hashtext($1)) AS ok", [JANITOR_LOCK_KEY]);
+      // V1 ADM-6 · en modo mantenimiento (restauración en curso) la pasada no toca nada: como si otro tuviera el cerrojo.
+      if (got.rows[0]?.ok && (await maintenanceActive(conn!))) {
+        await conn!.query("SELECT pg_advisory_unlock(hashtext($1)) AS ok", [JANITOR_LOCK_KEY]).catch(() => undefined);
+        got.rows[0].ok = false;
+      }
       if (!got.rows[0]?.ok) {
         res.outcome = "locked";
         res.finishedAt = this.now().toISOString();

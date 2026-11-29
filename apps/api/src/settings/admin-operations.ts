@@ -21,6 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "../errors.js";
+import { BACKUP_OPERATION_KINDS } from "../db/migrations.js";
 
 /** Caducidad del token de confirmación. */
 export const CONFIRM_TTL_MS = 120_000;
@@ -90,6 +91,14 @@ export function buildOperationKinds(env: NodeJS.ProcessEnv = process.env): Reado
 }
 
 export const OPERATION_KINDS: Readonly<Record<string, OperationKindDef>> = buildOperationKinds();
+
+/**
+ * V1 ADM-6 · Tipos que viven en `admin_operations` (los consume el ejecutor del servicio `backup`) pero NO se crean por
+ * `POST /admin/operations`: tienen rutas propias (`/admin/backups/*`) con sus precondiciones (una operación de copias
+ * a la vez, snapshot de la lista del servidor, y en `restore.live` reautenticación, frase y modo mantenimiento ligado
+ * en la misma transacción). El CHECK de `kind` de la BD = OPERATION_KINDS ∪ estos.
+ */
+export const DEDICATED_OPERATION_KINDS: readonly string[] = Object.freeze([...BACKUP_OPERATION_KINDS]);
 
 function kindDef(kind: unknown): OperationKindDef {
   if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(OPERATION_KINDS, kind)) {

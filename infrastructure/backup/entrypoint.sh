@@ -57,4 +57,16 @@ if [ "$dry_run_status" -eq 3 ]; then
   exit 1
 fi
 
+# V1 ADM-6 · ejecutor de las órdenes de la web (Administración → Backups) en segundo plano, junto al cron. Si muere se
+# relanza (las órdenes que tenía en curso caducan por lease y quedan fallidas, nunca se reintentan solas). Overrideable
+# (ADMIN_EXECUTOR) por la misma razón que BACKUP_SH; si no existe (tests sin Docker) o se apaga con
+# S9_ADMIN_EXECUTOR_ENABLED=0, el contenedor sigue haciendo sólo las copias programadas.
+: "${ADMIN_EXECUTOR:=/usr/local/bin/admin-executor.sh}"
+if [ "${S9_ADMIN_EXECUTOR_ENABLED:-1}" = 1 ] && [ -x "$ADMIN_EXECUTOR" ]; then
+  ( while :; do "$ADMIN_EXECUTOR"; sleep 10; done ) >> /proc/1/fd/1 2>&1 &
+  printf '{"level":"info","service":"backup","msg":"ejecutor de órdenes de la web en marcha"}\n'
+else
+  printf '{"level":"warn","service":"backup","msg":"ejecutor de órdenes de la web DESACTIVADO: la pantalla Backups no podrá encargar nada"}\n'
+fi
+
 exec crond -f -l 2
