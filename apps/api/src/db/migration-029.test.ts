@@ -1,6 +1,6 @@
 /**
  * V1 ADM-4 · Migración 029_battle_admin_cancel contra PostgreSQL REAL:
- *  1. aplicada detrás de la 025 (huecos 026-028 reservados por PR abiertos);
+ *  1. aplicada detrás de la 026 (#350; huecos 027 y 028 reservados por PR abiertos);
  *  2. `battles.failure_kind` admite `cancelled` y sigue rechazando valores fuera de la lista;
  *  3. índice `jobs_status_created_idx`;
  *  4. ROLLBACK POR NOMBRE: las canceladas pasan a `infrastructure` (siguen `failed`), vuelve el CHECK original y se
@@ -43,9 +43,9 @@ afterAll(async () => {
 });
 
 describe("migración 029_battle_admin_cancel", () => {
-  it("MIG029_APLICADA: está aplicada, detrás de la 025, con su índice de la cola", async () => {
+  it("MIG029_APLICADA: está aplicada, detrás de la 026 (#350), con su índice de la cola", async () => {
     const names = MIGRATIONS.map((m) => m.name);
-    expect(names[names.indexOf(NAME) - 1]).toBe("025_user_status_recovery");
+    expect(names[names.indexOf(NAME) - 1]).toBe("026_tournament_invitations");
     const applied = (await h.db("knex_migrations").select("name")).map((r: { name: string }) => r.name);
     expect(applied).toContain(NAME);
     expect(await indexes()).toContain("jobs_status_created_idx");

@@ -43,11 +43,13 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   // + 7 de administración web (ADM-1, contrato 0.26.0: listSystemSettings, updateSystemSettings, createAdminOperation,
   //   listAdminOperations, getAdminOperation, confirmAdminOperation, cancelAdminOperation).
   // + 3 de usuarios y recuperación (ADM-3, contrato 0.27.0: listAdminUsers, setUserStatus, issueUserRecoveryToken) + getAdminUser.
-  // + 8 de batallas y cola (ADM-4, contrato 0.28.0: listAdminBattles, listAdminJobs, getAdminJob, cancelAdminBattle,
+  // + 5 de torneos por invitación (V1 D-OP-43, contrato 0.28.0: setTournamentEnrollment, getTournamentInvitation,
+  //   createTournamentInvitation, revokeTournamentInvitation, checkTournamentInvitation).
+  // + 8 de batallas y cola (ADM-4, contrato 0.29.0: listAdminBattles, listAdminJobs, getAdminJob, cancelAdminBattle,
   //   requeueAdminJob, discardAdminJob, getTournamentStuckReport, unstickAdminTournament).
   // Contrato 0.25.0 (B/0.5.0): sólo documenta el 409 not_enough_participants de closeEntries; no añade operaciones.
-  it("el contrato tiene 125 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 8 ADM-4)", () => {
-    expect(loadContract().operations.length).toBe(125);
+  it("el contrato tiene 130 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 8 ADM-4)", () => {
+    expect(loadContract().operations.length).toBe(130);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

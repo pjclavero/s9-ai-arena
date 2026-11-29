@@ -1522,6 +1522,43 @@ const m025_user_status_recovery: Migration = {
   },
 };
 
+// V1 · TORNEOS POR INVITACIÓN (D-OP-43). Modalidad de inscripción del torneo y enlace de invitación.
+//  - `tournaments.enrollment`: 'open' (cualquiera inscribe desde la ficha; TODO torneo existente) o
+//    'invitation' (sólo con un enlace de invitación válido). NO decide la visibilidad: todo torneo
+//    publicado se lista igual (docs/technical/tournament-invitations.md).
+//  - `tournament_invitations`: SÓLO el sha256 (hex) del token, nunca el token. A lo sumo UNA
+//    invitación activa (`revoked_at IS NULL`) por torneo: generar otra revoca la anterior.
+// NUMERACIÓN: va detrás de `025_user_status_recovery` (ADM-3). Columna y tabla PROPIAS, sin dependencias
+// posteriores: entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-026.test.ts`.
+const m026_tournament_invitations: Migration = {
+  name: "026_tournament_invitations",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE tournaments
+        ADD COLUMN enrollment text NOT NULL DEFAULT 'open' CHECK (enrollment IN ('open', 'invitation'));
+      CREATE TABLE tournament_invitations (
+        id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+        token_sha256  text NOT NULL UNIQUE CHECK (token_sha256 ~ '^[0-9a-f]{64}$'),
+        created_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at    timestamptz NOT NULL DEFAULT now(),
+        revoked_at    timestamptz,
+        revoked_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+        CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+      );
+      CREATE UNIQUE INDEX tournament_invitations_one_active
+        ON tournament_invitations (tournament_id) WHERE revoked_at IS NULL;
+    `);
+  },
+  // Vuelta atrás: se pierden las invitaciones y la modalidad (todo torneo vuelve a ser abierto).
+  async down(db) {
+    await db.raw(`
+      DROP TABLE IF EXISTS tournament_invitations;
+      ALTER TABLE tournaments DROP COLUMN IF EXISTS enrollment;
+    `);
+  },
+};
+
 // V1 ADM-4 · Batallas y cola desde la web (UN admin, sin consola ni SQL).
 //  - `battles.failure_kind` admite `cancelled`: batalla CANCELADA por un administrador (o un trabajo `needs_review`
 //    descartado). Es TERMINAL (`status = 'failed'`), sin resultado deportivo, sin Elo ni standings; la política de
@@ -1529,7 +1566,7 @@ const m025_user_status_recovery: Migration = {
 //    presentar una decisión humana como un fallo técnico.
 //  - Índice `jobs (status, created_at DESC)` para la vista de la cola (`needs_review`, `failed`…), que antes sólo
 //    tenía índice parcial para `queued`/`running`.
-// HUECOS RESERVADOS: 026 (#350 invitaciones de torneo), 027 (#352, ADM-SETUP, primer arranque web) y 028 (#355, PR-6 de replays).
+// HUECOS RESERVADOS: 027 (#352, ADM-SETUP, primer arranque web) y 028 (#355, PR-6 de replays); la 026 (#350) ya está.
 // Vuelta atrás: las batallas `cancelled` pasan a `infrastructure` (siguen `failed`: ningún resultado aparece) y se
 // restaura el CHECK original. Independiente de las demás (sólo su CHECK y su índice): entra en NAMED_ROLLBACK_ALLOWED.
 // Probada en `migration-029.test.ts`.
@@ -1580,6 +1617,7 @@ export const MIGRATIONS: Migration[] = [
   m023_system_settings_operations,
   m024_replay_artifacts,
   m025_user_status_recovery,
+  m026_tournament_invitations,
   m029_battle_admin_cancel,
 ];
 
@@ -1661,6 +1699,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // Se revierte en orden (025 → 023) con `rollback:1`.
   // V1 REPLAYS PR-3 · tabla propia (replay_artifacts), sin dependencias posteriores.
   "024_replay_artifacts",
+  // V1 · torneos por invitación: columna y tabla propias, sin dependencias posteriores.
+  "026_tournament_invitations",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
 ]);
