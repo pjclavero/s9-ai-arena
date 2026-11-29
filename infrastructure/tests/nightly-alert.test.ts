@@ -88,6 +88,43 @@ describe("nightly-alert.sh", () => {
     expect(calls().some((c) => c.startsWith("issue create"))).toBe(false);
   });
 
+  it("[NA-cierra-todos] verde con VARIOS issues abiertos que coinciden: los cierra TODOS", () => {
+    const r = run({ RESULT: "success", FAKE_OPEN: "43\n42" });
+    expect(r.code).toBe(0);
+    for (const n of ["42", "43"]) {
+      expect(
+        calls().some((c) => c.startsWith(`issue comment ${n}`)),
+        n,
+      ).toBe(true);
+      expect(
+        calls().some((c) => c === `issue close ${n}`),
+        n,
+      ).toBe(true);
+    }
+  });
+
+  it("[NA-varios-fallo-uno] fallo con VARIOS abiertos: comenta sólo en el más reciente y no abre otro", () => {
+    const r = run({ RESULT: "failure", FAKE_OPEN: "43\n42" });
+    expect(r.code).toBe(0);
+    expect(calls().filter((c) => c.startsWith("issue comment"))).toHaveLength(1);
+    expect(calls().some((c) => c.startsWith("issue comment 43"))).toBe(true);
+    expect(calls().some((c) => c.startsWith("issue create"))).toBe(false);
+  });
+
+  it("[NA-lista-basura] una respuesta de la API que no son números aborta sin cerrar ni crear nada", () => {
+    const r = run({ RESULT: "success", FAKE_OPEN: "42\nnull; rm" });
+    expect(r.code).toBe(1);
+    expect(calls().some((c) => /^issue (create|comment|close)/.test(c))).toBe(false);
+  });
+
+  it("[NA-lista-pide-todos] la consulta pide TODOS los abiertos (no sólo el primero) con un límite amplio", () => {
+    run({ RESULT: "success" });
+    const list = calls().find((c) => c.startsWith("issue list"))!;
+    expect(list).toContain("--limit 100");
+    expect(list).toContain(".[].number");
+    expect(list).not.toContain(".[0]");
+  });
+
   it("RESULT ausente o raro: rc=2 y no toca nada", () => {
     expect(run({ RESULT: "" }).code).toBe(2);
     expect(run({ RESULT: "cancelled" }).code).toBe(2);
@@ -115,6 +152,10 @@ describe("nightly.yml · el job de aviso", () => {
     expect(wf.permissions).toEqual({ contents: "read" });
     expect(aviso.permissions).toEqual({ contents: "read", issues: "write" });
     for (const [n, j] of Object.entries<any>(wf.jobs)) if (n !== "aviso") expect(j.permissions, n).toBeUndefined();
+  });
+
+  it("[NA-concurrency] el aviso se serializa: grupo nightly-aviso sin cancelar el que está en curso", () => {
+    expect(aviso.concurrency).toEqual({ group: "nightly-aviso", "cancel-in-progress": false });
   });
 
   it("sólo usa GITHUB_TOKEN: ningún secreto ni servicio externo", () => {

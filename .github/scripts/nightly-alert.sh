@@ -29,11 +29,25 @@ case "$RESULT" in
 esac
 
 # Un error de API NO se interpreta como «no hay issue»: se aborta (el job queda rojo, visible).
-if ! lista="$(gh issue list --label "$LABEL" --state open --json number,title --jq "map(select(.title == \"$TITLE\")) | .[0].number // empty")"; then
+# Se piden TODOS los abiertos que coinciden (uno por línea, el más reciente primero): si alguna vez quedaron
+# dos (nightly solapados antes de `concurrency`, o uno abierto a mano), el verde los cierra todos.
+if ! lista="$(gh issue list --label "$LABEL" --state open --limit 100 --json number,title --jq "map(select(.title == \"$TITLE\")) | .[].number")"; then
   echo "gh issue list falló: no se puede decidir; abortando" >&2
   exit 1
 fi
-numero="$lista"
+numeros=()
+while IFS= read -r n; do
+  case "$n" in
+    "") ;;
+    *[!0-9]*)
+      echo "gh issue list devolvió algo que no es un número ('$n'): abortando" >&2
+      exit 1
+      ;;
+    *) numeros+=("$n") ;;
+  esac
+done <<<"$lista"
+# El fallo se apunta en el más reciente; nunca se abre otro si ya hay uno.
+numero="${numeros[0]:-}"
 
 if [ "$RESULT" = failure ]; then
   cuerpo="El nightly ha fallado.
@@ -51,10 +65,12 @@ Este issue se actualiza en cada fallo y se cierra solo cuando el nightly vuelve 
     echo "issue creado"
   fi
 else
-  if [ -n "$numero" ]; then
-    gh issue comment "$numero" --body "El nightly ha vuelto a verde (${RUN_URL}, commit ${SHA}). Se cierra el aviso." || exit 1
-    gh issue close "$numero" || exit 1
-    echo "issue #$numero cerrado"
+  if [ "${#numeros[@]}" -gt 0 ]; then
+    for n in "${numeros[@]}"; do
+      gh issue comment "$n" --body "El nightly ha vuelto a verde (${RUN_URL}, commit ${SHA}). Se cierra el aviso." || exit 1
+      gh issue close "$n" || exit 1
+      echo "issue #$n cerrado"
+    done
   else
     echo "nightly en verde y sin issue abierto: nada que hacer"
   fi

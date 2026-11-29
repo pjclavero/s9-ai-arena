@@ -89,6 +89,11 @@ jobs:
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # P2-1 · dos nightly solapados no pueden decidir a la vez «no hay issue» y abrir dos: los avisos se
+    # serializan (uno detrás de otro, sin cancelar el que está en curso).
+    concurrency:
+      group: nightly-aviso
+      cancel-in-progress: false
     permissions:
       contents: read
       issues: write
