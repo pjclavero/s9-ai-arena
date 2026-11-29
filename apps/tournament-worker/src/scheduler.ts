@@ -289,14 +289,16 @@ export async function handleGenerateSchedule(job: JobRow, ctx: HandlerContext): 
   }
 
   // V1 ADM-4b · la persistencia del calendario es ATÓMICA y EXCLUSIVA: una transacción con la fila del torneo
-  // bloqueada (FOR UPDATE) que vuelve a comprobar `closed` y que no existe ningún enfrentamiento. Antes, un fallo a
+  // bloqueada (FOR NO KEY UPDATE: excluye otra generación, la cancelación y cualquier UPDATE del torneo, pero no los
+  // FOR KEY SHARE de las claves foráneas, H-REV356-2) que vuelve a comprobar `closed` y que no existe ningún
+  // enfrentamiento. Antes, un fallo a
   // mitad (BD, mapa, inscripción) dejaba enfrentamientos y batallas sueltos con el torneo `closed`, y el reintento
   // (automático o del administrador) los DUPLICABA; dos entregas a la vez también. Ahora un fallo no deja nada, una
   // entrega concurrente espera al cerrojo y ve `running` (no-op), y la cancelación del administrador se serializa
   // con la generación por la misma fila.
   const frozenCatalog: string = catalogVersion;
   await db.transaction(async (trx) => {
-    const locked = (await trx("tournaments").where({ id: tournamentId }).forUpdate().first("state")) as
+    const locked = (await trx("tournaments").where({ id: tournamentId }).forNoKeyUpdate().first("state")) as
       { state: string } | undefined;
     if (!locked || locked.state !== "closed") return; // otra entrega lo generó, o se canceló mientras tanto
     const existing = await trx("matches").where({ tournament_id: tournamentId }).first("id");

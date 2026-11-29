@@ -55,7 +55,7 @@ En **Ajustes del sistema**, la sección **«Servicio de batallas»** agrupa los 
 | Fallos de almacenamiento tolerados | 1–10 (defecto 5) | En el siguiente fallo de ese tipo. |
 | Veces que una batalla puede agotar su tiempo | 1–3 (defecto 2) | En el siguiente fallo de ese tipo. |
 
-Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el código 2FA). Por el hardware fijo de la instalación, batallas simultáneas × 8 bots × memoria por bot no puede pasar de 4096 MiB (con 512 MiB por bot, una sola batalla a la vez): un valor fuera de rango o que rompa esa cuenta se rechaza sin guardar nada. El número de ticks de una batalla no se configura aquí (lo fijan las reglas del modo), ni los recursos de los servicios de la instalación.
+Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el código 2FA). Por el hardware fijo de la instalación, contando el caso peor de 8 bots por batalla, batallas simultáneas × 8 × memoria por bot no puede pasar de 4096 MiB, ni batallas simultáneas × 8 × CPU por bot de 4 CPU. Hoy eso deja **una batalla a la vez con 0,5 CPU por bot** (la memoria sí puede subir a 512 MiB); para más hace falta ampliar ese presupuesto en la instalación. Un valor fuera de rango o que rompa esas cuentas se rechaza sin guardar nada, y la cuenta usa las batallas simultáneas que de verdad aplica la instalación aunque no hayas guardado ninguna. El número de ticks de una batalla no se configura aquí (lo fijan las reglas del modo), ni los recursos de los servicios de la instalación.
 
 ## Auditoría
 

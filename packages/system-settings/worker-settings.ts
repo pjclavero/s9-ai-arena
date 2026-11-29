@@ -9,8 +9,16 @@
  * contenedores de bot; con los límites por defecto (0,5 CPU y 256 MiB) son 4 CPU y 2 GiB de límites más el motor
  * en el proceso del worker; dos a la vez ya son 4 GiB de bots y 1 GiB de motor sobre una máquina que también aloja la
  * BD, la API y el resto de servicios. Por eso la concurrencia va de 1 a 2 y, además, la regla cruzada
- * `workerCrossErrors` limita la MEMORIA de bots del peor caso (concurrencia × 8 bots × memoria por bot) a 4 GiB
- * (con 512 MiB por bot, una sola batalla).
+ * `workerCrossErrors` acota el PEOR CASO (8 bots por batalla) con DOS presupuestos de la instalación:
+ *  - MEMORIA de bots: concurrencia × 8 × memoria por bot ≤ `WORKER_BOT_MEMORY_BUDGET_MIB` (4096 MiB);
+ *  - CPU de bots (H-REV356-1, decisión del coordinador por D-OP-32 y los soft lockups de VM de producción):
+ *    concurrencia × 8 × CPU por bot ≤ `WORKER_BOT_CPU_BUDGET` (4 vCPU de 6, que deja 2 para la BD, la API, el motor y
+ *    el resto de servicios).
+ * Con estos presupuestos la única combinación válida de concurrencia y CPU es la de defecto (1 batalla, 0,5 CPU por
+ * bot): subir cualquiera de las dos exige antes subir el presupuesto en código (decisión del operador), no una clave
+ * web. La memoria sí puede subir a 512 MiB con una batalla.
+ * Ambas reglas se evalúan con la concurrencia EFECTIVA (H-REV356-3): la guardada o, sin fila, la del entorno del
+ * worker (`TOURNAMENT_WORKER_CONCURRENCY`, recortada por `TOURNAMENT_WORKER_CONCURRENCY_MAX`).
  *
  * Cuándo surte efecto (lo repite cada descripción y `docs/user/administration.md`):
  *  - `worker.concurrency`: en el siguiente sondeo (≈ 5 s). Subirla abre huecos al momento; bajarla NO corta nada: los
@@ -41,6 +49,41 @@ export const WORKER_RETRY_BATTLE_TIMEOUT_MAX_FAILURES = "worker.retry.battle_tim
 export const WORKER_MAX_BOTS_PER_BATTLE = 8;
 /** Memoria TOTAL de bots admitida en el peor caso (concurrencia × 8 × memoria por bot), en MiB. */
 export const WORKER_BOT_MEMORY_BUDGET_MIB = 4096;
+/**
+ * H-REV356-1 · CPU TOTAL de límites de bots admitida en el peor caso (concurrencia × 8 × CPU por bot), en vCPU. La
+ * máquina tiene 6 vCPU fijas (D-OP-32); 4 para bots deja 2 para el resto. Constante de instalación: no es clave web.
+ */
+export const WORKER_BOT_CPU_BUDGET = 4;
+
+/** Variable del entorno con la concurrencia de arranque del worker (sin fila en la BD manda ésta). */
+export const WORKER_CONCURRENCY_ENV = "TOURNAMENT_WORKER_CONCURRENCY";
+/** Techo duro opcional de la concurrencia (mismo nombre que lee el worker). */
+export const WORKER_CONCURRENCY_MAX_ENV = "TOURNAMENT_WORKER_CONCURRENCY_MAX";
+/** Tope absoluto de la concurrencia por entorno (el mismo `MAX_CONFIGURED_CONCURRENCY` del worker). */
+export const WORKER_MAX_ENV_CONCURRENCY = 16;
+
+/**
+ * H-REV356-3 · Concurrencia EFECTIVA que aplicaría el worker, para las reglas cruzadas de la API: con valor guardado en
+ * la BD, ése; sin fila, la del entorno (`TOURNAMENT_WORKER_CONCURRENCY`: ausente ⇒ 1; `auto` o un valor inválido ⇒
+ * el peor caso, 16, porque la API no puede calcular el cgroup del worker). Siempre recortada por
+ * `TOURNAMENT_WORKER_CONCURRENCY_MAX` si es válido. Conservador: nunca menor de lo que el worker podría usar.
+ */
+export function effectiveWorkerConcurrency(dbValue: number | undefined, env: NodeJS.ProcessEnv = process.env): number {
+  const intIn = (raw: string | undefined): number | null => {
+    const t = raw?.trim();
+    if (!t || !/^[0-9]+$/.test(t)) return null;
+    const n = Number(t);
+    return n >= 1 && n <= WORKER_MAX_ENV_CONCURRENCY ? n : null;
+  };
+  let n: number;
+  if (dbValue !== undefined) n = dbValue;
+  else {
+    const raw = env[WORKER_CONCURRENCY_ENV]?.trim();
+    n = raw === undefined || raw === "" ? 1 : (intIn(raw) ?? WORKER_MAX_ENV_CONCURRENCY);
+  }
+  const ceil = intIn(env[WORKER_CONCURRENCY_MAX_ENV]);
+  return ceil !== null ? Math.min(n, ceil) : n;
+}
 
 const consumer = "tournament-worker";
 
@@ -57,7 +100,9 @@ export const WORKER_SETTING_DEFS: readonly SettingDef[] = [
     description:
       "Batallas simultáneas por worker. Surte efecto en ≈ 5 s sin reiniciar: subirla abre huecos al momento; " +
       "bajarla no corta ninguna batalla (los huecos sobrantes terminan la suya y no reclaman otra). Sin valor " +
-      "guardado vale TOURNAMENT_WORKER_CONCURRENCY. Crítica: subirla puede saturar la máquina.",
+      "guardado vale TOURNAMENT_WORKER_CONCURRENCY. Con 8 bots por batalla, concurrencia × 8 × CPU por bot no " +
+      "puede pasar de 4 vCPU ni concurrencia × 8 × memoria por bot de 4096 MiB: con el presupuesto actual, 1. " +
+      "Crítica: subirla puede saturar la máquina.",
   },
   {
     key: WORKER_BATTLE_GUARD_FACTOR,
@@ -85,7 +130,9 @@ export const WORKER_SETTING_DEFS: readonly SettingDef[] = [
     description:
       "CPU de cada contenedor de bot en batalla. Nunca por debajo de 0,5 (el límite con el que se validan los bots " +
       "al publicarlos). Surte efecto en la siguiente batalla que arranque; todos los bots de una batalla reciben " +
-      "el mismo valor. Crítica: subirla carga la máquina.",
+      "el mismo valor. Con la concurrencia, la CPU de bots del peor caso (concurrencia × 8 bots × este valor) no " +
+      "puede pasar de 4 vCPU (de las 6 de la máquina): con el presupuesto actual sólo cabe 0,5 con una batalla. " +
+      "Crítica: subirla carga la máquina.",
   },
   {
     key: WORKER_BOTS_MEMORY_MIB,
@@ -128,16 +175,26 @@ export const WORKER_SETTING_DEFS: readonly SettingDef[] = [
 ];
 
 /**
- * Coherencia ENTRE claves `worker.*`, sobre los valores EFECTIVOS tras el cambio: la memoria de bots del peor caso
- * (concurrencia × 8 bots × memoria por bot) cabe en el presupuesto del hardware fijo. Devuelve los errores.
+ * Coherencia ENTRE claves `worker.*`, sobre los valores EFECTIVOS tras el cambio (concurrencia efectiva incluida): la
+ * memoria y la CPU de bots del peor caso (concurrencia × 8 bots × límite por bot) caben en los presupuestos del
+ * hardware fijo. Devuelve TODOS los errores (vacío = coherente).
  */
-export function workerCrossErrors(v: { concurrency: number; botMemoryMib: number }): string[] {
-  const total = v.concurrency * WORKER_MAX_BOTS_PER_BATTLE * v.botMemoryMib;
-  if (total > WORKER_BOT_MEMORY_BUDGET_MIB) {
-    return [
+export function workerCrossErrors(v: { concurrency: number; botMemoryMib: number; botCpus: number }): string[] {
+  const errors: string[] = [];
+  const mem = v.concurrency * WORKER_MAX_BOTS_PER_BATTLE * v.botMemoryMib;
+  if (mem > WORKER_BOT_MEMORY_BUDGET_MIB) {
+    errors.push(
       `${WORKER_CONCURRENCY} (${v.concurrency}) × ${WORKER_MAX_BOTS_PER_BATTLE} bots × ${WORKER_BOTS_MEMORY_MIB} ` +
-        `(${v.botMemoryMib}) = ${total} MiB supera el presupuesto de memoria de bots (${WORKER_BOT_MEMORY_BUDGET_MIB} MiB)`,
-    ];
+        `(${v.botMemoryMib}) = ${mem} MiB supera el presupuesto de memoria de bots (${WORKER_BOT_MEMORY_BUDGET_MIB} MiB)`,
+    );
   }
-  return [];
+  // Redondeo a centésimas: 0,5 × 8 = 4 exacto, sin ruido de coma flotante.
+  const cpu = Math.round(v.concurrency * WORKER_MAX_BOTS_PER_BATTLE * v.botCpus * 100) / 100;
+  if (cpu > WORKER_BOT_CPU_BUDGET) {
+    errors.push(
+      `${WORKER_CONCURRENCY} (${v.concurrency}) × ${WORKER_MAX_BOTS_PER_BATTLE} bots × ${WORKER_BOTS_CPUS} ` +
+        `(${v.botCpus}) = ${cpu} vCPU supera el presupuesto de CPU de bots (${WORKER_BOT_CPU_BUDGET} vCPU)`,
+    );
+  }
+  return errors;
 }

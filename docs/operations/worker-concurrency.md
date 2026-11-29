@@ -8,8 +8,12 @@ Cuántas batallas ejecuta a la vez cada `tournament-worker`. Variable:
 > ≈ 5 s (`SystemSettingsReader`): subirla abre huecos al momento; bajarla no corta ninguna batalla (cada hueco
 > sobrante termina su trabajo y no reclama otro). Sin valor guardado vale `TOURNAMENT_WORKER_CONCURRENCY` (como
 > antes); sin lectura válida de la BD, 1. `TOURNAMENT_WORKER_CONCURRENCY_MAX` (opcional, 1–16) es el **techo duro**
-> de la instalación: lo guardado en la web nunca lo supera. Regla cruzada con `worker.bots.memory_mib`:
-> concurrencia × 8 bots × memoria por bot ≤ 4096 MiB (hardware fijo, D-OP-32).
+> de la instalación: lo guardado en la web nunca lo supera. Reglas cruzadas (hardware fijo, D-OP-32; peor caso 4v4):
+> concurrencia × 8 × `worker.bots.memory_mib` ≤ 4096 MiB y concurrencia × 8 × `worker.bots.cpus` ≤ 4 vCPU
+> (`WORKER_BOT_CPU_BUDGET`, constante de código, H-REV356-1). Con estos presupuestos la web sólo admite la
+> concurrencia 1 y 0,5 CPU por bot; subirlos exige cambiar el presupuesto en código. Las reglas usan la concurrencia
+> EFECTIVA: sin valor guardado, la de `TOURNAMENT_WORKER_CONCURRENCY` (`auto` cuenta como 16) recortada por
+> `TOURNAMENT_WORKER_CONCURRENCY_MAX`; por eso la API recibe también esas dos variables en el compose.
 >
 > Otras claves `worker.*` (todas `hot`): `worker.battle.guard_factor` (1,1–2; tope de tiempo por batalla, crítica),
 > `worker.bots.cpus` (0,5–1) y `worker.bots.memory_mib` (256–512) (límites de los contenedores de bot, críticas; se

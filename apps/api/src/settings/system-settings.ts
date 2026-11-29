@@ -33,8 +33,10 @@ import {
 } from "../../../../packages/system-settings/replay-janitor-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 import {
+  WORKER_BOTS_CPUS,
   WORKER_BOTS_MEMORY_MIB,
   WORKER_CONCURRENCY,
+  effectiveWorkerConcurrency,
   workerCrossErrors,
 } from "../../../../packages/system-settings/worker-settings.js";
 
@@ -45,8 +47,8 @@ const REPLAY_KEYS = [
   // PR-6 · claves del janitor con regla cruzada (o de hueco de rango) sobre el valor efectivo.
   RETENTION_OFFICIAL_DAYS,
 ];
-// ADM-2 · claves del worker con regla cruzada (memoria de bots del peor caso).
-const WORKER_CROSS_KEYS = [WORKER_CONCURRENCY, WORKER_BOTS_MEMORY_MIB];
+// ADM-2 · claves del worker con regla cruzada (memoria y CPU de bots del peor caso, H-REV356-1).
+const WORKER_CROSS_KEYS = [WORKER_CONCURRENCY, WORKER_BOTS_MEMORY_MIB, WORKER_BOTS_CPUS];
 export const SETTINGS_AUDIT_ACTION = "settings.system.update";
 export const MAX_PATCH_ITEMS = 50;
 
@@ -232,10 +234,18 @@ export async function patchSettings(
         const byKey = new Map(rows.map((r) => [r.key as string, r.value]));
         for (const v of valid) byKey.set(v.item.key, v.value);
         const eff = (key: string): number => Number(effectiveValue(registry.get(key)!, byKey.get(key), env).value);
-        if (registry.get(WORKER_CONCURRENCY) && registry.get(WORKER_BOTS_MEMORY_MIB)) {
+        // H-REV356-3 · la concurrencia EFECTIVA: la guardada (si es válida) o, sin fila, la del entorno del worker.
+        const concDef = registry.get(WORKER_CONCURRENCY);
+        const concRow = concDef ? effectiveValue(concDef, byKey.get(WORKER_CONCURRENCY), env) : null;
+        const concurrency = effectiveWorkerConcurrency(
+          concRow?.source === "database" ? Number(concRow.value) : undefined,
+          env,
+        );
+        if (concDef && registry.get(WORKER_BOTS_MEMORY_MIB) && registry.get(WORKER_BOTS_CPUS)) {
           const errs = workerCrossErrors({
-            concurrency: eff(WORKER_CONCURRENCY),
+            concurrency,
             botMemoryMib: eff(WORKER_BOTS_MEMORY_MIB),
+            botCpus: eff(WORKER_BOTS_CPUS),
           });
           if (errs.length) throw badRequest(errs.join("; "));
         }

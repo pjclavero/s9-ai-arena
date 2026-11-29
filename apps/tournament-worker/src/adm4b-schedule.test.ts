@@ -42,7 +42,7 @@ beforeAll(async () => {
   admin = await tokenFor(h.db, DEV_USERS.admin);
   moderator = await tokenFor(h.db, DEV_USERS.moderator);
   organizer = await tokenFor(h.db, DEV_USERS.organizer);
-  bots = await createBots(h.db, 4, "adm4b");
+  bots = await createBots(h.db, 5, "adm4b"); // 4 inscritos; el 5.º sólo para la sonda de cerrojos
   // Fallo REAL a mitad de la generación: las batallas del torneo marcado no se pueden insertar.
   await h.db.raw(`CREATE TABLE adm4b_fail (tournament_id uuid PRIMARY KEY)`);
   await h.db.raw(`
@@ -55,6 +55,20 @@ beforeAll(async () => {
     END $$`);
   await h.db.raw(
     `CREATE TRIGGER adm4b_fail_guard BEFORE INSERT ON battles FOR EACH ROW EXECUTE FUNCTION adm4b_fail_guard()`,
+  );
+  // Generación LENTA a voluntad (H-REV356-2): la primera batalla del torneo marcado espera 2 s dentro de la transacción.
+  await h.db.raw(`CREATE TABLE adm4b_slow (tournament_id uuid PRIMARY KEY)`);
+  await h.db.raw(`
+    CREATE FUNCTION adm4b_slow_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM adm4b_slow s WHERE s.tournament_id = NEW.tournament_id) THEN
+        DELETE FROM adm4b_slow WHERE tournament_id = NEW.tournament_id;
+        PERFORM pg_sleep(2);
+      END IF;
+      RETURN NEW;
+    END $$`);
+  await h.db.raw(
+    `CREATE TRIGGER adm4b_slow_guard BEFORE INSERT ON battles FOR EACH ROW EXECUTE FUNCTION adm4b_slow_guard()`,
   );
 }, 180_000);
 
@@ -122,7 +136,7 @@ async function closedTournament(): Promise<string> {
     });
   expect(t.status, JSON.stringify(t.body)).toBe(201);
   const tid = t.body.id as string;
-  for (const b of bots) {
+  for (const b of bots.slice(0, 4)) {
     await h.db("entries").insert({
       tournament_id: tid,
       bot_id: b.botId,
@@ -259,6 +273,53 @@ describe("ADM-4b · torneo cerrado sin calendario", () => {
       actions: { retry: false, cancel: false },
     });
     expect(await audits("tournament.cancelled")).toEqual([]);
+  }, 60_000);
+
+  it("ADM4B_SIN_TRABAJO: un torneo cerrado SIN trabajo de generación sale en el diagnóstico y se reintenta", async () => {
+    const tid = await closedTournament();
+    await h
+      .db("jobs")
+      .where({ dedupe_key: `generate_schedule:${tid}` })
+      .delete();
+    const rep = await report(admin, tid);
+    expect(rep.body.schedule).toMatchObject({ job: null, stuck: true, actions: { retry: true, cancel: true } });
+    const r = await retry(admin, tid);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await scheduleJob(tid)).status).toBe("queued");
+    await drain();
+    expect(await count("matches", tid)).toBe(6);
+  }, 60_000);
+
+  it("ADM4B_CERROJO_MINIMO: la generación no bloquea las claves foráneas que apuntan al torneo (FOR NO KEY UPDATE)", async () => {
+    const tid = await closedTournament();
+    const job = await scheduleJob(tid);
+    await h.db("adm4b_slow").insert({ tournament_id: tid });
+    const gen = handleGenerateSchedule(job, { db: h.db, workerId: "adm4b-slow" });
+    // Espera a que la generación tenga el torneo bloqueado y esté parada en la primera batalla.
+    // (El DELETE del disparador no se ve fuera hasta el COMMIT: se observa la propia espera en pg_stat_activity.)
+    let sleeping = false;
+    for (let i = 0; i < 200 && !sleeping; i++) {
+      const r = await h.db.raw(
+        `SELECT 1 FROM pg_stat_activity WHERE state = 'active' AND wait_event = 'PgSleep' AND pid <> pg_backend_pid()`,
+      );
+      sleeping = r.rows.length > 0;
+      if (!sleeping) await new Promise((res) => setTimeout(res, 20));
+    }
+    expect(sleeping).toBe(true);
+    // Una fila que REFERENCIA al torneo (FOR KEY SHARE de la clave foránea) no espera al cerrojo de la generación.
+    const t0 = Date.now();
+    await h.db("entries").insert({
+      tournament_id: tid,
+      bot_id: bots[4].botId,
+      version: bots[4].version,
+      loadout_revision: bots[4].loadoutRevision,
+      frozen: false,
+    });
+    const waited = Date.now() - t0;
+    await gen;
+    expect(waited).toBeLessThan(1_000);
+    expect((await h.db("tournaments").where({ id: tid }).first()).state).toBe("running");
+    expect(await count("matches", tid)).toBe(6); // la inscripción tardía no entra en el calendario
   }, 60_000);
 
   it("ADM4B_PARCIAL_NO_SE_REINTENTA: un calendario parcial anterior ⇒ reintentar 409 schedule_partial; cancelar sí", async () => {
