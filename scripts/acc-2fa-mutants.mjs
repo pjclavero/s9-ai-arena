@@ -27,6 +27,12 @@ const SEC = "apps/web/src/pages/TwoFactorSection.tsx";
 const LOGIN = "apps/web/src/pages/LoginPage.tsx";
 const T_API = "apps/api/src/acc-2fa.test.ts";
 const T_WEB = "apps/web/tests/acc-2fa-account.test.tsx";
+const KIT = "apps/api/src/routes/recovery-kit.ts";
+const ACCREC = "apps/api/src/services/account-recovery.ts";
+const CONFIRM = "apps/web/src/pages/admin/ConfirmDestructive.tsx";
+const KITWEB = "apps/web/src/pages/RecoveryKitPages.tsx";
+const T_KIT = "apps/api/src/recovery-kit.test.ts";
+const T_OPS = "apps/api/src/settings/admin-operations.test.ts";
 
 // [id, descripción, fichero, ancla, sustituto, test, etiqueta del test que debe ponerse rojo]
 const M = [
@@ -82,7 +88,7 @@ const M = [
     '      .whereNull("totp_secret") // dos confirmaciones simultáneas: sólo una activa\n',
     "",
     T_API,
-    "CONFIRMA_UNA_VEZ",
+    "CONFIRMA_UNA_VEZ_CERROJO",
   ],
   [
     "A7",
@@ -277,10 +283,91 @@ const M = [
     "W13",
     "el código ya usado se presenta como contraseña mala",
     SEC,
-    '  if (e.body?.error === "totp_code_reused") {',
-    "  if (false) {",
+    "  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;",
+    "  if (false) return TOTP_REUSED_MESSAGE;",
     T_WEB,
     "W_CODIGO_USADO",
+  ],
+  [
+    "A26",
+    "la reautenticación (ADM-1) trata el código usado como inválido genérico",
+    AUTH,
+    '    if (r === "replay") throw totpReused();',
+    '    if (r === "replay") throw unauthorized("Reautenticación requerida: código TOTP o de recuperación inválido");',
+    T_OPS,
+    "REAUTENTICACION_TOTP_REUTILIZADO",
+  ],
+  [
+    "A27",
+    "el canje del kit acepta el TOTP recién usado",
+    KIT,
+    '        if (second === "replay") {',
+    "        if (false) {",
+    T_KIT,
+    "K15-kit-anti-replay",
+  ],
+  [
+    "A28",
+    "el canje del kit no toma el cerrojo de cambios de admin",
+    KIT,
+    "          await lockAdminChanges(t);\n",
+    "",
+    T_KIT,
+    "K16-canje-espera-cerrojo",
+  ],
+  [
+    "A29",
+    "el canje del kit no revalida el estado dentro de la transacción",
+    KIT,
+    '          if (!locked || !accountIsActive(locked)) return { fail: "blocked_meanwhile" as const };',
+    '          if (!locked) return { fail: "blocked_meanwhile" as const };',
+    T_KIT,
+    "K16-canje-espera-cerrojo",
+  ],
+  [
+    "A30",
+    "el canje del kit no revalida el rol dentro de la transacción",
+    KIT,
+    '          if (!stillAdmin) return { fail: "not_admin_meanwhile" as const };\n',
+    "",
+    T_KIT,
+    "K19-canje-tras-quitar-admin",
+  ],
+  [
+    "A31",
+    "quitar el rol admin no revoca el kit",
+    ACCREC,
+    "      if (plan.revokesAdmin) {\n        await revokeRecoveryKit(t, targetId, {",
+    "      if (false) {\n        await revokeRecoveryKit(t, targetId, {",
+    T_KIT,
+    "K18-quitar-admin-revoca-kit",
+  ],
+  [
+    "W14",
+    "ConfirmDestructive muestra el código usado como error genérico",
+    CONFIRM,
+    "      {isTotpReusedError(props.error) ? (",
+    "      {false ? (",
+    T_WEB,
+    "W_ADMIN_CONFIRM_REUSED",
+  ],
+  [
+    "W15",
+    "regenerar el kit muestra el código usado como contraseña mala",
+    KITWEB,
+    "      if (isTotpReusedError(err)) setError(TOTP_REUSED_MESSAGE);",
+    "      if (false) setError(TOTP_REUSED_MESSAGE);",
+    T_WEB,
+    "W_KIT_REGENERAR_REUSED",
+  ],
+  [
+    "W16",
+    "la ayuda sin códigos vuelve a «pide ayuda» sin la recuperación con restablecimiento",
+    SEC,
+    "<strong>token de recuperación con restablecimiento de la verificación en dos pasos</strong>",
+    "<strong>ayuda</strong>",
+    T_WEB,
+    "W_AYUDA",
   ],
   [
     "W1",
@@ -401,7 +488,8 @@ function runTests(testFile) {
     const j = JSON.parse(readFileSync(out, "utf8"));
     for (const f of j.testResults ?? []) {
       for (const a of f.assertionResults ?? []) {
-        const tag = String(a.title).split(":")[0].trim();
+        const title = String(a.title);
+        const tag = (title.match(/^\[([^\]]+)\]/)?.[1] ?? title.split(":")[0]).trim();
         tests.set(tag, a.status);
         if (a.status === "passed") passed++;
       }

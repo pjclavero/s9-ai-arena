@@ -225,9 +225,9 @@ describe("ACC-2FA · alta en dos fases", () => {
   });
 
   it("CONFIRMA_UNA_VEZ: dos confirmaciones simultáneas con códigos válidos ⇒ una sola activa", async () => {
-    // Con el anti-replay monótono, la perdedora recibe 409 (ya activa) o 401 «código ya usado» según el orden
-    // en que lleguen; lo invariante es que sólo UNA activa. Se repite la carrera con varias cuentas.
-    for (let k = 0; k < 6; k++) {
+    // Sin orden impuesto, la perdedora recibe 409 (ya activa) o 401 `totp_code_reused` según quién consume antes
+    // su paso TOTP (OBS-D2: un 401 sólo vale si es ESE error). Lo invariante: sólo UNA activa.
+    for (let k = 0; k < 3; k++) {
       const u = await newUser(`doble-${k}`);
       const s = await setup(u.access);
       const [c1, c2] = [await freshTotp(s.body.secret), await freshTotp(s.body.secret)];
@@ -238,12 +238,57 @@ describe("ACC-2FA · alta en dos fases", () => {
           .send({ enrollmentToken: s.body.enrollmentToken, totp });
       const rs = await Promise.all([send(c1), send(c2)]);
       expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
-      for (const r of rs) expect([200, 401, 409]).toContain(r.status);
+      for (const r of rs) {
+        expect([200, 401, 409]).toContain(r.status);
+        if (r.status === 401) expect(r.body.error).toBe("totp_code_reused");
+      }
       const enabled = await h.db("audit_log").where({ action: "auth.2fa.enabled", target: `user:${u.userId}` });
       expect(enabled).toHaveLength(1);
       // y después de activar, el mismo token ya no sirve para nada
       expect((await send(await freshTotp(s.body.secret))).status).toBe(409);
     }
+  });
+
+  it("CONFIRMA_UNA_VEZ_CERROJO: con la fila de usuario retenida, las dos llegan al UPDATE y sólo una activa (determinista)", async () => {
+    // OBS-D2 · puerta de cerrojo de fila: el test retiene `users` (FOR UPDATE); las dos confirmaciones pasan la
+    // comprobación previa y el código (A primero, B con un paso posterior) y se quedan esperando en el UPDATE
+    // condicional. Al soltar, la segunda re-evalúa `totp_secret IS NULL` y no activa: 409.
+    const u = await newUser("doble-cerrojo");
+    const s = await setup(u.access);
+    const [c1, c2] = [await freshTotp(s.body.secret), await freshTotp(s.body.secret)];
+    const send = (totp: string) =>
+      request(app)
+        .post("/auth/2fa/confirm")
+        .set(auth(u.access))
+        .send({ enrollmentToken: s.body.enrollmentToken, totp })
+        .then((r) => r);
+    const waiters = async (n: number) => {
+      for (let i = 0; i < 300; i++) {
+        const r = await h.db.raw(
+          `SELECT count(DISTINCT l.pid)::int AS c FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE NOT l.granted AND a.datname = current_database()`,
+        );
+        if (r.rows[0].c >= n) return;
+        await new Promise((res) => setTimeout(res, 50));
+      }
+      throw new Error(`no hay ${n} confirmaciones esperando la fila`);
+    };
+    const gate = await h.db.transaction();
+    let rs: { status: number; body: { error?: string } }[] = [];
+    try {
+      await gate("users").where({ id: u.userId }).forUpdate().first("id");
+      const a = send(c1);
+      await waiters(1);
+      const b = send(c2);
+      await waiters(2);
+      await gate.rollback();
+      rs = await Promise.all([a, b]);
+    } finally {
+      if (!gate.isCompleted()) await gate.rollback();
+    }
+    expect(rs.map((r) => r.status)).toEqual([200, 409]);
+    const enabled = await h.db("audit_log").where({ action: "auth.2fa.enabled", target: `user:${u.userId}` });
+    expect(enabled).toHaveLength(1);
   });
 
   it("TOKEN_UN_USO: tras activar y desactivar, el mismo token de alta no reactiva la 2FA", async () => {

@@ -5,7 +5,7 @@ Puedes registrarte libremente, iniciar sesión, mantener la sesión al recargar 
 ## Crear cuenta
 
 1. En la pantalla inicial pulsa **«Crear cuenta»**.
-2. Rellena **«Nombre visible»** (el que verán los demás jugadores, hasta 48 caracteres), **«Email»** y **«Contraseña (≥12)»**.
+2. Rellena **«Nombre visible»** (el que verán los demás jugadores, hasta 48 caracteres), **«Email»** y **«Contraseña (≥12)»**. Una buena contraseña es una frase larga y fácil de recordar: de 12 a 128 caracteres, sin obligación de mayúsculas, números ni símbolos, pero que no sea una contraseña común.
 3. Pulsa **«Registrarse y entrar»**. Se crea la cuenta y entras directamente.
 
 ## Iniciar sesión
@@ -39,7 +39,7 @@ Con la verificación en dos pasos (2FA), además de la contraseña se pide un c�
 2. En la app del móvil añade una cuenta escaneando el **código QR**. Si no puedes escanearlo, escribe a mano la clave que aparece debajo (tipo «basada en el tiempo»).
 3. Escribe el código de 6 cifras que muestra la app y pulsa **«Confirmar»**.
    - Hasta que confirmes, **no se activa nada**: si cancelas o cierras la página, tu cuenta sigue como estaba.
-   - El alta caduca a los 10 minutos («El alta ha caducado»): vuelve a pulsar «Activar».
+   - El alta caduca a los 10 minutos («El alta ha caducado»): vuelve a pulsar «Activar». También deja de valer si mientras tanto **cambia algo de tu cuenta** (contraseña, nombre, bloqueo o desbloqueo, o la propia 2FA desde otra pestaña): empieza de nuevo.
    - Si el código no vale, comprueba que la hora del móvil está en automático. Tras **5 códigos fallidos** queda bloqueado unos 15 minutos.
 4. Se muestran tus **8 códigos de recuperación**. **Es la única vez que se ven**: guárdalos en un gestor de contraseñas o en papel, marca **«Los he guardado»** y pulsa **«Hecho»**.
 
@@ -61,7 +61,9 @@ Tras **5 intentos fallidos** seguidos al regenerar o desactivar, la operación q
 2. Escribe ahí **uno de tus códigos de recuperación** (12 caracteres; da igual si lo escribes en mayúsculas o con espacios o guiones) y pulsa «Entrar».
 3. Ya dentro, ve a «Mi cuenta»: regenera los códigos, o desactiva la verificación y vuelve a activarla con el móvil nuevo.
 
-Cada código (de recuperación o de la app) **sirve una sola vez**: si acabas de usar uno, espera al siguiente que muestre la app. Sin móvil y sin códigos no se puede entrar desde la web: pide ayuda a un administrador.
+Cada código (de recuperación o de la app) **sirve una sola vez**: si acabas de usar uno, espera al siguiente que muestre la app. Dos acciones que piden código seguidas (por ejemplo, entrar y regenerar los códigos) necesitan **dos códigos distintos**.
+
+**Sin móvil y sin códigos:** pide a un administrador un **token de recuperación con restablecimiento de la verificación en dos pasos** y sigue [Si olvidas la contraseña](#si-olvidas-la-contraseña). Al canjearlo fijas una contraseña nueva y la 2FA queda desactivada; vuelve a activarla en «Mi cuenta». Si eres el único administrador, usa tu [kit de recuperación](#si-olvidas-la-contraseña) (exige además un código si tienes 2FA) o, como último recurso, la consola.
 
 ## Roles
 
@@ -83,6 +85,9 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | Mensaje | Significa |
 |---|---|
 | «La contraseña debe tener al menos 12 caracteres» | Contraseña corta. |
+| «La contraseña no puede superar 128 caracteres» | Contraseña demasiado larga. |
+| «La contraseña es demasiado común o ha aparecido en filtraciones: elige otra» | Está en la lista de contraseñas comunes (sin importar mayúsculas). |
+| «La contraseña no puede basarse en tu email o nombre visible» | Es tu email, tu nombre o ese texto con cifras al final. |
 | «Ya existe una cuenta con ese email» | El email ya está registrado. |
 | «email inválido» / «displayName obligatorio (máx. 48)» | Datos del formulario no válidos. |
 | «Credenciales inválidas» | Email o contraseña incorrectos. |
@@ -92,9 +97,18 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | «Reautenticación requerida: contraseña inválida» | Al cambiar la contraseña, la actual no es correcta. |
 | «La nueva contraseña debe ser distinta de la actual» | La contraseña nueva coincide con la actual. |
 
+## Si olvidas la contraseña
+
+La plataforma **no envía correos**: un administrador te da un **token de recuperación** en persona o por un canal que controles tú.
+
+1. En la pantalla de acceso pulsa **«canjéalo aquí»** (o abre `#/reset`).
+2. Pega el **token**, escribe tu **contraseña nueva** (mínimo 12 caracteres) dos veces y pulsa **«Restablecer contraseña»**.
+3. El token **caduca a los 30 minutos y sólo sirve una vez**. Al canjearlo se cierran todas tus sesiones; entra con la contraseña nueva (y tu código 2FA, si lo tienes). El administrador nunca llega a conocer tu contraseña.
+
+Si el token falla («Token de recuperación inválido o expirado») está caducado, ya se usó o fue anulado por otro más reciente: pide uno nuevo. Si tu cuenta está **bloqueada** no puedes recuperarla: un administrador debe desbloquearla.
+
 ## Lo que todavía no puedes hacer desde la web
 
-- **Recuperar la contraseña** si la olvidas: la plataforma no envía correos y todavía no existe un restablecimiento iniciado por un administrador (propuesto, pendiente de decisión). Hasta entonces no hay un procedimiento soportado para recuperar una cuenta cuya contraseña se ha olvidado: guarda la tuya y cámbiala desde «Mi cuenta» mientras tengas la sesión abierta.
 - Ver tus sesiones abiertas o cambiar tu nombre visible: existen en la plataforma, pero no tienen pantalla.
 - El registro está abierto a cualquiera.
 

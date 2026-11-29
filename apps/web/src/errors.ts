@@ -133,3 +133,16 @@ export function describeApiError(e: unknown): DescribedError {
   }
   return { kind: "unknown", title: "Error inesperado", detail, retryable: true };
 }
+
+/**
+ * ACC-2FA (REV-5, P2-3) · La API responde 401 `totp_code_reused` cuando el código TOTP es válido pero ya se usó
+ * (cada código vale una vez; dos acciones sensibles seguidas en menos de 30 s necesitan dos códigos). No es una
+ * contraseña mala ni una sesión caducada: la pantalla debe decir que se espere al siguiente código.
+ */
+export const TOTP_REUSED_MESSAGE =
+  "Ese código ya se ha usado: espera a que tu app muestre el siguiente (o usa un código de recuperación).";
+
+export function isTotpReusedError(err: unknown): boolean {
+  const body = (err as { body?: { error?: unknown } } | null | undefined)?.body;
+  return !!body && body.error === "totp_code_reused";
+}

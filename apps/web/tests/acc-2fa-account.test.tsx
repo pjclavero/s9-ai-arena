@@ -12,6 +12,9 @@ vi.mock("../src/api.js", () => ({ api: vi.fn(), setToken: vi.fn() }));
 import { api } from "../src/api.js";
 import { TwoFactorSection, groupSecret, LOW_RECOVERY_CODES } from "../src/pages/TwoFactorSection.js";
 import { LoginPage } from "../src/pages/LoginPage.js";
+import { ConfirmDestructive } from "../src/pages/admin/ConfirmDestructive.js";
+import { RecoveryKitAdminPage } from "../src/pages/RecoveryKitPages.js";
+import { TOTP_REUSED_MESSAGE } from "../src/errors.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 
@@ -157,7 +160,7 @@ describe("ACC-2FA · activar", () => {
     await startEnrollment();
     const input = screen.getByLabelText("Código de la app");
     expect(input.getAttribute("aria-label")).toBeNull(); // el nombre sale de la etiqueta visible
-    expect(document.activeElement).toBe(input);
+    await waitFor(() => expect(document.activeElement).toBe(input)); // el foco se mueve en un efecto: se espera
     fireEvent.change(input, { target: { value: "123456" } });
     fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     const codes = await screen.findByTestId("recovery-codes");
@@ -282,6 +285,59 @@ describe("ACC-2FA · regenerar y desactivar", () => {
   });
 });
 
+describe("ACC-2FA · P2-3 · código ya usado en las pantallas de administración", () => {
+  const reused = Object.assign(new Error("Ese código ya se ha usado"), {
+    status: 401,
+    body: { error: "totp_code_reused", message: "Ese código ya se ha usado" },
+  });
+
+  it("W_ADMIN_CONFIRM_REUSED: ConfirmDestructive explica el código usado, no «Necesitas iniciar sesión»", () => {
+    render(
+      <ConfirmDestructive
+        title="Bloquear"
+        impact={{ summary: "x", counts: {} }}
+        phrase="BLOQUEAR x"
+        needsTotp
+        error={reused}
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    const err = screen.getByTestId("confirm-error");
+    expect(err.textContent).toBe(TOTP_REUSED_MESSAGE);
+    expect(err.textContent).not.toContain("iniciar sesión");
+    cleanup();
+    // cualquier otro 401 sigue con el aviso genérico
+    render(
+      <ConfirmDestructive
+        title="Bloquear"
+        impact={{ summary: "x", counts: {} }}
+        phrase="BLOQUEAR x"
+        error={Object.assign(new Error("Reautenticación requerida"), { status: 401, body: { error: "unauthorized" } })}
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    expect(screen.getByTestId("confirm-error").textContent).not.toContain("ya se ha usado");
+  });
+
+  it("W_KIT_REGENERAR_REUSED: regenerar el kit con el código recién usado dice que se espere al siguiente", async () => {
+    routes({
+      "GET /auth/recovery-kit": () => ({ active: true, createdAt: "2026-11-24T00:00:00.000Z" }),
+      "POST /auth/recovery-kit": () => {
+        throw reused;
+      },
+    });
+    render(<RecoveryKitAdminPage me={{ ...meOff(), roles: ["admin"], twoFactorEnabled: true }} />);
+    const pw = await screen.findByLabelText(/contraseña/i, { selector: "input" });
+    fireEvent.change(pw, { target: { value: "mi-contraseña-larga" } });
+    const form = pw.closest("form")!;
+    fireEvent.submit(form);
+    await waitFor(() => expect(document.body.textContent).toContain(TOTP_REUSED_MESSAGE));
+    expect(document.body.textContent).not.toContain("Contraseña o código TOTP incorrectos");
+  });
+});
+
 describe("ACC-2FA · ayuda y login con código de recuperación", () => {
   it("W_AYUDA: la sección explica cómo entrar con un código de recuperación", async () => {
     routes({ "GET /users/me": meOff });
@@ -289,6 +345,8 @@ describe("ACC-2FA · ayuda y login con código de recuperación", () => {
     const help = await screen.findByTestId("twofa-help");
     expect(help.textContent).toContain("códigos de recuperación");
     expect(help.textContent).toContain("Iniciar sesión");
+    // OBS-D4 · sin móvil ni códigos: token de recuperación con restablecimiento de 2FA, no «pide ayuda» a secas
+    expect(screen.getByTestId("twofa-help-no-codes").textContent).toContain("restablecimiento de la");
   });
 
   it("W_LOGIN_RECUPERACION: el login acepta letras en el código y lo envía recortado como `totp`", async () => {

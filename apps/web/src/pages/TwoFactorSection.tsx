@@ -13,7 +13,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { encode } from "uqr";
 import { api, type Me } from "../api.js";
-import { describeApiError } from "../errors.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../errors.js";
 
 /** Con menos códigos que estos la pantalla avisa de que conviene regenerarlos. */
 export const LOW_RECOVERY_CODES = 3;
@@ -32,9 +32,7 @@ type Stage =
 export function twoFactorErrorMessage(err: unknown, ctx: "confirm" | "reauth"): string {
   const e = err as { status?: number; message?: string; body?: { error?: unknown } };
   // REV-5 · código válido pero ya usado: no es un error de contraseña; basta esperar al siguiente.
-  if (e.body?.error === "totp_code_reused") {
-    return "Ese código ya se ha usado: espera a que tu app muestre el siguiente (o usa un código de recuperación).";
-  }
+  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;
   // 429 antes que los transitorios: describeApiError lo clasifica como «unavailable», pero aquí es el
   // bloqueo por intentos fallidos (15 min), no un servicio caído.
   if (e.status === 429) return "Demasiados intentos fallidos: espera unos 15 minutos antes de volver a intentarlo.";
@@ -428,7 +426,12 @@ export function TwoFactorSection() {
             nuevo.
           </li>
         </ol>
-        <p>Sin móvil y sin códigos no hay forma de entrar desde la web: pide a un administrador que te ayude.</p>
+        <p data-testid="twofa-help-no-codes">
+          Sin móvil y sin códigos: pide a un administrador un{" "}
+          <strong>token de recuperación con restablecimiento de la verificación en dos pasos</strong> y canjéalo en
+          «Iniciar sesión» → «canjéalo aquí». Fijarás una contraseña nueva y la verificación quedará desactivada; vuelve
+          a activarla aquí. Si eres el único administrador, usa tu kit de recuperación.
+        </p>
       </details>
     </div>
   );
