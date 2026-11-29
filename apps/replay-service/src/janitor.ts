@@ -37,6 +37,7 @@ import {
   TRASH_DIR,
   UnsafePathError,
   finalName,
+  isDirChanged,
 } from "./janitor-fs.js";
 import {
   JanitorSettingsError,
@@ -155,6 +156,11 @@ function errCode(e: unknown): string {
   if (e instanceof JanitorSettingsError) return "settings";
   const c = (e as { code?: unknown })?.code;
   return typeof c === "string" && /^[A-Za-z0-9_:-]{1,32}$/.test(c) ? c : "unknown";
+}
+
+/** R355-02 · un directorio del volumen cambió a mitad de pasada: se ABORTA la pasada (se relanza). */
+function rethrowFatal(e: unknown): void {
+  if (isDirChanged(e)) throw e;
 }
 
 interface ArtifactRow {
@@ -363,7 +369,7 @@ export class ReplayJanitor {
       return;
     }
     for (const c of plan.candidates) await this.trashOne(vol, res, c.battleId, c.attempt, policy, now);
-    await this.moveTrashed(vol, res);
+    await this.moveTrashed(vol, res, now);
     await this.purgeTrash(vol, res, cfg, now);
     await this.clearLogs(res, cfg, now);
   }
@@ -407,18 +413,47 @@ export class ReplayJanitor {
     }
     res.retention.trashed++;
     // 3) Fuera de la transacción: a la papelera. Si falla, la fila queda `trashed` y el paso 4 lo reintenta.
+    await this.moveToTrash(vol, res, battleId, names, now);
+  }
+
+  /**
+   * Mueve los ficheros de un replay `trashed` a `.trash/` y, si todo fue bien, fija `trash_moved_at`: el plazo de la
+   * papelera (R355-05) cuenta desde el movimiento FÍSICO, nunca desde el `trashed_at` lógico, así que nada se purga
+   * en la misma pasada en que entra en la papelera.
+   */
+  private async moveToTrash(
+    vol: SafeVolume,
+    res: PassResult,
+    battleId: string,
+    names: string[],
+    now: Date,
+  ): Promise<void> {
+    let ok = true;
     for (const n of names) {
       try {
         if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
       } catch (e) {
+        rethrowFatal(e);
+        ok = false;
         res.errors.push(errCode(e));
       }
+    }
+    if (ok) {
+      await this.o
+        .db("replay_artifacts")
+        .where({ battle_id: battleId, state: "trashed" })
+        .whereNull("trash_moved_at")
+        .update({ trash_moved_at: now });
     }
   }
 
   /** Filas `trashed` cuyos ficheros siguen en la raíz (limpieza manual, o un movimiento que falló). */
-  private async moveTrashed(vol: SafeVolume, res: PassResult): Promise<void> {
-    const rows = (await this.o.db("replay_artifacts").where({ state: "trashed" }).select("battle_id", "attempt")) as {
+  private async moveTrashed(vol: SafeVolume, res: PassResult, now: Date): Promise<void> {
+    const rows = (await this.o
+      .db("replay_artifacts")
+      .where({ state: "trashed" })
+      .whereNull("trash_moved_at")
+      .select("battle_id", "attempt")) as {
       battle_id: string;
       attempt: number;
     }[];
@@ -428,13 +463,7 @@ export class ReplayJanitor {
         res.reconcile.unsafe++;
         continue;
       }
-      for (const n of names) {
-        try {
-          if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
-        } catch (e) {
-          res.errors.push(errCode(e));
-        }
-      }
+      await this.moveToTrash(vol, res, r.battle_id, names, now);
     }
   }
 
@@ -443,8 +472,9 @@ export class ReplayJanitor {
     const rows = (await this.o
       .db("replay_artifacts")
       .where({ state: "trashed" })
-      .where("trashed_at", "<", cutoff)
-      .orderBy("trashed_at", "asc")
+      .whereNotNull("trash_moved_at")
+      .where("trash_moved_at", "<", cutoff)
+      .orderBy("trash_moved_at", "asc")
       .limit(cfg.maxDeletesPerRun)
       .select("battle_id", "attempt")) as { battle_id: string; attempt: number }[];
     for (const r of rows) {
@@ -459,6 +489,7 @@ export class ReplayJanitor {
         for (const n of inTrash) await vol.unlinkSafe(vol.path(TRASH_DIR, n));
         for (const n of inRoot) await vol.unlinkSafe(vol.path("", n));
       } catch (e) {
+        rethrowFatal(e);
         res.errors.push(errCode(e));
         continue;
       }
@@ -532,6 +563,7 @@ export class ReplayJanitor {
       try {
         if (await vol.unlinkSafe(p)) res.partials.deleted++;
       } catch (err) {
+        rethrowFatal(err);
         res.partials.unsafe++;
         res.errors.push(errCode(err));
       }
@@ -601,11 +633,23 @@ export class ReplayJanitor {
       // Mover a cuarentena: incompletos siempre; huérfanos válidos sólo con el janitor encendido. Nunca en la
       // ventana silenciosa ni si la batalla no ha terminado.
       if (quiet || (cls === "valid" && !cfg.enabled)) continue;
-      const st = (await this.o.db("battles").where({ id: battleId }).first("status")) as { status: string } | undefined;
-      if (st && st.status !== "finished" && st.status !== "failed") continue;
+      // R355-03 · la instantánea de filas se tomó ANTES de listar el disco: una publicación puede haber hecho COMMIT
+      // entre medias. En UNA transacción se bloquea la batalla (`finishBattle` la actualiza en la misma transacción
+      // en la que inserta su fila, así que no puede comprometerse a la vez), se vuelve a mirar `replay_artifacts` y
+      // sólo entonces se mueve. Con fila (o batalla sin terminar), no se toca.
       try {
-        if (await vol.moveSafe(p, QUARANTINE_DIR)) res.reconcile.quarantined++;
+        const moved = await this.o.db.transaction(async (trx) => {
+          const st = (await trx("battles").where({ id: battleId }).forUpdate().first("status")) as
+            { status: string } | undefined;
+          if (st && st.status !== "finished" && st.status !== "failed") return false;
+          const again = (await trx("replay_artifacts").where({ battle_id: battleId }).first("state", "attempt")) as
+            { state: string; attempt: number } | undefined;
+          if (again && again.state !== "purged" && Number(again.attempt) === Number(att)) return false;
+          return vol.moveSafe(p, QUARANTINE_DIR);
+        });
+        if (moved) res.reconcile.quarantined++;
       } catch (err) {
+        rethrowFatal(err);
         res.errors.push(errCode(err));
       }
     }

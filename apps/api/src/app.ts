@@ -214,6 +214,9 @@ export function createApp(cfg: AppConfig): express.Express {
     adminSettingsRoutes(cfg.db, {
       registry: cfg.systemSettings?.registry ?? SYSTEM_SETTINGS_REGISTRY,
       env: cfg.systemSettings?.env,
+      confirmLimiter:
+        cfg.adminConfirmLimiter ??
+        new SharedRateLimiter(cfg.db, "admin.settings.reauth", { max: 10, windowMs: 5 * 60_000 }),
     }),
   );
   app.use(

@@ -125,7 +125,7 @@ function setupRealBackupAndRestore(dumpContent: string) {
   writeFileSync(join(root, "maps", "mvp.json"), '{"map":"mvp"}\n');
   // PR-6 · replay canónico publicado; la selección la da replay_artifacts (psql falso).
   writeFileSync(join(root, "replays", REPLAY_FILE), '{"tick":1}\n');
-  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
   writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-pgdump", { mode: 0o600 });
   writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-pgdump", { mode: 0o600 });
   writeFakePgDumpWithContent(fakebin, dumpContent);

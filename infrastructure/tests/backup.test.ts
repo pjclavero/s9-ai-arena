@@ -785,7 +785,7 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     writeFileSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555")), "S9RP-receta\n");
     writeFileSync(join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555", 1, "s9v")), "S9RP-vista\n");
     writeFileSync(join(replaysDir, "raro\nnombre.s9r"), "basura\n");
-    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 1"]);
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 1 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const { code } = runReal({});
@@ -1005,7 +1005,7 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     );
     mkdirSync(join(replaysDir, ".trash"));
     writeFileSync(join(replaysDir, ".trash", s9rName(other, 3)), "papelera\n");
-    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const { code } = runReal({ REPLAY_RETENTION_DAYS: "2" });
@@ -1027,7 +1027,7 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     writeFileSync(outside, "secreto de fuera del volumen\n");
     execSync(`ln -s "${outside}" "${join(replaysDir, s9rName("11111111-2222-4333-8444-555555555555"))}"`);
     writeFileSync(join(replaysDir, s9rName("99999999-8888-4777-8666-555555555555")), "S9RP\n");
-    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const r1 = runReal({});
@@ -1047,13 +1047,29 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
   it("[BK3-retencion-validada] REPLAY_RETENTION_DAYS no numérico es configuración inválida (no llega a psql)", () => {
     makeDirs();
     writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP\n");
-    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+    const argsFile = writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
     const r = runReal({ REPLAY_RETENTION_DAYS: "2) OR (1=1" });
     expect(r.code).toBe(1);
-    expect(r.out).toContain("REPLAY_RETENTION_DAYS debe ser un entero");
+    // R355-10 · mensaje claro (con el valor recibido) y ANTES del pg_dump: no llega ni a psql ni al paso 1/5.
+    expect(r.out).toContain("REPLAY_RETENTION_DAYS='2) OR (1=1' inválido: debe ser un entero entre 1 y 36500");
+    expect(r.out).not.toContain("1/5 pg_dump");
     expect(existsSync(argsFile)).toBe(false);
+  });
+
+  it("[BK5-oficial-perdido] si falta el fichero de un oficial o protegido seleccionado, la fuente es ERROR (no aviso)", () => {
+    makeDirs();
+    const other = "99999999-8888-4777-8666-555555555555";
+    // Hay un .s9r cualquiera en la raíz (la fuente no sale «vacía»), pero el OFICIAL seleccionado no está.
+    writeFileSync(join(root, "replays", s9rName(other)), "S9RP\n");
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 1", `${other} 1 0 0`]);
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const r = runReal({});
+    expect(r.code).toBe(2); // PARTIAL: el resto se guarda, pero la copia de replays NO pasa por válida
+    expect(readManifest().replays.status).toBe("error");
+    expect(r.out).toContain("OFICIALES o PROTEGIDOS");
   });
 
   it("[BK4-psql-falla] si la consulta de selección falla, la fuente replays es error (PARTIAL), no vacía", () => {
@@ -1234,7 +1250,7 @@ describe("backup.sh → restic falso fiel → restore.sh --restore/--verify (E2E
     writeFileSync(join(root, "assets", "sprite.png"), "fake-png-bytes\n");
     // PR-6 · replay canónico publicado; la selección la da replay_artifacts (psql falso).
     writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), '{"tick":1}\n');
-    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
     writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-e2e", { mode: 0o600 });
     writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-e2e", { mode: 0o600 });
     writeFakePgDumpOk(fakebin);

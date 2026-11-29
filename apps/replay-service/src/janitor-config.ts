@@ -151,6 +151,8 @@ export interface RetentionPolicy {
   officialDays: number;
   maxDeletesPerRun: number;
   maxFractionPerRun: number;
+  /** R355-04 · la papelera forma parte de lo que el admin confirma (su reversibilidad). */
+  trashDays: number;
 }
 
 export function retentionPolicyOf(c: JanitorConfig): RetentionPolicy {
@@ -160,6 +162,7 @@ export function retentionPolicyOf(c: JanitorConfig): RetentionPolicy {
     officialDays: c.officialDays,
     maxDeletesPerRun: c.maxDeletesPerRun,
     maxFractionPerRun: c.maxFractionPerRun,
+    trashDays: c.trashDays,
   };
 }
 
@@ -170,6 +173,7 @@ export function policyHash(p: RetentionPolicy): string {
     p.officialDays,
     p.maxDeletesPerRun,
     p.maxFractionPerRun,
+    p.trashDays,
   ]);
   return createHash("sha256").update(canon, "utf8").digest("hex");
 }

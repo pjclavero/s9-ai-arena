@@ -54,6 +54,8 @@ export interface SettingView {
   apply: "hot" | "restart";
   /** true ⇒ el cambio sólo lo ve el consumidor tras reiniciarlo. */
   requiresRestart: boolean;
+  /** R355-01 · true ⇒ cambiarla exige reautenticación fuerte (password/totp en el PATCH). */
+  sensitive: boolean;
   description: string;
   /** Techo duro del entorno vigente (null si no hay). */
   envCeiling: number | null;
@@ -88,6 +90,7 @@ function view(registry: SettingsRegistry, key: string, row: Row | undefined, env
     consumer: d.consumer,
     apply: d.apply,
     requiresRestart: d.apply === "restart",
+    sensitive: d.sensitive === true,
     description: d.description,
     envCeiling: envCeiling(d, env),
     envCeilingInvalid: envCeilingState(d, env).state === "invalid",
@@ -109,6 +112,11 @@ export async function listSettings(
   return registry.defs.map((d) => view(registry, d.key, byKey.get(d.key), env));
 }
 
+/** R355-01 · ¿Alguna clave del PATCH está marcada como sensible en el registro? (desconocidas: las rechaza el PATCH). */
+export function patchTouchesSensitive(registry: SettingsRegistry, items: PatchItem[]): boolean {
+  return items.some((it) => registry.get(it.key)?.sensitive === true);
+}
+
 export interface PatchItem {
   key: string;
   value: unknown;
@@ -119,7 +127,10 @@ export interface PatchItem {
 export function parsePatchBody(body: unknown): PatchItem[] {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw badRequest("el cuerpo debe ser un objeto JSON");
   const o = body as Record<string, unknown>;
-  for (const k of Object.keys(o)) if (k !== "changes") throw badRequest(`campo no admitido: ${k}`);
+  // R355-01 · `password`/`totp`: reautenticación para claves sensibles (la valida la ruta, no se guarda).
+  for (const k of Object.keys(o)) {
+    if (k !== "changes" && k !== "password" && k !== "totp") throw badRequest(`campo no admitido: ${k}`);
+  }
   const items = o.changes;
   if (!Array.isArray(items) || items.length === 0) throw badRequest("changes debe ser una lista no vacía");
   if (items.length > MAX_PATCH_ITEMS) throw badRequest(`demasiados cambios (máximo ${MAX_PATCH_ITEMS})`);
@@ -153,7 +164,7 @@ export async function patchSettings(
   db: Db,
   registry: SettingsRegistry,
   items: PatchItem[],
-  ctx: { actorId: string | null; correlationId?: string },
+  ctx: { actorId: string | null; correlationId?: string; reauthenticated?: boolean },
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<PatchResult> {
   // 1) Validación COMPLETA antes de tocar nada (clave registrada, tipo, rango, techo del entorno).
@@ -249,6 +260,7 @@ export async function patchSettings(
             afterVersion: version,
             requiresRestart: d.apply === "restart",
             consumer: d.consumer,
+            ...(d.sensitive ? { sensitive: true, reauth: ctx.reauthenticated === true } : {}),
           },
           correlationId: ctx.correlationId,
         });

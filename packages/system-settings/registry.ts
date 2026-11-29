@@ -44,6 +44,11 @@ export interface SettingDef {
    */
   env?: string;
   description: string;
+  /**
+   * V1 REPLAYS PR-6 (R355-01, D-OP-44) · Cambiarla es una operación CRÍTICA (puede acabar borrando datos): la API
+   * exige REAUTENTICACIÓN FUERTE (contraseña + TOTP si lo hay) en el PATCH que la incluya y lo audita.
+   */
+  sensitive?: boolean;
 }
 
 export const KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;

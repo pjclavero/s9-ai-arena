@@ -10,7 +10,11 @@
  *    fichero regular se RECHAZA (`UnsafePathError`) y no se toca;
  *  - para borrar, se abre con `O_NOFOLLOW` y se compara `dev`/`ino` con el `lstat` (si cambió entre medias,
  *    no se borra);
- *  - mover = `link` + `unlink` (nunca sobrescribe: un destino existente es un conflicto, no una pisada).
+ *  - mover = `link` + `unlink` (nunca sobrescribe: un destino existente es un conflicto, no una pisada);
+ *  - R355-02 · justo antes de cada `unlink` y `link` se REVALIDAN la raíz y el directorio implicado (`lstat` sin
+ *    seguir enlaces, mismo `dev`/`ino` que al abrir y `realpath` igual): si alguien sustituyó `.trash`, `.partial`,
+ *    `.quarantine` o la raíz por un enlace u otro directorio a mitad de pasada, `UnsafePathError("dir_changed")` y
+ *    el janitor ABORTA la pasada (no sigue «con lo demás»).
  * Ante cualquier duda: no se borra y se registra.
  */
 import { constants, promises as fsp, type Stats } from "node:fs";
@@ -50,11 +54,40 @@ function isEnoent(e: unknown): boolean {
   return (e as NodeJS.ErrnoException)?.code === "ENOENT";
 }
 
+/** Un directorio del volumen cambió (enlace, otro inodo, otra ruta real): la pasada debe abortarse. */
+export const DIR_CHANGED = "dir_changed";
+
+export function isDirChanged(e: unknown): boolean {
+  return e instanceof UnsafePathError && e.code === DIR_CHANGED;
+}
+
 export class SafeVolume {
+  /** Identidad (`dev`/`ino`) de cada directorio canónico, tomada al abrir. */
+  private readonly ids = new Map<string, { dev: number; ino: number }>();
+
   private constructor(
     readonly root: string,
     private readonly dirs: Map<string, string>,
   ) {}
+
+  /** R355-02 · El directorio `d` (y la raíz) siguen siendo los que se abrieron; si no, `dir_changed`. */
+  async assertDir(d: string): Promise<void> {
+    for (const p of new Set([this.root, d])) {
+      const id = this.ids.get(p);
+      if (!id) throw new UnsafePathError(DIR_CHANGED, "directorio fuera del volumen");
+      let st: Stats;
+      try {
+        st = await fsp.lstat(p);
+      } catch {
+        throw new UnsafePathError(DIR_CHANGED, "un directorio del volumen desapareció durante la pasada");
+      }
+      if (st.isSymbolicLink() || !st.isDirectory() || st.dev !== id.dev || st.ino !== id.ino) {
+        throw new UnsafePathError(DIR_CHANGED, "un directorio del volumen cambió durante la pasada");
+      }
+      if ((await fsp.realpath(p)) !== p)
+        throw new UnsafePathError(DIR_CHANGED, "un directorio del volumen se sale de él");
+    }
+  }
 
   /** Abre el volumen: `dir` debe existir y ser un directorio real; los subdirectorios se crean si faltan. */
   static async open(dir: string): Promise<SafeVolume> {
@@ -62,6 +95,7 @@ export class SafeVolume {
     const st = await fsp.lstat(root);
     if (!st.isDirectory()) throw new UnsafePathError("root_not_dir", "el volumen de replays no es un directorio");
     const vol = new SafeVolume(root, new Map([["", root]]));
+    vol.ids.set(root, { dev: st.dev, ino: st.ino });
     for (const sub of [PARTIAL_DIR, TRASH_DIR, QUARANTINE_DIR]) await vol.ensureSubdir(sub);
     return vol;
   }
@@ -81,6 +115,7 @@ export class SafeVolume {
     }
     if ((await fsp.realpath(p)) !== p) throw new UnsafePathError("subdir_unsafe", `${name} se sale del volumen`);
     this.dirs.set(name, p);
+    this.ids.set(p, { dev: st.dev, ino: st.ino });
   }
 
   /** Directorio canónico ("" = raíz, `.partial`, `.trash`, `.quarantine`). */
@@ -142,6 +177,7 @@ export class SafeVolume {
     } finally {
       await fh?.close().catch(() => undefined);
     }
+    await this.assertDir(dirname(p));
     try {
       await fsp.unlink(p);
     } catch (e) {
@@ -164,6 +200,8 @@ export class SafeVolume {
     if (s.kind === "absent") return false;
     if (s.kind === "unsafe") throw new UnsafePathError(s.code, `no se mueve ${basename(p)}: ${s.code}`);
     const dest = this.path(toSub, name);
+    await this.assertDir(dirname(p));
+    await this.assertDir(dirname(dest));
     try {
       await fsp.link(p, dest);
     } catch (e) {
@@ -173,6 +211,7 @@ export class SafeVolume {
         throw new UnsafePathError("target_exists", `el destino ${name} ya existe y es otro fichero`);
       }
     }
+    await this.assertDir(dirname(p));
     await fsp.unlink(p);
     await syncDir(dirname(dest));
     await syncDir(dirname(p));

@@ -8,6 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { MIGRATIONS, migrateNamed, NAMED_ROLLBACK_ALLOWED, rollbackNamed } from "./migrations.js";
+import { seedDev } from "./seeds/dev.js";
 
 let h: TestDbHandle;
 const NAME = "028_replay_janitor";
@@ -32,6 +33,7 @@ const plan = (extra: Record<string, unknown> = {}) => ({
 
 beforeAll(async () => {
   h = await startTestDb();
+  await seedDev(h.db);
 }, 120_000);
 afterAll(async () => {
   await h.stop();
@@ -75,5 +77,35 @@ describe("migración 028_replay_janitor", () => {
     expect((await tables()).sort()).toEqual(before);
     await migrateNamed(h.db, NAME);
     for (const t of MINE) expect(await tables()).toContain(t);
+  });
+
+  it("[M28-backfill] protege los oficiales ya publicados (por clase o por batalla) y añade trash_moved_at", async () => {
+    await rollbackNamed(h.db, NAME);
+    const mk = async (official: boolean, cls: string) => {
+      const [b] = await h
+        .db("battles")
+        .insert({ status: "finished", official, mode: "deathmatch", map_id: "mvp-arena-01", map_version: 1 })
+        .returning("id");
+      await h.db("replay_artifacts").insert({
+        battle_id: b.id,
+        class: cls,
+        attempt: 1,
+        owner: "w",
+        recipe_path: `/r/${b.id}.1.s9r`,
+        recipe_sha256: SHA,
+        recipe_bytes: 1,
+        chain_hash: "c",
+        ticks: 1,
+      });
+      return b.id as string;
+    };
+    const byClass = await mk(false, "official");
+    const byBattle = await mk(true, "practice");
+    const practice = await mk(false, "practice");
+    await migrateNamed(h.db, NAME);
+    const row = (id: string) => h.db("replay_artifacts").where({ battle_id: id }).first();
+    expect(await row(byClass)).toMatchObject({ protected: true, protected_reason: "official", trash_moved_at: null });
+    expect(await row(byBattle)).toMatchObject({ protected: true, protected_reason: "official" });
+    expect((await row(practice)).protected).toBe(false);
   });
 });

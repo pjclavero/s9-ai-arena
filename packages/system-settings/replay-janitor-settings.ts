@@ -31,7 +31,7 @@ export const RETENTION_LOGS_DAYS = "replays.retention.logs_days";
 
 const consumer = "replay-service";
 
-export const REPLAY_JANITOR_SETTING_DEFS: readonly SettingDef[] = [
+const JANITOR_DEFS: readonly SettingDef[] = [
   {
     key: JANITOR_ENABLED,
     type: "boolean",
@@ -153,6 +153,13 @@ export const REPLAY_JANITOR_SETTING_DEFS: readonly SettingDef[] = [
       "batalla, su resultado y sus estadísticas se conservan.",
   },
 ];
+
+/**
+ * R355-01 (D-OP-44) · TODAS las claves del janitor y de retención son SENSIBLES: encender el janitor, acortar la
+ * retención o la papelera o subir los topes acaba borrando replays, así que el PATCH que toque cualquiera de ellas
+ * exige la misma reautenticación fuerte que la limpieza manual.
+ */
+export const REPLAY_JANITOR_SETTING_DEFS: readonly SettingDef[] = JANITOR_DEFS.map((d) => ({ ...d, sensitive: true }));
 
 export const REPLAY_JANITOR_KEYS: readonly string[] = REPLAY_JANITOR_SETTING_DEFS.map((d) => d.key);
 

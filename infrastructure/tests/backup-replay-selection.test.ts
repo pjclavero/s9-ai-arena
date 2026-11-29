@@ -124,10 +124,16 @@ describe("PR-6 · selección del backup por replay_artifacts (D-13)", () => {
     await make("old", { daysAgo: 200 });
     await make("trashed", { daysAgo: 5, state: "trashed" });
     const lines = await selection(180);
-    const want = ["official400", "officialByBattle", "protected400", "recent"].map((k) => `${ids[k]} 1 1`).sort();
+    // 4.ª columna: imprescindible (oficial por clase o por batalla, o protegido) ⇒ si falta, error del backup.
+    const want = [
+      `${ids.official400} 1 1 1`,
+      `${ids.officialByBattle} 1 1 1`,
+      `${ids.protected400} 1 1 1`,
+      `${ids.recent} 1 1 0`,
+    ].sort();
     expect(lines).toEqual(want);
     // Con más retención entra el antiguo; la papelera nunca.
-    expect(await selection(365)).toContain(`${ids.old} 1 1`);
+    expect(await selection(365)).toContain(`${ids.old} 1 1 0`);
     expect((await selection(36500)).some((l) => l.startsWith(ids.trashed!))).toBe(false);
   });
 

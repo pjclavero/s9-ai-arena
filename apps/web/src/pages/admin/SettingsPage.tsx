@@ -20,6 +20,8 @@ export interface SystemSetting {
   consumer: string;
   apply: "hot" | "restart";
   requiresRestart: boolean;
+  /** R355-01 (D-OP-44) · cambiarla exige reautenticación fuerte: la pantalla pide contraseña (y TOTP). */
+  sensitive?: boolean;
   description: string;
   envCeiling: number | null;
   value: SettingValue;
@@ -148,6 +150,10 @@ export function SettingsPage(_props: { me: Me }) {
   const [saveError, setSaveError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [pendingRestart, setPendingRestart] = useState<string[]>([]);
+  // R355-01 · cambio pendiente de una clave SENSIBLE: no se envía hasta que el admin se reautentica.
+  const [reauthFor, setReauthFor] = useState<{ s: SystemSetting; value: SettingValue } | null>(null);
+  const [password, setPassword] = useState("");
+  const [totp, setTotp] = useState("");
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -157,13 +163,28 @@ export function SettingsPage(_props: { me: Me }) {
   }, []);
   useEffect(load, [load]);
 
-  async function save(s: SystemSetting, value: SettingValue) {
+  function requestSave(s: SystemSetting, value: SettingValue) {
+    if (s.sensitive) {
+      setSaveError(null);
+      setPassword("");
+      setTotp("");
+      setReauthFor({ s, value });
+      return;
+    }
+    void save(s, value);
+  }
+
+  async function save(s: SystemSetting, value: SettingValue, creds?: { password: string; totp: string }) {
     setBusy(true);
     setSaveError(null);
     try {
       const r = await api<PatchResult>("PATCH", "/admin/settings", {
         changes: [{ key: s.key, value, expectedVersion: s.version }],
+        ...(creds ? { password: creds.password, ...(creds.totp ? { totp: creds.totp } : {}) } : {}),
       });
+      setReauthFor(null);
+      setPassword("");
+      setTotp("");
       setSettings(r.settings);
       // El aviso de reinicio se ACUMULA hasta que el admin recarga la página: no se pierde con otro cambio.
       setPendingRestart((prev) => [...new Set([...prev, ...r.pendingRestart])]);
@@ -193,6 +214,46 @@ export function SettingsPage(_props: { me: Me }) {
         </p>
       )}
       <FormError error={saveError} data-testid="settings-error" />
+      {reauthFor && (
+        <form
+          data-testid="settings-reauth"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save(reauthFor.s, reauthFor.value, { password, totp });
+          }}
+        >
+          <p role="alert" className="warn">
+            «{reauthFor.s.key}» es un ajuste crítico (puede acabar borrando replays): confirma con tu contraseña y, si
+            tienes 2FA, con un código TOTP o de recuperación.
+          </p>
+          <label>
+            Contraseña{" "}
+            <input
+              type="password"
+              autoComplete="current-password"
+              data-testid="settings-reauth-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>{" "}
+          <label>
+            TOTP{" "}
+            <input
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              data-testid="settings-reauth-totp"
+              value={totp}
+              onChange={(e) => setTotp(e.target.value)}
+            />
+          </label>{" "}
+          <Button type="submit" data-testid="settings-reauth-confirm" disabled={busy || password === ""}>
+            Confirmar y guardar
+          </Button>{" "}
+          <Button type="button" data-testid="settings-reauth-cancel" onClick={() => setReauthFor(null)}>
+            Cancelar
+          </Button>
+        </form>
+      )}
       {settings.length === 0 ? (
         <EmptyState message="No hay ajustes registrados todavía." data-testid="settings-empty" />
       ) : (
@@ -207,7 +268,7 @@ export function SettingsPage(_props: { me: Me }) {
           </thead>
           <tbody>
             {settings.map((s) => (
-              <SettingRow key={s.key} s={s} busy={busy} onSave={(row, v) => void save(row, v)} />
+              <SettingRow key={s.key} s={s} busy={busy} onSave={(row, v) => requestSave(row, v)} />
             ))}
           </tbody>
         </table>

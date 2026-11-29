@@ -232,6 +232,18 @@ describe("PR-6 · limpieza manual (dry-run + confirmToken + reautenticación)", 
     expect(await state(a)).toBe("published");
   });
 
+  it("[C14-papelera-firmada] cambiar trash_days tras el dry-run invalida el token (la reversibilidad es parte de lo firmado)", async () => {
+    await set("replays.retention.trash_days", 7);
+    const a = await replay({ daysAgo: 40 });
+    const dry = await post({ mode: "dry_run" });
+    expect(dry.body.policy.trashDays).toBe(7);
+    await set("replays.retention.trash_days", 0);
+    const r = await post({ mode: "run", confirmToken: dry.body.confirmToken, password: DEV_PASSWORD });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe("policy_changed");
+    expect(await state(a)).toBe("published");
+  });
+
   it("[C8-overrides] la simulación con valores propuestos no es ejecutable y valida los valores", async () => {
     const a = await replay({ daysAgo: 20 });
     await replay({ daysAgo: 1 });
@@ -263,7 +275,10 @@ describe("PR-6 · claves del janitor y estado", () => {
       request(app)
         .patch("/admin/settings")
         .set("Authorization", `Bearer ${admin}`)
-        .send({ changes: [{ key: "replays.retention.official_days", value, expectedVersion }] });
+        .send({
+          changes: [{ key: "replays.retention.official_days", value, expectedVersion }],
+          password: DEV_PASSWORD,
+        });
     const bad = await patch(10, 0);
     expect(bad.status, JSON.stringify(bad.body)).toBe(400);
     expect(await h.db("system_settings").where({ key: "replays.retention.official_days" }).first()).toBeUndefined();
@@ -273,8 +288,47 @@ describe("PR-6 · claves del janitor y estado", () => {
     const r = await request(app)
       .patch("/admin/settings")
       .set("Authorization", `Bearer ${admin}`)
-      .send({ changes: [{ key: "replays.janitor.interval_minutes", value: 1, expectedVersion: 0 }] });
+      .send({
+        changes: [{ key: "replays.janitor.interval_minutes", value: 1, expectedVersion: 0 }],
+        password: DEV_PASSWORD,
+      });
     expect(r.status).toBe(400);
+  });
+
+  it("[C13-ajustes-sensibles] cambiar una clave del janitor sin reautenticación es 401 y no se guarda (D-OP-44)", async () => {
+    const patch = (body: Record<string, unknown>) =>
+      request(app).patch("/admin/settings").set("Authorization", `Bearer ${admin}`).send(body);
+    const on = { changes: [{ key: "replays.janitor.enabled", value: true, expectedVersion: 0 }] };
+    expect((await patch(on)).status).toBe(401);
+    expect((await patch({ ...on, password: "mala" })).status).toBe(401);
+    expect(await h.db("system_settings").where({ key: "replays.janitor.enabled" }).first()).toBeUndefined();
+    // Mezclada con una clave normal: también exige la reautenticación (todo o nada).
+    const mixed = {
+      changes: [
+        { key: "replays.quota.max_bytes", value: 10 * 1024 ** 3, expectedVersion: 0 },
+        { key: "replays.retention.trash_days", value: 0, expectedVersion: 0 },
+      ],
+    };
+    expect((await patch(mixed)).status).toBe(401);
+    expect(await h.db("system_settings").where({ key: "replays.quota.max_bytes" }).first()).toBeUndefined();
+    // Con contraseña se guarda y la auditoría lo dice.
+    const ok = await patch({ ...on, password: DEV_PASSWORD });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const aud = await h
+      .db("audit_log")
+      .where({ action: "settings.system.update", target: "setting:replays.janitor.enabled" })
+      .orderBy("id", "desc")
+      .first();
+    expect(aud.detail).toMatchObject({ sensitive: true, reauth: true, after: true });
+    // Una clave NO sensible sigue sin pedir reautenticación; el listado marca las sensibles.
+    expect(
+      (await patch({ changes: [{ key: "replays.quota.max_bytes", value: 10 * 1024 ** 3, expectedVersion: 0 }] }))
+        .status,
+    ).toBe(200);
+    const list = await request(app).get("/admin/settings").set("Authorization", `Bearer ${admin}`);
+    const byKey = new Map(list.body.settings.map((x: { key: string; sensitive: boolean }) => [x.key, x.sensitive]));
+    expect(byKey.get("replays.janitor.enabled")).toBe(true);
+    expect(byKey.get("replays.quota.max_bytes")).toBe(false);
   });
 
   it("[C12-estado] el estado del janitor muestra la configuración, los procesos y las últimas pasadas", async () => {

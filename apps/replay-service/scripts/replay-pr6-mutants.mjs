@@ -29,12 +29,17 @@ const RTE = "apps/api/src/routes/admin-replays.ts";
 const SET = "packages/system-settings/replay-janitor-settings.ts";
 const BKP = "infrastructure/backup/backup.sh";
 const SQL = "infrastructure/backup/lib/replay-selection.sql";
+const RSET = "apps/api/src/routes/admin-settings.ts";
+const WEB = "apps/web/src/pages/admin/SettingsPage.tsx";
+const MIG = "apps/api/src/db/migrations.ts";
 
 const T_J = "apps/replay-service/tests/janitor.test.ts";
 const T_P = "apps/replay-service/tests/artifacts-official-protected.test.ts";
 const T_C = "apps/api/src/replay-cleanup.test.ts";
 const T_B = "infrastructure/tests/backup.test.ts";
 const T_S = "infrastructure/tests/backup-replay-selection.test.ts";
+const T_W = "apps/web/tests/pr6-settings-reauth.test.tsx";
+const T_M = "apps/api/src/db/migration-028.test.ts";
 
 const F = "if (false as boolean) {";
 
@@ -112,7 +117,11 @@ const MUTANTES = [
     id: "M-J5b-subdir-symlink",
     edits: [
       { fichero: FS, de: "if (st.isSymbolicLink() || !st.isDirectory()) {", a: F },
-      { fichero: FS, de: "if ((await fsp.realpath(p)) !== p) throw", a: "if (false as boolean) throw" },
+      {
+        fichero: FS,
+        de: 'if ((await fsp.realpath(p)) !== p) throw new UnsafePathError("subdir_unsafe"',
+        a: 'if (false as boolean) throw new UnsafePathError("subdir_unsafe"',
+      },
     ],
     test: T_J,
     nombre: "[J5b-papelera-enlace]",
@@ -336,13 +345,25 @@ const MUTANTES = [
   },
   {
     id: "M-BS1-protected-not-always",
-    edits: [{ fichero: SQL, de: " OR ra.protected", a: "" }],
+    edits: [
+      {
+        fichero: SQL,
+        de: "(ra.class = 'official' OR b.official OR ra.protected\n",
+        a: "(ra.class = 'official' OR b.official\n",
+      },
+    ],
     test: T_S,
     nombre: "[BS1-seleccion-sql]",
   },
   {
     id: "M-BS1-official-by-battle",
-    edits: [{ fichero: SQL, de: " OR b.official", a: "" }],
+    edits: [
+      {
+        fichero: SQL,
+        de: "(ra.class = 'official' OR b.official OR ra.protected\n",
+        a: "(ra.class = 'official' OR ra.protected\n",
+      },
+    ],
     test: T_S,
     nombre: "[BS1-seleccion-sql]",
   },
@@ -411,6 +432,93 @@ const MUTANTES = [
     ],
     test: T_B,
     nombre: "[BK4-psql-falla]",
+  },
+  // ---- revisión #355
+  {
+    id: "M-R01-settings-no-reauth",
+    edits: [
+      {
+        fichero: RSET,
+        de: "await requireStrongReauth(db, user, { password: body.password, totp: body.totp });",
+        a: "",
+      },
+    ],
+    test: T_C,
+    nombre: "[C13-ajustes-sensibles]",
+  },
+  {
+    id: "M-R01-not-sensitive",
+    edits: [{ fichero: SET, de: "JANITOR_DEFS.map((d) => ({ ...d, sensitive: true }))", a: "JANITOR_DEFS" }],
+    test: T_C,
+    nombre: "[C13-ajustes-sensibles]",
+  },
+  {
+    id: "M-WEB-reauth-skipped",
+    edits: [{ fichero: WEB, de: "if (s.sensitive) {", a: F }],
+    test: T_W,
+    nombre: "[W1-reauth-sensible]",
+  },
+  {
+    id: "M-R02-no-dir-revalidation",
+    edits: [
+      {
+        fichero: FS,
+        de: "    await this.assertDir(dirname(p));\n    try {\n      await fsp.unlink(p);",
+        a: "    try {\n      await fsp.unlink(p);",
+      },
+    ],
+    test: T_J,
+    nombre: "[J12-subdir-cambiado]",
+  },
+  {
+    id: "M-R02-not-fatal",
+    edits: [{ fichero: JAN, de: "if (isDirChanged(e)) throw e;", a: "" }],
+    test: T_J,
+    nombre: "[J12-subdir-cambiado]",
+  },
+  {
+    id: "M-R03-no-recheck",
+    edits: [
+      {
+        fichero: JAN,
+        de: 'if (again && again.state !== "purged" && Number(again.attempt) === Number(att)) return false;',
+        a: "",
+      },
+    ],
+    test: T_J,
+    nombre: "[J14-carrera-publicacion-mtime-viejo]",
+  },
+  {
+    id: "M-R04-trash-days-unsigned",
+    edits: [
+      { fichero: CFG, de: "    p.maxFractionPerRun,\n    p.trashDays,\n  ]);", a: "    p.maxFractionPerRun,\n  ]);" },
+    ],
+    test: T_C,
+    nombre: "[C14-papelera-firmada]",
+  },
+  {
+    id: "M-R05-purge-from-trashed-at",
+    edits: [{ fichero: JAN, de: '.where("trash_moved_at", "<", cutoff)', a: '.where("trashed_at", "<", cutoff)' }],
+    test: T_J,
+    nombre: "[J13-papelera-desde-movimiento]",
+  },
+  {
+    id: "M-R06-no-backfill",
+    edits: [
+      {
+        fichero: MIG,
+        de: "WHERE b.id = ra.battle_id AND ra.protected = false AND (ra.class = 'official' OR b.official);",
+        a: "WHERE b.id = ra.battle_id AND false;",
+      },
+    ],
+    test: T_M,
+    nombre: "[M28-backfill]",
+  },
+  {
+    id: "M-R10-lost-official-is-warning",
+    edits: [{ fichero: BKP, de: '        if [ "$rkeep" = 1 ]; then', a: "        if false; then" }],
+    test: T_B,
+    nombre: "[BK5-oficial-perdido]",
   },
 ];
 

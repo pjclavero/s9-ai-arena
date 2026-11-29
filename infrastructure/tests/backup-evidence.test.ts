@@ -178,7 +178,7 @@ function runRealBackup(snapTime: string): Fixture {
   }
   // PR-6 · la selección de replays la decide replay_artifacts (psql falso): un replay canónico publicado.
   writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP-fake\n");
-  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0"]);
+  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
   writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-carril-e", { mode: 0o600 });
   writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-carril-e", { mode: 0o600 });
   writeFakePgDump(fakebin, DUMP_CONTENT);

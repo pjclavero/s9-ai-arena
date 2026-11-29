@@ -390,8 +390,9 @@ if [ -z "${RESTIC_PASSWORD_FILE:-}" ] && [ -z "${RESTIC_PASSWORD:-}" ]; then
 fi
 # V1 REPLAYS PR-6 · REPLAY_RETENTION_DAYS se interpola en la consulta de selección (variable psql): sólo un
 # entero de 1 a 36500, nunca texto libre.
+# R355-10 · se valida AL PRINCIPIO (antes de pg_dump y de tocar nada), con el valor recibido en el mensaje.
 if ! [[ "$REPLAY_RETENTION_DAYS" =~ ^[0-9]{1,5}$ ]] || [ "$REPLAY_RETENTION_DAYS" -lt 1 ] || [ "$REPLAY_RETENTION_DAYS" -gt 36500 ]; then
-  log error "REPLAY_RETENTION_DAYS debe ser un entero entre 1 y 36500"
+  log error "REPLAY_RETENTION_DAYS='${REPLAY_RETENTION_DAYS:0:40}' inválido: debe ser un entero entre 1 y 36500 (configuración; no se hace pg_dump ni se copia nada)"
   errors=1
 fi
 # fix/restic-stable-hostname (revisión del supervisor, hallazgo M8/M10, y
@@ -613,16 +614,18 @@ elif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql -X -At -v ON_ERROR_STOP=1 \
 else
   rcount=0
   rvanished=0
+  rlost=0
   copy_ok=1
   while IFS= read -r line || [ -n "$line" ]; do
     [ -z "$line" ] && continue
-    if ! [[ "$line" =~ ^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\ ([0-9]{1,9})\ ([01])$ ]]; then
+    if ! [[ "$line" =~ ^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\ ([0-9]{1,9})\ ([01])\ ([01])$ ]]; then
       log error "fuente 'replays': línea de selección inválida (se aborta la fuente)"
       copy_ok=0
       break
     fi
     rid="${BASH_REMATCH[1]}"
     ratt="${BASH_REMATCH[2]}"
+    rkeep="${BASH_REMATCH[4]}"
     names="$rid.$ratt.s9r"
     [ "${BASH_REMATCH[3]}" = 1 ] && names="$names $rid.$ratt.s9v"
     for name in $names; do
@@ -633,6 +636,12 @@ else
         break 2
       fi
       if [ ! -e "$f" ]; then
+        # R355-10 · un oficial o protegido nunca lo retira el janitor: si falta, es una PÉRDIDA (error de la fuente).
+        if [ "$rkeep" = 1 ]; then
+          rlost=$((rlost + 1))
+          copy_ok=0
+          continue
+        fi
         rvanished=$((rvanished + 1))
         continue
       fi
@@ -644,6 +653,7 @@ else
     done
   done < "$WORK_DIR/.replays.list"
   [ "$rvanished" -gt 0 ] && log warn "fuente 'replays': $rvanished fichero(s) seleccionados ya no estaban en el volumen (papelera o purga en curso)"
+  [ "$rlost" -gt 0 ] && log error "fuente 'replays': falta(n) $rlost fichero(s) de replays OFICIALES o PROTEGIDOS seleccionados (pérdida, no retirada): la fuente queda en error"
   if [ "$copy_ok" != 1 ]; then
     log error "fallo copiando replays seleccionados: $(tail -c 300 "$WORK_DIR/.err-replays-cp" 2>/dev/null)"
     rm -rf "$STAGING_REPLAYS"

@@ -12,6 +12,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -504,4 +505,134 @@ describe("janitor PR-6 · instancia única y planificación", () => {
     expect(await j.checkInterval()).toBe(false);
     j.stop();
   });
+});
+
+describe("janitor PR-6 · revisión #355", () => {
+  const nameOf = (p: string) => p.split("/").pop()!;
+
+  it("[J12-subdir-cambiado] si `.trash` se sustituye por un enlace A MITAD de pasada, se aborta y no se borra nada fuera", async () => {
+    await set("replays.janitor.enabled", true);
+    await set("replays.retention.trash_days", 0);
+    const id = await battle();
+    const fx = await publish(id, { daysAgo: 400 });
+    await h
+      .db("replay_artifacts")
+      .where({ battle_id: id })
+      .update({
+        state: "trashed",
+        trashed_at: new Date(clock.getTime() - DAY),
+        trash_moved_at: new Date(clock.getTime() - DAY),
+      });
+    await h.db("battles").where({ id }).update({ replay_ref: null });
+    mkdirSync(join(dir, ".trash"), { recursive: true });
+    const rn = nameOf(fx.path);
+    const vn = nameOf(fx.viewPath);
+    renameSync(fx.path, join(dir, ".trash", rn));
+    renameSync(fx.viewPath, join(dir, ".trash", vn));
+    writeFileSync(join(outside, rn), "VICTIMA-FUERA");
+    writeFileSync(join(outside, vn), "VICTIMA-FUERA");
+    // Sonda S1 de la revisión: el cambio se hace cuando el janitor consulta la papelera vencida.
+    let swapped = false;
+    const onQuery = (q: { sql: string }) => {
+      if (!swapped && /"trash_moved_at" < /.test(q.sql)) {
+        swapped = true;
+        renameSync(join(dir, ".trash"), join(dir, ".trash-real"));
+        symlinkSync(outside, join(dir, ".trash"));
+      }
+    };
+    h.db.on("query", onQuery);
+    let r;
+    try {
+      r = await janitor().runPass();
+    } finally {
+      h.db.removeListener("query", onQuery);
+    }
+    expect(swapped).toBe(true);
+    expect(r.outcome).toBe("error");
+    expect(r.errors.join(",")).toContain("unsafe:dir_changed");
+    expect(r.purged).toBe(0);
+    expect(readFileSync(join(outside, rn), "utf8")).toBe("VICTIMA-FUERA");
+    expect(readFileSync(join(outside, vn), "utf8")).toBe("VICTIMA-FUERA");
+    expect(existsSync(join(dir, ".trash-real", rn))).toBe(true);
+    expect((await artifact(id)).state).toBe("trashed");
+  });
+
+  it("[J13-papelera-desde-movimiento] el plazo de la papelera cuenta desde el movimiento físico: nada se purga en la pasada en que entra", async () => {
+    // Limpieza manual con el janitor APAGADO hace 30 días: papelera lógica, ficheros aún en la raíz.
+    await set("replays.retention.trash_days", 7);
+    const id = await battle();
+    const fx = await publish(id, { daysAgo: 400 });
+    await h
+      .db("replay_artifacts")
+      .where({ battle_id: id })
+      .update({ state: "trashed", trashed_at: new Date(clock.getTime() - 30 * DAY) });
+    await h.db("battles").where({ id }).update({ replay_ref: null });
+    await set("replays.janitor.enabled", true);
+    const r1 = await janitor().runPass();
+    expect(r1.moved).toBe(2);
+    expect(r1.purged).toBe(0);
+    expect(existsSync(join(dir, ".trash", nameOf(fx.path)))).toBe(true);
+    expect((await artifact(id)).trash_moved_at).not.toBeNull();
+    clock = new Date(clock.getTime() + 6 * DAY);
+    expect((await janitor().runPass()).purged).toBe(0);
+    clock = new Date(clock.getTime() + 2 * DAY);
+    expect((await janitor().runPass()).purged).toBe(1);
+    expect((await artifact(id)).state).toBe("purged");
+  });
+
+  for (const [label, ageMs] of [
+    ["fresco", 5 * 60_000],
+    ["mtime-viejo", 3 * 3_600_000],
+  ] as const) {
+    it(`[J14-carrera-publicacion-${label}] una publicación que hace COMMIT tras la instantánea no acaba en cuarentena`, async () => {
+      await set("replays.janitor.enabled", true);
+      const id = await battle({ status: "running" });
+      const fx = await writeS9rReplay(dir, replay, { battleId: id, attempt: 1 });
+      old(fx.path, ageMs);
+      old(fx.viewPath, ageMs);
+      // Sonda S2: el COMMIT de finishBattle llega justo después de que el janitor lea `replay_artifacts`.
+      let fired = false;
+      const hooked = new Proxy(h.db, {
+        apply(t, _this, args: unknown[]) {
+          const qb = (t as unknown as (...a: unknown[]) => any)(...args);
+          if (args[0] === "replay_artifacts" && !fired) {
+            fired = true;
+            const origThen = qb.then.bind(qb);
+            qb.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) =>
+              origThen(async (rows: unknown) => {
+                await h.db.transaction(async (trx) => {
+                  await trx("replay_artifacts").insert({
+                    battle_id: id,
+                    state: "published",
+                    class: "practice",
+                    attempt: 1,
+                    owner: "fixture",
+                    recipe_path: fx.path,
+                    recipe_sha256: fx.sha256,
+                    recipe_bytes: fx.recipeBytes,
+                    view_path: fx.viewPath,
+                    view_sha256: fx.viewSha256,
+                    view_bytes: fx.viewBytes,
+                    chain_hash: fx.chain,
+                    view_chain_hash: fx.viewChain,
+                    ticks: fx.ticks,
+                    created_at: clock,
+                  });
+                  await trx("battles").where({ id }).update({ status: "finished", replay_ref: fx.path });
+                });
+                return res(rows);
+              }, rej);
+          }
+          return qb;
+        },
+      });
+      const r = await janitor({ db: hooked as typeof h.db }).runPass();
+      expect(fired).toBe(true);
+      expect(r.outcome).toBe("ok");
+      expect(r.reconcile.quarantined).toBe(0);
+      expect((await artifact(id)).state).toBe("published");
+      expect(existsSync(fx.path) && existsSync(fx.viewPath)).toBe(true);
+      expect(existsSync(join(dir, ".quarantine", nameOf(fx.path)))).toBe(false);
+    });
+  }
 });

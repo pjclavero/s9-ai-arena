@@ -2297,6 +2297,9 @@ paths:
         version_conflict). Una fila de `audit_log` por clave cambiada (`settings.system.update`, antes y
         después) en la misma transacción. La respuesta lista en `pendingRestart` las claves cuyo consumidor
         debe reiniciarse para verlas; el resto se aplica en caliente (sondeo ≤ 5 s).
+        V1 REPLAYS PR-6 (R355-01, D-OP-44): si el cambio incluye una clave marcada `sensitive` en el registro (las
+        `replays.janitor.*` y `replays.retention.*`), exige REAUTENTICACIÓN FUERTE en el mismo cuerpo (`password` y,
+        con 2FA, `totp`) antes de validar nada: sin ella, 401 y no se guarda. Límite de intentos por admin (429).
       x-min-role: admin
       requestBody:
         required: true
@@ -2306,7 +2309,9 @@ paths:
       responses:
         '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/SystemSettingsPatchResult' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de reautenticación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/operations:
     post:
@@ -3702,6 +3707,7 @@ components:
         consumer: { type: string, description: 'Servicio que lee la clave.' }
         apply: { type: string, enum: [hot, restart] }
         requiresRestart: { type: boolean }
+        sensitive: { type: boolean, description: 'R355-01 · cambiarla exige reautenticación fuerte (password/totp en el PATCH).' }
         description: { type: string }
         envCeiling: { type: number, nullable: true, description: 'Techo duro del entorno vigente (el valor guardado no puede superarlo).' }
         envCeilingInvalid: { type: boolean, description: 'La variable de entorno del techo está mal formada: la clave queda BLOQUEADA para escritura y vale su valor por defecto (fail-closed).' }
@@ -3731,6 +3737,8 @@ components:
               key: { type: string }
               value: { $ref: '#/components/schemas/SystemSettingValue' }
               expectedVersion: { type: integer, minimum: 0 }
+        password: { type: string, x-private: true, description: 'R355-01 · obligatoria si el cambio incluye una clave sensible.' }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA (claves sensibles).' }
     SystemSettingsPatchResult:
       type: object
       properties:

@@ -1346,6 +1346,7 @@ const m024_replay_artifacts: Migration = {
 //    candidatos, su sha256, la política con la que se calculó (y su hash) y la caducidad (10 min). El
 //    `confirmToken` (HMAC) firma plan, hash de la lista, política, admin y caducidad; la ejecución consume el plan
 //    UNA sola vez (`consumed_at`) y revalida cada elemento. No guarda rutas ni secretos.
+//  - `replay_artifacts.trash_moved_at` (R355-05) y backfill de `protected` en los oficiales anteriores (R355-06).
 // NUMERACIÓN: 025 (#347), 026 (#350) y 027 (#352) están reservadas por PR abiertos (huecos declarados en
 // migrations-order.test.ts). Tablas NUEVAS e independientes (sólo FK a users): entra en NAMED_ROLLBACK_ALLOWED.
 // Probada en `migration-028.test.ts`.
@@ -1385,11 +1386,26 @@ const m028_replay_janitor: Migration = {
         CHECK ((consumed_at IS NULL) = (result IS NULL))
       );
       CREATE INDEX replay_cleanup_plans_created_idx ON replay_cleanup_plans (created_at);
+
+      -- R355-05 · el plazo de la papelera cuenta desde el movimiento FÍSICO a .trash/ (lo fija el janitor), no desde
+      -- el trashed_at lógico: al encender el janitor nada se purga en la misma pasada en que entra en la papelera.
+      ALTER TABLE replay_artifacts ADD COLUMN trash_moved_at timestamptz;
+
+      -- R355-06 · los oficiales nacen protegidos desde PR-6; las filas oficiales publicadas ANTES (PR-3) se protegen
+      -- aquí, por clase o por la batalla (la clase más protectora gana, como en el janitor y el backup).
+      UPDATE replay_artifacts ra
+         SET protected = true, protected_at = COALESCE(ra.protected_at, now()),
+             protected_reason = COALESCE(ra.protected_reason, 'official')
+        FROM battles b
+       WHERE b.id = ra.battle_id AND ra.protected = false AND (ra.class = 'official' OR b.official);
     `);
   },
-  // Vuelta atrás: se pierden el estado del janitor y los planes (su rastro queda en audit_log).
+  // Vuelta atrás: se pierden el estado del janitor, los planes (su rastro queda en audit_log) y `trash_moved_at`.
+  // La protección de los oficiales (backfill) NO se deshace: desproteger es una decisión explícita (D-7).
   async down(db) {
-    await db.raw(`DROP TABLE IF EXISTS replay_cleanup_plans; DROP TABLE IF EXISTS replay_janitor_state;`);
+    await db.raw(
+      `DROP TABLE IF EXISTS replay_cleanup_plans; DROP TABLE IF EXISTS replay_janitor_state; ALTER TABLE replay_artifacts DROP COLUMN IF EXISTS trash_moved_at;`,
+    );
   },
 };
 
