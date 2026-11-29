@@ -144,14 +144,8 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
     pathToSecret: true,
     purpose: "Ruta al secreto montado de firma de sesiones (/run/secrets/<secret-name>).",
   },
-  {
-    key: "ARENA_ENGINE_SHARED_SECRET_FILE",
-    kind: "required",
-    providedBy: ["api"],
-    secret: true,
-    pathToSecret: true,
-    purpose: "Ruta al secreto compartido con el motor de arena, montado como fichero.",
-  },
+  // V1 deploy-prep (R-10) · ARENA_ENGINE_SHARED_SECRET_FILE (cara API del secreto del motor) ya NO está en el modelo:
+  // la API dejó de montar `arena_engine_internal_secret` (V1 BLOCK-RUN) y no lo lee nadie del grafo de server.ts.
   {
     key: "REPLAY_INGEST_SECRET_FILE",
     kind: "required",
@@ -167,7 +161,7 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
     secret: true,
     pathToSecret: true,
     purpose:
-      "Cara del motor de arena del mismo secreto compartido (el motor lo lee con este nombre y la API con ARENA_ENGINE_SHARED_SECRET_FILE).",
+      "Secreto interno del motor de arena, montado como fichero (sólo arena-engine; la API ya no lo monta: V1 BLOCK-RUN).",
   },
   {
     key: "ARENA_ENGINE_HOST",
@@ -210,6 +204,13 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
     kind: "safeDefault",
     default: "180",
     purpose: "Días que la copia conserva replays antes de podarlos.",
+  },
+  {
+    key: "RESTIC_CHECK_SUBSET_PARTS",
+    kind: "safeDefault",
+    default: "7",
+    purpose:
+      "restic check lee los datos de 1/N del repositorio por ejecución (franja rotativa por día); 1 = todo cada vez.",
   },
   {
     key: "RESTIC_REPOSITORY",

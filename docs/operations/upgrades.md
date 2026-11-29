@@ -103,6 +103,8 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
    ```
 
    Sólo deben diferir los servicios que se quieren cambiar; si aparece `postgres`, **STOP**.
+   Si la versión nueva trae migraciones, **aplicarlas ahora**, antes del paso 4, con un contenedor
+   efímero de la imagen nueva y la API anterior todavía sirviendo ([Migraciones](#migraciones)).
 4. Desplegar sólo esos servicios:
 
    ```bash
@@ -341,22 +343,56 @@ productivo para **todos** los servicios afectados, con el procedimiento anterior
 
 ## Migraciones
 
-La API no migra al arrancar. Tras desplegar una versión con migraciones nuevas:
+La API no migra al arrancar. Las migraciones de una versión nueva se aplican **ANTES de recrear la
+API**, con un contenedor **efímero** de la imagen nueva, mientras la API anterior sigue sirviendo (con
+el `TAG` nuevo ya en `.env` y la imagen ya descargada, paso 3 de [Desplegar](#desplegar)):
 
 ```bash
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts migrate
+# Copia previa hecha (pg_dump -Fc, backup.md) y sin batallas ni trabajos en vuelo.
+$DC run --rm --no-deps -w /app api npx tsx apps/api/src/db/cli.ts migrate
+# rc 0 y «Migraciones aplicadas.»; comprobar después:
+#   SELECT name FROM knex_migrations ORDER BY id;
+# Sólo entonces: $DC up -d --no-build --no-deps api …
 ```
+
+**Por qué antes y no con `exec` después (R-08).** Con `exec` hay que arrancar primero la API nueva,
+que corre unos minutos sobre el esquema anterior: en el salto a 0.5.0 (022 → 029), el login lee
+`users.status` y el asistente `install_state`, que todavía no existen. Al revés el riesgo es menor:
+el código anterior no conoce las tablas nuevas y las columnas nuevas llevan `DEFAULT`. Aun así, que
+el código anterior tolere el esquema nuevo hay que **validarlo en el LAB** en cada salto, porque es
+la vía rápida de vuelta atrás. `exec` sobre la API ya desplegada sólo vale cuando la versión nueva no
+trae migraciones o cuando no hay API corriendo (restauración, [restore.md](restore.md)).
 
 Hazlo con copia previa. `rollback:1` revierte exactamente una migración: la última DE LA LISTA
 entre las aplicadas, que no tiene por qué ser la última aplicada (ver «Orden 017/018» en «Vuelta
 atrás»). Para revertir una migración concreta, usa `rollback:name <NNN_tema>`, que la revierte esté
 donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
-`apps/api/src/db/migrations.ts`: `016_battle_rules`, `017_streaming_admin`, `018_battle_reverted`,
-`019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings` y `022_entries_team`, las que sólo tocan
-sus propias tablas o columnas; la 019 además reescribe la función compartida `s9_bot_version_guard`,
-ver su vuelta atrás); cualquier otra, `001_identity` incluida, se rechaza
-sin tocar la BD (#241, R4-2). `rollback:all` destruye el
-esquema ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
+`apps/api/src/db/migrations.ts`): `016_battle_rules`, `017_streaming_admin`, `018_battle_reverted`,
+`019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
+`024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`
+y `029_battle_admin_cancel`, las que sólo crean o quitan sus propias tablas o columnas; la 019 además
+reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
+están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
+revierten sólo en orden, con `rollback:1` (029 → 028 → … → 023). Cualquier otra, `001_identity`
+incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
+([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
+
+**Dependencias de la vuelta atrás por nombre (R-09).** Una migración de la lista **no** se revierte
+por nombre mientras siga aplicada una posterior que modifica sus tablas: su `down` (`DROP TABLE`) se
+llevaría lo que añadió la posterior y `knex_migrations` la seguiría dando por aplicada, así que al
+volver a migrar la tabla renacería sin esa columna y nada lo avisaría. `rollback:name` lo rechaza sin
+tocar la BD y dice qué revertir antes. Hoy hay dos casos (`NAMED_ROLLBACK_DEPENDENTS` en
+`apps/api/src/db/migrations.ts`; `named-rollback-dependents.test.ts` lo recalcula desde el SQL y
+falla si una migración nueva toca una tabla de otra de la lista sin declararlo):
+
+| Para revertir por nombre | Antes hay que revertir | Por qué |
+|---|---|---|
+| `024_replay_artifacts` | `028_replay_janitor` | la 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales |
+| `017_streaming_admin` | `020_streaming_ingests` | la 020 añade `streaming_credentials.sealed_backup` |
+
+El orden es siempre de la más nueva a la más antigua (`rollback:name 028_replay_janitor` y después
+`rollback:name 024_replay_artifacts`). Para deshacer un despliegue entero con datos nuevos, la vía
+recomendada no son los `down` sino restaurar la copia previa ([restore.md](restore.md)).
 
 ## Vuelta atrás
 
@@ -433,9 +469,12 @@ esquema ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
     $DC exec -w /app api npx tsx apps/api/src/db/cli.ts rollback:name 017_streaming_admin
     ```
 
-    La 017 sólo crea sus tres tablas, así que revertirla no toca la 018 ni ninguna otra. Revertirla
-    borra la configuración de streaming, los sobres sellados y el historial de sesiones; la auditoría
-    (`audit_log`, acciones `streaming.*`) se conserva. Las claves habría que volver a introducirlas.
+    La 017 sólo crea sus tres tablas, así que revertirla no toca la 018. Pero la 020 añade una
+    columna a `streaming_credentials`: con la 020 aplicada, `rollback:name 017_streaming_admin` se
+    rechaza, y hay que revertir antes `020_streaming_ingests` (R-09, [Migraciones](#migraciones)).
+    Revertirla borra la configuración de streaming, los sobres sellados y el historial de sesiones; la
+    auditoría (`audit_log`, acciones `streaming.*`) se conserva. Las claves habría que volver a
+    introducirlas.
 
 - **Clasificación: marca de reversión (PR #229, migración 018):**
   - **Migración 018** (`018_battle_reverted`) sólo añade
@@ -488,6 +527,17 @@ esquema ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
   - **Migración 022:** añade `entries.team_id` (nullable, sin rellenar: las inscripciones anteriores siguen deduciendo el equipo de `bots.team_id`) y crea `team_entry_consents` (autorizaciones de los dueños de bots). Probada en `apps/api/src/db/migration-022.test.ts`.
   - **Vuelta atrás** (`rollback:name 022_entries_team`): se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
 - **Orden de aplicación:** las migraciones 016 a 022 se aplican en ese orden con `migrate`; ninguna reescribe filas. Para una instalación nueva basta `bootstrap` (migraciones y contenido base, sin usuarios; [installation.md](installation.md)).
+- **Salto a 0.5.0 (migraciones 023 a 029):** una sola orden `migrate` (contenedor efímero, ver [Migraciones](#migraciones)) aplica las siete en orden, cada una en su transacción. Vuelta atrás por nombre o en orden según la tabla de abajo; la vía recomendada con datos nuevos es restaurar la copia previa.
+
+  | Migración | Por nombre | Notas de la vuelta atrás |
+  |---|---|---|
+  | `023_system_settings_operations` | **no** | sólo `rollback:1` en orden, después de la 025 |
+  | `024_replay_artifacts` | sí, **tras revertir la 028** | se pierde el inventario de artefactos (los ficheros y `battles.replay_ref` quedan) |
+  | `025_user_status_recovery` | **no** | sólo `rollback:1` en orden; su `down` restaura la columna y las guardas de la 023 y **desbloquea todas las cuentas** (queda auditado) |
+  | `026_tournament_invitations` | sí | se pierden las invitaciones; todos los torneos vuelven a inscripción abierta |
+  | `027_web_setup_recovery_kit` | sí | se pierden el estado de instalación y los kits (ver arriba) |
+  | `028_replay_janitor` | sí | se pierden el estado del janitor, los planes y `trash_moved_at`; la protección de los oficiales **no** se deshace |
+  | `029_battle_admin_cancel` | sí | las batallas `cancelled` pasan a `infrastructure` |
 
 ## Errores / limitaciones
 

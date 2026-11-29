@@ -52,7 +52,6 @@ export function nominalEnv(): Record<string, string | undefined> {
     PGDATABASE: "arena",
     PGPASSWORD_FILE: "/run/secrets/<secret-name>",
     JWT_SECRET_FILE: "/run/secrets/<secret-name>",
-    ARENA_ENGINE_SHARED_SECRET_FILE: "/run/secrets/<secret-name>",
     REPLAY_INGEST_SECRET_FILE: "/run/secrets/<secret-name>",
     RESTIC_REPOSITORY: "sftp:<usuario>@<backup-host>:/<repo>",
     RESTIC_PASSWORD_FILE: "/run/secrets/<secret-name>",
