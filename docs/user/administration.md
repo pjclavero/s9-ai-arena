@@ -86,7 +86,20 @@ y la operación en [streaming.md](../operations/streaming.md).
 
 Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo administrador**, sin consola ni consultas a mano a la base de datos, y sin que otro admin apruebe nada.
 
-**Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (el servidor lo **redacta**: nunca salen credenciales, rutas del servidor, direcciones ni identificadores largos), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar.
+**Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (redactado por el servidor, ver abajo), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar. En la fila de una batalla de torneo, **«Diagnosticar torneo»** abre el diagnóstico de su torneo sin tener que copiar su identificador.
+
+**Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye:
+
+- las credenciales de una dirección (`esquema://usuario:clave@` queda `esquema://***@`);
+- los tokens JWT (`[jwt]`), lo que sigue a `Bearer` o `Basic`, y la cabecera `Cookie` o `Set-Cookie` entera;
+- el valor de cualquier clave cuyo nombre contenga `password`, `passwd`, `pwd`, `secret`, `token`, `api-key` (o `api_key`, `apikey`), `credential`, `session`, `auth` o `stream-key`, con cualquier prefijo o sufijo (`access_token=`, `client_secret=`, `db_password=`, `PGPASSWORD=`, `x-api-key:`, `?access_token=` dentro de una dirección o `"password": …` en un JSON), y el de `host` o `hostname`;
+- los tokens con formato conocido (`ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `sk-…`), que quedan `[token]`;
+- las rutas `file:///…` y `unix:///…`, las rutas absolutas (`/…/…`) y las de usuario (`~/…`), que quedan `[ruta]`;
+- los nombres de host de una dirección, el que acompaña a un error de red (`ENOTFOUND`, `ECONNREFUSED`…) y cualquier nombre con dos o más puntos, que quedan `[host]`;
+- las direcciones IPv4 e IPv6, con o sin corchetes y puerto, que quedan `[ip]`;
+- los identificadores largos (40 caracteres o más), que quedan `[id]` o `[redactado]`.
+
+El texto se recorta a 500 caracteres. Se conserva el código inicial entre corchetes (`[engine_start_failure]`…), los identificadores de batalla, las horas y los códigos de error. Nunca se muestra quién tiene la reserva de una batalla.
 
 Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija el servidor), **tu contraseña** (y el código 2FA si tu cuenta lo tiene) y queda en la **auditoría**. Si el código 2FA ya se usó, la pantalla lo dice («Ese código ya se ha usado»): espera al siguiente.
 

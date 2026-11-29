@@ -210,6 +210,29 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
     expect(posted).toEqual([{ password: "pw", confirmPhrase: "DESATASCAR TORNEO cccccccc" }]);
   });
 
+  it("WEB_DIAGNOSTICAR_FILA: la fila de una batalla de torneo diagnostica su torneo sin pegar el UUID", async () => {
+    const asked: string[] = [];
+    route({
+      ...lists([{ ...BATTLE, tournament: { id: TID, name: "Copa" } }]),
+      [`GET /admin/tournaments/${TID}/stuck`]: () => {
+        asked.push(TID);
+        return REPORT;
+      },
+    });
+    render(<BattleQueuePage me={ME} />);
+    fireEvent.click(await screen.findByTestId(`diagnose-${BID}`));
+    expect((await screen.findByTestId("stuck-count")).textContent).toMatch(/1/);
+    expect(asked).toEqual([TID]);
+    expect((screen.getByTestId("stuck-tournament") as HTMLInputElement).value).toBe(TID);
+  });
+
+  it("WEB_DIAGNOSTICAR_SOLO_TORNEO: una batalla de práctica no ofrece diagnosticar torneo", async () => {
+    route(lists([{ ...BATTLE, tournament: null }]));
+    render(<BattleQueuePage me={ME} />);
+    await screen.findByTestId(`admin-battle-${BID}`);
+    expect(screen.queryByTestId(`diagnose-${BID}`)).toBeNull();
+  });
+
   it("WEB_DETALLE: muestra intentos, error (redactado por el servidor), lock y lease", async () => {
     route({
       ...lists(),

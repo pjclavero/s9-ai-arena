@@ -15,16 +15,16 @@ import { FakeBotManager } from "../../api/src/services/bot-manager.js";
 import { SlidingWindowLimiter } from "../../api/src/middleware/rate-limit.js";
 import { clearStandingsCache } from "../../api/src/services/standings.js";
 import { TournamentWorker } from "./worker.js";
-import { claimBattle, makeRunBattleHandler, type BattleExecution } from "./battle-runner.js";
+import { claimBattle, makeRunBattleHandler, renewBattleLease, type BattleExecution } from "./battle-runner.js";
 import { onBattleJobExhausted } from "./battle-failure.js";
 import { InfrastructureFailure } from "./errors.js";
-import { handleGenerateSchedule } from "./scheduler.js";
+import { handleGenerateSchedule, handleTournamentDryRun } from "./scheduler.js";
 import { handleProcessResult, handleSettleTournament } from "./results.js";
 import { handleUpdateStandings } from "./standings.js";
 import { BattleResourceRegistry } from "./battle-resources.js";
 import { reapOnce } from "./battle-reaper.js";
 import { claimJob, type JobRow } from "./queue.js";
-import { requeueJob } from "../../api/src/services/admin-battle-queue.js";
+import { redactError, requeueJob } from "../../api/src/services/admin-battle-queue.js";
 import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
@@ -695,5 +695,128 @@ describe("ADM-4 · auditoría y respuestas sin secretos", () => {
     for (const s of [SECRET, TOKEN, DEV_PASSWORD, "123456", "10.20.30.40", "/srv/datos"]) expect(txt).not.toContain(s);
     const req = rows.find((a) => a.action === "admin.job.requeued")!;
     expect(req.detail.lastErrorCode).toBe("db_unavailable");
+  });
+});
+
+// --------------------------------------------------------------------------- revisión #354 (H-REV354-1..4)
+
+/** Formas habituales de secreto, ruta y dirección en un `last_error` (lista S12 de la revisión independiente). */
+const LEAKY_SAMPLES = [
+  "postgres://arena:S3cr3tPw@db:5432/arena",
+  "Authorization: Bearer eyJabc.def.ghi",
+  "token=abcd1234",
+  "access_token=LEAK_ACCESS_1",
+  "refresh_token=LEAK_REFRESH_2",
+  "client_secret=LEAK_CLIENT_3",
+  "db_password=LEAK_DBPW_4",
+  "PGPASSWORD=LEAK_PG_5",
+  "x-api-key: LEAK_APIKEY_6",
+  "Cookie: s9_session=LEAK_COOKIE_7",
+  "open file:///home/someone/.ssh/id_rsa",
+  "at run (/srv/s9/apps/worker/dist/x.js:1:2)",
+  "ENOENT '/var/lib/arena/replays/a.s9r'",
+  "connect ECONNREFUSED 10.0.0.5:2375",
+  "connect ECONNREFUSED [fd00::12]:5432",
+  "getaddrinfo ENOTFOUND db.internal.lan",
+  "jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlLXNob3J0",
+  "ghp_" + "a".repeat(36),
+  "AKIAIOSFODNN7EXAMPLE",
+  "url https://registry.example/v2/?access_token=LEAK_QS_8&x=1",
+  'json {"password":"LEAK_JSON_9"}',
+  "unix:///var/run/docker.sock",
+  "bare fe80::1 y 2001:db8:0:0:0:0:0:1",
+  "host=db-primary port=5432",
+  "~/notas/secreto.txt",
+];
+const LEAK_RE =
+  /LEAK_|S3cr3tPw|abcd1234|\/home\/|\/srv\/|\/var\/|10\.0\.0\.5|fd00::|fe80::|2001:db8|db\.internal|db-primary|eyJ|ghp_a|AKIA|registry\.example|docker\.sock|notas\/secreto/;
+
+describe("ADM-4 · revisión #354", () => {
+  it("ADM4_REDACCION_LISTA: ninguna forma habitual de secreto, ruta, host o IP sobrevive y el código se conserva", () => {
+    const out = LEAKY_SAMPLES.map((x) => ({ in: x, out: redactError(`[engine_start_failure] ${x}`) ?? "" }));
+    expect(out.filter((r) => LEAK_RE.test(r.out)).map((r) => `${r.in} => ${r.out}`)).toEqual([]);
+    expect(out.every((r) => r.out.startsWith("[engine_start_failure] "))).toBe(true);
+    // lo que no es secreto se mantiene legible (ids de batalla, horas, línea:columna, códigos de error)
+    const plain = "battle 11111111-2222-4333-8444-555555555555 a las 23:40:00 en x.js:1:2 ENOTFOUND";
+    expect(redactError(`[db_unavailable] ${plain}`)).toBe(`[db_unavailable] ${plain}`);
+  });
+
+  it("ADM4_REDACCION_API: /admin/jobs y /admin/jobs/{id} no devuelven tokens con prefijo, rutas file:/// ni el titular", async () => {
+    const b = await practiceBattle();
+    await toReview(b, "none");
+    const j = await jobOf(b);
+    await h
+      .db("jobs")
+      .where({ id: j.id })
+      .update({
+        locked_by: "worker-SECRETOWNER",
+        last_error:
+          "[engine_start_failure] refresh_token=LEAK_REFRESH_API client_secret=LEAK_CS_API file:///home/someone/x " +
+          "unix:///var/run/docker.sock [fd00::12]:5432 ENOTFOUND db.internal.lan",
+      });
+    const bodies = [
+      (await request(app).get(`/admin/jobs/${j.id}`).set(auth(admin))).text,
+      (await request(app).get(`/admin/jobs?battleId=${b}`).set(auth(admin))).text,
+      (await request(app).get(`/admin/battles?needsReview=true`).set(auth(admin))).text,
+    ];
+    for (const t of bodies) {
+      expect(t).toContain("engine_start_failure");
+      for (const leak of [
+        "LEAK_REFRESH_API",
+        "LEAK_CS_API",
+        "/home/someone",
+        "docker.sock",
+        "fd00::",
+        "db.internal",
+        "SECRETOWNER",
+      ])
+        expect(t).not.toContain(leak);
+    }
+  });
+
+  it("ADM4_REENCOLAR_TRAS_APARCAR: un reencolado entre el aparcado y su cierre tardío NO se pierde (una ejecución)", async () => {
+    const b = await practiceBattle();
+    await toReview(b, "none"); // aparcado, pero su onExhausted aún no ha corrido
+    const parked = await jobOf(b);
+    expect((await requeue(admin, parked.id)).status).toBe(200);
+    // llega tarde el cierre de la entrega aparcada
+    await onBattleJobExhausted(parked as JobRow, { db: h.db, workerId: "tardio" });
+    expect((await battleOf(b)).status).toBe("scheduled");
+    expect((await jobOf(b)).status).toBe("queued");
+    executed.delete(b);
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBe(1);
+    expect((await battleOf(b)).status).toBe("finished");
+  });
+
+  it("ADM4_RENOVAR_TESTIGO: una entrega antigua con el mismo workerId no refresca el lock de la nueva", async () => {
+    const b = await practiceBattle();
+    const j = await jobOf(b);
+    const old = new Date(Date.now() - 3_600_000);
+    await h.db("jobs").where({ id: j.id }).update({ status: "running", locked_by: "W", attempts: 2, locked_at: old });
+    expect(await claimBattle(h.db, b, "owner-2", 60_000)).not.toBeNull();
+    await renewBattleLease(h.db, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 1 });
+    expect(new Date((await jobOf(b)).locked_at as Date).getTime()).toBe(old.getTime());
+    await renewBattleLease(h.db, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 2 });
+    expect(new Date((await jobOf(b)).locked_at as Date).getTime()).toBeGreaterThan(old.getTime());
+    await h.db("battles").where({ id: b }).update({ status: "scheduled", claimed_by: null, lease_expires_at: null });
+  });
+
+  it("ADM4_DRYRUN_TESTIGO: el informe de un dry-run de una entrega antigua no pisa el payload", async () => {
+    const tid = await scheduleTournament("round_robin", 2);
+    const [row] = await h
+      .db("jobs")
+      .insert({ kind: "tournament_dry_run", payload: JSON.stringify({ tournamentId: tid }) })
+      .returning("id");
+    const claimed = await claimJob(h.db, { workerId: "dry-1", kinds: ["tournament_dry_run"] });
+    expect(claimed?.id).toBe(row.id);
+    // otra entrega se quedó con el trabajo (reencolado y reclamado de nuevo)
+    await h.db("jobs").where({ id: row.id }).update({ locked_by: "dry-2", attempts: 2 });
+    await handleTournamentDryRun(claimed!, { db: h.db, workerId: "dry-1" });
+    expect((await h.db("jobs").where({ id: row.id }).first()).payload.report).toBeUndefined();
+    // la entrega vigente sí lo escribe
+    const current = await h.db("jobs").where({ id: row.id }).first();
+    await handleTournamentDryRun(current as JobRow, { db: h.db, workerId: "dry-2" });
+    expect((await h.db("jobs").where({ id: row.id }).first()).payload.report).toBeTruthy();
   });
 });

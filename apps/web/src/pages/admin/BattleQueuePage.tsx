@@ -191,13 +191,18 @@ export function BattleQueuePage(props: { me: Me }) {
 
   async function diagnose(e: FormEvent) {
     e.preventDefault();
+    await diagnoseTournament(stuckId.trim());
+  }
+
+  /** H-REV354-5 · también desde la fila de una batalla de torneo, sin pegar el UUID. */
+  async function diagnoseTournament(tid: string) {
     setFormError("");
     setReport(null);
-    const tid = stuckId.trim();
     if (!UUID_RE.test(tid)) {
       setFormError("Indica el identificador (uuid) completo del torneo.");
       return;
     }
+    setStuckId(tid);
     try {
       setReport(await api<StuckReport>("GET", `/admin/tournaments/${tid}/stuck`));
     } catch (err) {
@@ -413,6 +418,18 @@ export function BattleQueuePage(props: { me: Me }) {
                     >
                       Detalle
                     </Button>
+                  )}
+                  {b.tournament && (
+                    <>
+                      {" "}
+                      <Button
+                        variant="link"
+                        data-testid={`diagnose-${b.id}`}
+                        onClick={() => void diagnoseTournament(b.tournament!.id)}
+                      >
+                        Diagnosticar torneo
+                      </Button>
+                    </>
                   )}
                 </td>
               </tr>

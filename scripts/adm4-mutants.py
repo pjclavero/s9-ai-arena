@@ -11,9 +11,10 @@ Uso:
   python3 scripts/adm4-mutants.py --check       valida que cada ancla aparece EXACTAMENTE una vez
   python3 scripts/adm4-mutants.py --baseline    línea base de cada test: ≥1 en verde y 0 en rojo
 
-Reglas: (1) BASE ≥1 test en verde con el árbol sin tocar (un filtro que no casa da «verde vacío» y es un fallo de
-calibración); (2) MUTANTE ≥1 test en ROJO cuyo título contiene el identificador. Los resultados se leen del
-reporter JSON de vitest (no del texto), y el filtro `-t` es el identificador literal, sin metacaracteres.
+Reglas (H-REV354-6): se ejecuta el FICHERO entero (sin -t) y se lee el reporter JSON. (1) BASE: el fichero sin
+ningún rojo y ≥1 verde con el identificador. (2) MUTANTE: el test nombrado en rojo Y (otro test del mismo fichero
+en verde, o su fallo es una aserción); un rojo cuyo mensaje delata entorno o hook (beforeAll, PG, carga) es
+ROJO-ENTORNO y NO cuenta.
 """
 import json
 import os
@@ -33,6 +34,8 @@ OAPI = "apps/api/openapi.yaml"
 Q = "apps/tournament-worker/src/queue.ts"
 MIGS = "apps/api/src/db/migrations.ts"
 PAGE = "apps/web/src/pages/admin/BattleQueuePage.tsx"
+RUNNER = "apps/tournament-worker/src/battle-runner.ts"
+SCHED = "apps/tournament-worker/src/scheduler.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -129,6 +132,32 @@ M = [
     ("N26 la web inventa la frase de desatasco",
      [(PAGE, "                  phrase: report.confirmPhrase,", "                  phrase: `DESATASCAR ${report.tournament.id}`,")],
      WT, "WEB_DESATASCAR"),
+    # ---- revisión #354 (H-REV354-1..5)
+    ("N27 claves sensibles sólo con frontera de palabra (sin prefijos access_/db_/PG)",
+     [(SVC, "  `((?<![A-Za-z0-9])[A-Za-z0-9_.-]*(?:${REDACTED_KEY_WORDS.join(\"|\")})[A-Za-z0-9_.-]*|",
+       "  `(\\\\b(?:${REDACTED_KEY_WORDS.join(\"|\")})|")],
+     T, "ADM4_REDACCION_LISTA"),
+    ("N28 sin redacción de rutas con esquema (file:///, unix:///)",
+     [(SVC, "  s = s.replace(/\\b([a-z][a-z0-9+.-]*):\\/\\/\\/[^\\s\"'<>)]*/gi, \"$1://[ruta]\");\n", "")],
+     T, "ADM4_REDACCION_API"),
+    ("N29 sin redacción de JWT",
+     [(SVC, "  s = s.replace(/\\beyJ[A-Za-z0-9_-]*\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*/g, \"[jwt]\");\n", "")],
+     T, "ADM4_REDACCION_LISTA"),
+    ("N30 sin redacción de nombres con dos o más puntos",
+     [(SVC, "  s = s.replace(/\\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.){2,}[a-z]{2,}\\b/gi, \"[host]\");\n", "")],
+     T, "ADM4_REDACCION_LISTA"),
+    ("N31 el cierre tardío del aparcado ignora un reencolado",
+     [(RUNNER, "      if (cur && (cur.status !== \"needs_review\" || cur.attempts !== job.attempts)) return;\n", "")],
+     T, "ADM4_REENCOLAR_TRAS_APARCAR"),
+    ("N32 la renovación del lock no mira attempts",
+     [(RUNNER, "        if (typeof job.attempts === \"number\") q.where({ attempts: job.attempts });\n", "")],
+     T, "ADM4_RENOVAR_TESTIGO"),
+    ("N33 el informe del dry-run se escribe sin testigo",
+     [(SCHED, "      if (fence) q.where({ status: \"running\", locked_by: fence.lockedBy, attempts: fence.attempts });\n", "")],
+     T, "ADM4_DRYRUN_TESTIGO"),
+    ("N34 la fila no ofrece diagnosticar su torneo",
+     [(PAGE, "                  {b.tournament && (", "                  {false && b.tournament && (")],
+     WT, "WEB_DIAGNOSTICAR_FILA"),
 ]
 
 
@@ -148,36 +177,58 @@ def wait_prodguard():
         time.sleep(60)
 
 
-def run(test, ident):
-    """(verdes, rojos) entre los tests cuyo título contiene `ident`, leídos del reporter JSON."""
+# H-REV354-6 · señales de que el rojo NO viene de la aserción del test sino del entorno o de un hook.
+ENV_FAIL_RE = re.compile(
+    r"beforeAll|beforeEach|afterAll|afterEach|Hook timed out|ECONNREFUSED|ECONNRESET|getaddrinfo|"
+    r"Failed to load|Cannot find module|Transform failed|SyntaxError|embedded-postgres|Test timed out",
+)
+ASSERT_RE = re.compile(r"AssertionError|expected .* to |Expected|toBe|toEqual|toContain|toMatch|toHaveLength")
+
+
+def run_file(test):
+    """Ejecuta el FICHERO completo (sin -t) y devuelve sus assertionResults del reporter JSON (o None)."""
     wait_prodguard()
     fd, out = tempfile.mkstemp(suffix=".json")
     os.close(fd)
     try:
-        sh(f'timeout 900 nice -n 19 ionice -c3 npx --no-install vitest run --maxWorkers=1 {test} -t {ident} '
-           f'--reporter=json --outputFile={out} > /dev/null 2>&1')
+        sh(f"timeout 1200 nice -n 19 ionice -c3 npx --no-install vitest run --maxWorkers=1 {test} "
+           f"--reporter=json --outputFile={out} > /dev/null 2>&1")
         try:
             data = json.load(open(out))
         except Exception:
-            return (0, 0)
+            return None
     finally:
         try:
             os.unlink(out)
         except OSError:
             pass
-    ok = bad = 0
+    res = []
     for f in data.get("testResults", []):
-        for a in f.get("assertionResults", []):
-            if ident not in a.get("fullName", "") and ident not in a.get("title", ""):
-                continue
-            if a.get("status") == "passed":
-                ok += 1
-            elif a.get("status") == "failed":
-                bad += 1
-    # un fichero que no compila/carga ⇒ todos sus tests en rojo sin assertionResults
-    if ok == 0 and bad == 0 and any(f.get("status") == "failed" for f in data.get("testResults", [])):
-        bad = 1
-    return (ok, bad)
+        res.extend(f.get("assertionResults", []))
+        if not f.get("assertionResults") and f.get("status") == "failed":
+            res.append({"fullName": "<fichero>", "status": "failed", "failureMessages": [f.get("message", "")]})
+    return res
+
+
+def judge(results, ident):
+    """(veredicto, detalle). ROJO legítimo: el test nombrado falla Y (otro test del fichero pasa, o su fallo es una
+    aserción); nunca si el mensaje delata entorno/hook. Así un fallo de beforeAll o de PG no cuenta como ROJO-OK."""
+    if results is None:
+        return ("SIN-DATOS", "sin reporter JSON")
+    mine = [r for r in results if ident in r.get("fullName", "") or ident in r.get("title", "")]
+    others = [r for r in results if r not in mine]
+    ok = sum(r.get("status") == "passed" for r in mine)
+    bad = [r for r in mine if r.get("status") == "failed"]
+    others_ok = sum(r.get("status") == "passed" for r in others)
+    msg = " ".join(" ".join(r.get("failureMessages", [])) for r in bad)
+    det = f"verdes={ok} rojos={len(bad)} otros_verdes={others_ok}/{len(others)}"
+    if not bad:
+        return ("VIVO", det)
+    if ENV_FAIL_RE.search(msg) and not ASSERT_RE.search(msg):
+        return ("ROJO-ENTORNO", det)
+    if others_ok >= 1 or ASSERT_RE.search(msg):
+        return ("ROJO-OK", det)
+    return ("ROJO-DUDOSO", det)
 
 
 def edit(path, old, new):
@@ -211,11 +262,16 @@ def main():
         raise SystemExit("árbol con cambios sin commitear en apps/ o scripts/: commitea antes (el harness revierte)")
     if "--baseline" in args:
         fails = 0
-        for test, ident in sorted({(t, i) for _, _, t, i in M}):
-            ok, bad = run(test, ident)
-            res = "BASE-OK" if ok >= 1 and bad == 0 else "BASE-FALLO"
-            fails += res != "BASE-OK"
-            print(f"{res} {ident} verdes={ok} rojos={bad}", flush=True)
+        files = sorted({t for _, _, t, _ in M})
+        for test in files:
+            results = run_file(test)
+            failed = [r.get("fullName") for r in (results or []) if r.get("status") == "failed"]
+            for ident in sorted({i for _, _, t, i in M if t == test}):
+                mine = [r for r in (results or []) if ident in r.get("fullName", "")]
+                ok = sum(r.get("status") == "passed" for r in mine)
+                good = results is not None and ok >= 1 and not failed
+                fails += not good
+                print(f"{'BASE-OK' if good else 'BASE-FALLO'} {ident} verdes={ok} rojos_fichero={len(failed)}", flush=True)
         sys.exit(1 if fails else 0)
     sel = [m for m in M if not args or any(m[0].split()[0] == a for a in args)]
     alive = 0
@@ -224,12 +280,11 @@ def main():
         try:
             for path, old, new in edits:
                 edit(path, old, new)
-            ok, bad = run(test, ident)
+            res, det = judge(run_file(test), ident)
         finally:
             sh("git checkout -- " + " ".join(files))
-        res = "ROJO-OK" if bad >= 1 else "VIVO"
-        alive += res == "VIVO"
-        print(f"{res} {name} → {ident} (verdes={ok} rojos={bad})", flush=True)
+        alive += res != "ROJO-OK"
+        print(f"{res} {name} → {ident} ({det})", flush=True)
     if sh("git status --porcelain -- apps scripts").stdout.strip():
         raise SystemExit("ÁRBOL SUCIO tras los mutantes")
     print(f"{len(sel) - alive}/{len(sel)} ROJO-OK; árbol limpio")

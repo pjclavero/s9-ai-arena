@@ -77,19 +77,75 @@ export function requirePhrase(supplied: unknown, expected: string): void {
 /**
  * `last_error` lo escriben los workers con mensajes de librerías (BD, proxy de Docker, red): puede traer URL con
  * credenciales, cabeceras, rutas del host, direcciones o identificadores largos. Se REDACTA antes de salir de la
- * API y nunca entra en `audit_log` (sólo su código `[xxx]`).
+ * API y nunca entra en `audit_log` (sólo su código `[xxx]`). Lo que se redacta, en este orden (lo documenta
+ * `docs/user/administration.md`, «Batallas y cola»):
+ *  1. credenciales en URL (`esquema://usuario:clave@` ⇒ `esquema://***@`);
+ *  2. JWT (`eyJ….….…` ⇒ `[jwt]`), `Bearer`/`Basic` y la cabecera `Cookie`/`Set-Cookie` entera;
+ *  3. el VALOR de toda clave que CONTENGA password, passwd, pwd, secret, token, api-key/api_key/apikey, credential,
+ *     session, auth o stream-key, con cualquier prefijo o sufijo (`access_token=`, `client_secret=`, `db_password=`,
+ *     `PGPASSWORD=`, `x-api-key:`, `?access_token=` en una URL, `"password":"…"`), y el de `host`/`hostname`;
+ *  4. tokens con formato conocido (GitHub `ghp_`/`github_pat_`, claves AWS `AKIA…`, Slack `xox?-`, `sk-…`);
+ *  5. rutas: `esquema:///…` (`file:///`, `unix:///`), absolutas (`/…/…`) y de usuario (`~/…`);
+ *  6. nombres de host: el de una URL, el que sigue a un error de red/DNS (ENOTFOUND, ECONNREFUSED…) y todo nombre
+ *     con dos o más puntos (`db.internal.lan`);
+ *  7. direcciones IPv4 e IPv6 (con o sin corchetes y puerto);
+ *  8. identificadores largos (hex ≥ 40 y base64 ≥ 40);
+ * y recorta a 500 caracteres. El código inicial `[xxx]` se conserva.
  */
+export const REDACTED_KEY_WORDS = [
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "token",
+  "api[_-]?key",
+  "credential",
+  "session",
+  "auth",
+  "stream[_-]?key",
+] as const;
+const KEY_RE = new RegExp(
+  `((?<![A-Za-z0-9])[A-Za-z0-9_.-]*(?:${REDACTED_KEY_WORDS.join("|")})[A-Za-z0-9_.-]*|\\bhost(?:name)?)(["']?\\s*[=:]\\s*)("[^"]*"|'[^']*'|[^\\s,;&"'}\\]]+)`,
+  "gi",
+);
+const NET_ERR_RE =
+  /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo)(\s+)(?!\[|E[A-Z]{3,}\b)([^\s,;()'"]+)/g;
+
 export function redactError(raw: unknown): string | null {
   if (raw === null || raw === undefined) return null;
   let s = String(raw);
+  // 1 · credenciales en URL
   s = s.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@");
+  // 2 · JWT, Bearer/Basic, Cookie
+  s = s.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[jwt]");
   s = s.replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 ***");
+  s = s.replace(/\b(set-cookie|cookie)(\s*[:=]\s*)[^\r\n]*/gi, "$1$2***");
+  // 3 · claves sensibles (con prefijos), también dentro de una URL o de un JSON
+  s = s.replace(KEY_RE, "$1$2***");
+  // 4 · tokens con formato conocido
   s = s.replace(
-    /\b(password|passwd|pwd|secret|token|api[_-]?key|authorization|credential|stream[_-]?key)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&]+)/gi,
-    "$1$2***",
+    /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,})/g,
+    "[token]",
   );
+  // 5 · rutas con esquema (file:///, unix:///)
+  s = s.replace(/\b([a-z][a-z0-9+.-]*):\/\/\/[^\s"'<>)]*/gi, "$1://[ruta]");
+  // 6 · hosts: en una URL y tras un error de red
+  s = s.replace(/\b([a-z][a-z0-9+.-]*:\/\/)(\*\*\*@)?(\[[^\]]*\]|[^\s/:?#'"]+)/gi, (m, sch, cred, host) =>
+    host === "[ruta]" ? m : `${sch}${cred ?? ""}[host]`,
+  );
+  s = s.replace(NET_ERR_RE, "$1$2[host]");
+  // 7 · IPv6 (corchetes, con ::, o completa) e IPv4
+  s = s.replace(/\[[0-9a-f]*:[0-9a-f:.]*\](?::\d+)?/gi, "[ip]");
+  s = s.replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){1,7}:(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)?(?![\w:])/gi, "[ip]");
+  s = s.replace(/(?<![\w:])::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)(?![\w:])/gi, "[ip]");
+  s = s.replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])/gi, "[ip]");
   s = s.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "[ip]");
-  s = s.replace(/(^|[\s"'(=:])\/(?:[\w.@-]+\/)+[\w.@-]*/g, "$1[ruta]");
+  // 6 bis · nombres con dos o más puntos (db.internal.lan)
+  s = s.replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}[a-z]{2,}\b/gi, "[host]");
+  // 5 bis · rutas absolutas y de usuario
+  s = s.replace(/(?<![\w.~:\]-])\/(?:[\w.@-]+\/)+[\w.@-]*/g, "[ruta]");
+  s = s.replace(/~\/[\w./@-]*/g, "[ruta]");
+  // 8 · identificadores largos
   s = s.replace(/\b[A-Fa-f0-9]{40,}\b/g, "[id]");
   s = s.replace(/[A-Za-z0-9+/_]{40,}={0,2}/g, "[redactado]");
   if (s.length > MAX_LAST_ERROR) s = `${s.slice(0, MAX_LAST_ERROR)}…`;
