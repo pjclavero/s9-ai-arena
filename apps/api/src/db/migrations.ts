@@ -1529,7 +1529,7 @@ const m025_user_status_recovery: Migration = {
 //    presentar una decisión humana como un fallo técnico.
 //  - Índice `jobs (status, created_at DESC)` para la vista de la cola (`needs_review`, `failed`…), que antes sólo
 //    tenía índice parcial para `queued`/`running`.
-// HUECOS RESERVADOS: 026 (#350 invitaciones de torneo), 027 (ADM-SETUP, primer arranque web) y 028 (PR-6 de replays).
+// HUECOS RESERVADOS: 026 (#350 invitaciones de torneo), 027 (#352, ADM-SETUP, primer arranque web) y 028 (#355, PR-6 de replays).
 // Vuelta atrás: las batallas `cancelled` pasan a `infrastructure` (siguen `failed`: ningún resultado aparece) y se
 // restaura el CHECK original. Independiente de las demás (sólo su CHECK y su índice): entra en NAMED_ROLLBACK_ALLOWED.
 // Probada en `migration-029.test.ts`.
