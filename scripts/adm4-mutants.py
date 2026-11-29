@@ -119,8 +119,8 @@ M = [
     ("N22 el down de la 029 no reclasifica las canceladas",
      [(MIGS, "      UPDATE battles SET failure_kind = 'infrastructure' WHERE failure_kind = 'cancelled';\n", "")],
      MT, "MIG029_VUELTA_ATRAS"),
-    ("N23 la web no explica totp_code_reused",
-     [(PAGE, "  if (e?.body?.error === \"totp_code_reused\") {", "  if (e?.body?.error === \"__nunca__\") {")],
+    ("N23 la cola no pasa el error de la confirmación a ConfirmDestructive",
+     [(PAGE, "          error={confirmError}\n", "")],
      WT, "WEB_TOTP_REUSADO"),
     ("N24 la web cancela sin marcar reautenticación",
      [(PAGE, "          `/admin/battles/${a.battleId}/cancel`,\n          body,\n          { reauth: true },",
@@ -133,9 +133,9 @@ M = [
      [(PAGE, "                  phrase: report.confirmPhrase,", "                  phrase: `DESATASCAR ${report.tournament.id}`,")],
      WT, "WEB_DESATASCAR"),
     # ---- revisión #354 (H-REV354-1..5)
-    ("N27 claves sensibles sólo con frontera de palabra (sin prefijos access_/db_/PG)",
-     [(SVC, "  `((?<![A-Za-z0-9])[A-Za-z0-9_.-]*(?:${REDACTED_KEY_WORDS.join(\"|\")})[A-Za-z0-9_.-]*|",
-       "  `(\\\\b(?:${REDACTED_KEY_WORDS.join(\"|\")})|")],
+    ("N27 claves sensibles sólo por palabra entera (sin PGPASSWORD, db_password como fragmento)",
+     [(SVC, "  if (SENSITIVE_KEY_SUBSTRINGS.some((s) => joined.includes(s))) return true;",
+       "  if (SENSITIVE_KEY_SUBSTRINGS.some((s) => words.includes(s))) return true;")],
      T, "ADM4_REDACCION_LISTA"),
     ("N28 sin redacción de rutas con esquema (file:///, unix:///)",
      [(SVC, "  s = s.replace(/\\b([a-z][a-z0-9+.-]*):\\/\\/\\/[^\\s\"'<>)]*/gi, \"$1://[ruta]\");\n", "")],
@@ -144,7 +144,8 @@ M = [
      [(SVC, "  s = s.replace(/\\beyJ[A-Za-z0-9_-]*\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*/g, \"[jwt]\");\n", "")],
      T, "ADM4_REDACCION_LISTA"),
     ("N30 sin redacción de nombres con dos o más puntos",
-     [(SVC, "  s = s.replace(/\\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.){2,}[a-z]{2,}\\b/gi, \"[host]\");\n", "")],
+     [(SVC, "    if (labels.some((l) => /[a-z][A-Z]/.test(l))) return m;\n    return \"[host]\";",
+       "    if (labels.some((l) => /[a-z][A-Z]/.test(l))) return m;\n    return m;")],
      T, "ADM4_REDACCION_LISTA"),
     ("N31 el cierre tardío del aparcado ignora un reencolado",
      [(RUNNER, "      if (cur && (cur.status !== \"needs_review\" || cur.attempts !== job.attempts)) return;\n", "")],
@@ -158,6 +159,37 @@ M = [
     ("N34 la fila no ofrece diagnosticar su torneo",
      [(PAGE, "                  {b.tournament && (", "                  {false && b.tournament && (")],
      WT, "WEB_DIAGNOSTICAR_FILA"),
+    # ---- revisión delta #354 (H-REV354-D1/D2) y #351
+    ("N35 Authorization sólo tapa la primera palabra (sin la regla de cabecera)",
+     [(SVC, '  s = s.replace(/\\b((?:proxy-)?authorization)(\\s*[:=]\\s*)[^\\r\\n,;]*/gi, "$1$2***");\n', "")],
+     T, "ADM4_REDACCION_D1"),
+    ("N36 sin claves en otros idiomas (senha)",
+     [(SVC, '  "senha",\n', "")],
+     T, "ADM4_REDACCION_D1"),
+    ("N37 sin abreviaturas pass/pw/key",
+     [(SVC, 'export const SENSITIVE_KEY_WORDS = ["pwd", "pw", "pass", "token", "auth", "key", "session", "clave"] as const;',
+       'export const SENSITIVE_KEY_WORDS = ["pwd", "token", "auth", "session", "clave"] as const;')],
+     T, "ADM4_REDACCION_D1"),
+    ("N38 sin base64url con guion",
+     [(SVC, "  s = s.replace(/(?<![\\w-])[A-Za-z0-9_-]{40,}(?![\\w-])/g, (m: string) =>", "  s = s.replace(/(?!)/g, (m: string) =>")],
+     T, "ADM4_REDACCION_D1"),
+    ("N39 el valor JSON entre comillas no admite comilla escapada",
+     [(SVC, '(\\s*[=:]\\s*)(?!\\/\\/)("(?:[^"\\\\]|\\\\.)*"|', '(\\s*[=:]\\s*)(?!\\/\\/)("[^"]*"|')],
+     T, "ADM4_REDACCION_D1"),
+    ("N40 los ficheros con varios puntos se toman por host",
+     [(SVC, "    if (FILE_EXTENSIONS.has(labels[labels.length - 1]!.toLowerCase())) return m;\n", "")],
+     T, "ADM4_REDACCION_LEGIT"),
+    ("N41 las rutas de propiedad (camelCase) se toman por host",
+     [(SVC, "    if (labels.some((l) => /[a-z][A-Z]/.test(l))) return m;\n", "")],
+     T, "ADM4_REDACCION_LEGIT"),
+    ("N42 auth/token por fragmento (se come Unauthorized:, author:, tokenizer:)",
+     [(SVC, "  return words.some((w) => (SENSITIVE_KEY_WORDS as readonly string[]).includes(w));",
+       "  return (SENSITIVE_KEY_WORDS as readonly string[]).some((w) => joined.includes(w));")],
+     T, "ADM4_REDACCION_LEGIT"),
+    ("N43 la cola usa su propio texto de código usado (no el de errors.ts)",
+     [(PAGE, "  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;",
+       '  if (isTotpReusedError(err)) return "Ese código ya se ha usado.";')],
+     WT, "WEB_MENSAJES"),
 ]
 
 
@@ -222,6 +254,10 @@ def judge(results, ident):
     others_ok = sum(r.get("status") == "passed" for r in others)
     msg = " ".join(" ".join(r.get("failureMessages", [])) for r in bad)
     det = f"verdes={ok} rojos={len(bad)} otros_verdes={others_ok}/{len(others)}"
+    if not bad and ok == 0:
+        # H-REV354-D3 · ningún test con el identificador se ejecutó: NO demuestra nada. Cuenta como fallo de
+        # calibración (igual que un vivo: la pasada sale con rc != 0), nunca como neutro.
+        return ("SIN-EJECUCIÓN", det)
     if not bad:
         return ("VIVO", det)
     if ENV_FAIL_RE.search(msg) and not ASSERT_RE.search(msg):

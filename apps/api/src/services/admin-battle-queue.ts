@@ -77,37 +77,100 @@ export function requirePhrase(supplied: unknown, expected: string): void {
 /**
  * `last_error` lo escriben los workers con mensajes de librerías (BD, proxy de Docker, red): puede traer URL con
  * credenciales, cabeceras, rutas del host, direcciones o identificadores largos. Se REDACTA antes de salir de la
- * API y nunca entra en `audit_log` (sólo su código `[xxx]`). Lo que se redacta, en este orden (lo documenta
- * `docs/user/administration.md`, «Batallas y cola»):
+ * API y nunca entra en `audit_log` (sólo su código `[xxx]`). Lo describe, regla por regla y con este mismo orden,
+ * `docs/user/administration.md` («Qué se redacta del último error»):
  *  1. credenciales en URL (`esquema://usuario:clave@` ⇒ `esquema://***@`);
- *  2. JWT (`eyJ….….…` ⇒ `[jwt]`), `Bearer`/`Basic` y la cabecera `Cookie`/`Set-Cookie` entera;
- *  3. el VALOR de toda clave que CONTENGA password, passwd, pwd, secret, token, api-key/api_key/apikey, credential,
- *     session, auth o stream-key, con cualquier prefijo o sufijo (`access_token=`, `client_secret=`, `db_password=`,
- *     `PGPASSWORD=`, `x-api-key:`, `?access_token=` en una URL, `"password":"…"`), y el de `host`/`hostname`;
- *  4. tokens con formato conocido (GitHub `ghp_`/`github_pat_`, claves AWS `AKIA…`, Slack `xox?-`, `sk-…`);
- *  5. rutas: `esquema:///…` (`file:///`, `unix:///`), absolutas (`/…/…`) y de usuario (`~/…`);
- *  6. nombres de host: el de una URL, el que sigue a un error de red/DNS (ENOTFOUND, ECONNREFUSED…) y todo nombre
- *     con dos o más puntos (`db.internal.lan`);
- *  7. direcciones IPv4 e IPv6 (con o sin corchetes y puerto);
- *  8. identificadores largos (hex ≥ 40 y base64 ≥ 40);
- * y recorta a 500 caracteres. El código inicial `[xxx]` se conserva.
+ *  2. JWT (`[jwt]`); la cabecera `Authorization`/`Proxy-Authorization` con CUALQUIER esquema (`Bearer`, `Basic`,
+ *     `token`…) y `Cookie`/`Set-Cookie`: el valor entero hasta el fin de línea, `,` o `;`; y `Bearer`/`Basic` sueltos;
+ *  3. el VALOR de una clave sensible (`clave=valor`, `clave: valor`, `"clave":"valor"` —también con comillas
+ *     escapadas dentro—, en una URL `?clave=`). El nombre se trocea en palabras (`_`, `-`, `.` y mayúscula
+ *     intermedia) y es sensible si CONTIENE password, passwd, secret, credential, apikey, streamkey, passwort,
+ *     kennwort, senha, contraseña/contrasena o motdepasse, o si una de sus PALABRAS es pwd, pw, pass, token, auth,
+ *     key, session o clave (`access_token`, `authToken`, `x-api-key`, `PGPASSWORD`, `mot_de_passe`; NO `tokenizer`,
+ *     `author`, `Unauthorized`). Con `host`/`hostname` el valor queda `[host]`;
+ *  4. tokens con formato conocido (`ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `sk-…`) ⇒ `[token]`;
+ *  5. rutas: `esquema:///…` (`file:///`, `unix:///`) ⇒ `esquema://[ruta]`, absolutas (`/…/…`) y `~/…` ⇒ `[ruta]`;
+ *  6. hosts ⇒ `[host]`: el de una URL, el que sigue a un error de red (ENOTFOUND, ECONNREFUSED…) y un nombre en
+ *     minúsculas con dos o más puntos (`db.internal.lan`), salvo si acaba en una extensión de fichero conocida
+ *     (`rules.v1.json`, `x.test.ts`) o tiene una palabra con mayúscula intermedia (`battle.result.endReason`);
+ *  7. direcciones IPv4 e IPv6 (con o sin corchetes y puerto) ⇒ `[ip]`;
+ *  8. identificadores largos: hex de 40 o más ⇒ `[id]`; base64 de 40 o más, y base64url (con `-`) de 40 o más que
+ *     mezcle mayúsculas, minúsculas y dígitos ⇒ `[redactado]`;
+ * y recorta a 500 caracteres. Se conservan el código inicial `[xxx]`, uuid, horas, `línea:columna` y códigos `E…`.
  */
-export const REDACTED_KEY_WORDS = [
+/** Fragmentos que hacen sensible un nombre de clave si APARECEN en él (sin separadores, en minúsculas). */
+export const SENSITIVE_KEY_SUBSTRINGS = [
   "password",
   "passwd",
-  "pwd",
   "secret",
-  "token",
-  "api[_-]?key",
   "credential",
-  "session",
-  "auth",
-  "stream[_-]?key",
+  "apikey",
+  "streamkey",
+  "passwort",
+  "kennwort",
+  "senha",
+  "contraseña",
+  "contrasena",
+  "motdepasse",
 ] as const;
-const KEY_RE = new RegExp(
-  `((?<![A-Za-z0-9])[A-Za-z0-9_.-]*(?:${REDACTED_KEY_WORDS.join("|")})[A-Za-z0-9_.-]*|\\bhost(?:name)?)(["']?\\s*[=:]\\s*)("[^"]*"|'[^']*'|[^\\s,;&"'}\\]]+)`,
-  "gi",
-);
+/** Palabras que hacen sensible un nombre de clave sólo si son una PALABRA ENTERA del nombre. */
+export const SENSITIVE_KEY_WORDS = ["pwd", "pw", "pass", "token", "auth", "key", "session", "clave"] as const;
+const HOST_KEYS = new Set(["host", "hostname"]);
+/** Extensiones de fichero que NO son un dominio aunque el nombre lleve dos o más puntos. */
+const FILE_EXTENSIONS = new Set([
+  "json",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "tsx",
+  "jsx",
+  "md",
+  "yaml",
+  "yml",
+  "toml",
+  "txt",
+  "log",
+  "csv",
+  "html",
+  "css",
+  "map",
+  "lock",
+  "sh",
+  "py",
+  "sql",
+  "png",
+  "svg",
+  "jpg",
+  "gz",
+  "tgz",
+  "zip",
+  "s9r",
+  "s9v",
+  "part",
+  "pem",
+  "env",
+]);
+
+/** Palabras de un nombre de clave: separa por `_`, `-`, `.` y por mayúscula intermedia (`authToken` ⇒ auth, token). */
+function keyWords(name: string): string[] {
+  return name
+    .replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2")
+    .split(/[\s_.-]+/u)
+    .filter(Boolean)
+    .map((w) => w.toLowerCase());
+}
+
+export function isSensitiveKey(name: string): boolean {
+  const words = keyWords(name);
+  const joined = words.join("");
+  if (SENSITIVE_KEY_SUBSTRINGS.some((s) => joined.includes(s))) return true;
+  // `x-api-key`, `api_key`, `stream-key`: «key» ya es palabra sensible.
+  return words.some((w) => (SENSITIVE_KEY_WORDS as readonly string[]).includes(w));
+}
+
+const KV_RE =
+  /(?<![\p{L}\p{N}_.-])(["']?)([\p{L}\p{N}_.-]+)\1(\s*[=:]\s*)(?!\/\/)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^\s,;&?="'}\]]+)/gu;
 const NET_ERR_RE =
   /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|getaddrinfo)(\s+)(?!\[|E[A-Z]{3,}\b)([^\s,;()'"]+)/g;
 
@@ -116,12 +179,17 @@ export function redactError(raw: unknown): string | null {
   let s = String(raw);
   // 1 · credenciales en URL
   s = s.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@");
-  // 2 · JWT, Bearer/Basic, Cookie
+  // 2 · JWT, Authorization (cualquier esquema), Cookie, Bearer/Basic sueltos
   s = s.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[jwt]");
-  s = s.replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 ***");
+  s = s.replace(/\b((?:proxy-)?authorization)(\s*[:=]\s*)[^\r\n,;]*/gi, "$1$2***");
   s = s.replace(/\b(set-cookie|cookie)(\s*[:=]\s*)[^\r\n]*/gi, "$1$2***");
-  // 3 · claves sensibles (con prefijos), también dentro de una URL o de un JSON
-  s = s.replace(KEY_RE, "$1$2***");
+  s = s.replace(/\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+/gi, "$1 ***");
+  // 3 · claves sensibles (nombre troceado en palabras), también dentro de una URL o de un JSON
+  s = s.replace(KV_RE, (m: string, q: string, name: string, sep: string) => {
+    if (isSensitiveKey(name)) return `${q}${name}${q}${sep}***`;
+    if (HOST_KEYS.has(name.toLowerCase())) return `${q}${name}${q}${sep}[host]`;
+    return m;
+  });
   // 4 · tokens con formato conocido
   s = s.replace(
     /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,})/g,
@@ -140,14 +208,22 @@ export function redactError(raw: unknown): string | null {
   s = s.replace(/(?<![\w:])::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4})*)(?![\w:])/gi, "[ip]");
   s = s.replace(/(?<![\w:])(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?![\w:])/gi, "[ip]");
   s = s.replace(/\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g, "[ip]");
-  // 6 bis · nombres con dos o más puntos (db.internal.lan)
-  s = s.replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2,}[a-z]{2,}\b/gi, "[host]");
+  // 6 bis · nombres con dos o más puntos (db.internal.lan), salvo ficheros y rutas de propiedad
+  s = s.replace(/\b(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.){2,}[A-Za-z]{2,}\b/g, (m: string) => {
+    const labels = m.split(".");
+    if (FILE_EXTENSIONS.has(labels[labels.length - 1]!.toLowerCase())) return m;
+    if (labels.some((l) => /[a-z][A-Z]/.test(l))) return m;
+    return "[host]";
+  });
   // 5 bis · rutas absolutas y de usuario
   s = s.replace(/(?<![\w.~:\]-])\/(?:[\w.@-]+\/)+[\w.@-]*/g, "[ruta]");
   s = s.replace(/~\/[\w./@-]*/g, "[ruta]");
   // 8 · identificadores largos
   s = s.replace(/\b[A-Fa-f0-9]{40,}\b/g, "[id]");
   s = s.replace(/[A-Za-z0-9+/_]{40,}={0,2}/g, "[redactado]");
+  s = s.replace(/(?<![\w-])[A-Za-z0-9_-]{40,}(?![\w-])/g, (m: string) =>
+    /[A-Z]/.test(m) && /[a-z]/.test(m) && /\d/.test(m) ? "[redactado]" : m,
+  );
   if (s.length > MAX_LAST_ERROR) s = `${s.slice(0, MAX_LAST_ERROR)}…`;
   return s;
 }

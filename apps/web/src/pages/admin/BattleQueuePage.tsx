@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
-import { describeApiError } from "../../errors.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
 
@@ -86,9 +86,8 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "�
 /** Mensaje claro de un fallo de una acción (reautenticación, código reutilizado, conflicto de estado…). */
 export function queueActionMessage(err: unknown): string {
   const e = err as { status?: number; message?: string; body?: { error?: unknown; message?: unknown } };
-  if (e?.body?.error === "totp_code_reused") {
-    return "Ese código ya se ha usado: espera a que tu app muestre el siguiente (o usa un código de recuperación).";
-  }
+  // ACC-2FA (#351) · el texto de «código ya usado» es el centralizado en errors.ts (el mismo de ConfirmDestructive).
+  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;
   if (e?.status === 401) return "Contraseña o código de verificación incorrectos: no se ha hecho nada.";
   if (e?.status === 429) return "Demasiados intentos: espera unos minutos antes de volver a intentarlo.";
   if (e?.status === 409) {
@@ -135,6 +134,8 @@ export function BattleQueuePage(props: { me: Me }) {
   const [detail, setDetail] = useState<AdminJobDetail | null>(null);
   const [action, setAction] = useState<Action | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Error de la confirmación en curso que pinta el propio `ConfirmDestructive` (p. ej. `totp_code_reused`). */
+  const [confirmError, setConfirmError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [stuckId, setStuckId] = useState("");
@@ -215,6 +216,7 @@ export function BattleQueuePage(props: { me: Me }) {
     if (!a) return;
     setBusy(true);
     setActionError(null);
+    setConfirmError(null);
     const body = { password: c.password, ...(c.totp ? { totp: c.totp } : {}), confirmPhrase: c.phrase };
     try {
       if (a.kind === "cancel") {
@@ -255,7 +257,14 @@ export function BattleQueuePage(props: { me: Me }) {
       setDetail(null);
       void reload(applied, jobStatus);
     } catch (e) {
-      setActionError(queueActionMessage(e));
+      // `totp_code_reused`: lo explica ConfirmDestructive con el mensaje de errors.ts (no se duplica arriba).
+      if (isTotpReusedError(e)) {
+        setActionError(null);
+        setConfirmError(e);
+      } else {
+        setConfirmError(null);
+        setActionError(queueActionMessage(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -294,10 +303,12 @@ export function BattleQueuePage(props: { me: Me }) {
           phrase={action.phrase}
           needsTotp={props.me.twoFactorEnabled}
           busy={busy}
+          error={confirmError}
           onConfirm={onConfirm}
           onCancel={() => {
             setAction(null);
             setActionError(null);
+            setConfirmError(null);
           }}
         />
       )}

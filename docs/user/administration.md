@@ -88,16 +88,16 @@ Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo 
 
 **Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (redactado por el servidor, ver abajo), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar. En la fila de una batalla de torneo, **«Diagnosticar torneo»** abre el diagnóstico de su torneo sin tener que copiar su identificador.
 
-**Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye:
+**Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye, en este orden:
 
 - las credenciales de una dirección (`esquema://usuario:clave@` queda `esquema://***@`);
-- los tokens JWT (`[jwt]`), lo que sigue a `Bearer` o `Basic`, y la cabecera `Cookie` o `Set-Cookie` entera;
-- el valor de cualquier clave cuyo nombre contenga `password`, `passwd`, `pwd`, `secret`, `token`, `api-key` (o `api_key`, `apikey`), `credential`, `session`, `auth` o `stream-key`, con cualquier prefijo o sufijo (`access_token=`, `client_secret=`, `db_password=`, `PGPASSWORD=`, `x-api-key:`, `?access_token=` dentro de una dirección o `"password": …` en un JSON), y el de `host` o `hostname`;
+- los tokens JWT (`[jwt]`); el valor entero de la cabecera `Authorization` o `Proxy-Authorization` con cualquier esquema (`Bearer`, `Basic`, `token`…) y el de `Cookie` o `Set-Cookie`, hasta el final de la línea (o hasta `,` o `;` en `Authorization`); y lo que sigue a `Bearer` o `Basic` sueltos;
+- el valor de una clave sensible, escrita como `clave=valor`, `clave: valor`, `"clave":"valor"` (también con comillas escapadas dentro del valor) o `?clave=` en una dirección. El nombre de la clave se trocea en palabras (por `_`, `-`, `.` y por la mayúscula de en medio de `authToken`) y es sensible si **contiene** `password`, `passwd`, `secret`, `credential`, `apikey`, `streamkey`, `passwort`, `kennwort`, `senha`, `contraseña` (o `contrasena`) o `motdepasse`, o si **una de sus palabras** es `pwd`, `pw`, `pass`, `token`, `auth`, `key`, `session` o `clave`. Así se tapan `access_token=`, `client_secret=`, `db_password=`, `PGPASSWORD=`, `x-api-key:`, `mot_de_passe=`, `?pass=`, `?key=` o `authToken=`, pero no `Unauthorized:`, `author:`, `AuthorizationError:` ni `tokenizer:`, que conservan lo que sigue. Con `host` o `hostname` el valor queda `[host]`;
 - los tokens con formato conocido (`ghp_…`, `github_pat_…`, `AKIA…`, `xox?-…`, `sk-…`), que quedan `[token]`;
-- las rutas `file:///…` y `unix:///…`, las rutas absolutas (`/…/…`) y las de usuario (`~/…`), que quedan `[ruta]`;
-- los nombres de host de una dirección, el que acompaña a un error de red (`ENOTFOUND`, `ECONNREFUSED`…) y cualquier nombre con dos o más puntos, que quedan `[host]`;
+- las rutas `file:///…` y `unix:///…` (quedan `file://[ruta]`, `unix://[ruta]`), las rutas absolutas (`/…/…`) y las de usuario (`~/…`), que quedan `[ruta]`;
+- los nombres de host: el de una dirección, el que acompaña a un error de red (`ENOTFOUND`, `ECONNREFUSED`…) y cualquier nombre con dos o más puntos (`db.internal.lan`), que quedan `[host]`. **No** se tocan los nombres de fichero que acaban en una extensión conocida (`rules.v1.json`, `standings.test.ts`, `.js`, `.yaml`, `.log`, `.s9r`…) ni las rutas de propiedad con una palabra en `camelCase` (`battle.result.endReason`);
 - las direcciones IPv4 e IPv6, con o sin corchetes y puerto, que quedan `[ip]`;
-- los identificadores largos (40 caracteres o más), que quedan `[id]` o `[redactado]`.
+- los identificadores largos: hexadecimal de 40 caracteres o más (`[id]`); base64 de 40 o más, y base64url (con `-`) de 40 o más que mezcle mayúsculas, minúsculas y dígitos (`[redactado]`).
 
 El texto se recorta a 500 caracteres. Se conserva el código inicial entre corchetes (`[engine_start_failure]`…), los identificadores de batalla, las horas y los códigos de error. Nunca se muestra quién tiene la reserva de una batalla.
 

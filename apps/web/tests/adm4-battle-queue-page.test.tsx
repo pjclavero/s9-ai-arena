@@ -12,6 +12,7 @@ vi.mock("../src/api.js", async (importOriginal) => ({
 }));
 
 import { api } from "../src/api.js";
+import { TOTP_REUSED_MESSAGE } from "../src/errors.js";
 import {
   BattleQueuePage,
   queueActionMessage,
@@ -172,7 +173,10 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
     render(<BattleQueuePage me={ME_2FA} />);
     fireEvent.click(await screen.findByTestId(`cancel-${BID}`));
     confirmWith("CANCELAR BATALLA aaaaaaaa", "pw", "123456");
-    await waitFor(() => expect(screen.getByTestId("queue-action-error").textContent).toMatch(/ya se ha usado/));
+    // ACC-2FA (#351) · el MISMO mensaje centralizado en errors.ts, pintado por ConfirmDestructive y sin duplicar arriba.
+    await waitFor(() => expect(screen.getByTestId("confirm-error").textContent).toBe(TOTP_REUSED_MESSAGE));
+    expect(screen.getByTestId("confirm-error").getAttribute("data-error-kind")).toBe("totp_code_reused");
+    expect(screen.queryByTestId("queue-action-error")).toBeNull();
     expect(screen.getByTestId("confirm-destructive")).toBeTruthy();
   });
 
@@ -182,7 +186,7 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
       queueActionMessage({ status: 409, body: { error: "battle_busy", message: "La batalla se está ejecutando." } }),
     ).toMatch(/se está ejecutando/);
     expect(queueActionMessage({ status: 429 })).toMatch(/Demasiados intentos/);
-    expect(queueActionMessage({ status: 401, body: { error: "totp_code_reused" } })).toMatch(/ya se ha usado/);
+    expect(queueActionMessage({ status: 401, body: { error: "totp_code_reused" } })).toBe(TOTP_REUSED_MESSAGE);
   });
 
   it("WEB_DESATASCAR: diagnostica, muestra el impacto del servidor y confirma con su frase", async () => {

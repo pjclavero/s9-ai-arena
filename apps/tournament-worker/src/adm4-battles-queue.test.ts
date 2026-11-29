@@ -825,3 +825,73 @@ describe("ADM-4 · revisión #354", () => {
     expect((await h.db("jobs").where({ id: row.id }).first()).payload.report).toBeTruthy();
   });
 });
+
+// --------------------------------------------------------------------- revisión delta #354 (H-REV354-D1/D2)
+
+/** H-REV354-D1 · formas que la delta vio salir sin redactar (más las de la ronda anterior que siguen valiendo). */
+const DELTA_LEAKY = [
+  "postgres://u:LEAKDSN1@host/db",
+  "postgresql://db.internal.lan:5432/arena?password=LEAKDSN2&sslmode=require",
+  "host=db user=arena password=LEAKKV3 dbname=arena",
+  "Authorization: Bearer LEAKBEARER4",
+  "AUTHORIZATION: BEARER LEAKBEARER5",
+  "Authorization: Basic dXNlcjpMRUFLQkFTSUM2",
+  "Authorization: token LEAKGHTOKEN7",
+  "Proxy-Authorization: Negotiate LEAKNEG25",
+  "TOKEN=LEAKUPPER8",
+  "Access_Token=LEAKMIXED9",
+  "authToken=LEAKCAMEL23",
+  "x-auth-token: LEAKXAT24",
+  "password = LEAKSPACED10 next",
+  "password: 'LEAK QUOTED 11'",
+  'json {"password": "LEAK JSON SPACED 12"}',
+  'json {"Password":"LEAK\\"ESC13"}',
+  "split secret: LEAK SPLIT 22",
+  "contraseña=LEAKES14",
+  "clave=LEAKES15",
+  "passwort=LEAKDE16",
+  "mot_de_passe=LEAKFR17",
+  "senha=LEAKPT18",
+  "?user=a&pass=LEAKPASS19",
+  "pw=LEAKPW20",
+  "?key=LEAKKEY21",
+  "cat ~/.ssh/id_rsa",
+  "fe80::1ff:fe23:4567:890a unreachable",
+  "getaddrinfo ENOTFOUND postgres",
+  "b64 QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkwYWJjZGVm",
+  "b64url LEAKb64-abcdEFGHijklMNOP-qrstUVWXyz012345-6789abcdEFGH",
+];
+const DELTA_LEAK_RE = /LEAK|ESC13|dXNlcjpM|id_rsa|fe80|ENOTFOUND postgres|QUJDREVG/;
+
+/** H-REV354-D2 · mensajes que NO llevan secreto y deben salir intactos (sirven para diagnosticar). */
+const DELTA_LEGIT = [
+  "container exited with code 137 (OOMKilled) after 12034 ms",
+  "la reserva de la batalla 3f2a9c1e-1b2c-4d5e-8f90-123456789abc ya no es de worker-ab12",
+  "replay_publish_failed: ENOSPC: no space left on device, write",
+  "canceling statement due to statement timeout",
+  "TypeError: Cannot read properties of undefined (reading 'map')",
+  "rules.v1.json no válido: falta endReason",
+  "Expected 3 to equal 4 in standings.test.ts",
+  "bot crash in step battle.result.endReason",
+  "Unauthorized: missing credentials for registry",
+  "author: equipo-rojo; session closed by peer",
+  "AuthorizationError: authority mismatch; tokenizer: unexpected token",
+  "engine 0.5.0 timeout after 30000 ticks",
+  "a las 2026-11-29T06:42:16.265Z en 12:34:56",
+  "tournament-lifecycle-failed-regression-suite-2026-11-29-run",
+];
+
+describe("ADM-4 · revisión delta #354", () => {
+  it("ADM4_REDACCION_D1: Authorization con cualquier esquema, claves en otros idiomas, pass/pw/key, base64url y JSON con comilla escapada", () => {
+    const out = DELTA_LEAKY.map((x) => ({ in: x, out: redactError(`[engine_start_failure] ${x}`) ?? "" }));
+    expect(out.filter((r) => DELTA_LEAK_RE.test(r.out)).map((r) => `${r.in} => ${r.out}`)).toEqual([]);
+    expect(out.every((r) => r.out.startsWith("[engine_start_failure] "))).toBe(true);
+  });
+
+  it("ADM4_REDACCION_LEGIT: ficheros con puntos, rutas de propiedad, Unauthorized/author/tokenizer y diagnósticos salen intactos", () => {
+    const changed = DELTA_LEGIT.map((x) => ({ in: x, out: redactError(`[engine_start_failure] ${x}`) })).filter(
+      (r) => r.out !== `[engine_start_failure] ${r.in}`,
+    );
+    expect(changed.map((r) => `${r.in} => ${r.out}`)).toEqual([]);
+  });
+});
