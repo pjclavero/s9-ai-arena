@@ -124,6 +124,8 @@ export interface AppConfig {
   resetLimiter?: RateLimiterLike;
   /** ADM-3 · Límite de acciones de usuarios con reautenticación (bloqueo, token) por admin; por defecto, en BD. */
   adminUsersLimiter?: RateLimiterLike;
+  /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
+  invitationLimiter?: RateLimiterLike;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
 }
@@ -249,7 +251,12 @@ export function createApp(cfg: AppConfig): express.Express {
   // PRC (TD-004) · replays para el navegador, con la política única de acceso.
   app.use(replayRoutes(cfg.db, cfg.anonQuota ?? DEFAULT_ANON_QUOTA, replaysOn));
   app.use(standingsRoutes(cfg.db));
-  app.use(tournamentRoutes(cfg.db, visibility));
+  app.use(
+    tournamentRoutes(cfg.db, visibility, {
+      invitationLimiter:
+        cfg.invitationLimiter ?? new SharedRateLimiter(cfg.db, "tournaments.invitation", { max: 60, windowMs: 60_000 }),
+    }),
+  );
   app.use(mapRoutes(cfg.db));
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 
