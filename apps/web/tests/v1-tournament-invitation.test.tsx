@@ -177,7 +177,7 @@ describe("V1 · invitación en la ficha del torneo", () => {
   });
 
   it("TIW_REPLACE_FORM sin enlace, el dueño de un bot YA inscrito puede cambiar su versión (sólo esos bots)", async () => {
-    tournament = { ...tournament, viewerEntries: [{ botId: "b1", version: 1 }] };
+    tournament = { ...tournament, viewerEntries: [{ botId: "b1", version: 1, replaceable: true }] };
     render(<TournamentDetailPage id="t1" me={ME} />);
     const user = userEvent.setup();
     const button = await screen.findByRole("button", { name: "Cambiar versión" });
@@ -192,6 +192,34 @@ describe("V1 · invitación en la ficha del torneo", () => {
     await user.click(button);
     await waitFor(() => expect(posted("/tournaments/t1/entries")).toHaveLength(1));
     expect(posted("/tournaments/t1/entries")[0].body).toEqual({ botId: "b1", version: 1 });
+  });
+
+  it("TIW_REPLACE_ONLY_INELIGIBLE con la versión inscrita aún válida no se ofrece el cambio, sólo un aviso", async () => {
+    for (const t of [
+      { ...BASE, enrollment: "invitation" },
+      { ...BASE, enrollment: "open", format: "teams", mode: "team_deathmatch", rules: { params: { teamSize: 2 } } },
+    ]) {
+      tournament = { ...t, viewerEntries: [{ botId: "b1", version: 1, replaceable: false }] };
+      render(<TournamentDetailPage id="t1" me={ME} />);
+      expect(await screen.findByTestId("entry-enrolled-info")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Cambiar versión" })).toBeNull();
+      expect(screen.queryByTestId("entry-replace-only")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("TIW_ALREADY_ENTERED un 409 already_entered se explica con claridad", async () => {
+    tournament = { ...BASE, enrollment: "open" };
+    entryError = Object.assign(new Error("El bot ya está inscrito en este torneo"), {
+      body: { error: "already_entered" },
+    });
+    render(<TournamentDetailPage id="t1" me={ME} />);
+    const user = userEvent.setup();
+    const button = await screen.findByRole("button", { name: "Inscribir" });
+    await user.selectOptions(screen.getByLabelText("bot a inscribir"), "b1");
+    await screen.findByLabelText("versión a inscribir");
+    await user.click(button);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/ya está inscrito con una versión que compite/);
   });
 
   it("TIW_REPLACE_NOT_ENROLLED sin bots inscritos no hay formulario de sustitución (bot a bot ni NvN)", async () => {
@@ -215,7 +243,7 @@ describe("V1 · invitación en la ficha del torneo", () => {
   });
 
   it("TIW_OPEN_WITH_ENTRIES en un torneo abierto bot a bot con bots ya inscritos sigue el formulario normal (todas las altas)", async () => {
-    tournament = { ...BASE, enrollment: "open", viewerEntries: [{ botId: "b1", version: 1 }] };
+    tournament = { ...BASE, enrollment: "open", viewerEntries: [{ botId: "b1", version: 1, replaceable: true }] };
     render(<TournamentDetailPage id="t1" me={ME} />);
     expect(await screen.findByRole("button", { name: "Inscribir" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cambiar versión" })).toBeNull();
@@ -230,7 +258,7 @@ describe("V1 · invitación en la ficha del torneo", () => {
         format: "teams",
         mode: "team_deathmatch",
         rules: { params: { teamSize: 2 } },
-        viewerEntries: [{ botId: "b1", version: 1 }],
+        viewerEntries: [{ botId: "b1", version: 1, replaceable: true }],
       };
       render(<TournamentDetailPage id="t1" me={ME} />);
       const user = userEvent.setup();

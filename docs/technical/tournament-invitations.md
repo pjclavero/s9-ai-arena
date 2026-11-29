@@ -66,7 +66,10 @@ En un torneo `invitation`, la API rechaza **toda** inscripción que no presente 
   torneo por invitación sin enlace válido, la ficha ofrece **«Cambiar la versión de tu bot inscrito»** con sólo
   esos bots y el botón «Cambiar versión»; nunca un alta nueva. En los torneos por equipos con tamaño (NvN),
   abiertos o por invitación, la ficha también lo ofrece para los bots ya inscritos con el equipo (H-NvN-01), sin
-  reinscribir el equipo. `viewerEntries` es una extensión de `getTournament`, que está fuera del contrato OpenAPI
+  reinscribir el equipo. **Sólo si la versión inscrita ya no compite** (O-3, H8): cada entrada de `viewerEntries`
+  lleva `replaceable`, con la misma regla que la API al sustituir (pendiente y con `entryCompetitionIssues`). Si
+  todas compiten, la ficha sólo informa («Tus bots inscritos compiten…») y un 409 `already_entered` se explica
+  en claro (`TIW_REPLACE_ONLY_INELIGIBLE`, `TIW_ALREADY_ENTERED`). `viewerEntries` es una extensión de `getTournament`, que está fuera del contrato OpenAPI
   (como `viewerCanManage`). Tests: `TIW_REPLACE_FORM`, `TIW_REPLACE_NVN`, `TIW_REPLACE_NOT_ENROLLED`,
   `TIW_OPEN_WITH_ENTRIES`.
 - **Límite de intentos** (P3-1): la comprobación del invitado y las inscripciones que **presentan** un
@@ -159,7 +162,7 @@ El enlace sólo se puede copiar justo después de generarlo.
 
 ## Persistencia
 
-La migración `026_tournament_invitations` (la 025 la reserva ADM-3, #347) hace dos cambios:
+La migración `026_tournament_invitations` (detrás de la 025 de ADM-3, #347) hace dos cambios:
 
 - añade `tournaments.enrollment text NOT NULL DEFAULT 'open' CHECK (enrollment IN ('open','invitation'))`;
 - crea `tournament_invitations`, con estas columnas:

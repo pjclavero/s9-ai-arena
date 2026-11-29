@@ -690,8 +690,16 @@ describe("V1 · TI-02 · la ficha dice al inscrito qué bots suyos están inscri
       201,
     );
     const asPlayer = await request(app).get(`/tournaments/${id}`).set(as(tok.player));
-    expect(asPlayer.body.viewerEntries).toEqual([{ botId: mine, version: 1 }]);
+    // O-3 · la versión inscrita compite: no es sustituible.
+    expect(asPlayer.body.viewerEntries).toEqual([{ botId: mine, version: 1, replaceable: false }]);
     expect(asPlayer.headers["cache-control"]).toMatch(/no-store/);
+    // Si deja de ser elegible, pasa a sustituible (la misma regla que la API al sustituir).
+    await h
+      .db("bot_loadouts")
+      .where({ bot_id: mine, revision: 1 })
+      .update({ chassis: "chassis.heavy@1", modules: BAD_MODULES });
+    const again = await request(app).get(`/tournaments/${id}`).set(as(tok.player));
+    expect(again.body.viewerEntries).toEqual([{ botId: mine, version: 1, replaceable: true }]);
     const asUser = await request(app).get(`/tournaments/${id}`).set(as(tok.user));
     expect(asUser.body.viewerEntries).toEqual([]);
     const anon = await request(app).get(`/tournaments/${id}`);

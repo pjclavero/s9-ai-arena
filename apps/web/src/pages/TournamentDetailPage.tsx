@@ -277,6 +277,14 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       reloadDetail();
     } catch (err) {
       onInvitationRejected(err);
+      // O-3 · 409 already_entered: el bot ya está inscrito con una versión que compite.
+      if ((err as { body?: { error?: unknown } })?.body?.error === "already_entered") {
+        setEntryMsg({
+          kind: "error",
+          text: "Ese bot ya está inscrito con una versión que compite: sólo se puede cambiar si esa versión deja de ser elegible.",
+        });
+        return;
+      }
       setEntryMsg({ kind: "error", text: (err as Error).message || "no se pudo inscribir" });
     }
   }
@@ -316,11 +324,20 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
    * con el equipo se ofrece igual (la API lo admite, `POST …/entries` → 200 `replacedVersion`), sin
    * reinscribir el equipo.
    */
-  const replaceOnly = (t: Tournament) =>
+  /** Dónde cabe el cambio de versión sin formulario de alta: NvN, o por invitación sin enlace válido. */
+  const replaceContext = (t: Tournament) =>
     props.me !== null &&
     t.state === "open" &&
-    (teamSizeOfTournament(t) !== null || (t.enrollment === "invitation" && !entryFormVisible(t, invite))) &&
-    (t.viewerEntries?.length ?? 0) > 0;
+    (teamSizeOfTournament(t) !== null || (t.enrollment === "invitation" && !entryFormVisible(t, invite)));
+  /**
+   * O-3 (H8, revisión de #350) · sólo se ofrece cambiar la versión de una inscripción que YA NO compite
+   * (`replaceable`, la misma regla de la API); una inscripción válida no se sustituye.
+   */
+  const replaceableEntries = (t: Tournament) => (t.viewerEntries ?? []).filter((e) => e.replaceable === true);
+  const replaceOnly = (t: Tournament) => replaceContext(t) && replaceableEntries(t).length > 0;
+  /** Inscrito, pero con versiones que compiten: sólo un texto informativo. */
+  const enrolledInfo = (t: Tournament) =>
+    replaceContext(t) && (t.viewerEntries?.length ?? 0) > 0 && replaceableEntries(t).length === 0;
 
   return (
     <div>
@@ -369,6 +386,12 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                 />
               )}
               {/* V1 · INVITACIÓN · la ficha pública de un torneo por invitación NO ofrece inscribirse. */}
+              {enrolledInfo(t) && (
+                <p className="note" data-testid="entry-enrolled-info">
+                  Tus bots inscritos compiten con la versión que inscribiste. Sólo podrás cambiarla si esa versión deja
+                  de ser elegible.
+                </p>
+              )}
               {t.state === "open" && replaceOnly(t) && !canEnter(t) && (
                 <p className="note" data-testid="entry-replace-only">
                   Ya tienes bots inscritos: puedes cambiar la versión de un bot inscrito sin enlace. Para inscribir otro
@@ -417,7 +440,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                       <option value="">— elige un bot —</option>
                       {ownBots.status === "ready" &&
                         ownBots.data.items
-                          .filter((b) => !replaceOnly(t) || (t.viewerEntries ?? []).some((e) => e.botId === b.id))
+                          .filter((b) => !replaceOnly(t) || replaceableEntries(t).some((e) => e.botId === b.id))
                           .map((b) => (
                             <option key={b.id} value={b.id}>
                               {b.name}

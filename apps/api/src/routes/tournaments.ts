@@ -18,6 +18,7 @@ import {
   canonicalUuid,
   eligibilityKey,
   entryCompetitionGate,
+  entryCompetitionIssues,
   excludeTournamentEntry,
   isCompetitionState,
   replaceIneligibleEntry,
@@ -330,15 +331,24 @@ export function tournamentRoutes(
    * no tenía ni el detalle de un torneo ni sus batallas, así que la UI no podía
    * "seguir" un torneo (cola, en curso, cuadro) sin teclear UUIDs a mano.
    */
-  /** Inscripciones del torneo cuyo bot es de `userId` (sólo bot y versión). */
-  async function ownEntries(tournamentId: string, userId: string) {
+  /**
+   * Inscripciones del torneo cuyo bot es de `userId`: bot, versión y si su versión se puede CAMBIAR
+   * (`replaceable`, O-3/H8): la misma regla que `replaceIneligibleEntry` (pendiente y que ya no compite,
+   * `entryCompetitionIssues`). Una inscripción válida no se sustituye: la web no ofrece el cambio.
+   */
+  async function ownEntries(t: Record<string, unknown>, userId: string) {
     const rows = (await db("entries")
       .join("bots", "bots.id", "entries.bot_id")
-      .where("entries.tournament_id", tournamentId)
+      .where("entries.tournament_id", t.id)
       .where("bots.owner_id", userId)
       .orderBy("entries.created_at")
-      .select("entries.bot_id", "entries.version")) as { bot_id: string; version: number }[];
-    return rows.map((e) => ({ botId: e.bot_id, version: Number(e.version) }));
+      .select("entries.*")) as Record<string, unknown>[];
+    const issues = await entryCompetitionIssues(db, t, rows);
+    return rows.map((e) => ({
+      botId: String(e.bot_id),
+      version: Number(e.version),
+      replaceable: e.frozen !== true && (issues.get(String(e.id)) ?? []).length > 0,
+    }));
   }
 
   defineExtension(
@@ -359,7 +369,7 @@ export function tournamentRoutes(
         viewerCanManage: canManageTournament(req.auth, t),
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta
         // (sólo con sesión; nunca de otros): la web ofrece con ellas cambiar la versión sin enlace (TI-02).
-        ...(req.auth ? { viewerEntries: await ownEntries(String(t.id), req.auth.userId) } : {}),
+        ...(req.auth ? { viewerEntries: await ownEntries(t, req.auth.userId) } : {}),
       });
     },
   );

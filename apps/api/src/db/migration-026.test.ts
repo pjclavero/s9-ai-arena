@@ -1,6 +1,6 @@
 /**
  * V1 · TORNEOS POR INVITACIÓN · Migración 026_tournament_invitations contra PostgreSQL REAL:
- *  1. aplicada, detrás de la 024 (la 025 la reserva ADM-3, #347);
+ *  1. aplicada, justo detrás de la 025 (ADM-3, #347);
  *  2. invariantes: modalidad cerrada con 'open' por defecto, sha256 hex de 64, una sola invitación
  *     activa por torneo, borrado en cascada con el torneo;
  *  3. ROLLBACK POR NOMBRE: se van su tabla y su columna y se puede volver a aplicar.
@@ -41,10 +41,10 @@ afterAll(async () => {
 });
 
 describe("migración 026_tournament_invitations", () => {
-  it("M026_APPLIED aplicada, detrás de la 024 y revertible por nombre", async () => {
+  it("M026_APPLIED aplicada, justo detrás de la 025 y revertible por nombre", async () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(names).toContain(NAME);
-    expect(names[names.indexOf(NAME) - 1]).toBe("024_replay_artifacts");
+    expect(names[names.indexOf(NAME) - 1]).toBe("025_user_status_recovery");
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
     expect(await tables()).toContain("tournament_invitations");
     expect(await hasEnrollment()).toBe(true);
