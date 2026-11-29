@@ -5,7 +5,7 @@ Puedes registrarte libremente, iniciar sesión, mantener la sesión al recargar 
 ## Crear cuenta
 
 1. En la pantalla inicial pulsa **«Crear cuenta»**.
-2. Rellena **«Nombre visible»** (el que verán los demás jugadores, hasta 48 caracteres), **«Email»** y **«Contraseña (≥12)»**.
+2. Rellena **«Nombre visible»** (el que verán los demás jugadores, hasta 48 caracteres), **«Email»** y **«Contraseña (≥12)»**. Una buena contraseña es una frase larga y fácil de recordar: de 12 a 128 caracteres, sin obligación de mayúsculas, números ni símbolos, pero que no sea una contraseña común.
 3. Pulsa **«Registrarse y entrar»**. Se crea la cuenta y entras directamente.
 
 ## Iniciar sesión
@@ -49,6 +49,9 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | Mensaje | Significa |
 |---|---|
 | «La contraseña debe tener al menos 12 caracteres» | Contraseña corta. |
+| «La contraseña no puede superar 128 caracteres» | Contraseña demasiado larga. |
+| «La contraseña es demasiado común o ha aparecido en filtraciones: elige otra» | Está en la lista de contraseñas comunes (sin importar mayúsculas). |
+| «La contraseña no puede basarse en tu email o nombre visible» | Es tu email, tu nombre o ese texto con cifras al final. |
 | «Ya existe una cuenta con ese email» | El email ya está registrado. |
 | «email inválido» / «displayName obligatorio (máx. 48)» | Datos del formulario no válidos. |
 | «Credenciales inválidas» | Email o contraseña incorrectos. |
@@ -57,9 +60,18 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | «Reautenticación requerida: contraseña inválida» | Al cambiar la contraseña, la actual no es correcta. |
 | «La nueva contraseña debe ser distinta de la actual» | La contraseña nueva coincide con la actual. |
 
+## Si olvidas la contraseña
+
+La plataforma **no envía correos**: un administrador te da un **token de recuperación** en persona o por un canal que controles tú.
+
+1. En la pantalla de acceso pulsa **«canjéalo aquí»** (o abre `#/reset`).
+2. Pega el **token**, escribe tu **contraseña nueva** (mínimo 12 caracteres) dos veces y pulsa **«Restablecer contraseña»**.
+3. El token **caduca a los 30 minutos y sólo sirve una vez**. Al canjearlo se cierran todas tus sesiones; entra con la contraseña nueva (y tu código 2FA, si lo tienes). El administrador nunca llega a conocer tu contraseña.
+
+Si el token falla («Token de recuperación inválido o expirado») está caducado, ya se usó o fue anulado por otro más reciente: pide uno nuevo. Si tu cuenta está **bloqueada** no puedes recuperarla: un administrador debe desbloquearla.
+
 ## Lo que todavía no puedes hacer desde la web
 
-- **Recuperar la contraseña** si la olvidas: la plataforma no envía correos y todavía no existe un restablecimiento iniciado por un administrador (propuesto, pendiente de decisión). Hasta entonces no hay un procedimiento soportado para recuperar una cuenta cuya contraseña se ha olvidado: guarda la tuya y cámbiala desde «Mi cuenta» mientras tengas la sesión abierta.
 - **Activar la verificación en dos pasos**, ver tus sesiones abiertas o cambiar tu nombre visible: existen en la plataforma, pero no tienen pantalla.
 - El registro está abierto a cualquiera.
 

@@ -184,6 +184,44 @@ describe("TD-064 · init-secrets.sh: funcionamiento normal", () => {
     expect(readFileSync(SUT, "utf8")).not.toMatch(/RANDOM_SOURCE/);
   });
 
+  it("[INFRA-dos-secretos-iguales] remember_secret aborta si dos secretos de la misma ejecución coinciden", () => {
+    const text = readFileSync(SUT, "utf8");
+    const m = /^SEEN_SECRETS=\(\)\nremember_secret\(\) \{\n[\s\S]*?\n\}\n/m.exec(text);
+    if (!m) throw new Error("remember_secret no encontrada en init-secrets.sh");
+    const prog = `set -euo pipefail\ndie() { echo "die: $*" >&2; exit 3; }\n${m[0]}\nremember_secret a1; remember_secret b2; remember_secret "$1"; echo FIN\n`;
+    const dup = spawnSync("bash", ["-c", prog, "x", "a1"], { encoding: "utf8" });
+    expect(dup.status).toBe(3);
+    expect(dup.stderr).toContain("IGUALES");
+    expect(dup.stdout).not.toContain("FIN");
+    const ok = spawnSync("bash", ["-c", prog, "x", "c3"], { encoding: "utf8" });
+    expect(ok.status, ok.stderr).toBe(0);
+    expect(ok.stdout).toContain("FIN");
+  });
+
+  it("[INFRA-entorno-no-elige-herramientas] un `head` falso en el PATH y una función exportada `head` no cambian nada: rc 0 y secretos aleatorios distintos", () => {
+    const fakebin = join(base, "fakebin-head");
+    mkdirSync(fakebin);
+    const FAKE = "A".repeat(60);
+    writeFileSync(join(fakebin, "head"), `#!/bin/sh\nprintf '%s' '${FAKE}'\n`, { mode: 0o755 });
+    const files = ["setup_token.txt", "jwt_secret.txt", "postgres_password.txt"];
+    const check = (label: string, r: ReturnType<typeof run>) => {
+      expect(r.status, `${label}: ${r.stderr}`).toBe(0);
+      const vals = files.map((f) => readFileSync(join(secrets, f), "utf8"));
+      for (const v of vals) {
+        expect(v, label).toMatch(/^[A-Za-z0-9]{40}$/);
+        expect(v, label).not.toContain("AAAAAAAAAA");
+        expect(v, label).not.toContain("BBBBBBBBBB");
+      }
+      expect(new Set(vals).size, label).toBe(vals.length);
+      for (const f of files) rmSync(join(secrets, f), { force: true });
+    };
+    check("PATH con head falso", run({ PATH: `${fakebin}:${process.env.PATH ?? "/usr/bin:/bin"}` }));
+    check(
+      "función exportada head",
+      run({ "BASH_FUNC_head%%": `() { printf '%s' '${"B".repeat(60)}'; }` } as Record<string, string>),
+    );
+  });
+
   it("[INFRA-setup-token] genera setup_token.txt: 40 caracteres, 0400, del uid del runtime y estable entre ejecuciones", () => {
     expect(run().status).toBe(0);
     const p = join(secrets, "setup_token.txt");
@@ -447,7 +485,14 @@ describe("TD-064 · init-secrets.sh: enlaces y hardlinks plantados no tocan nada
       ].join("\n"),
       { mode: 0o755 },
     );
-    const r = spawnSync("bash", [join(base, "infrastructure/scripts/init-secrets.sh")], {
+    // REV352-14 · el script fija su PATH: para SIMULAR la carrera con un `stat` falso, el arnés edita SU
+    // COPIA del script (nunca el original) para anteponer el directorio falso al PATH fijo.
+    const copy = join(base, "infrastructure/scripts/init-secrets.sh");
+    const fixed = "PATH=/usr/sbin:/usr/bin:/sbin:/bin\n";
+    const text = readFileSync(copy, "utf8");
+    expect(text.split(fixed).length - 1, "el script fija el PATH exactamente una vez").toBe(1);
+    writeFileSync(copy, text.replace(fixed, `PATH=${fake}:/usr/sbin:/usr/bin:/sbin:/bin\n`));
+    const r = spawnSync("bash", [copy], {
       encoding: "utf8",
       env: {
         PATH: `${fake}:${process.env.PATH ?? "/usr/bin:/bin"}`,

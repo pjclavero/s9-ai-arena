@@ -124,10 +124,9 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
     async (req, res) => {
       const { email, recoveryKit, newPassword, totp } = req.body ?? {};
       if (typeof email !== "string" || !email) throw badRequest("email obligatorio");
-      // Política ANTES de tocar la cuenta: no revela nada y no gasta Argon2 ni códigos de recuperación.
-      // PUNTO DE INTEGRACIÓN con #348: pasar `{ email }` como contexto cuando su política entre en main
-      // (sólo el email de la PETICIÓN, nunca datos de la cuenta: serían un oráculo).
-      const violation = passwordPolicyViolation(newPassword, "La nueva contraseña");
+      // Política ANTES de tocar la cuenta: no revela nada y no gasta Argon2 ni códigos de recuperación. Aquí
+      // sólo con el email de la PETICIÓN (#348): los datos de la cuenta serían un oráculo de existencia.
+      const violation = passwordPolicyViolation(newPassword, "La nueva contraseña", { email });
       if (violation) throw badRequest(violation);
       const normalizedEmail = email.toLowerCase();
       const kit = normalizeRecoveryKit(recoveryKit);
@@ -156,6 +155,13 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
         await reject("invalid");
         throw unauthorized(GENERIC);
       }
+      // #348 · con el kit ya verificado (no es un oráculo: sólo lo alcanza quien tiene el kit), la política con
+      // el contexto de la CUENTA, antes del segundo factor para no gastar un código de recuperación en vano.
+      const ownerViolation = passwordPolicyViolation(newPassword, "La nueva contraseña", {
+        email: String(user.email),
+        displayName: String(user.display_name),
+      });
+      if (ownerViolation) throw badRequest(ownerViolation);
       // NO se resetea la 2FA: si la cuenta la tiene, el kit solo no basta (dos posesiones).
       if (user.totp_secret) {
         const guardKey = `recovery-kit-2fa|${user.id}`;

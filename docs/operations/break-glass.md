@@ -43,6 +43,8 @@ aquí, agota las vías web de la tabla siguiente.
   además un TOTP o un código de recuperación de la 2FA: dos posesiones distintas, así un kit robado
   solo no basta. Si se perdieron a la vez el TOTP y todos sus códigos, el kit no alcanza y queda la
   consola.
+- **Se invalida** al bloquear la cuenta y al emitir su recuperación desde la web (ADM-3), y una cuenta
+  bloqueada no lo puede canjear (la misma 401).
 - **Sólo administradores.** Decisión del carril ADM-SETUP: el kit cubre el único caso que nadie más
   puede cubrir (el admin sin nadie por encima). Un usuario normal lo recupera un admin desde la web.
   Abrirlo a todas las cuentas añadiría un canal público de cambio de contraseña para miles de
@@ -80,8 +82,9 @@ DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructur
    ```
 
    Detalle del comando, códigos de salida y alternativas en
-   [first-run.md](first-run.md#último-recurso-create-admin-por-consola). Si #347 está integrado,
-   `cli.ts reset-password` permite además fijar la contraseña de la cuenta existente.
+   [first-run.md](first-run.md#último-recurso-create-admin-por-consola). Para fijar la contraseña de
+   la cuenta existente en lugar de crear otra, `cli.ts reset-password`
+   ([account-recovery.md](account-recovery.md)).
 2. Entra en la web con esa cuenta y genera su kit en **Administración → Kit de recuperación**.
 3. Desde la web, recupera o retira la cuenta antigua (roles, bloqueo, recuperación de ADM-3).
 
@@ -101,8 +104,9 @@ Tras esto, todo vuelve a la web.
   administrador (emisión en el asistente, regeneración con reautenticación, canje sin oráculo y con
   segundo factor), cierre para siempre del asistente.
 - **FUNCIONA ACTUALMENTE (main):** `create-admin --allow-additional-admin`.
-- **PENDIENTE:** `cli.ts reset-password` (llega con #347); pantalla de 2FA y regeneración de códigos
-  de recuperación de la 2FA (ACC-2FA).
+- **FUNCIONA ACTUALMENTE (main):** `cli.ts reset-password` (ADM-3). Bloquear una cuenta o emitir su
+  recuperación desde la web invalida su kit (`auth.recovery_kit.revoked`).
+- **PENDIENTE:** pantalla de 2FA y regeneración de códigos de recuperación de la 2FA (ACC-2FA).
 
 ## Documentación relacionada
 

@@ -82,9 +82,11 @@ export async function createAdminWithHooks(
   if (via === "web" && input.allowAdditionalAdmin) {
     throw new CreateAdminError("invalid_input", "el asistente web sólo crea el PRIMER administrador");
   }
-  // PUNTO DE INTEGRACIÓN con #348: la política es la de `passwordPolicyViolation` (fuente única).
-  // Cuando #348 entre en main, pasar aquí el contexto `{ email, displayName }` como hace su versión.
-  const violation = passwordPolicyViolation(input.password);
+  // #348 · política única con el contexto de la cuenta (email y nombre visible).
+  const violation = passwordPolicyViolation(input.password, undefined, {
+    email: input.email,
+    displayName: input.displayName,
+  });
   if (violation) throw new CreateAdminError("invalid_input", violation);
 
   const email = input.email.toLowerCase();

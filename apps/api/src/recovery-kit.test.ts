@@ -19,6 +19,7 @@ import {
 } from "./services/recovery-kit.js";
 import { SlidingWindowLimiter } from "./middleware/rate-limit.js";
 import { FailedLoginGuard } from "./middleware/rate-limit.js";
+import { userActionPhrase, type UserActionKind } from "./services/account-recovery.js";
 
 const PW = "contrasena-original-larga-01";
 const NEW_PW = "contrasena-nueva-y-larga-02";
@@ -211,21 +212,28 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     const r = await redeem({ email: a.email, recoveryKit: a.kit, newPassword: "corta" });
     expect(r.status).toBe(400);
     expect(await h.db("admin_recovery_kits").where({ user_id: a.id })).toHaveLength(1);
+    // #348 · contexto: el email de la petición y el nombre visible de la cuenta no valen como contraseña.
+    expect((await redeem({ email: a.email, recoveryKit: a.kit, newPassword: a.email })).status).toBe(400);
+    await h.db("users").where({ id: a.id }).update({ display_name: "Operadora Principal" });
+    const byName = await redeem({ email: a.email, recoveryKit: a.kit, newPassword: "operadora principal" });
+    expect(byName.status).toBe(400);
+    expect(await h.db("admin_recovery_kits").where({ user_id: a.id })).toHaveLength(1);
+    expect((await login(a.email, PW)).status).toBe(200);
   });
 
   it("[K10-cuenta-bloqueada] una cuenta bloqueada no canjea el kit: la misma 401 genérica y nada cambia", async () => {
-    // `users.status` llega con #347 (migración 025). Se simula su columna; con #347 integrado ya existe.
-    await h.db.raw(`ALTER TABLE users ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'`);
+    // `users.status` (025, ADM-3). Aquí se fija directamente por SQL, SIN pasar por `setUserStatus`, para
+    // probar sólo la comprobación del canje (la revocación al bloquear la prueba K13 por la API).
     const a = await newAccount(true);
     const wrong = await redeem({ email: a.email, recoveryKit: generateRecoveryKit(), newPassword: NEW_PW });
-    await h.db("users").where({ id: a.id }).update({ status: "blocked" });
+    await h.db("users").where({ id: a.id }).update({ status: "blocked", blocked_at: h.db.fn.now() });
     const r = await redeem({ email: a.email, recoveryKit: a.kit, newPassword: NEW_PW });
     expect(r.status).toBe(401);
     expect(strip(r.body)).toEqual(strip(wrong.body));
     expect(await h.db("admin_recovery_kits").where({ user_id: a.id })).toHaveLength(1);
-    await h.db("users").where({ id: a.id }).update({ status: "active" });
+    await h.db("users").where({ id: a.id }).update({ status: "active", blocked_at: null });
     expect((await login(a.email, PW)).status).toBe(200); // la contraseña no cambió
-    // Desbloqueada, el kit vuelve a valer (lo invalida `revokeRecoveryKit` al bloquear, con #347).
+    // Desbloqueada por SQL (sin `setUserStatus`), el kit sigue: lo invalida la VÍA de bloqueo (K13), no el canje.
     expect((await redeem({ email: a.email, recoveryKit: a.kit, newPassword: NEW_PW })).status).toBe(204);
   });
 
@@ -254,5 +262,54 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     // Otra cuenta no queda afectada.
     const b = await newAccount(true);
     expect((await redeem({ email: b.email, recoveryKit: b.kit, newPassword: NEW_PW })).status).toBe(204);
+  });
+
+  describe("REV352-03 · integrado con ADM-3 (por la API)", () => {
+    async function adminCall(
+      token: string,
+      path: string,
+      method: "put" | "post",
+      kind: UserActionKind,
+      email: string,
+      body: Record<string, unknown>,
+    ) {
+      return request(app)
+        [method](path)
+        .set("Authorization", `Bearer ${token}`)
+        .send({ ...body, password: PW, confirmPhrase: userActionPhrase(kind, email) });
+    }
+
+    it("[K13-bloquear-revoca-kit] bloquear la cuenta por la API borra su kit (auditado): el canje da 401 también tras desbloquearla", async () => {
+      const operator = await newAccount(true);
+      const victim = await newAccount(true);
+      const t = (await login(operator.email, PW)).body.accessToken as string;
+      const b = await adminCall(t, `/admin/users/${victim.id}/status`, "put", "block", victim.email, {
+        status: "blocked",
+      });
+      expect(b.status, JSON.stringify(b.body)).toBe(200);
+      expect(await h.db("admin_recovery_kits").where({ user_id: victim.id })).toEqual([]);
+      const rows = await h.db("audit_log").where({ action: "auth.recovery_kit.revoked", target: `user:${victim.id}` });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].actor_id).toBe(operator.id);
+      expect((await redeem({ email: victim.email, recoveryKit: victim.kit, newPassword: NEW_PW })).status).toBe(401);
+      const u = await adminCall(t, `/admin/users/${victim.id}/status`, "put", "unblock", victim.email, {
+        status: "active",
+      });
+      expect(u.status, JSON.stringify(u.body)).toBe(200);
+      expect((await redeem({ email: victim.email, recoveryKit: victim.kit, newPassword: NEW_PW })).status).toBe(401);
+      expect((await login(victim.email, PW)).status).toBe(200);
+    });
+
+    it("[K14-recuperacion-revoca-kit] emitir la recuperación de la cuenta por la API borra su kit (auditado)", async () => {
+      const operator = await newAccount(true);
+      const victim = await newAccount(true);
+      const t = (await login(operator.email, PW)).body.accessToken as string;
+      const r = await adminCall(t, `/admin/users/${victim.id}/recovery-token`, "post", "recover", victim.email, {});
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      expect(await h.db("admin_recovery_kits").where({ user_id: victim.id })).toEqual([]);
+      const rows = await h.db("audit_log").where({ action: "auth.recovery_kit.revoked", target: `user:${victim.id}` });
+      expect(rows).toHaveLength(1);
+      expect((await redeem({ email: victim.email, recoveryKit: victim.kit, newPassword: NEW_PW })).status).toBe(401);
+    });
   });
 });

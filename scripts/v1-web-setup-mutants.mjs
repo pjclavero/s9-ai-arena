@@ -315,6 +315,66 @@ export const MUTANTES = [
     test: T_CHK,
     nombre: "[INFRA-check-secrets-falta]",
   },
+  // ---------------------------------------------------------- integración (#347, #348) y REV352-14
+  {
+    id: "M-KIT-block-no-revoke",
+    fichero: "apps/api/src/services/account-recovery.ts",
+    de: "await revokeRecoveryKit(t, targetId, {\n          actorId",
+    a: "void (async (..._x: unknown[]) => false)(t, targetId, {\n          actorId",
+    test: T_KIT,
+    nombre: "[K13-bloquear-revoca-kit]",
+  },
+  {
+    id: "M-KIT-recovery-no-revoke",
+    fichero: "apps/api/src/services/account-recovery.ts",
+    de: "await revokeRecoveryKit(t, targetId, {\n        actorId",
+    a: "void (async (..._x: unknown[]) => false)(t, targetId, {\n        actorId",
+    test: T_KIT,
+    nombre: "[K14-recuperacion-revoca-kit]",
+  },
+  {
+    id: "M-KIT-policy-no-account-context",
+    fichero: F_KIT,
+    de: "if (ownerViolation) throw badRequest(ownerViolation);",
+    a: "",
+    test: T_KIT,
+    nombre: "[K9-politica]",
+  },
+  {
+    id: "M-SETUP-policy-no-account-context",
+    fichero: F_ADMIN,
+    de: "    email: input.email,\n    displayName: input.displayName,\n  });",
+    a: "  });",
+    test: T_SETUP,
+    nombre: "[T7-politica]",
+  },
+  {
+    id: "M-SETUP-path-from-env",
+    fichero: "infrastructure/scripts/init-secrets.sh",
+    de: "PATH=/usr/sbin:/usr/bin:/sbin:/bin\nexport PATH\n",
+    a: "",
+    test: T_INIT,
+    nombre: "[INFRA-entorno-no-elige-herramientas]",
+  },
+  {
+    // Las dos capas contra funciones heredadas (`unset -f` y `command`) son UNA garantía: cada una sola
+    // basta, así que el mutante quita las dos.
+    id: "M-SETUP-funcs-from-env",
+    fichero: "infrastructure/scripts/init-secrets.sh",
+    de: "builtin unset -f head tr",
+    a: "builtin unset -f NADA tr",
+    mas: [["$(command head -c 256", "$(head -c 256"]],
+    test: T_INIT,
+    nombre: "[INFRA-entorno-no-elige-herramientas]",
+  },
+  {
+    id: "M-SETUP-no-dup-check",
+    fichero: "infrastructure/scripts/init-secrets.sh",
+    de: '[ "$s" != "$v" ] || die',
+    a: '[ "$s" != "$v" ] || true',
+    test: T_INIT,
+    nombre: "[INFRA-dos-secretos-iguales]",
+  },
   // ---------------------------------------------------------- web
   {
     id: "M-WEB-setup-no-reauth",
@@ -402,13 +462,21 @@ const hashTree = () =>
     .digest("hex");
 
 // `--check`: sólo verifica que cada patrón aparece exactamente una vez (barato, sin ejecutar tests).
+/** Sustituciones del mutante: `de`→`a` y, si las hay, las de `mas` (mismo fichero, una MISMA garantía). */
+function pares(m) {
+  return [[m.de, m.a], ...(m.mas ?? [])];
+}
+
 if (process.argv[2] === "--check") {
   let bad = 0;
   for (const m of MUTANTES) {
-    const n = readFileSync(m.fichero, "utf8").split(m.de).length - 1;
-    if (n !== 1) {
-      console.log(`PATRÓN ${m.id}: ${n} apariciones en ${m.fichero}`);
-      bad++;
+    const text = readFileSync(m.fichero, "utf8");
+    for (const [de] of pares(m)) {
+      const n = text.split(de).length - 1;
+      if (n !== 1) {
+        console.log(`PATRÓN ${m.id}: ${n} apariciones en ${m.fichero}`);
+        bad++;
+      }
     }
   }
   console.log(`PATRONES: ${MUTANTES.length - bad}/${MUTANTES.length} únicos`);
@@ -450,13 +518,22 @@ if (fail > 0) {
 let killed = 0;
 for (const m of selected) {
   const original = readFileSync(m.fichero, "utf8");
-  const n = original.split(m.de).length - 1;
-  if (n !== 1) {
-    console.log(`MUT  ERROR ${m.id}: el patrón aparece ${n} veces en ${m.fichero} (debe ser 1)`);
+  let mutated = original;
+  let badPattern = false;
+  for (const [de, a] of pares(m)) {
+    const n = mutated.split(de).length - 1;
+    if (n !== 1) {
+      console.log(`MUT  ERROR ${m.id}: el patrón aparece ${n} veces en ${m.fichero} (debe ser 1)`);
+      badPattern = true;
+      break;
+    }
+    mutated = mutated.replace(de, a);
+  }
+  if (badPattern) {
     fail++;
     continue;
   }
-  writeFileSync(m.fichero, original.replace(m.de, m.a));
+  writeFileSync(m.fichero, mutated);
   let r;
   try {
     r = runFile(m.test);

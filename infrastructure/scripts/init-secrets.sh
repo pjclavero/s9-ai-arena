@@ -28,6 +28,18 @@
 set -euo pipefail
 umask 077
 
+# REV352-14 · el entorno de quien lo ejecuta no elige las herramientas con las que se generan los
+# secretos: PATH fijo (un `head` falso delante no se usa), sin BASH_ENV/ENV para los hijos y sin
+# funciones heredadas (`BASH_FUNC_head%%=…`) con nombre de herramienta o de builtin. Las de la
+# generación se invocan además con `command` (salta cualquier función). Residual declarado: quien ya
+# controla el entorno puede ejecutar código antes de esta línea (BASH_ENV, LD_PRELOAD); eso ya es
+# control del host.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+unset BASH_ENV ENV CDPATH
+builtin unset -f head tr cat stat mkdir chown chmod mv mktemp openssl cmp rm id dirname readlink \
+  ssh-keygen printf echo test command local return exit 2>/dev/null || true
+
 die() { echo "init-secrets: ERROR (TD-064): $*" >&2; exit 3; }
 
 if [ -n "${S9_SECRETS_DIR:-}" ]; then
@@ -178,10 +190,21 @@ rand_alnum() {
   while [ "${#out}" -lt "$n" ]; do
     tries=$((tries + 1))
     [ "$tries" -le 1000 ] || die "rand_alnum: la fuente aleatoria no produce caracteres válidos"
-    chunk=$(head -c 256 -- "$src" | LC_ALL=C tr -dc 'A-Za-z0-9')
+    chunk=$(command head -c 256 -- "$src" | LC_ALL=C command tr -dc 'A-Za-z0-9')
     out="$out$chunk"
   done
   printf '%s' "${out:0:$n}"
+}
+
+# REV352-14 · dos secretos generados en la MISMA ejecución nunca pueden coincidir: si coinciden, la
+# fuente no es aleatoria (o alguien la ha sustituido) y se aborta sin instalar nada más.
+SEEN_SECRETS=()
+remember_secret() {
+  local v=$1 s
+  for s in "${SEEN_SECRETS[@]+"${SEEN_SECRETS[@]}"}"; do
+    [ "$s" != "$v" ] || die "dos secretos generados en esta ejecución son IGUALES: la fuente aleatoria no es fiable"
+  done
+  SEEN_SECRETS+=("$v")
 }
 
 gen() {
@@ -189,8 +212,10 @@ gen() {
   if [ -n "$RES" ] && [ "$(stat -c '%s' -- "$RES")" -gt 0 ]; then
     echo "ya existe: $1 (no se toca)"
   else
-    local t; t=$(newtmp); track "$t"
-    rand_alnum 40 > "$t"
+    local t v; t=$(newtmp); track "$t"
+    v=$(rand_alnum 40)
+    remember_secret "$v"
+    printf '%s' "$v" > "$t"
     harden_file "$t" -
     install_as "$t" "$1"
     echo "generado:  $1"

@@ -204,14 +204,21 @@ describe("V1 ADM-SETUP · asistente de primer arranque", () => {
     const r11 = await post(body("p11", { password: "a1b2c3d4e5f" }));
     expect(r11.status).toBe(400);
     expect(await adminCount()).toBe(0);
-    // Equivalencia con la fuente ÚNICA: cuando #348 (12-128 + blocklist) entre en main, estos casos
-    // pasan a ser 400 sin tocar el asistente. Hoy (sólo mínimo 12) la de 129 y la común se aceptan.
+    // Equivalencia con la fuente ÚNICA (#348, 12-128 + lista de bloqueo + datos de la cuenta): la de 129 y
+    // la común son 400, igual que dice la función.
     for (const pw of ["x".repeat(129), "password1234"]) {
       await reopen();
       const r = await post(body("pol", { password: pw }));
-      const expected = passwordPolicyViolation(pw) === null ? 201 : 400;
-      expect(r.status, `contraseña de ${pw.length}`).toBe(expected);
+      expect(passwordPolicyViolation(pw)).not.toBeNull();
+      expect(r.status, `contraseña de ${pw.length}`).toBe(400);
     }
+    // #348 · contexto de la cuenta: la contraseña no puede ser el email ni el nombre visible.
+    await reopen();
+    const mail = email("ctx");
+    expect((await post(body("ctx", { email: mail, password: mail }))).status).toBe(400);
+    expect(
+      (await post(body("ctx2", { displayName: "Nombre Visible Largo", password: "nombre visible largo" }))).status,
+    ).toBe(400);
     await reopen();
     expect((await post(body("pw-no-string", { password: 123456789012345 }))).status).toBe(400);
     expect(await adminCount()).toBe(0);

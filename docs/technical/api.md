@@ -42,7 +42,7 @@ Autenticación:
 ## Autenticación y sesión
 
 - **`POST /auth/register`**:
-  - `{email, password ≥12, displayName ≤48}` → `201`;
+  - `{email, password (12-128, [política](security.md#política-de-contraseñas)), displayName ≤48}` → `201`;
   - **concede los roles `user` y `developer`**;
   - email duplicado: `409 email_taken`;
   - el registro **está abierto**: no hay invitación ni interruptor ([TD-012](../roadmap/technical-debt.md#td-012)).
@@ -58,8 +58,11 @@ Autenticación:
   - **rota** el token; reutilizar uno ya rotado revoca toda la familia;
   - vida deslizante de 14 días y absoluta de 30 días.
 - **`POST /auth/logout`** (extensión): revoca la sesión de la cookie.
-- **Otras**: `GET/DELETE /auth/sessions[/{id}]`, `POST/DELETE /auth/2fa`, `POST /auth/recover`, `POST /auth/reset`.
-  - `recover` y `reset` son extensiones y no tienen transporte de correo.
+- **Otras**: `GET/DELETE /auth/sessions[/{id}]`, `POST/DELETE /auth/2fa`, `POST /auth/reset`.
+  - `reset` es una extensión: canjea el token de recuperación (un solo uso, atómico, con límite por IP; cierra todas las sesiones).
+  - **`POST /auth/recover` se retiró (ADM-3, contrato 0.27.0)**: creaba el token y lo descartaba, una vía rota. El token lo emite un administrador (`POST /admin/users/{userId}/recovery-token`) y se entrega fuera de banda; sin correo.
+  - Un usuario **bloqueado** (`users.status = 'blocked'`) recibe 403 `account_blocked` en `login` (tras acertar la contraseña) y no puede refrescar.
+- **Usuarios y recuperación (ADM-3, modelo de UN administrador)**: `GET /admin/users` (búsqueda y cursor, sin hashes ni secretos), `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/status` y `POST /admin/users/{userId}/recovery-token` (ambos `x-reauth` y con límite por admin). Los hace UN admin sobre cualquier cuenta (también otro admin), sin aprobación de nadie; 409 `last_admin` si dejarían 0 admins activos. `PUT /users/{id}/roles`: reautenticación al conceder o quitar `admin` y anulación de los tokens de recuperación abiertos al cambiar roles; ver [known-issues](../roadmap/known-issues.md).
 - **Cambio de contraseña**: no existe en `main`; lo añade el PR #315 (abierto).
 
 ## Autorización (RBAC)
@@ -155,7 +158,9 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 |---|---|
 | `GET /tournaments`, `GET /tournaments/{id}/matches`, `GET /tournaments/{id}/team-standings` | anón. |
 | `POST /tournaments`, `POST …/actions/close-entries`, `POST …/actions/dry-run`, `POST …/actions/cancel` | organizer (y ser quien creó el torneo, o staff: `canManageTournament`) |
-| `POST /tournaments/{id}/entries` | user |
+| `POST /tournaments/{id}/entries` | user (en un torneo por invitación, con `invitationToken` válido: [tournament-invitations.md](tournament-invitations.md)) |
+| `PUT /tournaments/{id}/enrollment`, `GET`/`POST`/`DELETE /tournaments/{id}/invitation` | organizer (y ser quien creó el torneo, o staff: `canManageTournament`); V1 invitación, contrato 0.28.0 |
+| `POST /tournaments/{id}/invitation/check` | user (comprueba un enlace; no inscribe) |
 | `GET /standings`, `GET /bots/{botId}/rating-history` | anón. |
 
 **Batallas, espectador y replays** ([battles.md](battles.md), [websocket.md](websocket.md), [replays.md](replays.md)):
@@ -221,6 +226,11 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `putTeamEntryConsent` | `PUT /tournaments/{tournamentId}/team-consents/{botId}` | user (autorización del dueño del bot) |
 | `deleteTeamEntryConsent` | `DELETE /tournaments/{tournamentId}/team-consents/{botId}` | user |
 | `cancelTournament` | `POST /tournaments/{tournamentId}/actions/cancel` | organizer (dueño del torneo o staff, #289) |
+| `setTournamentEnrollment` | `PUT /tournaments/{tournamentId}/enrollment` | organizer (dueño del torneo o staff; sólo draft/open) |
+| `getTournamentInvitation` | `GET /tournaments/{tournamentId}/invitation` | organizer (dueño del torneo o staff; nunca devuelve el token) |
+| `createTournamentInvitation` | `POST /tournaments/{tournamentId}/invitation` | organizer (dueño del torneo o staff; token una sola vez) |
+| `revokeTournamentInvitation` | `DELETE /tournaments/{tournamentId}/invitation` | organizer (dueño del torneo o staff) |
+| `checkTournamentInvitation` | `POST /tournaments/{tournamentId}/invitation/check` | user |
 | `getStreamingAdmin` y las demás de `/admin/streaming…` | ver la tabla «Administración» | admin |
 
 ## Extensiones fuera del contrato
@@ -230,7 +240,6 @@ Están registradas con `defineExtension` y **no aparecen en `openapi.yaml`**. El
 | operationId | Método y ruta | Rol |
 |---|---|---|
 | `logout` | `POST /auth/logout` | visitor |
-| `recoverAccount` | `POST /auth/recover` | visitor |
 | `resetPassword` | `POST /auth/reset` | visitor |
 | `getSigningPublicKey` | `GET /keys/artifact-signing` | visitor |
 | `listBotLoadouts` | `GET /bots/{botId}/loadouts` | user |

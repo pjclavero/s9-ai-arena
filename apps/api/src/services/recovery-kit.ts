@@ -75,10 +75,9 @@ export async function issueRecoveryKit(trx: Knex, userId: string): Promise<strin
 /**
  * REV352-03 · Invalida el kit de la cuenta (si lo tiene) y lo audita. Devuelve si había kit.
  *
- * PUNTO DE INTEGRACIÓN con #347: `setUserStatus` debe llamarla al BLOQUEAR una cuenta (y la emisión de
- * la recuperación de ADM-3, al recuperar una cuenta ajena), dentro de su misma transacción, con el admin
- * que actúa como `actorId`. Así un atacante con el kit de un admin bloqueado no recupera el acceso al
- * desbloquearlo.
+ * Integrado con ADM-3 (#347): `setUserStatus` la llama al BLOQUEAR una cuenta e `issueRecoveryToken` al
+ * emitir su recuperación, dentro de su misma transacción y con el admin que actúa como `actorId`. Así un
+ * atacante con el kit de un admin bloqueado no recupera el acceso al desbloquearlo.
  */
 export async function revokeRecoveryKit(
   trx: Knex,
