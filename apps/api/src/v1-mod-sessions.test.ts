@@ -290,7 +290,7 @@ describe("V1 MOD-WEB · catálogo desde la web", () => {
     expect((await importCat(modTok, { catalogVersion: "mod-cat-mod", modules: await someModules() })).status).toBe(403);
   });
 
-  it("CAT_RETIRAR: retirado ⇒ 409 catalog_retired en loadouts y torneos nuevos; reactivar lo devuelve", async () => {
+  it("CAT_RETIRAR_EFECTO: retirado ⇒ 409 catalog_retired en loadouts y torneos nuevos; reactivar lo devuelve", async () => {
     const r = await importCat(adminTok, { catalogVersion: "mod-cat@1", modules: await someModules(40) });
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     const off = await setStatus(adminTok, "mod-cat@1", { status: "retired" });
@@ -334,7 +334,7 @@ describe("V1 MOD-WEB · retirar mapas", () => {
       .set(as(tok))
       .send({ retired: true, reason: "geometría injusta", password: DEV_PASSWORD, ...body });
 
-  it("MAP_RETIRAR: retirada ⇒ 409 map_retired en batallas y torneos nuevos; las existentes la siguen resolviendo", async () => {
+  it("MAP_RETIRAR_EFECTO: retirada ⇒ 409 map_retired en batallas y torneos nuevos; las existentes la siguen resolviendo", async () => {
     const before = await checkBattleContent(h.db, {
       mode: "deathmatch",
       rulesetId: DEFAULT_RULESET_ID,
