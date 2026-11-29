@@ -32,6 +32,11 @@ import {
   janitorCrossErrors,
 } from "../../../../packages/system-settings/replay-janitor-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
+import {
+  WORKER_BOTS_MEMORY_MIB,
+  WORKER_CONCURRENCY,
+  workerCrossErrors,
+} from "../../../../packages/system-settings/worker-settings.js";
 
 const REPLAY_KEYS = [
   REPLAYS_QUOTA_MAX_BYTES,
@@ -40,6 +45,8 @@ const REPLAY_KEYS = [
   // PR-6 · claves del janitor con regla cruzada (o de hueco de rango) sobre el valor efectivo.
   RETENTION_OFFICIAL_DAYS,
 ];
+// ADM-2 · claves del worker con regla cruzada (memoria de bots del peor caso).
+const WORKER_CROSS_KEYS = [WORKER_CONCURRENCY, WORKER_BOTS_MEMORY_MIB];
 export const SETTINGS_AUDIT_ACTION = "settings.system.update";
 export const MAX_PATCH_ITEMS = 50;
 
@@ -213,6 +220,25 @@ export async function patchSettings(
         // PR-6 · janitor: `retention.official_days` es 0 (indefinida) o 30-36500 (el registro sólo admite un rango).
         errs.push(...janitorCrossErrors({ officialDays: eff(RETENTION_OFFICIAL_DAYS, 0) }));
         if (errs.length) throw badRequest(errs.join("; "));
+      }
+      // ADM-2 · coherencia entre `worker.concurrency` y `worker.bots.memory_mib` sobre los valores EFECTIVOS tras el
+      // cambio, con el mismo cerrojo de transacción que `replays.*` (dos PATCH concurrentes no se aprueban a la vez).
+      if (valid.some((v) => WORKER_CROSS_KEYS.includes(v.item.key))) {
+        await t.raw("SELECT pg_advisory_xact_lock(hashtext(?))", ["system_settings:worker.cross"]);
+        const rows = (await t(SYSTEM_SETTINGS_TABLE)
+          .whereIn("key", WORKER_CROSS_KEYS)
+          .forUpdate()
+          .select("key", "value")) as Row[];
+        const byKey = new Map(rows.map((r) => [r.key as string, r.value]));
+        for (const v of valid) byKey.set(v.item.key, v.value);
+        const eff = (key: string): number => Number(effectiveValue(registry.get(key)!, byKey.get(key), env).value);
+        if (registry.get(WORKER_CONCURRENCY) && registry.get(WORKER_BOTS_MEMORY_MIB)) {
+          const errs = workerCrossErrors({
+            concurrency: eff(WORKER_CONCURRENCY),
+            botMemoryMib: eff(WORKER_BOTS_MEMORY_MIB),
+          });
+          if (errs.length) throw badRequest(errs.join("; "));
+        }
       }
       for (const { item, value } of ordered) {
         const d = registry.get(item.key)!;

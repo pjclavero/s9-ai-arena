@@ -30,6 +30,12 @@ import { handleProcessResult, handleSettleTournament } from "./results.js";
 import { handleUpdateStandings } from "./standings.js";
 import { TournamentWorker } from "./worker.js";
 import { buildLoadConfig, executorLoadOptions, workerLoadOptions } from "./load-config.js";
+import {
+  concurrencyCeilingFromEnv,
+  executorLimitOptions,
+  workerLimitOptions,
+  workerLimitsFromReader,
+} from "./worker-limits.js";
 import { defaultBattleResources } from "./battle-resources.js";
 import { reapAtStartup, startReaper } from "./battle-reaper.js";
 import { startOrphanSweeper } from "./orphan-recovery.js";
@@ -72,7 +78,7 @@ requireWritableDataDir("tournament-worker", replaysDir);
 // V1 REPLAYS PR-5 · cuota, reserva de espacio libre y tope por batalla del grabador: claves `replays.*` de
 // `system_settings`, releídas por sondeo (en caliente) y FAIL-CLOSED a los defectos del código. Un fallo de la
 // primera lectura no es fatal (valen los defectos). La compuerta previa y el grabador las aplican.
-const { config: replayLimits } = await buildReplayLimits(db, replaysDir);
+const { config: replayLimits, reader: settingsReader } = await buildReplayLimits(db, replaysDir);
 
 // Espectador en vivo (E8/T8.2): el gateway vive AQUÍ porque las batallas se
 // simulan en este proceso; attachBattle() necesita el objeto Battle en memoria.
@@ -100,8 +106,16 @@ let artifactGuard: DbArtifactLaunchGuard | undefined;
 let proxyRunner: ProxyContainerRunner | undefined;
 // Valor inválido ⇒ lanza aquí y el worker no arranca (no se degrada al defecto).
 const loadConfig = buildLoadConfig(process.env);
+// V1 ADM-2 · límites del worker EN CALIENTE (`worker.*` de system_settings, el MISMO lector de arriba): concurrencia,
+// tope de tiempo por batalla, CPU/memoria de los bots y topes de reintento. Sin fila en BD, la concurrencia es la de
+// arranque (entorno); el techo duro opcional TOURNAMENT_WORKER_CONCURRENCY_MAX la acota (inválido ⇒ no arranca).
+const workerLimits = workerLimitsFromReader(settingsReader, {
+  startupConcurrency: loadConfig.effectiveConcurrency,
+  ceiling: concurrencyCeilingFromEnv(process.env),
+});
 log("worker_load_config", {
-  concurrency: loadConfig.effectiveConcurrency,
+  concurrency: workerLimits.concurrency(),
+  startupConcurrency: loadConfig.effectiveConcurrency,
   concurrencyFromEnv: loadConfig.concurrency !== undefined,
   cpuSampleMs: loadConfig.cpuSampleMs,
 });
@@ -136,6 +150,7 @@ async function buildExecutor() {
         // BOT_EXECUTION_TIMEOUT_MS); valor inválido ⇒ el worker no ejecuta batallas y lo anuncia.
         timeouts: startupTimeoutsFromEnv(process.env),
         ...executorLoadOptions(loadConfig),
+        ...executorLimitOptions(workerLimits),
       }),
     });
     return { executor, reason: undefined };
@@ -165,6 +180,8 @@ const worker = new TournamentWorker({
   // El MISMO lock vencido para el claim y para el barrido de huérfanos (R329-10).
   lockTimeoutMs: DEFAULT_LOCK_TIMEOUT_MS,
   ...workerLoadOptions(loadConfig),
+  // V1 ADM-2 · DESPUÉS de la carga de arranque: la concurrencia vigente y los reintentos salen de WorkerLimits.
+  ...workerLimitOptions(workerLimits),
   handlers: {
     ...(executor
       ? {
