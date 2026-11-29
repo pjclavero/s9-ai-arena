@@ -139,7 +139,7 @@ M = [
      T, "ADM4_REDACCION_LISTA"),
     ("N28 sin redacción de rutas con esquema (file:///, unix:///)",
      [(SVC, "  s = s.replace(/\\b([a-z][a-z0-9+.-]*):\\/\\/\\/[^\\s\"'<>)]*/gi, \"$1://[ruta]\");\n", "")],
-     T, "ADM4_REDACCION_API"),
+     T, "ADM4_REDACCION_LISTA"),
     ("N29 sin redacción de JWT",
      [(SVC, "  s = s.replace(/\\beyJ[A-Za-z0-9_-]*\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]*/g, \"[jwt]\");\n", "")],
      T, "ADM4_REDACCION_LISTA"),

@@ -727,9 +727,14 @@ const LEAKY_SAMPLES = [
   "bare fe80::1 y 2001:db8:0:0:0:0:0:1",
   "host=db-primary port=5432",
   "~/notas/secreto.txt",
+  // sólo las cubre su regla (sin defensa en profundidad de otra): socket o fichero de UN segmento con esquema y
+  // un host con puntos sin error de red ni URL delante
+  "listen unix:///s9-proxy.sock",
+  "open file:///clave.pem",
+  "réplica db.internal.lan sin respuesta",
 ];
 const LEAK_RE =
-  /LEAK_|S3cr3tPw|abcd1234|\/home\/|\/srv\/|\/var\/|10\.0\.0\.5|fd00::|fe80::|2001:db8|db\.internal|db-primary|eyJ|ghp_a|AKIA|registry\.example|docker\.sock|notas\/secreto/;
+  /LEAK_|S3cr3tPw|abcd1234|\/home\/|\/srv\/|\/var\/|10\.0\.0\.5|fd00::|fe80::|2001:db8|db\.internal|db-primary|eyJ|ghp_a|AKIA|registry\.example|docker\.sock|notas\/secreto|s9-proxy\.sock|clave\.pem/;
 
 describe("ADM-4 · revisión #354", () => {
   it("ADM4_REDACCION_LISTA: ninguna forma habitual de secreto, ruta, host o IP sobrevive y el código se conserva", () => {
