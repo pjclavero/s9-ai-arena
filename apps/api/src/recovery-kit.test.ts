@@ -212,6 +212,10 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     const r = await redeem({ email: a.email, recoveryKit: a.kit, newPassword: "corta" });
     expect(r.status).toBe(400);
     expect(await h.db("admin_recovery_kits").where({ user_id: a.id })).toHaveLength(1);
+    // La política va ANTES de mirar la cuenta: igual para un email inexistente (400, no 401). Así no
+    // depende de la cuenta (sin oráculo) y no gasta Argon2.
+    const ghost = await redeem({ email: "nadie-k9@ejemplo.test", recoveryKit: a.kit, newPassword: "corta" });
+    expect(ghost.status).toBe(400);
     // #348 · contexto: el email de la petición y el nombre visible de la cuenta no valen como contraseña.
     expect((await redeem({ email: a.email, recoveryKit: a.kit, newPassword: a.email })).status).toBe(400);
     await h.db("users").where({ id: a.id }).update({ display_name: "Operadora Principal" });
