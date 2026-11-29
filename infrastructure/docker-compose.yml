@@ -217,9 +217,8 @@ services:
       # sigue en 503 runner_unavailable aunque S9_ENABLE_REAL_BATTLE_RUNS=1
       # (que sigue apagada por defecto y NO se enciende aquí).
       ARENA_ENGINE_URL: ${ARENA_ENGINE_URL:-http://arena-engine:8081}
-      # V1 · RESIDUO: ya no se monta ese secreto en la API (el fichero no existe aquí);
-      # se conserva sólo porque el modelo de readiness aún lo declara (TD-074).
-      ARENA_ENGINE_SHARED_SECRET_FILE: /run/secrets/arena_engine_internal_secret
+      # V1 deploy-prep (R-10) · SIN ARENA_ENGINE_SHARED_SECRET_FILE: el secreto ya no se monta en la API
+      # (V1 BLOCK-RUN) y el modelo de readiness ya no lo declara (residuo de TD-074 retirado).
       S9_ENABLE_REAL_BATTLE_RUNS: ${S9_ENABLE_REAL_BATTLE_RUNS:-}
       # CARRIL I · techo de batallas REALES simultáneas (límite de recursos del
       # host, no una regla de juego). Sin valor, la API aplica el default
@@ -927,6 +926,9 @@ services:
     environment:
       BACKUP_CRON: ${BACKUP_CRON:-15 4 * * *}
       REPLAY_RETENTION_DAYS: ${REPLAY_RETENTION_DAYS:-180}
+      # AUD2-02 · restic check lee los DATOS de 1/N del repositorio por ejecución (franja rotativa por día);
+      # 1 = todo en cada ejecución. Ver docs/operations/backup.md.
+      RESTIC_CHECK_SUBSET_PARTS: ${RESTIC_CHECK_SUBSET_PARTS:-7}
       # fix/restic-stable-hostname: hostname LÓGICO y ESTABLE de la
       # instalación que se pasa a `restic backup`/`forget --host`. Sin esto,
       # restic usa por defecto el hostname del contenedor (su ID corto),

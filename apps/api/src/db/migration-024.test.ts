@@ -91,12 +91,29 @@ describe("migración 024_replay_artifacts", () => {
     expect(await h.db("replay_artifacts").where({ battle_id: id })).toHaveLength(0);
   });
 
+  // V1 deploy-prep (R-09) · con la 028 aplicada (añade `replay_artifacts.trash_moved_at`), revertir la 024 por nombre
+  // se la llevaba por delante y la 028 seguía figurando como aplicada. Ahora se rechaza; la vuelta atrás por nombre va
+  // de la más nueva a la más antigua (028 → 024) y, al reaplicarlas, la columna de la 028 vuelve.
+  it("[R09-024-rechazo-real] con la 028 aplicada, rollback:name de la 024 se RECHAZA y no toca la tabla", async () => {
+    const applied = async () => (await h.db("knex_migrations").select("name")).map((r: { name: string }) => r.name);
+    expect(await applied()).toContain("028_replay_janitor");
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/no se puede revertir por nombre mientras esté aplicada/);
+    expect(await tables()).toContain("replay_artifacts");
+    expect(await h.db.schema.hasColumn("replay_artifacts", "trash_moved_at")).toBe(true);
+    expect(await applied()).toContain(NAME);
+  });
+
   it("rollback por nombre quita sólo su tabla y se puede volver a aplicar", async () => {
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
-    const before = (await tables()).filter((t) => t !== "replay_artifacts").sort();
+    const before = (await tables())
+      .filter((t) => !["replay_artifacts", "replay_janitor_state", "replay_cleanup_plans"].includes(t))
+      .sort();
+    await rollbackNamed(h.db, "028_replay_janitor");
     await rollbackNamed(h.db, NAME);
     expect((await tables()).sort()).toEqual(before);
     await migrateNamed(h.db, NAME);
+    await migrateNamed(h.db, "028_replay_janitor");
     expect(await tables()).toContain("replay_artifacts");
+    expect(await h.db.schema.hasColumn("replay_artifacts", "trash_moved_at")).toBe(true);
   });
 });

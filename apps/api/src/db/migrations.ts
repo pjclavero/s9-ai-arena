@@ -1830,6 +1830,22 @@ export async function rollbackNamed(db: Knex, name: string): Promise<void> {
         "usa rollback:1 en orden o restaura el backup",
     );
   }
+  // V1 deploy-prep (R-09) · una migración de la lista cerrada NO se revierte por nombre mientras siga aplicada una
+  // posterior que modifica sus tablas: su `down` (DROP TABLE) se llevaría lo que añadió la posterior y
+  // `knex_migrations` la seguiría dando por aplicada (p. ej. la 024 con la 028, que añade `trash_moved_at` a
+  // `replay_artifacts`). Hay que revertir antes la posterior (o ir en orden con rollback:1, o restaurar el backup).
+  const dependents = NAMED_ROLLBACK_DEPENDENTS[name] ?? [];
+  if (dependents.length > 0) {
+    const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
+    const blocking = dependents.filter((d) => applied.has(d));
+    if (blocking.length > 0) {
+      throw new Error(
+        `La migración ${name} no se puede revertir por nombre mientras esté aplicada ${blocking.join(", ")}, ` +
+          `que modifica sus tablas; revierte antes ${[...blocking].reverse().join(", ")} ` +
+          "(rollback:name, de la más nueva a la más antigua), usa rollback:1 en orden o restaura el backup",
+      );
+    }
+  }
   await db.migrate.down({ ...config, name });
 }
 
@@ -1871,6 +1887,20 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
 ]);
+
+/**
+ * V1 deploy-prep (R-09) · Para cada migración de NAMED_ROLLBACK_ALLOWED, las migraciones POSTERIORES que tocan alguna
+ * de las tablas que ella crea (ALTER, UPDATE, FK…). Mientras una de ellas esté aplicada, `rollbackNamed` se niega.
+ * Se declara a mano para que la guarda sea una consulta simple, y `named-rollback-dependents.test.ts` la recalcula
+ * desde el SQL de cada `up` y exige que coincida EXACTAMENTE: una migración nueva que toque una tabla de otra de la
+ * lista pone ese test en rojo hasta que se declare aquí.
+ */
+export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  // La 020 añade `streaming_credentials.sealed_backup` (tabla de la 017).
+  "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
+  // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024).
+  "024_replay_artifacts": Object.freeze(["028_replay_janitor"]),
+});
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */
 export async function migrateNamed(db: Knex, name: string): Promise<void> {
