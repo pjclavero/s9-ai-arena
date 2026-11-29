@@ -9,7 +9,16 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import request from "supertest";
 import type { Express } from "express";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
@@ -25,6 +34,7 @@ import { emptyArena, gunnerLoadout, scoutLoadout } from "../../arena-engine/src/
 import { HunterBot } from "../../arena-engine/src/stubs.js";
 import { writeS9rReplay } from "../../replay-service/src/testing/s9r-fixture.js";
 import { ReplayJanitor } from "../../replay-service/src/janitor.js";
+import { restoreReplay } from "./replay-admin.js";
 
 const DAY = 86_400_000;
 let h: TestDbHandle;
@@ -620,6 +630,197 @@ describe("PR-8 · espacio y recorrido completo de UN admin", () => {
       for (const r of rows) expect(r.actor_id, action).toBe(me.id);
     }
   });
+});
+
+/** Espera a que haya al menos `n` sesiones esperando un cerrojo (pg_stat_activity); falla si no llegan. */
+async function waitLockWaiters(n: number, ms = 15_000): Promise<void> {
+  const t0 = Date.now();
+  for (;;) {
+    const r = await h.db.raw(
+      `SELECT count(*)::int AS c FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`,
+    );
+    if (Number(r.rows[0].c) >= n) return;
+    if (Date.now() - t0 > ms) throw new Error(`no hay ${n} sesiones esperando un cerrojo`);
+    await new Promise((res) => setTimeout(res, 50));
+  }
+}
+
+/** Transacción del test que retiene el FOR UPDATE de la fila de `replay_artifacts` (la «puerta») hasta `release()`. */
+async function holdArtifactLock(id: string) {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  let ready!: () => void;
+  const isReady = new Promise<void>((r) => (ready = r));
+  const done = h.db.transaction(async (trx) => {
+    await trx("replay_artifacts").where({ battle_id: id }).forUpdate().first("battle_id");
+    ready();
+    await gate;
+  });
+  await isReady;
+  return { release, done };
+}
+
+const restoreDirect = (id: string) =>
+  restoreReplay(h.db as never, { actorId: null }, id, {}, { now: () => clock, replaysDir: dir }).then(
+    (v) => ({ ok: v as Record<string, unknown> }),
+    (e) => ({ err: String((e as { code?: string }).code ?? e) }),
+  );
+const inTrash = (p: string) => join(dir, ".trash", basename(p));
+/** Invariante R357-01: un replay publicado tiene receta y vista en la raíz. */
+async function assertPublishedHasFiles(id: string, fx: { path: string; viewPath: string }) {
+  const a = await art(id);
+  if (a.state === "published") {
+    expect(existsSync(fx.path), "receta en la raíz").toBe(true);
+    expect(existsSync(fx.viewPath), "vista en la raíz").toBe(true);
+  }
+}
+
+describe("R357-01 · movimiento a .trash a medias: publicado ⇒ ficheros en la raíz", () => {
+  it("[R4a-restaurar-movimiento-a-medias] la receta se movió y la vista no: restaurar NO publica en el acto; el janitor los reúne", async () => {
+    await set("replays.janitor.enabled", true);
+    const id = await battle();
+    const fx = await publish(id);
+    expect((await del(id, okDelete(id))).status).toBe(200);
+    // Destino de la vista ocupado en .trash/: la receta se mueve, la vista falla (target_exists).
+    mkdirSync(join(dir, ".trash"), { recursive: true });
+    writeFileSync(inTrash(fx.viewPath), "otro fichero con el mismo nombre");
+    const r = await janitor().runPass();
+    expect(r.errors.join(",")).toContain("target_exists");
+    expect(existsSync(fx.path)).toBe(false);
+    expect(existsSync(inTrash(fx.path))).toBe(true);
+    expect((await art(id)).trash_moved_at).toBeNull();
+    const rest = await post(`/admin/replays/${id}/restore`, {});
+    expect(rest.status, JSON.stringify(rest.body)).toBe(200);
+    expect(rest.body.status).toBe("pending");
+    expect((await art(id)).state).toBe("trashed");
+    expect((await bat(id)).replay_ref).toBeNull();
+    await assertPublishedHasFiles(id, fx);
+    // La pasada siguiente devuelve lo que falta (sin tocar la vista que sigue en la raíz) y publica.
+    const r2 = await janitor().runPass();
+    expect(r2.restored).toBe(1);
+    expect((await art(id)).state).toBe("published");
+    expect(sha(readFileSync(fx.path))).toBe(fx.sha256);
+    expect(sha(readFileSync(fx.viewPath))).toBe(fx.viewSha256);
+    await assertPublishedHasFiles(id, fx);
+    expect((await request(app).get(`/replays/${id}/index`).set(auth(admin))).status).toBe(200);
+  });
+
+  it("[R4b-reconciliar-publicado-en-papelera] un publicado con su receta en .trash/ vuelve a la raíz (también con el janitor apagado)", async () => {
+    const id = await battle();
+    const fx = await publish(id);
+    mkdirSync(join(dir, ".trash"), { recursive: true });
+    // Estado que dejaba la versión anterior: publicado con la receta en la papelera.
+    renameSync(fx.path, inTrash(fx.path));
+    const prot = await battle();
+    const fp = await publish(prot, { protected: true });
+    const r = await janitor().runPass();
+    expect(r.enabled).toBe(false);
+    expect(r.reconcile.recovered).toBe(1);
+    expect(r.reconcile.missingFiles).toBe(0);
+    expect(existsSync(fx.path)).toBe(true);
+    expect(existsSync(inTrash(fx.path))).toBe(false);
+    expect(sha(readFileSync(fx.path))).toBe(fx.sha256);
+    await assertPublishedHasFiles(id, fx);
+    // Nada más se ha tocado: el protegido sigue en la raíz y en su estado.
+    expect(existsSync(fp.path) && existsSync(fp.viewPath)).toBe(true);
+    expect((await art(prot)).state).toBe("published");
+  });
+});
+
+describe("PR7-05 / R357-04 · carreras deterministas con puerta de cerrojo (pg_stat_activity)", () => {
+  it("[R1-janitor-primero] el janitor mueve a .trash con la fila bloqueada; la restauración espera y queda PENDIENTE", async () => {
+    await set("replays.janitor.enabled", true);
+    const id = await battle();
+    const fx = await publish(id);
+    expect((await del(id, okDelete(id))).status).toBe(200);
+    const g = await holdArtifactLock(id);
+    const pass = janitor().runPass();
+    await waitLockWaiters(1);
+    const restore = restoreDirect(id);
+    await waitLockWaiters(2);
+    g.release();
+    await g.done;
+    const r = await pass;
+    const out = await restore;
+    expect(r.moved).toBe(2);
+    expect(out).toMatchObject({ ok: { status: "pending" } });
+    const a = await art(id);
+    expect(a.state).toBe("trashed");
+    expect(a.trash_moved_at).not.toBeNull();
+    expect((await bat(id)).replay_ref).toBeNull();
+    await assertPublishedHasFiles(id, fx);
+    const r2 = await janitor().runPass();
+    expect(r2.restored).toBe(1);
+    await assertPublishedHasFiles(id, fx);
+    expect((await art(id)).state).toBe("published");
+  }, 60_000);
+
+  it("[R2-api-primero] la restauración publica en el acto; el janitor espera y, al ver `published`, no mueve nada", async () => {
+    await set("replays.janitor.enabled", true);
+    const id = await battle();
+    const fx = await publish(id);
+    expect((await del(id, okDelete(id))).status).toBe(200);
+    const g = await holdArtifactLock(id);
+    const restore = restoreDirect(id);
+    await waitLockWaiters(1);
+    const pass = janitor().runPass();
+    await waitLockWaiters(2);
+    g.release();
+    await g.done;
+    const out = await restore;
+    const r = await pass;
+    expect(out).toMatchObject({ ok: { status: "restored" } });
+    expect(r.moved).toBe(0);
+    expect((await art(id)).state).toBe("published");
+    await assertPublishedHasFiles(id, fx);
+  }, 60_000);
+
+  it("[R3-purga-frente-a-restaurar] purga con la fila bloqueada: restaurar después ⇒ 409 replay_purged; restaurar antes ⇒ la purga no borra", async () => {
+    await set("replays.janitor.enabled", true);
+    await set("replays.retention.trash_days", 7);
+    const purgeReady = async () => {
+      const id = await battle();
+      const fx = await publish(id);
+      expect((await del(id, okDelete(id))).status).toBe(200);
+      await janitor().runPass(); // a .trash/
+      clock = new Date(clock.getTime() + 20 * 60_000);
+      const p = await post(`/admin/replays/${id}/purge`, {
+        password: DEV_PASSWORD,
+        confirmPhrase: `PURGAR REPLAY ${p8(id)}`,
+      });
+      expect(p.status).toBe(200);
+      return { id, fx };
+    };
+    // Orden 1: purga primero.
+    const a = await purgeReady();
+    let g = await holdArtifactLock(a.id);
+    let pass = janitor().runPass();
+    await waitLockWaiters(1);
+    let restore = restoreDirect(a.id);
+    await waitLockWaiters(2);
+    g.release();
+    await g.done;
+    expect((await pass).purged).toBe(1);
+    expect(await restore).toEqual({ err: "replay_purged" });
+    expect((await art(a.id)).state).toBe("purged");
+    // Orden 2: restauración primero (cancela la purga pedida): la purga, al reevaluar, no borra nada.
+    const b = await purgeReady();
+    g = await holdArtifactLock(b.id);
+    restore = restoreDirect(b.id);
+    await waitLockWaiters(1);
+    pass = janitor().runPass();
+    await waitLockWaiters(2);
+    g.release();
+    await g.done;
+    expect(await restore).toMatchObject({ ok: { status: "pending" } });
+    const rb = await pass;
+    expect(rb.purged).toBe(0);
+    expect(existsSync(inTrash(b.fx.path)) && existsSync(inTrash(b.fx.viewPath))).toBe(true);
+    expect((await art(b.id)).state).toBe("trashed");
+    const r2 = await janitor().runPass();
+    expect(r2.restored).toBe(1);
+    await assertPublishedHasFiles(b.id, b.fx);
+  }, 90_000);
 });
 
 describe("PR-7 · reautenticación con 2FA (al final: deja la 2FA del admin activada)", () => {

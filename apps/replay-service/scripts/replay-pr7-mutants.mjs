@@ -130,9 +130,71 @@ const MUTANTES = [
   },
   {
     id: "M-A7-publish-while-in-trash",
-    edits: [{ fichero: ADM, de: "if (r.trash_moved_at === null) {", a: "if (true as boolean) {" }],
+    edits: [
+      {
+        fichero: ADM,
+        de: "const immediate = r.trash_moved_at === null && (await filesInRoot(r));",
+        a: "const immediate = true;",
+      },
+    ],
     test: T_A,
     nombre: "[A7-restaurar-desde-papelera]",
+  },
+  // ---- R357-01: movimiento a .trash a medias (publicado ⇒ ficheros en la raíz)
+  {
+    id: "M-R357a-restore-no-stat",
+    edits: [
+      {
+        fichero: ADM,
+        de: "const immediate = r.trash_moved_at === null && (await filesInRoot(r));",
+        a: "const immediate = r.trash_moved_at === null;",
+      },
+    ],
+    test: T_A,
+    nombre: "[R4a-restaurar-movimiento-a-medias]",
+  },
+  {
+    id: "M-R357a-restore-moves-all",
+    edits: [
+      {
+        fichero: JAN,
+        de: 'if ((await vol.stat(vol.path("", n))).kind === "absent") await vol.moveSafe(vol.path(TRASH_DIR, n), "");',
+        a: 'await vol.moveSafe(vol.path(TRASH_DIR, n), "");',
+      },
+    ],
+    test: T_A,
+    nombre: "[R4a-restaurar-movimiento-a-medias]",
+  },
+  {
+    id: "M-R357b-no-recover",
+    edits: [{ fichero: JAN, de: "if (!quiet) await this.recoverPublished(vol, res, rows, seen);", a: "" }],
+    test: T_A,
+    nombre: "[R4b-reconciliar-publicado-en-papelera]",
+  },
+  // ---- PR7-05 / R357-04: carreras con puerta de cerrojo
+  {
+    id: "M-R1-move-without-lock",
+    edits: [
+      {
+        fichero: JAN,
+        de: '.whereNull("restore_requested_at")\n        .forUpdate()\n        .first("battle_id");',
+        a: '.whereNull("restore_requested_at")\n        .first("battle_id");',
+      },
+    ],
+    test: T_A,
+    nombre: "[R2-api-primero]",
+  },
+  {
+    id: "M-R3-purge-without-lock",
+    edits: [
+      {
+        fichero: JAN,
+        de: '.whereNull("restore_requested_at")\n          .forUpdate()\n          .first("attempt", "purge_requested_at", "purge_requested_by"))',
+        a: '.whereNull("restore_requested_at")\n          .first("attempt", "purge_requested_at", "purge_requested_by"))',
+      },
+    ],
+    test: T_A,
+    nombre: "[R3-purga-frente-a-restaurar]",
   },
   // ---- purga
   {

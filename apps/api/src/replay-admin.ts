@@ -17,7 +17,7 @@
  * La API NO toca ficheros (monta el volumen en sólo lectura, supuesto S-1); el espacio libre lo lee con `statfs`
  * sobre ese mismo montaje (sólo lectura), nunca a través de un servicio expuesto.
  */
-import { statfs } from "node:fs/promises";
+import { lstat, statfs } from "node:fs/promises";
 import type { Db } from "./db/connection.js";
 import { audit } from "./audit.js";
 import { badRequest, conflict, notFound } from "./errors.js";
@@ -265,6 +265,20 @@ async function lockRow(trx: Db, battleId: string): Promise<Row> {
   return r;
 }
 
+/** ¿Receta (y vista, si la hay) están en su ruta publicada, como ficheros regulares con el tamaño registrado? */
+async function filesInRoot(r: Row): Promise<boolean> {
+  const ok = async (p: string | null, bytes: unknown) => {
+    if (!p) return true;
+    try {
+      const st = await lstat(p);
+      return st.isFile() && st.size === Number(bytes);
+    } catch {
+      return false;
+    }
+  };
+  return (await ok(r.recipe_path, r.recipe_bytes)) && (await ok(r.view_path, r.view_bytes));
+}
+
 async function janitorConfigOrNull(db: Db, deps: ReplayAdminDeps): Promise<JanitorConfig | null> {
   try {
     return await loadJanitorConfig(db, deps.registry ?? SYSTEM_SETTINGS_REGISTRY, deps.env ?? process.env);
@@ -347,7 +361,11 @@ export async function restoreReplay(
     const protectFields = protect
       ? { protected: true, protected_by: ctx.actorId, protected_at: now, protected_reason: "restored" }
       : {};
-    if (r.trash_moved_at === null) {
+    // R357-01 (a) · publicar en el acto SÓLO si receta y vista están de verdad en la raíz (stat sobre el montaje de sólo
+    // lectura). Un movimiento a `.trash/` a medias deja `trash_moved_at` nulo con algún fichero ya fuera: entonces se
+    // deja la petición y el janitor (que mira raíz y papelera) los reúne antes de publicar.
+    const immediate = r.trash_moved_at === null && (await filesInRoot(r));
+    if (immediate) {
       // Ficheros aún en la raíz (el janitor no los movió; lo bloquea su fila): se publica en el acto.
       await t("replay_artifacts")
         .where({ battle_id: battleId, state: "trashed" })
@@ -394,7 +412,7 @@ export async function restoreReplay(
     const expired = policy ? ineligibleReason(after, battleOf(r), policy, now) === null : false;
     return {
       battleId,
-      status: r.trash_moved_at === null ? ("restored" as const) : ("pending" as const),
+      status: immediate ? ("restored" as const) : ("pending" as const),
       protected: r.protected || protect,
       expiredUnderCurrentPolicy: expired,
     };

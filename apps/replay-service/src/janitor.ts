@@ -89,6 +89,8 @@ export interface PassResult {
     unknown: number;
     unsafe: number;
     quarantined: number;
+    /** R357-01 (b) · ficheros de publicados que estaban en `.trash/` (movimiento a medias) devueltos a la raíz. */
+    recovered: number;
   };
   retention: { candidates: number; cap: number; trashed: number; skipped: Record<string, number> };
   moved: number;
@@ -154,6 +156,7 @@ function emptyResult(trigger: PassResult["trigger"], startedAt: Date): PassResul
       unknown: 0,
       unsafe: 0,
       quarantined: 0,
+      recovered: 0,
     },
     retention: { candidates: 0, cap: 0, trashed: 0, skipped: {} },
     moved: 0,
@@ -629,7 +632,10 @@ export class ReplayJanitor {
             res.reconcile.unsafe++;
             return;
           }
-          for (const n of inTrash) await vol.moveSafe(vol.path(TRASH_DIR, n), "");
+          // Sólo lo que falta en la raíz (un movimiento a medias deja parte ya fuera; lo que está en la raíz no se toca).
+          for (const n of inTrash) {
+            if ((await vol.stat(vol.path("", n))).kind === "absent") await vol.moveSafe(vol.path(TRASH_DIR, n), "");
+          }
           const recipe = await vol.stat(vol.path("", finalName(battleId, attempt, "s9r")));
           const view = await vol.stat(vol.path("", finalName(battleId, attempt, "s9v")));
           const viewOk = a.view_bytes === null || (view.kind === "file" && view.st.size === Number(a.view_bytes));
@@ -808,11 +814,54 @@ export class ReplayJanitor {
         res.errors.push(errCode(err));
       }
     }
+    if (!quiet) await this.recoverPublished(vol, res, rows, seen);
     for (const r of rows) {
       if (r.state !== "published") continue;
       res.reconcile.published++;
       const name = `${r.battle_id}.${Number(r.attempt)}.s9r`;
       if (!seen.has(name)) res.reconcile.missingFiles++;
+    }
+  }
+
+  /**
+   * R357-01 (b) · Un replay PUBLICADO cuyo fichero (receta o vista) no está en la raíz pero sí en `.trash/` (un movimiento
+   * a la papelera que se quedó a medias y una restauración entre medias) vuelve a la raíz. Con la fila bloqueada y aún
+   * `published`; `moveSafe` comprueba `dev`/`ino`, nunca sobrescribe y nunca borra. No toca ninguna otra fila ni estado.
+   */
+  private async recoverPublished(
+    vol: SafeVolume,
+    res: PassResult,
+    rows: ArtifactRow[],
+    seen: Set<string>,
+  ): Promise<void> {
+    for (const r of rows) {
+      if (r.state !== "published") continue;
+      const att = Number(r.attempt);
+      const kinds = (r.view_path ? (["s9r", "s9v"] as const) : (["s9r"] as const)).filter(
+        (k) => !seen.has(`${r.battle_id}.${att}.${k}`),
+      );
+      if (kinds.length === 0) continue;
+      try {
+        await this.o.db.transaction(async (trx) => {
+          const still = (await trx("replay_artifacts")
+            .where({ battle_id: r.battle_id, state: "published" })
+            .forUpdate()
+            .first("attempt")) as { attempt: number } | undefined;
+          if (!still || Number(still.attempt) !== att) return;
+          for (const k of kinds) {
+            const name = finalName(r.battle_id, att, k);
+            const inTrash = await vol.stat(vol.path(TRASH_DIR, name));
+            if (inTrash.kind !== "file") continue;
+            if (await vol.moveSafe(vol.path(TRASH_DIR, name), "")) {
+              seen.add(`${r.battle_id}.${att}.${k}`);
+              res.reconcile.recovered++;
+            }
+          }
+        });
+      } catch (e) {
+        rethrowFatal(e);
+        res.errors.push(errCode(e));
+      }
     }
   }
 

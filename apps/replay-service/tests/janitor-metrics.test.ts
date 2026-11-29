@@ -31,6 +31,7 @@ function pass(over: Partial<PassResult> = {}): PassResult {
       unknown: 0,
       unsafe: 0,
       quarantined: 0,
+      recovered: 0,
     },
     retention: { candidates: 4, cap: 10, trashed: 4, skipped: {} },
     moved: 4,
