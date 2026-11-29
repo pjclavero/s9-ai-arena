@@ -645,6 +645,11 @@ describe("ADM-3 · CLI local (un solo administrador)", () => {
     await expect(resetPasswordLocal(h.db, { email: u.email, password: "corta" })).rejects.toBeInstanceOf(
       ResetPasswordCliError,
     );
+    // la política genérica va ANTES de buscar la cuenta: una débil sobre una cuenta inexistente es invalid_input (2), no
+    // not_found (3), y no se hashea una entrada inválida (la comprobación con contexto de cuenta no la sustituye)
+    await expect(resetPasswordLocal(h.db, { email: "nadie@test.local", password: "corta" })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
     await expect(resetPasswordLocal(h.db, { email: "nadie@test.local", password: NEWPW })).rejects.toMatchObject({
       code: "not_found",
     });
