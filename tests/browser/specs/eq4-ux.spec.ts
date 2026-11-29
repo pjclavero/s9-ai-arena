@@ -56,6 +56,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Roles y permisos",
       "Streaming", // EQ5b
       "Ajustes", // ADM-1
+      "Kit de recuperación", // V1 ADM-SETUP
       "Batallas y cola", // ADM-4
     ]);
     await sub.getByRole("link", { name: "Roles y permisos" }).click();

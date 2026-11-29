@@ -229,7 +229,16 @@ async function main() {
   if (final.status !== "finished") throw new Error(`batalla terminó en ${final.status}`);
 
   out.phase = "stats";
-  const stats = await call("GET", `/battles/${battleId}/stats`);
+  // TD-065 · justo tras `finished` el job de estadísticas puede no haber escrito todavía: la API responde
+  // `status: "pending"` (no «sin estadísticas»). Leerlas en ese instante daba `shotsFired: null` de forma
+  // intermitente; se espera a que dejen de estar pendientes (`ready` o `unavailable`).
+  const stats = await poll(
+    "estadísticas",
+    () => call("GET", `/battles/${battleId}/stats`),
+    (x) => x && x.status !== "pending",
+    { timeoutMs: 120_000, everyMs: 2000 },
+  );
+  out.battle.statsStatus = stats.status ?? null;
   const red = out.battle.participants.find((p) => p.team === "red");
   const blue = out.battle.participants.find((p) => p.team === "blue");
   const sR = stats.perBot?.[red?.botId] ?? {};

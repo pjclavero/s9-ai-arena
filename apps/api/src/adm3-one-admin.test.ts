@@ -8,7 +8,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import request from "supertest";
-import * as otplib from "otplib";
+import { freshTotp } from "./testing/totp-codes.js";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
 import { createApp } from "./app.js";
@@ -224,10 +224,8 @@ describe("ADM-3 · reautenticación obligatoria en CADA operación sensible", ()
     const u = await mkUser("2fa-u");
     const secret = generateTotpSecret();
     await h.db("users").where({ id: a.id }).update({ totp_secret: secret });
-    const code = async () => {
-      const r = (await otplib.generate({ secret })) as unknown;
-      return typeof r === "string" ? r : String((r as { otp: string }).otp);
-    };
+    // ACC-2FA · cada código vale UNA vez (paso monótono por usuario): uno nuevo en cada uso.
+    const code = () => freshTotp(secret);
     const ta = await tokenOf(a, await code());
     expect((await setStatus(ta, u.id, "blocked", { password: PW })).status).toBe(401);
     expect((await issue(ta, u.id, { password: PW })).status).toBe(401);

@@ -16,8 +16,10 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync as existsSyncPsql } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { s9rName, writeFakePsql } from "./fake-psql.js";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 
@@ -30,6 +32,8 @@ const RESTORE = join(here, "..", "backup", "restore.sh");
 // datos reales, no el hash fijo de "fichero vacío" que sería el mismo
 // para cualquier dump, roto o no.
 function writeFakePgDumpWithContent(fakebin: string, content: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSyncPsql(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   const escaped = content.replace(/'/g, `'\\''`);
   writeFileSync(
     join(fakebin, "pg_dump"),
@@ -109,6 +113,8 @@ function sha256(content: string): string {
 // Monta un backup real completo (pg_dump con contenido + maps + replays) y
 // lo restaura, devolviendo el directorio restaurado y el contenido de dump
 // usado (para poder recalcular el hash de forma independiente al test).
+const REPLAY_FILE = s9rName("11111111-2222-4333-8444-555555555555");
+
 function setupRealBackupAndRestore(dumpContent: string) {
   const root = mkdtempSync(join(tmpdir(), "e-pgdump-"));
   const fakebin = join(root, "bin");
@@ -116,11 +122,13 @@ function setupRealBackupAndRestore(dumpContent: string) {
   const workDir = join(root, "work");
   mkdirSync(fakebin, { recursive: true });
   mkdirSync(store, { recursive: true });
-  for (const dir of ["maps", "bot-sources", "replays/official", "assets", "secrets"]) {
+  for (const dir of ["maps", "bot-sources", "replays", "assets", "secrets"]) {
     mkdirSync(join(root, dir), { recursive: true });
   }
   writeFileSync(join(root, "maps", "mvp.json"), '{"map":"mvp"}\n');
-  writeFileSync(join(root, "replays", "official", "battle-1.jsonl"), '{"tick":1}\n');
+  // PR-6 · replay canónico publicado; la selección la da replay_artifacts (psql falso).
+  writeFileSync(join(root, "replays", REPLAY_FILE), '{"tick":1}\n');
+  writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 0 0"]);
   writeFileSync(join(root, "secrets", "restic_password.txt"), "s3cr3t-restic-pgdump", { mode: 0o600 });
   writeFileSync(join(root, "secrets", "postgres_password.txt"), "s3cr3t-pg-pgdump", { mode: 0o600 });
   writeFakePgDumpWithContent(fakebin, dumpContent);
@@ -193,7 +201,7 @@ describe("manifest.sha256 incluye el pg_dump (D3, #112)", () => {
 
     const lines = manifestContent.split("\n").filter(Boolean);
     expect(lines.some((l) => l.endsWith("maps/mvp.json"))).toBe(true);
-    expect(lines.some((l) => l.endsWith("replays/official/battle-1.jsonl"))).toBe(true);
+    expect(lines.some((l) => l.endsWith(`replays/${REPLAY_FILE}`))).toBe(true);
     expect(lines.some((l) => /pgdump-\d+\.dump$/.test(l))).toBe(true);
     // 3 fuentes con contenido real (postgres + maps + replays) → 3 líneas.
     expect(lines.length).toBe(3);
@@ -229,7 +237,7 @@ describe("manifest.sha256 incluye el pg_dump (D3, #112)", () => {
     expect(dumpLine, output).toBeTruthy();
     expect(dumpLine).toMatch(FAIL_WORD);
     const mapsLine = output.split("\n").find((l) => l.startsWith("maps/mvp.json:"));
-    const replaysLine = output.split("\n").find((l) => l.startsWith("replays/official/battle-1.jsonl:"));
+    const replaysLine = output.split("\n").find((l) => l.startsWith(`replays/${REPLAY_FILE}:`));
     expect(mapsLine, output).toBeTruthy();
     expect(replaysLine, output).toBeTruthy();
     expect(mapsLine).not.toMatch(FAIL_WORD);

@@ -168,4 +168,4 @@ Comprobado contra `main` (`80f4952`) antes de clasificarlos como futuros:
 | Los PR #307, #308, #311–#317 y #295 están abiertos y en borrador | RUNTIME_VERIFIED (GitHub, 2026-11-20) | `gh pr list --state all` |
 | `POST /tournaments` acepta CTF y zona con reglas clásicas | TEST (en el PR #317, abierto) | `v1-tournament-ctf-zone.e2e.test.ts`; `apps/api/src/services/battle-rules.ts` |
 | La política `failed` cierra el torneo | CODE_VERIFIED | `apps/tournament-worker/src/results.ts` (`settleMatch`); `tournament-lifecycle-failed.test.ts` |
-| Contrato OpenAPI 0.29.0 con 130 operaciones, motor 0.5.0, migraciones 001–026 y 029 (ADM-1 #334, ADM-3, invitaciones #350 y ADM-4; 027-028 reservadas) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato OpenAPI 0.32.0 con 141 operaciones, motor 0.5.0, migraciones 001–029 (ADM-1 #334, ADM-3, invitaciones #350, ADM-SETUP #352, janitor #355 y ADM-4) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

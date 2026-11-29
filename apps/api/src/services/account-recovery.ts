@@ -24,6 +24,7 @@ import { hashToken } from "../auth/tokens.js";
 import { ApiError, badRequest, conflict, notFound, unauthorized } from "../errors.js";
 import { ROLES, type RoleName } from "../db/migrations.js";
 import { isUuid } from "../params.js";
+import { revokeRecoveryKit } from "./recovery-kit.js";
 import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, runCursorQuery } from "../serialize.js";
 
 /** Vida de un token de recuperación. */
@@ -258,6 +259,13 @@ export async function setUserStatus(
           detail: { sessionsRevoked, recoveryTokensVoided: voided, self: targetId === ctx.actorId },
           correlationId: ctx.correlationId,
         });
+        // V1 ADM-SETUP · REV352-03 · bloquear invalida el kit de recuperación de la cuenta (auditado aparte):
+        // quien tenga el kit de un admin bloqueado no recupera el acceso al desbloquearlo.
+        await revokeRecoveryKit(t, targetId, {
+          actorId: ctx.actorId,
+          reason: "account_blocked",
+          correlationId: ctx.correlationId,
+        });
       } else {
         await t("users")
           .where({ id: targetId })
@@ -319,6 +327,13 @@ export async function issueRecoveryToken(
         throw conflict("account_blocked", "La cuenta está bloqueada: desbloquéala antes de emitir un token");
       }
       // Cualquier cuenta (también la de otro admin): lo hace UN admin reautenticado; queda en audit_log.
+      // V1 ADM-SETUP · REV352-03 · emitir la recuperación de una cuenta invalida su kit (auditado aparte): la
+      // cuenta se recupera por UNA vía, la del admin, y su dueño genera un kit nuevo al volver a entrar.
+      await revokeRecoveryKit(t, targetId, {
+        actorId: ctx.actorId,
+        reason: "recovery_token_issued",
+        correlationId: ctx.correlationId,
+      });
       const voided = await voidOpenResets(t, targetId);
       const token = await createPasswordReset(t, targetId, { createdBy: ctx.actorId, resetTwoFactor });
       const expiresAt = new Date(Date.now() + RECOVERY_TTL_MS).toISOString();
@@ -478,6 +493,15 @@ export async function setUserRoles(
         await t("user_roles").where({ user_id: targetId }).delete();
         if (wanted.length > 0) await t("user_roles").insert(wanted.map((role) => ({ user_id: targetId, role })));
         voided = await voidOpenResets(t, targetId);
+      }
+      // ACC-2FA · REV352-15 · el kit es SÓLO de admins: quitar el rol lo revoca (auditado aparte). Si no, un kit
+      // emitido mientras era admin «revivía» al volver a concederle el rol, sin que el nuevo admin lo regenerara.
+      if (plan.revokesAdmin) {
+        await revokeRecoveryKit(t, targetId, {
+          actorId: ctx.actorId,
+          reason: "admin_role_revoked",
+          correlationId: ctx.correlationId,
+        });
       }
       await audit(t, {
         actorId: ctx.actorId,

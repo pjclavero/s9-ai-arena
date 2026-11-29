@@ -57,12 +57,11 @@
 # Qué copia:
 #   1. PostgreSQL: pg_dump lógico en formato custom comprimido. (crítica)
 #   2. Volúmenes arena_maps, arena_bot_sources y arena_assets completos.
-#   3. arena_replays: TODO el volumen dentro de la retención
-#      REPLAY_RETENTION_DAYS; los replays bajo official/ (si existe) se
-#      tratan como preferentes y se incluyen SIEMPRE, sin límite de
-#      retención. Cambio de alcance respecto a la versión anterior, que
-#      sólo copiaba official/ — un subdirectorio que en producción no
-#      existe, por lo que NUNCA se había copiado ni un solo replay.
+#   3. arena_replays: selección por la BD (V1 REPLAYS PR-6, D-13,
+#      lib/replay-selection.sql): replays PUBLICADOS en replay_artifacts;
+#      oficiales y protegidos SIEMPRE, el resto dentro de
+#      REPLAY_RETENTION_DAYS. Sólo nombres canónicos de la raíz: nunca
+#      .partial/, .trash/, .quarantine/ ni el formato anterior.
 #   4. Secretos (infrastructure/secrets): cifrados por el propio repositorio
 #      restic, en su PROPIO snapshot (tag s9-arena-secrets), NUNCA dentro
 #      del staging de datos; sus VALORES no aparecen jamás en logs,
@@ -321,6 +320,8 @@ json_source() {
 _s9_backup_dir="${BASH_SOURCE[0]%/*}"
 [ "$_s9_backup_dir" = "${BASH_SOURCE[0]}" ] && _s9_backup_dir="."
 source "$_s9_backup_dir/lib/setup-ssh.sh"
+# V1 REPLAYS PR-6 · consulta de selección de replays (paso 3/5), junto a lib/setup-ssh.sh.
+REPLAY_SELECTION_SQL="$_s9_backup_dir/lib/replay-selection.sql"
 unset _s9_backup_dir
 
 write_metrics() { # $1 exit_code $2 duration_s $3 restic_snapshot_created(0/1)
@@ -385,6 +386,13 @@ if [ -z "$RESTIC_REPOSITORY" ]; then
 fi
 if [ -z "${RESTIC_PASSWORD_FILE:-}" ] && [ -z "${RESTIC_PASSWORD:-}" ]; then
   log error "RESTIC_PASSWORD_FILE sin definir (secreto restic_password)"
+  errors=1
+fi
+# V1 REPLAYS PR-6 · REPLAY_RETENTION_DAYS se interpola en la consulta de selección (variable psql): sólo un
+# entero de 1 a 36500, nunca texto libre.
+# R355-10 · se valida AL PRINCIPIO (antes de pg_dump y de tocar nada), con el valor recibido en el mensaje.
+if ! [[ "$REPLAY_RETENTION_DAYS" =~ ^[0-9]{1,5}$ ]] || [ "$REPLAY_RETENTION_DAYS" -lt 1 ] || [ "$REPLAY_RETENTION_DAYS" -gt 36500 ]; then
+  log error "REPLAY_RETENTION_DAYS='${REPLAY_RETENTION_DAYS:0:40}' inválido: debe ser un entero entre 1 y 36500 (configuración; no se hace pg_dump ni se copia nada)"
   errors=1
 fi
 # fix/restic-stable-hostname (revisión del supervisor, hallazgo M8/M10, y
@@ -471,7 +479,7 @@ if [ "$DRY_RUN" = 1 ]; then
   echo "PLAN 1/5 · pg_dump -Fc -h $PGHOST -U $PGUSER $PGDATABASE -f staging/pgdump-\$(fecha).dump [fuente crítica]"
   echo "PLAN 2/5 · clasificar fuentes (ok/empty/error): maps, bot_sources, replays, assets, secrets"
   echo "PLAN 3/5 · construir staging/ (maps/, bot_sources/, assets/, replays/) + manifest.sha256 + manifest.json DENTRO del staging"
-  echo "PLAN 4/5 · restic backup --host $RESTIC_HOSTNAME del staging completo <= $REPLAY_RETENTION_DAYS días de replays (official/ sin límite) + restic backup de $SECRETS_DIR [fuente crítica, snapshot separado]"
+  echo "PLAN 4/5 · restic backup --host $RESTIC_HOSTNAME del staging completo <= $REPLAY_RETENTION_DAYS días de replays por replay_artifacts (oficiales y protegidos sin límite; nunca .partial/ ni .trash/) + restic backup de $SECRETS_DIR [fuente crítica, snapshot separado]"
   echo "PLAN 5/5 · restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune --host $RESTIC_HOSTNAME --group-by host,tags && restic check"
   if [[ "$RESTIC_REPOSITORY" == sftp:* ]]; then
     echo "SFTP · ssh $(command -v ssh >/dev/null 2>&1 && echo presente || echo AUSENTE), known_hosts verificado (StrictHostKeyChecking yes, nunca 'no')"
@@ -575,52 +583,98 @@ classify_source bot_sources "$BOT_SOURCES_DIR" 0
 classify_source assets "$ASSETS_DIR" 0
 [ "${SRC_STATUS[assets]}" = ok ] && stage_source assets "$ASSETS_DIR" "$STAGING/assets"
 
-# Replays: alcance ampliado respecto a la versión anterior (ver cabecera).
-# Se copia TODO $REPLAYS_DIR dentro de la retención; official/, si existe,
-# se trata como preferente y se incluye siempre sin límite de retención.
-#
-# La copia usa `find -print0` + `read -d ''` (NUL como separador) en vez de
-# `find | xargs -I{}` (separador de línea): el supervisor detectó que un
-# solo nombre de fichero con un salto de línea real rompía TODO el listado
-# de `xargs -I{}` — no había inyección de comandos, pero sí denegación de
-# respaldo (la fuente entera se excluía de restic sin ningún error visible).
+# Replays (V1 REPLAYS PR-6, D-13): la SELECCIÓN la decide la BD (`replay_artifacts`), no la fecha de los
+# ficheros. Oficiales y protegidos publicados SIEMPRE; el resto de publicados dentro de REPLAY_RETENTION_DAYS;
+# nada en papelera ni purgado (lib/replay-selection.sql). Sólo se copian los nombres CANÓNICOS
+# `<battle_id>.<intento>.s9r|s9v` de la RAÍZ del volumen, construidos a partir de identificadores validados:
+# `.partial/` (parciales), `.trash/` (papelera), `.quarantine/` y el formato anterior (corte D-OP-30) quedan
+# fuera por construcción. Un enlace simbólico o algo que no sea un fichero regular NUNCA se copia (error de la
+# fuente). Un fichero que desapareció entre la consulta y la copia (la retención lo mandó a la papelera) se
+# registra como aviso, no como error.
+# RR-01 · la BD se consulta SIEMPRE, también con el volumen vacío o ausente: un oficial o protegido seleccionado
+# cuyo fichero no está es una PÉRDIDA (error de la fuente), aunque no quede ni un `.s9r`. Si la BD no tiene
+# `replay_artifacts` (sin migrar), la consulta lo dice (NO_ARTIFACTS_TABLE): vacío si no hay replays S9R/1 en el
+# volumen; error si los hay (no se pueden seleccionar).
 STAGING_REPLAYS="$STAGING/replays"
 mkdir -p "$STAGING_REPLAYS"
-if [ ! -d "$REPLAYS_DIR" ]; then
-  SRC_STATUS[replays]=empty
-  SRC_FILES[replays]=0
-elif ! find "$REPLAYS_DIR" -type f \
-    \( -path "$REPLAYS_DIR/official/*" -o -mtime "-$REPLAY_RETENTION_DAYS" \) \
-    -print0 > "$WORK_DIR/.replays.list" 2>"$WORK_DIR/.err-replays"; then
+first_s9r=""
+if [ -d "$REPLAYS_DIR" ] && ! first_s9r=$(find "$REPLAYS_DIR" -maxdepth 1 -type f -name '*.s9r' -print -quit 2>"$WORK_DIR/.err-replays"); then
   log error "fuente 'replays' ($REPLAYS_DIR) ilegible: $(tail -c 300 "$WORK_DIR/.err-replays")"
   SRC_STATUS[replays]=error
   SRC_FILES[replays]=0
   PARTIAL=1
+elif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql -X -At -v ON_ERROR_STOP=1 \
+    -v "retention_days=$REPLAY_RETENTION_DAYS" -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" \
+    -f "$REPLAY_SELECTION_SQL" > "$WORK_DIR/.replays.list" 2>"$WORK_DIR/.err-replays"; then
+  log error "fuente 'replays': no se pudo leer la selección de replay_artifacts: $(tail -c 300 "$WORK_DIR/.err-replays")"
+  SRC_STATUS[replays]=error
+  SRC_FILES[replays]=0
+  PARTIAL=1
+elif grep -qx 'NO_ARTIFACTS_TABLE' "$WORK_DIR/.replays.list"; then
+  if [ -n "$first_s9r" ]; then
+    log error "fuente 'replays': hay replays S9R/1 en el volumen pero la BD no tiene replay_artifacts (sin migrar): no se pueden seleccionar"
+    SRC_STATUS[replays]=error
+    PARTIAL=1
+  else
+    SRC_STATUS[replays]=empty
+  fi
+  SRC_FILES[replays]=0
 else
   rcount=0
+  rvanished=0
+  rlost=0
   copy_ok=1
-  while IFS= read -r -d '' f; do
-    rcount=$((rcount + 1))
-    rel="${f#"$REPLAYS_DIR"/}"
-    destf="$STAGING_REPLAYS/$rel"
-    if ! mkdir -p "$(dirname "$destf")" || ! cp -a "$f" "$destf" 2>>"$WORK_DIR/.err-replays-cp"; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ -z "$line" ] && continue
+    if ! [[ "$line" =~ ^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\ ([0-9]{1,9})\ ([01])\ ([01])$ ]]; then
+      log error "fuente 'replays': línea de selección inválida (se aborta la fuente)"
       copy_ok=0
       break
     fi
+    rid="${BASH_REMATCH[1]}"
+    ratt="${BASH_REMATCH[2]}"
+    rkeep="${BASH_REMATCH[4]}"
+    names="$rid.$ratt.s9r"
+    [ "${BASH_REMATCH[3]}" = 1 ] && names="$names $rid.$ratt.s9v"
+    for name in $names; do
+      f="$REPLAYS_DIR/$name"
+      if [ -L "$f" ] || { [ -e "$f" ] && [ ! -f "$f" ]; }; then
+        log error "fuente 'replays': $name no es un fichero regular (enlace o tipo inesperado): no se copia"
+        copy_ok=0
+        break 2
+      fi
+      if [ ! -e "$f" ]; then
+        # R355-10 · un oficial o protegido nunca lo retira el janitor: si falta, es una PÉRDIDA (error de la fuente).
+        if [ "$rkeep" = 1 ]; then
+          rlost=$((rlost + 1))
+          copy_ok=0
+          continue
+        fi
+        rvanished=$((rvanished + 1))
+        continue
+      fi
+      if ! cp -a "$f" "$STAGING_REPLAYS/$name" 2>>"$WORK_DIR/.err-replays-cp"; then
+        copy_ok=0
+        break 2
+      fi
+      rcount=$((rcount + 1))
+    done
   done < "$WORK_DIR/.replays.list"
-  if [ "$rcount" -eq 0 ]; then
-    SRC_STATUS[replays]=empty
-    SRC_FILES[replays]=0
-  elif [ "$copy_ok" = 1 ]; then
-    SRC_STATUS[replays]=ok
-    SRC_FILES[replays]=$rcount
-  else
-    log error "fallo copiando replays dentro de retención: $(tail -c 300 "$WORK_DIR/.err-replays-cp")"
+  [ "$rvanished" -gt 0 ] && log warn "fuente 'replays': $rvanished fichero(s) seleccionados ya no estaban en el volumen (papelera o purga en curso)"
+  [ "$rlost" -gt 0 ] && log error "fuente 'replays': falta(n) $rlost fichero(s) de replays OFICIALES o PROTEGIDOS seleccionados (pérdida, no retirada): la fuente queda en error"
+  if [ "$copy_ok" != 1 ]; then
+    log error "fallo copiando replays seleccionados: $(tail -c 300 "$WORK_DIR/.err-replays-cp" 2>/dev/null)"
     rm -rf "$STAGING_REPLAYS"
     mkdir -p "$STAGING_REPLAYS"
     SRC_STATUS[replays]=error
     SRC_FILES[replays]=0
     PARTIAL=1
+  elif [ "$rcount" -eq 0 ]; then
+    SRC_STATUS[replays]=empty
+    SRC_FILES[replays]=0
+  else
+    SRC_STATUS[replays]=ok
+    SRC_FILES[replays]=$rcount
   fi
 fi
 [ "${SRC_STATUS[replays]}" != ok ] && rmdir "$STAGING_REPLAYS" 2>/dev/null || true

@@ -74,6 +74,10 @@ export async function publishRecording(
       battle_id: battle.id,
       state: "published",
       class: replayClassOf(battle),
+      // PR-6 · un replay OFICIAL nace protegido (diseño 3.5): el janitor nunca lo retira por retención.
+      ...(replayClassOf(battle) === "official"
+        ? { protected: true, protected_at: trx.fn.now(), protected_reason: "official" }
+        : {}),
       attempt: rec.attempt,
       owner: rec.owner,
       recipe_path: rec.recipe.final,

@@ -83,6 +83,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     operations: ["listSystemSettings", "updateSystemSettings"],
     minRole: "admin",
   },
+  // V1 ADM-SETUP · D-5 · Administración → Kit de recuperación del propio admin (autorrecuperación).
+  {
+    href: "#/recovery-kit",
+    label: "Kit de recuperación",
+    testId: "recovery-kit-link",
+    operations: ["getRecoveryKitStatus", "regenerateRecoveryKit"],
+    minRole: "admin",
+  },
   // ADM-4 · Administración → Batallas y cola (cancelar, reencolar/descartar needs_review, desatascar torneos).
   {
     href: "#/queue",

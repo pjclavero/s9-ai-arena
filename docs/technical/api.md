@@ -63,6 +63,14 @@ Autenticación:
   - **`POST /auth/recover` se retiró (ADM-3, contrato 0.27.0)**: creaba el token y lo descartaba, una vía rota. El token lo emite un administrador (`POST /admin/users/{userId}/recovery-token`) y se entrega fuera de banda; sin correo.
   - Un usuario **bloqueado** (`users.status = 'blocked'`) recibe 403 `account_blocked` en `login` (tras acertar la contraseña) y no puede refrescar.
 - **Usuarios y recuperación (ADM-3, modelo de UN administrador)**: `GET /admin/users` (búsqueda y cursor, sin hashes ni secretos), `GET /admin/users/{userId}`, `PUT /admin/users/{userId}/status` y `POST /admin/users/{userId}/recovery-token` (ambos `x-reauth` y con límite por admin). Los hace UN admin sobre cualquier cuenta (también otro admin), sin aprobación de nadie; 409 `last_admin` si dejarían 0 admins activos. `PUT /users/{id}/roles`: reautenticación al conceder o quitar `admin` y anulación de los tokens de recuperación abiertos al cambiar roles; ver [known-issues](../roadmap/known-issues.md).
+- **Verificación en dos pasos** (ACC-2FA, contrato 0.30.0):
+  - `POST /auth/2fa/setup` `{password}` → `{otpauthUrl, secret, enrollmentToken, expiresIn}`; no activa nada; `401` sin contraseña válida; `409` si ya está activa; `429` tras 5 fallos;
+  - `POST /auth/2fa/confirm` `{enrollmentToken, totp}` → `{recoveryCodes}` (una vez); `400` token caducado, manipulado o de otra sesión; `401` código inválido; `409` ya activa; `429` tras 5 fallos;
+  - `POST /auth/2fa/recovery-codes` `{password, totp}` → `{recoveryCodes}`; invalida los anteriores; auditado como `auth.2fa.recovery_codes_regenerated` con `{count}`;
+  - `DELETE /auth/2fa` comparte el límite de 5 fallos (`429`);
+  - `POST /auth/2fa` (alta directa) está **retirada**: responde `410 enable2fa_removed` y no cambia la cuenta;
+  - `GET /users/me` añade `recoveryCodesRemaining` con la 2FA activa;
+  - todo código TOTP o de recuperación vale una sola vez, también en el login (**cambio de contrato** V1); un TOTP de un paso igual o anterior al último usado da `401 totp_code_reused`, que no suma a los bloqueos.
 - **Cambio de contraseña**: no existe en `main`; lo añade el PR #315 (abierto).
 
 ## Autorización (RBAC)
@@ -110,7 +118,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 | Método y ruta | Rol |
 |---|---|
 | `POST /auth/register`, `/auth/login`, `/auth/refresh` | anón. |
-| `GET /auth/sessions`, `DELETE /auth/sessions/{sessionId}`, `POST/DELETE /auth/2fa` | user |
+| `GET /auth/sessions`, `DELETE /auth/sessions/{sessionId}`, `POST/DELETE /auth/2fa`, `POST /auth/2fa/setup`, `POST /auth/2fa/confirm`, `POST /auth/2fa/recovery-codes` | user |
 | `GET /users/me`, `PATCH /users/me` (sólo `displayName`) | user |
 | `GET /users/{userId}` | anón. |
 | `PUT /users/{userId}/roles` | admin |

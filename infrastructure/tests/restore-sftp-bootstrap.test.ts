@@ -776,6 +776,8 @@ describe.skipIf(SKIP_LOCALLY_WITHOUT_DOCKER)(
       if (!lib.includes(needle))
         throw new Error("no se encontró la línea a mutar (StrictHostKeyChecking yes) — ¿cambió lib/setup-ssh.sh?");
       writeFileSync(join(libDir, "setup-ssh.sh"), lib.replace(needle, "printf '  StrictHostKeyChecking no\\n'"));
+      // V1 REPLAYS PR-6 · el mutante lleva el MISMO lib/ que la imagen real (backup.sh usa lib/replay-selection.sql).
+      copyFileSync(join(src, "lib", "replay-selection.sql"), join(libDir, "replay-selection.sql"));
       try {
         const build = await phase("build del mutante StrictHostKeyChecking", () =>
           sh("docker", ["build", "-f", join(dockerDir, "Dockerfile"), "-t", tag, ctx], { timeoutMs: 300_000 }),

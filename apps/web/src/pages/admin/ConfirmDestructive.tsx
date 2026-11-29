@@ -10,6 +10,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { Button, Field, FormError, Panel } from "../../ui/primitives.js";
+import { TOTP_REUSED_MESSAGE, isTotpReusedError } from "../../errors.js";
 
 export interface ConfirmImpact {
   summary: string;
@@ -114,7 +115,14 @@ export function ConfirmDestructive(props: {
           )}
         </Field>
       )}
-      <FormError error={props.error} data-testid="confirm-error" />
+      {isTotpReusedError(props.error) ? (
+        // P2-3 · código válido pero ya usado: no «Necesitas iniciar sesión»; basta esperar al siguiente.
+        <p role="alert" className="error" data-testid="confirm-error" data-error-kind="totp_code_reused">
+          {TOTP_REUSED_MESSAGE}
+        </p>
+      ) : (
+        <FormError error={props.error} data-testid="confirm-error" />
+      )}
       <p>
         <Button
           data-testid="confirm-submit"

@@ -182,7 +182,46 @@ Responde `{matches, valid, officialHash, recomputedHash, reason, message, diverg
 ## Retención
 
 - La retención del almacén anterior (`expiresAt` de 7 días, `sweepRetention`, `POST /retention/sweep`) se **retiró** con él (V1 REPLAYS PR-4b). Nunca estuvo programada.
-- La clase de cada replay queda en `replay_artifacts` (`official` / `tournament` / `practice`); el janitor que aplicará la retención sobre S9R/1 es trabajo de PR-6. Hoy no se borra nada.
+- La clase de cada replay queda en `replay_artifacts` (`official` / `tournament` / `practice`). Un oficial nace **protegido** (`protected = true`, motivo `official`).
+- **Janitor (V1 REPLAYS PR-6)**: vive en el replay-service (`apps/replay-service/src/janitor.ts`) y **nace apagado** (`replays.janitor.enabled = false`). Apagado sólo borra parciales de intentos muertos y aparta a `.quarantine/` ficheros finales incompletos (sin pie válido); nunca mueve ni borra un replay publicado.
+
+### Janitor: configuración (`system_settings`, en caliente)
+
+| Clave | Defecto | Rango | Efecto |
+|---|---|---|---|
+| `replays.janitor.enabled` | `false` | bool | interruptor general |
+| `replays.janitor.interval_minutes` | 60 | 5-1440 | frecuencia; un cambio reprograma la próxima pasada (sondeo ≤ 30 s) sin reiniciar |
+| `replays.janitor.max_deletes_per_run` | 200 | 1-5000 | tope absoluto por pasada |
+| `replays.janitor.max_fraction_per_run` | 0,10 | 0,01-0,5 | tope relativo: `ceil(fracción × publicados)` |
+| `replays.janitor.quiet_start_minute` / `quiet_end_minute` | 225 / 285 (03:45-04:45 UTC) | 0-1439 | ventana silenciosa (inicio = fin: sin ventana) |
+| `replays.retention.practice_days` | 30 | 1-3650 | práctica |
+| `replays.retention.tournament_days` | 90 | 1-3650 | torneo no oficial |
+| `replays.retention.official_days` | 0 (indefinida) | 0 o 30-36500 | oficial **no protegido** |
+| `replays.retention.trash_days` | 7 | 0-90 | papelera antes de la purga (0 = gracia mínima de 15 min) |
+| `replays.retention.logs_days` | 30 | 1-365 | `participants.diagnostics = NULL` (la batalla y su resultado se conservan) |
+
+La API valida rango y la regla cruzada de `official_days` (400 y nada guardado). Todas estas claves son **sensibles** en el registro (`sensitive: true`): un `PATCH /admin/settings` que toque cualquiera exige reautenticación fuerte (`password` y, con 2FA, `totp`; si no, 401) y la auditoría lo registra (`reauth: true`); la pantalla «Ajustes» la pide (D-OP-44). `retention.view_days` (nivel ligero, D-5) y `write_stall_ms` no se registran todavía: no tienen consumidor. La ventana silenciosa son dos enteros en vez de la franja de texto del diseño (el registro no admite texto).
+
+### Janitor: cada pasada
+
+Toma `pg_try_advisory_lock` (una sola instancia; la otra termina `locked`) y una **instantánea** de la configuración. Si alguna clave del janitor es ilegible, **no borra nada** (`settings_unreadable`).
+
+1. Parciales de `.partial/`: se borran los de intentos muertos (batalla inexistente, terminada o intento anterior) que lleven más de 2 h sin escribirse. El intento vigente de una batalla `running` no se toca nunca.
+2. Reconciliación BD ↔ disco: filas publicadas sin fichero (`missingFiles`), ficheros finales sin fila (`orphanFiles`, tras 30 min de gracia), incompletos, tamaños que no casan, formato anterior (`legacy`, no se toca) y entradas inseguras (`unsafe`). Sólo mueve a `.quarantine/` (nunca borra).
+3. Sólo encendido y fuera de la ventana: retención por clase → papelera (`published → trashed`, `battles.replay_ref = NULL`, fichero a `.trash/`). Si la política exige más que el tope, la pasada se **aborta** (`blocked`, `replay.retention.blocked`): no borra «lo que cabe».
+4. Ficheros de filas `trashed` que siguen en la raíz → `.trash/` (fija `trash_moved_at`).
+5. Papelera vencida → purga física (`trashed → purged`, `replay.retention.purged`). El plazo cuenta desde el **movimiento físico** (`trash_moved_at`), no desde el `trashed_at` lógico: nada se purga en la misma pasada en que entra en la papelera, tampoco al encender el janitor tras una limpieza manual hecha con él apagado.
+6. Diagnósticos técnicos vencidos.
+7. `replay.retention.run` en `audit_log` y estado en `replay_janitor_state` (migración 028).
+
+**Nunca** es elegible: un replay protegido, un oficial con retención indefinida, el de una batalla no terminada, uno con estadísticas pendientes o una fila de menos de 10 min. La clase más protectora gana (`battles.official` cuenta como oficial). Ficheros: sólo nombres canónicos construidos desde UUID + intento (nunca la ruta de la BD), `lstat` sin seguir enlaces, borrado con `O_NOFOLLOW` y comprobación de inodo, mover con `link` + `unlink` (sin sobrescribir); un subdirectorio que sea un enlace aborta la pasada, y la raíz y el directorio implicado se revalidan (`dev`/`ino` y `realpath`) justo antes de cada `unlink` y `link`: si cambiaron a mitad de pasada, se aborta (`unsafe:dir_changed`). Antes de mover a cuarentena se vuelve a comprobar, con la batalla bloqueada, que no hay fila. La 028 protege los oficiales publicados antes de PR-6.
+
+### Limpieza manual (API, sólo admin)
+
+- `POST /admin/replays/cleanup` `{mode:"dry_run", overrides?, limit?}`: simula sin cambiar nada (recuento, bytes, desglose, tope, lista paginada); guarda el plan 10 min y devuelve `confirmToken` (HMAC con clave derivada del secreto de sesión; la política firmada incluye `trash_days`). Con `overrides` (valores sin guardar) o bloqueado por el tope, el token es `null`: es sólo una vista previa.
+- `{mode:"run", confirmToken, password, totp?}`: **reautenticación fuerte primero** (D-OP-44), plan de un solo uso, lista y política firmadas; revalida cada elemento (lo que dejó de ser elegible se informa en `skipped` y no se toca). 409: `confirmation_token_invalid`, `confirmation_expired`, `policy_changed`, `cleanup_blocked`.
+- `GET /admin/replays/cleanup/plans/{id}/items` (páginas) y `GET /admin/replays/janitor` (estado y últimas pasadas).
+- La API no toca ficheros: pasa filas a la papelera; mover y purgar lo hace el janitor, y con él apagado no ocurre (`physicalCleanup: deferred_until_enabled`).
 
 ## Gobernanza actual
 
@@ -194,7 +233,7 @@ Responde `{matches, valid, officialHash, recomputedHash, reason, message, diverg
 
 - Un replay sin fila de batalla (por ejemplo, el del arnés de smoke) no aparece en la web: sólo se lista lo que está en `battles`.
 - Las referencias de formato anterior (`.replay` JSONL) son «sin replay» (D-OP-30): no se sirven ni se verifican.
-- No hay retención programada (PR-6).
+- El janitor nace apagado: hasta que un admin lo encienda no se aplica la retención (sí se limpian parciales).
 
 ## Estado actual
 
@@ -202,7 +241,8 @@ Responde `{matches, valid, officialHash, recomputedHash, reason, message, diverg
 - **FUNCIONA ACTUALMENTE (integración `integration/functional-closure`, entorno aislado tras TLS)**: listar → abrir → cargar → canvas → ticks → pausa → fin en Chromium real.
 - **FUNCIONA ACTUALMENTE (PR #158, incluida en el commit de producción RC5.5)**: autorización de replays (TD-004) probada a través del gateway real y en navegador real; con el replay-service parado los replays siguen leyéndose (la API lee el volumen).
 - **RETIRADO (V1 REPLAYS PR-4b, decisión del operador)**: la capa de depuración del replay (`debugOpen`, comandos de los bots en el visor). Cambio de contrato registrado en [known-issues](../roadmap/known-issues.md).
-- **PENDIENTE**: retención programada (janitor de PR-6).
+- **IMPLEMENTADO Y PROBADO EN LOCAL (V1 REPLAYS PR-6, sin integrar ni desplegar)**: janitor, limpieza manual con dry-run y selección del backup por `replay_artifacts`.
+- **PENDIENTE**: pantalla de administración (PR-8), exportación y borrado individual (PR-7), métricas Prometheus del janitor.
 
 ## Documentación relacionada
 

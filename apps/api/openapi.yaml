@@ -154,12 +154,29 @@ info:
   # revokeTournamentInvitation (GET/POST/DELETE …/invitation, sólo dueño del torneo o staff) y
   # checkTournamentInvitation (POST …/invitation/check). El token sólo aparece en la respuesta 201 de
   # createTournamentInvitation (x-private). Migración 026.
-  # 0.29.0 · ADM-4 (aditivo, admin; MODELO DE UN ADMINISTRADOR): batallas y cola desde la web. listAdminBattles,
+  # 0.29.0 · V1 ADM-SETUP (D-OP-44, aditivo; va tras la 0.27.0 de #347 y la 0.28.0 de #350): primer arranque desde el
+  # navegador y kit de recuperación del admin. getSetupStatus (GET /setup/status, público, sólo {open})
+  # y createFirstAdmin (POST /setup/admin, público con token de instalación; 410 setup_closed para
+  # siempre una vez completada la instalación). getRecoveryKitStatus/regenerateRecoveryKit
+  # (GET/POST /auth/recovery-kit, admin; regenerar exige reautenticación) y redeemRecoveryKit
+  # (POST /auth/recovery-kit/redeem, público, sin oráculo de existencia de cuenta). Migración 027.
+  # 0.30.0 · ACC-2FA (va tras la 0.29.0 de ADM-SETUP): alta de la 2FA en dos fases (start2faEnrollment POST
+  # /auth/2fa/setup con contraseña, confirm2faEnrollment POST /auth/2fa/confirm), regenerateRecoveryCodes (POST
+  # /auth/2fa/recovery-codes, reautenticación fuerte, invalida los anteriores), User.recoveryCodesRemaining en getMe,
+  # 429 en disable2fa y límite de intentos con reserva atómica; enable2fa RETIRADA (410 enable2fa_removed, D-OP-30).
+  # CAMBIO DE CONTRATO: todo código TOTP o de recuperación vale UNA vez (TOTP monótono por usuario; repetir el
+  # recién usado da 401 totp_code_reused, que no suma a los bloqueos), también en el canje del kit de recuperación.
+  # Respuestas con secretos: Cache-Control no-store. Sin migración.
+  # 0.31.0 · V1 REPLAYS PR-6 (aditivo, admin): replayCleanup (POST /admin/replays/cleanup, dry_run con confirmToken
+  # HMAC de 10 min y run con reautenticación fuerte), getReplayCleanupPlanItems y getReplayJanitorStatus; las claves
+  # `sensitive` de system_settings (janitor y retención) exigen password/totp en updateSystemSettings (401 sin ellos).
+  # Migración 028.
+  # 0.32.0 · ADM-4 (aditivo, admin; MODELO DE UN ADMINISTRADOR): batallas y cola desde la web. listAdminBattles,
   # listAdminJobs, getAdminJob (lectura sin secretos: lastError redactado, sin payload ni titular del lease),
   # cancelAdminBattle, requeueAdminJob, discardAdminJob, getTournamentStuckReport y unstickAdminTournament (escrituras
   # con reautenticación fuerte, frase literal del servidor y audit_log). `Battle.failureKind` admite `cancelled`.
-  # Migración 029 (huecos 027 y 028 reservados).
-  version: 0.29.0
+  # Migración 029.
+  version: 0.32.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -192,6 +209,7 @@ tags:
   - name: admin
   - name: streaming
   - name: system
+  - name: setup
 
 security:
   - bearerAuth: []
@@ -278,18 +296,13 @@ paths:
     post:
       tags: [auth]
       operationId: enable2fa
-      summary: Activar 2FA TOTP
+      summary: 'RETIRADA en V1 (ACC-2FA, D-OP-30): el alta directa activaba sin confirmar un código. Responde siempre 410 enable2fa_removed y no cambia la cuenta. Usa /auth/2fa/setup + /auth/2fa/confirm.'
+      deprecated: true
       x-min-role: user
       responses:
-        '200':
-          description: Secreto TOTP y códigos de recuperación (se muestran una sola vez)
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  otpauthUrl: { type: string, x-private: true }
-                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '410':
+          description: Operación retirada
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
     delete:
       tags: [auth]
       operationId: disable2fa
@@ -311,6 +324,197 @@ paths:
         '204': { description: Desactivado (el resto de sesiones quedan revocadas) }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/setup:
+    post:
+      tags: [auth]
+      operationId: start2faEnrollment
+      summary: 'ACC-2FA · Fase 1 del alta: exige la contraseña; genera un secreto TOTP nuevo y un token de alta sellado (10 min, atado a la sesión). NO activa nada.'
+      x-min-role: user
+      # Un access token robado no basta para poner una 2FA que deje fuera a la víctima.
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Secreto pendiente de confirmar (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [otpauthUrl, secret, enrollmentToken, expiresIn]
+                properties:
+                  otpauthUrl: { type: string, x-private: true }
+                  secret: { type: string, description: Secreto en base32 para escribirlo a mano, x-private: true }
+                  enrollmentToken: { type: string, description: Token opaco que se devuelve en confirm2faEnrollment, x-private: true }
+                  expiresIn: { type: integer, description: Segundos de validez del token de alta }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/confirm:
+    post:
+      tags: [auth]
+      operationId: confirm2faEnrollment
+      summary: 'ACC-2FA · Fase 2: activa la 2FA si el código TOTP es válido para el secreto del token de alta. Devuelve los códigos de recuperación UNA vez y revoca el resto de sesiones. 5 fallos ⇒ 429 durante 15 min.'
+      x-min-role: user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enrollmentToken, totp]
+              properties:
+                enrollmentToken: { type: string, x-private: true }
+                totp: { type: string, description: Código de 6 cifras de la app, x-private: true }
+      responses:
+        '200':
+          description: 2FA activa (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/2fa/recovery-codes:
+    post:
+      tags: [auth]
+      operationId: regenerateRecoveryCodes
+      summary: 'ACC-2FA · Regenera los códigos de recuperación: invalida TODOS los anteriores y devuelve los nuevos UNA vez. Exige reautenticación fuerte; auditado sin los códigos.'
+      x-min-role: user
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, totp]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, description: Código TOTP vigente o código de recuperación, x-private: true }
+      responses:
+        '200':
+          description: Códigos nuevos (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  recoveryCodes: { type: array, items: { type: string }, x-private: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # V1 ADM-SETUP · D-5 · kit de recuperación del ADMIN (autorrecuperación sin consola).
+  /auth/recovery-kit:
+    get:
+      tags: [auth]
+      operationId: getRecoveryKitStatus
+      summary: ¿Tiene la cuenta (admin) un kit de recuperación activo? Nunca devuelve el kit
+      x-min-role: admin
+      responses:
+        '200': { description: Estado del kit, content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryKitStatus' } } } }
+    post:
+      tags: [auth]
+      operationId: regenerateRecoveryKit
+      summary: Genera un kit de recuperación nuevo (sustituye al anterior) y lo muestra UNA vez
+      description: |
+        Exige reautenticación fuerte (contraseña y, con 2FA activa, TOTP o código de recuperación).
+        Respuesta con `Cache-Control: no-store`. Queda auditado (`auth.recovery_kit.generated`) sin el kit.
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, description: Código TOTP vigente o código de recuperación (si hay 2FA), x-private: true }
+      responses:
+        '200': { description: Kit nuevo (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/RecoveryKitIssued' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /auth/recovery-kit/redeem:
+    post:
+      tags: [auth]
+      operationId: redeemRecoveryKit
+      summary: Fija una contraseña nueva con el email y el kit de recuperación (sólo cuentas admin)
+      description: |
+        Un solo uso: el kit queda consumido y se revocan todas las sesiones de la cuenta. NO toca la 2FA:
+        si la cuenta la tiene, exige además un TOTP o un código de recuperación de la 2FA.
+        Sin oráculo: un email inexistente, una cuenta sin kit, una cuenta que no es admin y un kit erróneo
+        responden igual (401 `unauthorized`) y con el mismo coste. Límite de intentos por IP y global.
+      security: []
+      x-min-role: visitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecoveryKitRedeemRequest' }
+      responses:
+        '204': { description: Contraseña cambiada; kit consumido y sesiones revocadas }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: 'Email o kit inválidos (`unauthorized`), o falta el segundo factor (`totp_required`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  # ----------------------------------------------------------------- SETUP
+  # V1 ADM-SETUP (D-OP-44) · asistente de primer arranque desde el navegador.
+  /setup/status:
+    get:
+      tags: [setup]
+      operationId: getSetupStatus
+      summary: ¿Está abierto el asistente de primer arranque? (sólo abierto/cerrado)
+      description: |
+        Abierto sólo con 0 administradores, la instalación sin completar y el token de instalación
+        presente. No dice cuál de las tres falta. `Cache-Control: no-store`.
+      security: []
+      x-min-role: visitor
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/SetupStatus' } } } }
+  /setup/admin:
+    post:
+      tags: [setup]
+      operationId: createFirstAdmin
+      summary: Crea el PRIMER administrador con el token de instalación y deja la sesión iniciada
+      description: |
+        Exige el contenido de `secrets/setup_token.txt` (comparación en tiempo constante). Aplica la
+        política de contraseñas. Crea la cuenta con roles user, developer y admin en una transacción con
+        cerrojo consultivo, cierra la instalación PARA SIEMPRE y emite el kit de recuperación (se muestra
+        una vez). Audita `admin.create_web_setup` (y `setup.token_rejected` en cada token erróneo) sin
+        contraseña ni token. Límite: 5 intentos cada 15 min por IP y 20 por hora en total.
+      security: []
+      x-min-role: visitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupAdminRequest' }
+      responses:
+        '201': { description: Admin creado y sesión iniciada, content: { application/json: { schema: { $ref: '#/components/schemas/SetupAdminResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { description: 'Asistente no disponible: no hay token de instalación', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '410': { description: 'La instalación ya está completada (`setup_closed`): para siempre', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   # ----------------------------------------------------------------- USERS
   /users/me:
@@ -2445,6 +2649,9 @@ paths:
         version_conflict). Una fila de `audit_log` por clave cambiada (`settings.system.update`, antes y
         después) en la misma transacción. La respuesta lista en `pendingRestart` las claves cuyo consumidor
         debe reiniciarse para verlas; el resto se aplica en caliente (sondeo ≤ 5 s).
+        V1 REPLAYS PR-6 (R355-01, D-OP-44): si el cambio incluye una clave marcada `sensitive` en el registro (las
+        `replays.janitor.*` y `replays.retention.*`), exige REAUTENTICACIÓN FUERTE en el mismo cuerpo (`password` y,
+        con 2FA, `totp`) antes de validar nada: sin ella, 401 y no se guarda. Límite de intentos por admin (429).
       x-min-role: admin
       requestBody:
         required: true
@@ -2454,7 +2661,9 @@ paths:
       responses:
         '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/SystemSettingsPatchResult' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de reautenticación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/operations:
     post:
@@ -2635,6 +2844,71 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # ---------------------------------------------------- ADMIN · REPLAYS (V1 REPLAYS PR-6)
+  /admin/replays/cleanup:
+    post:
+      tags: [admin, replays]
+      operationId: replayCleanup
+      summary: >-
+        V1 REPLAYS PR-6 · Limpieza MANUAL de replays con simulación previa. `{mode:"dry_run", overrides?, limit?}`
+        NO cambia nada: calcula con la política vigente (o con valores PROPUESTOS sin guardar en `overrides`, claves
+        `replays.janitor.*`/`replays.retention.*`) qué replays publicados irían a la papelera, con recuento, bytes,
+        desglose por clase, si el tope por pasada lo bloquearía y la lista EXACTA paginada; guarda el plan 10 min y
+        devuelve un `confirmToken` (HMAC del plan, la lista, la política, el admin y la caducidad; null si el plan
+        está bloqueado o usa overrides). `{mode:"run", confirmToken, password, totp?}` exige REAUTENTICACIÓN FUERTE
+        (va primero: sin credenciales frescas, 401), consume el plan UNA vez y revalida cada elemento (lo que dejó
+        de ser elegible no se toca). 409 `confirmation_token_invalid` (manipulado, de otro admin, ya usado o lista
+        alterada), `confirmation_expired`, `policy_changed`, `cleanup_blocked`, `settings_unreadable`. La API sólo
+        pasa filas a la papelera; el janitor mueve y purga los ficheros (con `replays.janitor.enabled=false`, no).
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReplayCleanupRequest' }
+      responses:
+        '200':
+          description: Simulación (dry_run) o resultado de la ejecución (run)
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: '#/components/schemas/ReplayCleanupPlan' }
+                  - { $ref: '#/components/schemas/ReplayCleanupRunResult' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos de confirmación, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/replays/cleanup/plans/{id}/items:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayCleanupPlanItems
+      summary: V1 REPLAYS PR-6 · Página de la lista EXACTA de un plan de limpieza (sólo lectura), con su estado actual.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: cursor, in: query, required: false, schema: { type: string } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        '200': { description: Página, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayCleanupPlanItems' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/replays/janitor:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayJanitorStatus
+      summary: >-
+        V1 REPLAYS PR-6 · Estado del janitor del replay-service: si está habilitado, frecuencia y ventana silenciosa
+        vigentes, procesos que han informado (última pasada, próxima programada, desenlace, latido) y las últimas
+        pasadas auditadas (`replay.retention.run`).
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayJanitorStatus' } } } }
 
   # ------------------------------------------------- ADMIN · BATALLAS Y COLA (ADM-4)
   /admin/battles:
@@ -2971,6 +3245,10 @@ components:
         email: { type: string, format: email, x-private: true }
         roles: { type: array, items: { $ref: '#/components/schemas/Role' }, x-private: true }
         twoFactorEnabled: { type: boolean, x-private: true }
+        recoveryCodesRemaining:
+          type: integer
+          x-private: true
+          description: 'ACC-2FA · sólo en getMe y con la 2FA activa: códigos de recuperación sin usar.'
         createdAt: { type: string, format: date-time }
 
     PublicProfile:
@@ -3012,7 +3290,54 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string, x-private: true }
-        totp: { type: string, pattern: '^[0-9]{6}$' }
+        totp:
+          type: string
+          x-private: true
+          description: 'Código TOTP de 6 cifras o un código de recuperación (12 caracteres hexadecimales; se admiten espacios, guiones y mayúsculas). Cada código vale una sola vez.'
+
+    SetupStatus:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
+
+    SetupAdminRequest:
+      type: object
+      required: [setupToken, email, displayName, password]
+      properties:
+        setupToken: { type: string, description: Contenido de secrets/setup_token.txt, x-private: true }
+        email: { type: string, format: email }
+        displayName: { type: string, maxLength: 48 }
+        password: { type: string, minLength: 12, maxLength: 128, x-private: true }
+
+    SetupAdminResult:
+      type: object
+      properties:
+        accessToken: { type: string, x-private: true }
+        refreshToken: { type: string, x-private: true }
+        expiresIn: { type: integer }
+        recoveryKit: { type: string, description: Kit de recuperación del admin; se muestra una sola vez, x-private: true }
+
+    RecoveryKitStatus:
+      type: object
+      properties:
+        active: { type: boolean }
+        createdAt: { type: [string, 'null'], format: date-time }
+
+    RecoveryKitIssued:
+      type: object
+      properties:
+        recoveryKit: { type: string, x-private: true }
+        createdAt: { type: string, format: date-time }
+
+    RecoveryKitRedeemRequest:
+      type: object
+      required: [email, recoveryKit, newPassword]
+      properties:
+        email: { type: string, format: email }
+        recoveryKit: { type: string, x-private: true }
+        newPassword: { type: string, minLength: 12, maxLength: 128, x-private: true }
+        totp: { type: string, description: Código TOTP o de recuperación de la 2FA (obligatorio si la cuenta la tiene), x-private: true }
 
     TokenPair:
       type: object
@@ -4102,6 +4427,7 @@ components:
         consumer: { type: string, description: 'Servicio que lee la clave.' }
         apply: { type: string, enum: [hot, restart] }
         requiresRestart: { type: boolean }
+        sensitive: { type: boolean, description: 'R355-01 · cambiarla exige reautenticación fuerte (password/totp en el PATCH).' }
         description: { type: string }
         envCeiling: { type: number, nullable: true, description: 'Techo duro del entorno vigente (el valor guardado no puede superarlo).' }
         envCeilingInvalid: { type: boolean, description: 'La variable de entorno del techo está mal formada: la clave queda BLOQUEADA para escritura y vale su valor por defecto (fail-closed).' }
@@ -4131,6 +4457,8 @@ components:
               key: { type: string }
               value: { $ref: '#/components/schemas/SystemSettingValue' }
               expectedVersion: { type: integer, minimum: 0 }
+        password: { type: string, x-private: true, description: 'R355-01 · obligatoria si el cambio incluye una clave sensible.' }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA (claves sensibles).' }
     SystemSettingsPatchResult:
       type: object
       properties:
@@ -4367,6 +4695,84 @@ components:
         token: { type: string, x-private: true, description: 'Un solo uso, 30 min; sólo se entrega aquí.' }
         expiresAt: { type: string, format: date-time }
         userId: { type: string, format: uuid }
+    ReplayCleanupRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: { type: string, enum: [dry_run, run] }
+        overrides:
+          type: object
+          description: 'Sólo dry_run. Valores propuestos (sin guardar) de claves replays.janitor.* / replays.retention.*.'
+          additionalProperties: true
+        limit: { type: integer, minimum: 1, maximum: 200, description: 'Sólo dry_run: tamaño de la primera página.' }
+        confirmToken: { type: string, x-private: true, description: 'Sólo run: el token del dry_run (10 min, un solo uso).' }
+        password: { type: string, x-private: true, description: 'Sólo run: reautenticación fuerte.' }
+        totp: { type: string, x-private: true, description: 'Sólo run: código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    ReplayCleanupItem:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        class: { type: string, enum: [official, tournament, practice], nullable: true }
+        state: { type: string }
+        createdAt: { type: string, format: date-time, nullable: true }
+        bytes: { type: integer }
+        reason: { type: string }
+    ReplayCleanupPlan:
+      type: object
+      properties:
+        mode: { type: string, enum: [dry_run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        bytes: { type: integer }
+        byClass: { type: object, additionalProperties: { type: object, properties: { count: { type: integer }, bytes: { type: integer } } } }
+        publishedTotal: { type: integer }
+        cap: { type: integer, description: 'Tope efectivo: min(max_deletes_per_run, ceil(max_fraction_per_run × publicados)).' }
+        blocked: { type: boolean }
+        usesOverrides: { type: boolean }
+        janitorEnabled: { type: boolean }
+        policy: { type: object }
+        expiresAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+        confirmToken: { type: string, nullable: true, x-private: true }
+    ReplayCleanupRunResult:
+      type: object
+      properties:
+        mode: { type: string, enum: [run] }
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        trashed: { type: integer }
+        bytes: { type: integer }
+        skipped: { type: array, items: { type: object, properties: { battleId: { type: string, format: uuid }, reason: { type: string } } } }
+        janitorEnabled: { type: boolean }
+        physicalCleanup: { type: string, enum: [scheduled, deferred_until_enabled] }
+    ReplayCleanupPlanItems:
+      type: object
+      properties:
+        planId: { type: string, format: uuid }
+        total: { type: integer }
+        items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
+        nextCursor: { type: string, nullable: true }
+    ReplayJanitorStatus:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        intervalMinutes: { type: integer, nullable: true }
+        quietWindow: { type: object, nullable: true, properties: { startMinuteUtc: { type: integer }, endMinuteUtc: { type: integer } } }
+        settingsError: { type: string, nullable: true }
+        instances:
+          type: array
+          items:
+            type: object
+            properties:
+              owner: { type: string }
+              lastStartedAt: { type: string, format: date-time, nullable: true }
+              lastFinishedAt: { type: string, format: date-time, nullable: true }
+              nextRunAt: { type: string, format: date-time, nullable: true }
+              lastOutcome: { type: string, nullable: true, description: "ok | blocked | locked | settings_unreadable | error" }
+              heartbeatAt: { type: string, format: date-time, nullable: true }
+        lastRuns: { type: array, items: { type: object } }
     AdminOperationConfirm:
       type: object
       additionalProperties: false
