@@ -1339,6 +1339,317 @@ const m024_replay_artifacts: Migration = {
   },
 };
 
+// V1 ADM-3 · 025_user_status_recovery: usuarios operables desde la web y recuperación por token.
+// MODELO DE UN ADMINISTRADOR: ninguna operación exige un segundo admin; no hay órdenes de aprobación ni linaje.
+//  - `users.status` ('active' | 'blocked') con `blocked_at`/`blocked_by`: bloquear impide entrar (login y refresh)
+//    y sus sesiones se cierran en la misma transacción. Sin borrado: la cuenta y su historia se conservan.
+//  - `password_resets` gana `created_at` y `created_by` (el admin que lo emitió), con hash único y un índice de los
+//    abiertos por usuario. Sigue guardando SÓLO el hash.
+//  - ADM-1 (023) ya no admite el segundo admin: se REEMPLAZAN (`CREATE OR REPLACE`) las dos funciones de guarda de la 023
+//    sin la regla «una irreversible la confirma otro admin» (la 023 no se edita) y se ELIMINA la columna
+//    `admin_operations.requires_second_admin`. Se eligió eliminarla y no dejarla siempre a false con un CHECK porque, sin
+//    la regla en los triggers, la columna sería un campo muerto que invita a reintroducirla; la máquina de estados de
+//    la 023 (inmutabilidad, transiciones, insert-guard) queda intacta salvo esa regla. Las irreversibles se confirman con
+//    reautenticación + frase + token de un solo uso + auditoría, por el MISMO admin; la BD acepta que quien la pidió la
+//    confirme. La vuelta atrás restaura la columna y las funciones originales de la 023.
+// La vuelta atrás restaura la columna y las guardas de la 023, quita las columnas y el estado (los bloqueos se pierden: las cuentas vuelven a estar
+// activas). Probada en `migration-025.test.ts` (no entra en NAMED_ROLLBACK_ALLOWED: se revierte en orden).
+const m025_user_status_recovery: Migration = {
+  name: "025_user_status_recovery",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE users
+        ADD COLUMN status     text NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked')),
+        ADD COLUMN blocked_at timestamptz,
+        ADD COLUMN blocked_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        ADD CONSTRAINT users_blocked_consistent CHECK ((status = 'blocked') = (blocked_at IS NOT NULL));
+      ALTER TABLE password_resets
+        ADD COLUMN created_at timestamptz NOT NULL DEFAULT now(),
+        ADD COLUMN created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        ADD COLUMN reset_two_factor boolean NOT NULL DEFAULT false;
+      CREATE UNIQUE INDEX password_resets_token_hash_uq ON password_resets (token_hash);
+      CREATE INDEX password_resets_user_open_idx ON password_resets (user_id) WHERE used_at IS NULL;
+
+      -- ADM-1 sin segundo admin: guardas de la 023 SIN la regla del segundo admin (mismo resto de la máquina de estados).
+      CREATE OR REPLACE FUNCTION admin_operations_guard() RETURNS trigger LANGUAGE plpgsql AS $guard$
+      BEGIN
+        IF NEW.id IS DISTINCT FROM OLD.id
+           OR NEW.kind IS DISTINCT FROM OLD.kind
+           OR NEW.params IS DISTINCT FROM OLD.params
+           OR NEW.impact IS DISTINCT FROM OLD.impact
+           OR NEW.confirm_phrase IS DISTINCT FROM OLD.confirm_phrase
+           OR NEW.created_at IS DISTINCT FROM OLD.created_at
+           OR (NEW.requested_by IS DISTINCT FROM OLD.requested_by AND NEW.requested_by IS NOT NULL)
+           OR (OLD.confirmed_by IS NOT NULL AND NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by AND NEW.confirmed_by IS NOT NULL)
+        THEN
+          RAISE EXCEPTION 'admin_operations: kind, params y datos de la solicitud son inmutables' USING ERRCODE = '23514';
+        END IF;
+
+        IF NEW.status = OLD.status THEN
+          IF OLD.status IN ('done','failed','expired','cancelled') THEN
+            IF (NEW.requested_by IS NOT DISTINCT FROM OLD.requested_by AND NEW.confirmed_by IS NOT DISTINCT FROM OLD.confirmed_by)
+               OR NOT (NEW.confirmed_by IS NULL OR NEW.confirmed_by IS NOT DISTINCT FROM OLD.confirmed_by)
+               OR NOT (NEW.requested_by IS NULL OR NEW.requested_by IS NOT DISTINCT FROM OLD.requested_by)
+               OR (NEW.result, NEW.lease_owner, NEW.lease_expires_at, NEW.attempts, NEW.started_at, NEW.finished_at,
+                   NEW.confirm_token_hash, NEW.confirm_expires_at, NEW.confirmed_at)
+                  IS DISTINCT FROM
+                  (OLD.result, OLD.lease_owner, OLD.lease_expires_at, OLD.attempts, OLD.started_at, OLD.finished_at,
+                   OLD.confirm_token_hash, OLD.confirm_expires_at, OLD.confirmed_at)
+            THEN
+              RAISE EXCEPTION 'admin_operations: una orden en estado final (%) no se modifica', OLD.status USING ERRCODE = '23514';
+            END IF;
+          END IF;
+          RETURN NEW;
+        END IF;
+
+        IF NOT (
+             (OLD.status = 'awaiting_confirmation' AND NEW.status IN ('pending','expired','cancelled'))
+          OR (OLD.status = 'pending' AND NEW.status IN ('running','cancelled'))
+          OR (OLD.status = 'running' AND NEW.status IN ('done','failed','pending'))
+        ) THEN
+          RAISE EXCEPTION 'admin_operations: transición de estado no permitida (% -> %)', OLD.status, NEW.status USING ERRCODE = '23514';
+        END IF;
+
+        IF OLD.status = 'awaiting_confirmation' AND NEW.status = 'pending' THEN
+          IF OLD.confirmed_by IS NOT NULL OR NEW.confirmed_by IS NULL OR NEW.confirmed_at IS NULL THEN
+            RAISE EXCEPTION 'admin_operations: awaiting_confirmation -> pending exige la confirmación de un admin' USING ERRCODE = '23514';
+          END IF;
+          -- (modelo de un administrador: confirma el mismo admin que la pidió)
+        END IF;
+        RETURN NEW;
+      END
+      $guard$;
+      CREATE OR REPLACE FUNCTION admin_operations_insert_guard() RETURNS trigger LANGUAGE plpgsql AS $ig$
+      BEGIN
+        IF NEW.status NOT IN ('awaiting_confirmation','pending') THEN
+          RAISE EXCEPTION 'admin_operations: una orden sólo puede crearse en awaiting_confirmation o pending (%)', NEW.status USING ERRCODE = '23514';
+        END IF;
+        IF NEW.confirmed_by IS NOT NULL OR NEW.confirmed_at IS NOT NULL OR NEW.result IS NOT NULL
+           OR NEW.lease_owner IS NOT NULL OR NEW.lease_expires_at IS NOT NULL
+           OR NEW.started_at IS NOT NULL OR NEW.finished_at IS NOT NULL OR NEW.attempts <> 0 THEN
+          RAISE EXCEPTION 'admin_operations: una orden nueva no puede traer confirmación, lease, resultado ni intentos' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END
+      $ig$;
+      ALTER TABLE admin_operations DROP COLUMN requires_second_admin;
+    `);
+  },
+  async down(db) {
+    // AVISO: bajar la 025 DESBLOQUEA todas las cuentas bloqueadas (se pierde `users.status`). Queda constancia en la
+    // auditoría antes de borrar las columnas; el runbook de rollback debe volver a bloquearlas si hace falta.
+    await db.raw(`
+      INSERT INTO audit_log (action, target, detail)
+        SELECT 'migration.025.down', 'users',
+               jsonb_build_object('blockedAccountsUnblocked', count(*), 'note', 'la vuelta atrás desbloquea las cuentas')
+          FROM users WHERE status = 'blocked';
+      ALTER TABLE admin_operations ADD COLUMN requires_second_admin boolean NOT NULL DEFAULT false;
+      CREATE OR REPLACE FUNCTION admin_operations_guard() RETURNS trigger LANGUAGE plpgsql AS $guard$
+      BEGIN
+        IF NEW.id IS DISTINCT FROM OLD.id
+           OR NEW.kind IS DISTINCT FROM OLD.kind
+           OR NEW.params IS DISTINCT FROM OLD.params
+           OR NEW.impact IS DISTINCT FROM OLD.impact
+           OR NEW.confirm_phrase IS DISTINCT FROM OLD.confirm_phrase
+           OR NEW.requires_second_admin IS DISTINCT FROM OLD.requires_second_admin
+           OR NEW.created_at IS DISTINCT FROM OLD.created_at
+           OR (NEW.requested_by IS DISTINCT FROM OLD.requested_by AND NEW.requested_by IS NOT NULL)
+           OR (OLD.confirmed_by IS NOT NULL AND NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by AND NEW.confirmed_by IS NOT NULL)
+        THEN
+          RAISE EXCEPTION 'admin_operations: kind, params y datos de la solicitud son inmutables' USING ERRCODE = '23514';
+        END IF;
+
+        IF NEW.status = OLD.status THEN
+          IF OLD.status IN ('done','failed','expired','cancelled') THEN
+            -- Única modificación admitida en un estado final: ON DELETE SET NULL de requested_by/confirmed_by
+            -- (borrar o anonimizar un usuario). Cualquier otra columna debe quedar igual.
+            IF (NEW.requested_by IS NOT DISTINCT FROM OLD.requested_by AND NEW.confirmed_by IS NOT DISTINCT FROM OLD.confirmed_by)
+               OR NOT (NEW.confirmed_by IS NULL OR NEW.confirmed_by IS NOT DISTINCT FROM OLD.confirmed_by)
+               OR NOT (NEW.requested_by IS NULL OR NEW.requested_by IS NOT DISTINCT FROM OLD.requested_by)
+               OR (NEW.result, NEW.lease_owner, NEW.lease_expires_at, NEW.attempts, NEW.started_at, NEW.finished_at,
+                   NEW.confirm_token_hash, NEW.confirm_expires_at, NEW.confirmed_at)
+                  IS DISTINCT FROM
+                  (OLD.result, OLD.lease_owner, OLD.lease_expires_at, OLD.attempts, OLD.started_at, OLD.finished_at,
+                   OLD.confirm_token_hash, OLD.confirm_expires_at, OLD.confirmed_at)
+            THEN
+              RAISE EXCEPTION 'admin_operations: una orden en estado final (%) no se modifica', OLD.status USING ERRCODE = '23514';
+            END IF;
+          END IF;
+          RETURN NEW;
+        END IF;
+
+        IF NOT (
+             (OLD.status = 'awaiting_confirmation' AND NEW.status IN ('pending','expired','cancelled'))
+          OR (OLD.status = 'pending' AND NEW.status IN ('running','cancelled'))
+          OR (OLD.status = 'running' AND NEW.status IN ('done','failed','pending'))
+        ) THEN
+          RAISE EXCEPTION 'admin_operations: transición de estado no permitida (% -> %)', OLD.status, NEW.status USING ERRCODE = '23514';
+        END IF;
+
+        IF OLD.status = 'awaiting_confirmation' AND NEW.status = 'pending' THEN
+          IF OLD.confirmed_by IS NOT NULL OR NEW.confirmed_by IS NULL OR NEW.confirmed_at IS NULL THEN
+            RAISE EXCEPTION 'admin_operations: awaiting_confirmation -> pending exige la confirmación de un admin' USING ERRCODE = '23514';
+          END IF;
+          IF OLD.requires_second_admin AND NEW.confirmed_by IS NOT DISTINCT FROM OLD.requested_by THEN
+            RAISE EXCEPTION 'admin_operations: la acción irreversible exige un segundo admin distinto del solicitante' USING ERRCODE = '23514';
+          END IF;
+        END IF;
+        RETURN NEW;
+      END
+      $guard$;
+      CREATE OR REPLACE FUNCTION admin_operations_insert_guard() RETURNS trigger LANGUAGE plpgsql AS $ig$
+      BEGIN
+        IF NEW.status NOT IN ('awaiting_confirmation','pending') THEN
+          RAISE EXCEPTION 'admin_operations: una orden sólo puede crearse en awaiting_confirmation o pending (%)', NEW.status USING ERRCODE = '23514';
+        END IF;
+        IF NEW.status = 'pending' AND NEW.requires_second_admin THEN
+          RAISE EXCEPTION 'admin_operations: una orden con segundo admin nace en awaiting_confirmation' USING ERRCODE = '23514';
+        END IF;
+        IF NEW.confirmed_by IS NOT NULL OR NEW.confirmed_at IS NOT NULL OR NEW.result IS NOT NULL
+           OR NEW.lease_owner IS NOT NULL OR NEW.lease_expires_at IS NOT NULL
+           OR NEW.started_at IS NOT NULL OR NEW.finished_at IS NOT NULL OR NEW.attempts <> 0 THEN
+          RAISE EXCEPTION 'admin_operations: una orden nueva no puede traer confirmación, lease, resultado ni intentos' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END
+      $ig$;
+      DROP INDEX password_resets_user_open_idx;
+      DROP INDEX password_resets_token_hash_uq;
+      ALTER TABLE password_resets DROP COLUMN reset_two_factor, DROP COLUMN created_by, DROP COLUMN created_at;
+      ALTER TABLE users DROP CONSTRAINT users_blocked_consistent;
+      ALTER TABLE users DROP COLUMN blocked_by, DROP COLUMN blocked_at, DROP COLUMN status;
+    `);
+  },
+};
+
+// V1 · TORNEOS POR INVITACIÓN (D-OP-43). Modalidad de inscripción del torneo y enlace de invitación.
+//  - `tournaments.enrollment`: 'open' (cualquiera inscribe desde la ficha; TODO torneo existente) o
+//    'invitation' (sólo con un enlace de invitación válido). NO decide la visibilidad: todo torneo
+//    publicado se lista igual (docs/technical/tournament-invitations.md).
+//  - `tournament_invitations`: SÓLO el sha256 (hex) del token, nunca el token. A lo sumo UNA
+//    invitación activa (`revoked_at IS NULL`) por torneo: generar otra revoca la anterior.
+// NUMERACIÓN: va detrás de `025_user_status_recovery` (ADM-3). Columna y tabla PROPIAS, sin dependencias
+// posteriores: entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-026.test.ts`.
+const m026_tournament_invitations: Migration = {
+  name: "026_tournament_invitations",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE tournaments
+        ADD COLUMN enrollment text NOT NULL DEFAULT 'open' CHECK (enrollment IN ('open', 'invitation'));
+      CREATE TABLE tournament_invitations (
+        id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
+        token_sha256  text NOT NULL UNIQUE CHECK (token_sha256 ~ '^[0-9a-f]{64}$'),
+        created_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at    timestamptz NOT NULL DEFAULT now(),
+        revoked_at    timestamptz,
+        revoked_by    uuid REFERENCES users(id) ON DELETE SET NULL,
+        CHECK (revoked_at IS NULL OR revoked_at >= created_at)
+      );
+      CREATE UNIQUE INDEX tournament_invitations_one_active
+        ON tournament_invitations (tournament_id) WHERE revoked_at IS NULL;
+    `);
+  },
+  // Vuelta atrás: se pierden las invitaciones y la modalidad (todo torneo vuelve a ser abierto).
+  async down(db) {
+    await db.raw(`
+      DROP TABLE IF EXISTS tournament_invitations;
+      ALTER TABLE tournaments DROP COLUMN IF EXISTS enrollment;
+    `);
+  },
+};
+
+// V1 ADM-SETUP (D-OP-44) · Primer arranque desde el navegador y kit de recuperación del admin.
+//
+//  * `install_state`: fila ÚNICA (id = true) que dice si la instalación ya tiene su primer
+//    administrador. El asistente web (`POST /setup/admin`) sólo está abierto con
+//    `setup_completed_at IS NULL`, 0 admins y el secreto `setup_token` presente; al completarse
+//    (por la web o por `cli.ts create-admin`) queda cerrado PARA SIEMPRE, aunque luego se
+//    borren todos los admins: el cierre lo marca esta fila, no el recuento.
+//    - El trigger impide reabrir (`setup_completed_at` y `via` son inmutables una vez fijados;
+//      `setup_completed_by` sólo puede pasar a NULL por el ON DELETE SET NULL).
+//    - Sin fila el asistente está CERRADO (fallo cerrado); además la fila no se puede borrar ni
+//      truncar, y no se admite insertar una fila abierta si ya hay algún admin (REV352-05).
+//    - BACKFILL: si al migrar ya hay algún admin, la fila nace completada con `via='migration'`:
+//      una instalación existente nunca abre el asistente.
+//  * `admin_recovery_kits`: un kit de recuperación ACTIVO por cuenta (hash Argon2id, nunca el
+//    valor). Un solo uso: canjearlo lo borra y regenerarlo lo sustituye.
+//
+// NUMERACIÓN: va detrás de la 025 (#347, ADM-3) y la 026 (#350, torneos por invitación); la 028 queda
+// reservada. Tablas NUEVAS e independientes (sólo FK a users): entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-027.test.ts`.
+const m027_web_setup_recovery_kit: Migration = {
+  name: "027_web_setup_recovery_kit",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE install_state (
+        id                 boolean PRIMARY KEY DEFAULT true CHECK (id),
+        setup_completed_at timestamptz,
+        setup_completed_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        via                text CHECK (via IN ('web', 'cli', 'migration')),
+        CHECK ((setup_completed_at IS NULL) = (via IS NULL))
+      );
+
+      CREATE FUNCTION install_state_guard() RETURNS trigger LANGUAGE plpgsql AS $guard$
+      BEGIN
+        IF OLD.setup_completed_at IS NOT NULL AND (
+             NEW.setup_completed_at IS DISTINCT FROM OLD.setup_completed_at
+             OR NEW.via IS DISTINCT FROM OLD.via
+             OR (NEW.setup_completed_by IS DISTINCT FROM OLD.setup_completed_by AND NEW.setup_completed_by IS NOT NULL))
+        THEN
+          RAISE EXCEPTION 'install_state: la instalación ya está completada y no se reabre' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END
+      $guard$;
+      CREATE TRIGGER install_state_guard BEFORE UPDATE ON install_state
+        FOR EACH ROW EXECUTE FUNCTION install_state_guard();
+
+      INSERT INTO install_state (id, setup_completed_at, via)
+        SELECT true,
+               CASE WHEN EXISTS (SELECT 1 FROM user_roles WHERE role = 'admin') THEN now() END,
+               CASE WHEN EXISTS (SELECT 1 FROM user_roles WHERE role = 'admin') THEN 'migration' END;
+
+      -- REV352-05 · tampoco se reabre con DELETE/TRUNCATE + INSERT: la fila no se borra nunca, y una fila
+      -- ABIERTA no se puede insertar si ya hay algún admin. (Un DROP de la tabla, es decir revertir la 027
+      -- por consola, sigue siendo la vía de último recurso documentada en break-glass.md.)
+      CREATE FUNCTION install_state_no_reopen() RETURNS trigger LANGUAGE plpgsql AS $noreopen$
+      BEGIN
+        IF TG_OP IN ('DELETE', 'TRUNCATE') THEN
+          RAISE EXCEPTION 'install_state: la fila de instalación no se borra' USING ERRCODE = '23514';
+        END IF;
+        IF NEW.setup_completed_at IS NULL AND EXISTS (SELECT 1 FROM user_roles WHERE role = 'admin') THEN
+          RAISE EXCEPTION 'install_state: la instalación ya está completada y no se reabre' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END
+      $noreopen$;
+      CREATE TRIGGER install_state_no_delete BEFORE DELETE ON install_state
+        FOR EACH ROW EXECUTE FUNCTION install_state_no_reopen();
+      CREATE TRIGGER install_state_no_truncate BEFORE TRUNCATE ON install_state
+        FOR EACH STATEMENT EXECUTE FUNCTION install_state_no_reopen();
+      CREATE TRIGGER install_state_insert_guard BEFORE INSERT ON install_state
+        FOR EACH ROW EXECUTE FUNCTION install_state_no_reopen();
+
+      CREATE TABLE admin_recovery_kits (
+        user_id    uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        kit_hash   text NOT NULL CHECK (kit_hash LIKE '$argon2id$%'),
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+    `);
+  },
+  // Vuelta atrás: se pierde el estado del primer arranque y los kits (las cuentas no se tocan).
+  // Tras un down + up, el backfill vuelve a marcar completada cualquier instalación con admin.
+  async down(db) {
+    await db.raw(`
+      DROP TABLE IF EXISTS admin_recovery_kits;
+      DROP TABLE IF EXISTS install_state;
+      DROP FUNCTION IF EXISTS install_state_guard();
+      DROP FUNCTION IF EXISTS install_state_no_reopen();
+    `);
+  },
+};
+
 // V1 REPLAYS · PR-6 · 028_replay_janitor: estado del janitor del replay-service y planes de limpieza manual.
 //  - `replay_janitor_state`: UNA fila por proceso janitor (`owner`), con la última pasada, la próxima programada,
 //    su resultado (contadores, sin rutas absolutas) y un latido. La API la lee para «estado del janitor».
@@ -1347,8 +1658,8 @@ const m024_replay_artifacts: Migration = {
 //    `confirmToken` (HMAC) firma plan, hash de la lista, política, admin y caducidad; la ejecución consume el plan
 //    UNA sola vez (`consumed_at`) y revalida cada elemento. No guarda rutas ni secretos.
 //  - `replay_artifacts.trash_moved_at` (R355-05) y backfill de `protected` en los oficiales anteriores (R355-06).
-// NUMERACIÓN: 025 (#347), 026 (#350) y 027 (#352) están reservadas por PR abiertos (huecos declarados en
-// migrations-order.test.ts). Tablas NUEVAS e independientes (sólo FK a users): entra en NAMED_ROLLBACK_ALLOWED.
+// NUMERACIÓN: va justo detrás de la 027 (#352); la 029 la reserva #354. Tablas NUEVAS e independientes (sólo FK a
+// users) y una columna propia nullable en replay_artifacts: entra en NAMED_ROLLBACK_ALLOWED.
 // Probada en `migration-028.test.ts`.
 const m028_replay_janitor: Migration = {
   name: "028_replay_janitor",
@@ -1434,6 +1745,9 @@ export const MIGRATIONS: Migration[] = [
   m022_entries_team,
   m023_system_settings_operations,
   m024_replay_artifacts,
+  m025_user_status_recovery,
+  m026_tournament_invitations,
+  m027_web_setup_recovery_kit,
   m028_replay_janitor,
 ];
 
@@ -1509,10 +1823,16 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "021_runtime_settings",
   // #287 · columna propia y nullable (entries.team_id), sin dependencias posteriores.
   "022_entries_team",
-  // ADM-1 · tablas propias sin dependencias posteriores.
-  "023_system_settings_operations",
+  // ADM-1 · la 023 SALIÓ de esta lista con la 025 (ADM-3): la 025 REESCRIBE las dos funciones de guarda de
+  // `admin_operations` (sin la regla del segundo admin) y ELIMINA su columna `requires_second_admin`; revertir la 023
+  // sola dejaría a la 025 sin tabla ni funciones que restaurar, así que ya no es independiente de las posteriores.
+  // Se revierte en orden (025 → 023) con `rollback:1`.
   // V1 REPLAYS PR-3 · tabla propia (replay_artifacts), sin dependencias posteriores.
   "024_replay_artifacts",
+  // V1 · torneos por invitación: columna y tabla propias, sin dependencias posteriores.
+  "026_tournament_invitations",
+  // V1 ADM-SETUP · tablas propias (install_state, admin_recovery_kits), sin dependencias posteriores.
+  "027_web_setup_recovery_kit",
   // V1 REPLAYS PR-6 · tablas propias (replay_janitor_state, replay_cleanup_plans), sin dependencias posteriores.
   "028_replay_janitor",
 ]);

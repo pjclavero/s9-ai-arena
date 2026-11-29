@@ -111,7 +111,10 @@ async function make(
 }
 
 async function selection(retentionDays: number): Promise<string[]> {
-  const r = await h.db.raw(SQL.replace(/:retention_days\b/g, String(retentionDays)));
+  // La SELECT principal, entre `\\if :s9_has_artifacts` y `\\else` (las metaórdenes son de psql, no de knex).
+  const start = SQL.indexOf("\\if :s9_has_artifacts\n") + "\\if :s9_has_artifacts\n".length;
+  const main = SQL.slice(start, SQL.indexOf("\n\\else"));
+  const r = await h.db.raw(main.replace(/:retention_days\b/g, String(retentionDays)));
   return r.rows.map((x: Record<string, string>) => Object.values(x)[0]);
 }
 

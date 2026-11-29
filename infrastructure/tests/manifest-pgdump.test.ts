@@ -16,6 +16,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync, execSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { existsSync as existsSyncPsql } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { s9rName, writeFakePsql } from "./fake-psql.js";
@@ -31,6 +32,8 @@ const RESTORE = join(here, "..", "backup", "restore.sh");
 // datos reales, no el hash fijo de "fichero vacío" que sería el mismo
 // para cualquier dump, roto o no.
 function writeFakePgDumpWithContent(fakebin: string, content: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSyncPsql(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   const escaped = content.replace(/'/g, `'\\''`);
   writeFileSync(
     join(fakebin, "pg_dump"),

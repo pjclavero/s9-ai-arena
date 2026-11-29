@@ -27,6 +27,7 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync as existsSyncPsql } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { s9rName, writeFakePsql } from "./fake-psql.js";
@@ -44,6 +45,8 @@ const DUMP_CONTENT = "PGDMP-carga-de-verdad-no-un-fichero-vacio\n";
 const idForTag = (tag: string) => createHash("sha256").update(tag).digest("hex");
 
 function writeFakePgDump(fakebin: string, content: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSyncPsql(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   const escaped = content.replace(/'/g, `'\\''`);
   writeFileSync(
     join(fakebin, "pg_dump"),

@@ -4,7 +4,7 @@
  * entorno: la contraseña va en PGPASSWORD, no en argv). La SEMÁNTICA de la selección (qué entra según
  * `replay_artifacts`) se prueba contra PostgreSQL REAL en `backup-replay-selection.test.ts`.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function writeFakePsql(fakebin: string, lines: string[], opts: { fail?: boolean } = {}): string {
@@ -73,6 +73,8 @@ exit 0
 
 /** `pg_dump` falso que deja un dump no vacío. */
 export function writeFakePgDumpOk(fakebin: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSync(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   writeFileSync(
     join(fakebin, "pg_dump"),
     `#!/usr/bin/env bash\nfor ((i=1;i<=$#;i++)); do if [ "\${!i}" = "-f" ]; then j=$((i+1)); printf PGDMP > "\${!j}"; fi; done\nexit 0\n`,

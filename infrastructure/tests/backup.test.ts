@@ -358,6 +358,8 @@ describe("secretos fuera del repositorio (revisión automatizada, DoD T10.4)", (
 // valor) y sale con éxito, simulando un dump correcto. `writeFakePgDumpFail`
 // simula un fallo real de conexión.
 function writeFakePgDumpOk(fakebin: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSync(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   writeFileSync(
     join(fakebin, "pg_dump"),
     `#!/usr/bin/env bash\nfor ((i=1;i<=$#;i++)); do if [ "\${!i}" = "-f" ]; then j=$((i+1)); : > "\${!j}"; fi; done\nexit 0\n`,
@@ -365,6 +367,8 @@ function writeFakePgDumpOk(fakebin: string) {
   );
 }
 function writeFakePgDumpFail(fakebin: string) {
+  // RR-01 · backup.sh consulta SIEMPRE la selección en la BD: sin psql propio del test, una selección vacía.
+  if (!existsSync(join(fakebin, "psql"))) writeFakePsql(fakebin, []);
   writeFileSync(join(fakebin, "pg_dump"), `#!/usr/bin/env bash\necho "pg_dump: conexion rechazada" >&2\nexit 1\n`, {
     mode: 0o755,
   });
@@ -1056,6 +1060,47 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     expect(r.out).toContain("REPLAY_RETENTION_DAYS='2) OR (1=1' inválido: debe ser un entero entre 1 y 36500");
     expect(r.out).not.toContain("1/5 pg_dump");
     expect(existsSync(argsFile)).toBe(false);
+  });
+
+  it("[BK6-volumen-vacio] con el volumen VACÍO (o ausente) la BD se consulta igual: un oficial seleccionado sin fichero es ERROR", () => {
+    makeDirs(); // replays/ existe y está vacío
+    writeFakePsql(fakebin, ["11111111-2222-4333-8444-555555555555 1 1 1"]);
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const r = runReal({});
+    expect(r.code).toBe(2);
+    expect(readManifest().replays.status).toBe("error");
+    expect(r.out).toContain("OFICIALES o PROTEGIDOS");
+    // Volumen ausente: lo mismo.
+    rmSync(store, { recursive: true, force: true });
+    mkdirSync(store);
+    const r2 = runReal({ REPLAYS_DIR: join(root, "no-existe") });
+    expect(r2.code).toBe(2);
+    expect(readManifest().replays.status).toBe("error");
+    // Control: volumen vacío y selección vacía ⇒ fuente vacía, SUCCESS.
+    rmSync(store, { recursive: true, force: true });
+    mkdirSync(store);
+    writeFakePsql(fakebin, []);
+    const r3 = runReal({});
+    expect(r3.code).toBe(0);
+    expect(readManifest().replays.status).toBe("empty");
+  });
+
+  it("[BK7-bd-sin-migrar] BD sin replay_artifacts: vacío si no hay replays S9R/1; error si los hay", () => {
+    makeDirs();
+    writeFakePsql(fakebin, ["NO_ARTIFACTS_TABLE"]);
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const r = runReal({});
+    expect(r.code).toBe(0);
+    expect(readManifest().replays.status).toBe("empty");
+    writeFileSync(join(root, "replays", s9rName("11111111-2222-4333-8444-555555555555")), "S9RP\n");
+    rmSync(store, { recursive: true, force: true });
+    mkdirSync(store);
+    const r2 = runReal({});
+    expect(r2.code).toBe(2);
+    expect(readManifest().replays.status).toBe("error");
+    expect(r2.out).toContain("no tiene replay_artifacts");
   });
 
   it("[BK5-oficial-perdido] si falta el fichero de un oficial o protegido seleccionado, la fuente es ERROR (no aviso)", () => {

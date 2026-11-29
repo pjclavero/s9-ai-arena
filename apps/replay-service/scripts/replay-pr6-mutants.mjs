@@ -520,6 +520,45 @@ const MUTANTES = [
     test: T_B,
     nombre: "[BK5-oficial-perdido]",
   },
+  // ---- integración (RR-01, #351)
+  {
+    id: "M-RR01-skip-db-when-empty",
+    edits: [
+      {
+        fichero: BKP,
+        de: 'elif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql',
+        a: 'elif [ -z "$first_s9r" ]; then\n  SRC_STATUS[replays]=empty\n  SRC_FILES[replays]=0\nelif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql',
+      },
+    ],
+    test: T_B,
+    nombre: "[BK6-volumen-vacio]",
+  },
+  {
+    id: "M-RR01-no-table-ignored",
+    edits: [
+      { fichero: BKP, de: '  if [ -n "$first_s9r" ]; then\n    log error', a: "  if false; then\n    log error" },
+    ],
+    test: T_B,
+    nombre: "[BK7-bd-sin-migrar]",
+  },
+  {
+    id: "M-C15-totp-dropped",
+    edits: [
+      {
+        fichero: RSET,
+        de: "await requireStrongReauth(db, user, { password: body.password, totp: body.totp });",
+        a: "await requireStrongReauth(db, user, { password: body.password, totp: undefined });",
+      },
+    ],
+    test: T_C,
+    nombre: "[C15-ajustes-2fa]",
+  },
+  {
+    id: "M-WEB-totp-reused-hidden",
+    edits: [{ fichero: WEB, de: "if (creds && isTotpReusedError(e)) {", a: F }],
+    test: T_W,
+    nombre: "[W3-totp-repetido]",
+  },
 ];
 
 function guard() {

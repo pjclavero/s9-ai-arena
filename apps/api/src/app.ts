@@ -14,6 +14,10 @@ import {
 } from "./middleware/shared-rate-limit.js";
 import { authRoutes } from "./routes/auth.js";
 import { userRoutes } from "./routes/users.js";
+import { setupRoutes } from "./routes/setup.js";
+import { recoveryKitRoutes } from "./routes/recovery-kit.js";
+import { setupTokenSourceFromEnv, type SetupTokenSource } from "./services/setup-token.js";
+import type { CreateAdminTestHooks } from "./services/create-admin.js";
 import { teamRoutes } from "./routes/teams.js";
 import { botRoutes, buildRoutes } from "./routes/bots.js";
 import { catalogRoutes } from "./routes/catalog.js";
@@ -26,6 +30,7 @@ import { RuntimeSettingsStore } from "./runtime-settings.js";
 import { runtimeSettingsRoutes } from "./routes/runtime-settings.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
 import { adminOperationsRoutes } from "./routes/admin-operations.js";
+import { adminUsersRoutes } from "./routes/admin-users.js";
 import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
@@ -121,10 +126,33 @@ export interface AppConfig {
   systemSettings?: { registry?: SettingsRegistry; env?: NodeJS.ProcessEnv };
   /** ADM-1 · Límite de intentos de `confirmAdminOperation` por admin (por defecto, compartido en BD). */
   adminConfirmLimiter?: RateLimiterLike;
+  /** ADM-3 · Límite de `POST /auth/reset` (canje del token de recuperación) por IP; por defecto, compartido en BD. */
+  resetLimiter?: RateLimiterLike;
+  /** ADM-3 · Límite de acciones de usuarios con reautenticación (bloqueo, token) por admin; por defecto, en BD. */
+  adminUsersLimiter?: RateLimiterLike;
+  /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
+  invitationLimiter?: RateLimiterLike;
   /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
   replayCleanup?: CleanupDeps;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
+  /**
+   * V1 ADM-SETUP · asistente de primer arranque: fuente del token de instalación (por defecto el
+   * secreto `SETUP_TOKEN_FILE` = /run/secrets/setup_token), limitadores y ganchos de test.
+   */
+  setup?: {
+    tokenSource?: SetupTokenSource;
+    ipLimiter?: RateLimiterLike;
+    globalLimiter?: RateLimiterLike;
+    testHooks?: CreateAdminTestHooks;
+  };
+  /** V1 ADM-SETUP · kit de recuperación del admin: limitadores del canje y guard de la regeneración. */
+  recoveryKit?: {
+    redeemIpLimiter?: RateLimiterLike;
+    redeemGlobalLimiter?: RateLimiterLike;
+    regenerateGuard?: LoginGuardLike;
+    secondFactorGuard?: LoginGuardLike;
+  };
 }
 
 export function createApp(cfg: AppConfig): express.Express {
@@ -186,9 +214,38 @@ export function createApp(cfg: AppConfig): express.Express {
       refreshLimiter:
         cfg.refreshLimiter ?? new SharedRateLimiter(cfg.db, "auth.refresh", { max: 60, windowMs: 60_000 }),
       passwordChangeGuard: cfg.passwordChangeGuard,
+      resetLimiter: cfg.resetLimiter,
     }),
   );
-  app.use(userRoutes(cfg.db));
+  // V1 ADM-SETUP (D-OP-44) · primer arranque web y kit de recuperación del admin.
+  app.use(
+    setupRoutes({
+      db: cfg.db,
+      tokenSource: cfg.setup?.tokenSource ?? setupTokenSourceFromEnv(),
+      ipLimiter:
+        cfg.setup?.ipLimiter ?? new SharedRateLimiter(cfg.db, "setup.admin.ip", { max: 5, windowMs: 15 * 60_000 }),
+      globalLimiter:
+        cfg.setup?.globalLimiter ??
+        new SharedRateLimiter(cfg.db, "setup.admin.all", { max: 20, windowMs: 60 * 60_000 }),
+      testHooks: cfg.setup?.testHooks,
+    }),
+  );
+  app.use(
+    recoveryKitRoutes({
+      db: cfg.db,
+      redeemIpLimiter:
+        cfg.recoveryKit?.redeemIpLimiter ??
+        new SharedRateLimiter(cfg.db, "recovery_kit.redeem.ip", { max: 10, windowMs: 15 * 60_000 }),
+      redeemGlobalLimiter:
+        cfg.recoveryKit?.redeemGlobalLimiter ??
+        new SharedRateLimiter(cfg.db, "recovery_kit.redeem.all", { max: 60, windowMs: 60 * 60_000 }),
+      regenerateGuard: cfg.recoveryKit?.regenerateGuard ?? new SharedFailedLoginGuard(cfg.db, 5),
+      secondFactorGuard: cfg.recoveryKit?.secondFactorGuard ?? new SharedFailedLoginGuard(cfg.db, 5),
+    }),
+  );
+  const adminUsersLimiter =
+    cfg.adminUsersLimiter ?? new SharedRateLimiter(cfg.db, "admin.users", { max: 20, windowMs: 5 * 60_000 });
+  app.use(userRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(teamRoutes(cfg.db));
   // R2.5 (ERR-SEC-12): por defecto el ENCOLADOR real (tabla jobs): el pipeline de
   // builds corre en el worker del bot-manager, nunca aquí. El worker sigue fallando
@@ -221,6 +278,7 @@ export function createApp(cfg: AppConfig): express.Express {
   );
   app.use(
     adminOperationsRoutes(cfg.db, {
+      actionLimiter: adminUsersLimiter,
       confirmLimiter:
         cfg.adminConfirmLimiter ?? new SharedRateLimiter(cfg.db, "admin.confirm", { max: 10, windowMs: 5 * 60_000 }),
     }),
@@ -232,6 +290,12 @@ export function createApp(cfg: AppConfig): express.Express {
         cfg.adminConfirmLimiter ??
         new SharedRateLimiter(cfg.db, "admin.replays.cleanup", { max: 10, windowMs: 5 * 60_000 }),
       ...(cfg.replayCleanup ?? {}),
+    }),
+  );
+  // ADM-3 · usuarios (listado, bloqueo) y emisión del token de recuperación (sólo admin).
+  app.use(
+    adminUsersRoutes(cfg.db, {
+      actionLimiter: adminUsersLimiter,
     }),
   );
   app.use(
@@ -250,7 +314,12 @@ export function createApp(cfg: AppConfig): express.Express {
   // PRC (TD-004) · replays para el navegador, con la política única de acceso.
   app.use(replayRoutes(cfg.db, cfg.anonQuota ?? DEFAULT_ANON_QUOTA, replaysOn));
   app.use(standingsRoutes(cfg.db));
-  app.use(tournamentRoutes(cfg.db, visibility));
+  app.use(
+    tournamentRoutes(cfg.db, visibility, {
+      invitationLimiter:
+        cfg.invitationLimiter ?? new SharedRateLimiter(cfg.db, "tournaments.invitation", { max: 60, windowMs: 60_000 }),
+    }),
+  );
   app.use(mapRoutes(cfg.db));
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 

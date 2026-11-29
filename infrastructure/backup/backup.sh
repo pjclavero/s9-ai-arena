@@ -590,20 +590,19 @@ classify_source assets "$ASSETS_DIR" 0
 # `.partial/` (parciales), `.trash/` (papelera), `.quarantine/` y el formato anterior (corte D-OP-30) quedan
 # fuera por construcción. Un enlace simbólico o algo que no sea un fichero regular NUNCA se copia (error de la
 # fuente). Un fichero que desapareció entre la consulta y la copia (la retención lo mandó a la papelera) se
-# registra como aviso, no como error. Sin ningún `.s9r` en la raíz no se consulta la BD: fuente vacía.
+# registra como aviso, no como error.
+# RR-01 · la BD se consulta SIEMPRE, también con el volumen vacío o ausente: un oficial o protegido seleccionado
+# cuyo fichero no está es una PÉRDIDA (error de la fuente), aunque no quede ni un `.s9r`. Si la BD no tiene
+# `replay_artifacts` (sin migrar), la consulta lo dice (NO_ARTIFACTS_TABLE): vacío si no hay replays S9R/1 en el
+# volumen; error si los hay (no se pueden seleccionar).
 STAGING_REPLAYS="$STAGING/replays"
 mkdir -p "$STAGING_REPLAYS"
-if [ ! -d "$REPLAYS_DIR" ]; then
-  SRC_STATUS[replays]=empty
-  SRC_FILES[replays]=0
-elif ! first_s9r=$(find "$REPLAYS_DIR" -maxdepth 1 -type f -name '*.s9r' -print -quit 2>"$WORK_DIR/.err-replays"); then
+first_s9r=""
+if [ -d "$REPLAYS_DIR" ] && ! first_s9r=$(find "$REPLAYS_DIR" -maxdepth 1 -type f -name '*.s9r' -print -quit 2>"$WORK_DIR/.err-replays"); then
   log error "fuente 'replays' ($REPLAYS_DIR) ilegible: $(tail -c 300 "$WORK_DIR/.err-replays")"
   SRC_STATUS[replays]=error
   SRC_FILES[replays]=0
   PARTIAL=1
-elif [ -z "$first_s9r" ]; then
-  SRC_STATUS[replays]=empty
-  SRC_FILES[replays]=0
 elif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql -X -At -v ON_ERROR_STOP=1 \
     -v "retention_days=$REPLAY_RETENTION_DAYS" -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" \
     -f "$REPLAY_SELECTION_SQL" > "$WORK_DIR/.replays.list" 2>"$WORK_DIR/.err-replays"; then
@@ -611,6 +610,15 @@ elif ! PGPASSWORD="$(cat "$PGPASSWORD_FILE")" psql -X -At -v ON_ERROR_STOP=1 \
   SRC_STATUS[replays]=error
   SRC_FILES[replays]=0
   PARTIAL=1
+elif grep -qx 'NO_ARTIFACTS_TABLE' "$WORK_DIR/.replays.list"; then
+  if [ -n "$first_s9r" ]; then
+    log error "fuente 'replays': hay replays S9R/1 en el volumen pero la BD no tiene replay_artifacts (sin migrar): no se pueden seleccionar"
+    SRC_STATUS[replays]=error
+    PARTIAL=1
+  else
+    SRC_STATUS[replays]=empty
+  fi
+  SRC_FILES[replays]=0
 else
   rcount=0
   rvanished=0

@@ -19,6 +19,7 @@ vi.mock("../src/api.js", () => ({
 
 import { api } from "../src/api.js";
 import { SettingsPage, type SystemSetting } from "../src/pages/admin/SettingsPage.js";
+import { TOTP_REUSED_MESSAGE } from "../src/errors.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 const ME = { id: "u1", displayName: "Ana", email: "a@a.es", roles: ["admin"], twoFactorEnabled: false };
@@ -93,5 +94,21 @@ describe("PR-6 · reautenticación de claves sensibles en Ajustes", () => {
     await waitFor(() => expect(apiMock.mock.calls.filter((c) => c[0] === "PATCH")).toHaveLength(1));
     expect(screen.queryByTestId("settings-reauth")).toBeNull();
     expect(apiMock.mock.calls.find((c) => c[0] === "PATCH")![2]).not.toHaveProperty("password");
+  });
+
+  it("[W3-totp-repetido] un TOTP ya usado (totp_code_reused) muestra el mensaje de errors.ts y deja el formulario abierto", async () => {
+    apiMock.mockImplementation(async (method: string) => {
+      if (method === "GET") return { settings: [base, plain] };
+      throw Object.assign(new Error("401"), { status: 401, body: { error: "totp_code_reused" } });
+    });
+    render(<SettingsPage me={ME} />);
+    fireEvent.click(await screen.findByTestId("setting-input-replays.janitor.enabled"));
+    fireEvent.click(screen.getByTestId("setting-save-replays.janitor.enabled"));
+    fireEvent.change(await screen.findByTestId("settings-reauth-password"), { target: { value: "secreta" } });
+    fireEvent.change(screen.getByTestId("settings-reauth-totp"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByTestId("settings-reauth-confirm"));
+    expect((await screen.findByTestId("settings-reauth-error")).textContent).toBe(TOTP_REUSED_MESSAGE);
+    expect(screen.getByTestId("settings-reauth")).toBeTruthy();
+    expect((screen.getByTestId("settings-reauth-totp") as HTMLInputElement).value).toBe("");
   });
 });

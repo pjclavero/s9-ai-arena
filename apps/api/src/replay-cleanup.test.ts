@@ -10,6 +10,7 @@ import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
 import { DEV_PASSWORD, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
+import { enable2faFor, freshTotp } from "./testing/totp-codes.js";
 import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
 
@@ -354,5 +355,32 @@ describe("PR-6 · claves del janitor y estado", () => {
     expect((await request(app).get("/admin/replays/janitor").set("Authorization", `Bearer ${moderator}`)).status).toBe(
       403,
     );
+  });
+});
+
+// VA AL FINAL: activa la 2FA del admin de desarrollo (los tests anteriores se reautentican sólo con contraseña).
+describe("PR-6 · reautenticación con 2FA (#351: TOTP de un solo uso)", () => {
+  it("[C15-ajustes-2fa] con 2FA, una clave sensible exige TOTP; repetir el mismo código es 401 totp_code_reused", async () => {
+    const en = await enable2faFor(app, admin, DEV_PASSWORD);
+    expect(en.status, JSON.stringify(en.body)).toBe(200);
+    const patch = (body: Record<string, unknown>) =>
+      request(app).patch("/admin/settings").set("Authorization", `Bearer ${admin}`).send(body);
+    const on = (v: number) => ({ changes: [{ key: "replays.janitor.enabled", value: true, expectedVersion: v }] });
+    expect((await patch({ ...on(0), password: DEV_PASSWORD })).status).toBe(401); // falta el TOTP
+    const code = await freshTotp(en.body.secret);
+    const ok = await patch({ ...on(0), password: DEV_PASSWORD, totp: code });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const again = await patch({ ...on(1), password: DEV_PASSWORD, totp: code });
+    expect(again.status).toBe(401);
+    expect(again.body.error).toBe("totp_code_reused");
+    // La limpieza manual usa la MISMA reautenticación: con un código nuevo funciona.
+    const dry = await post({ mode: "dry_run" });
+    const run = await post({
+      mode: "run",
+      confirmToken: dry.body.confirmToken,
+      password: DEV_PASSWORD,
+      totp: await freshTotp(en.body.secret),
+    });
+    expect(run.status, JSON.stringify(run.body)).toBe(200);
   });
 });

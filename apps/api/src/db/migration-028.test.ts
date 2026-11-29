@@ -1,6 +1,6 @@
 /**
  * V1 REPLAYS PR-6 · Migración 028_replay_janitor contra PostgreSQL REAL:
- *  1. aplicada, detrás de la 024 (025-027 reservadas por PR abiertos: el hueco no rompe knex);
+ *  1. aplicada, justo detrás de la 027 (#352);
  *  2. invariantes: desenlace cerrado del janitor, hash hex de 64, lista como array JSON, caducidad posterior a la
  *     creación y consumo todo-o-nada (`consumed_at` ⇔ `result`);
  *  3. ROLLBACK POR NOMBRE: se van sólo sus dos tablas y se puede volver a aplicar.
@@ -40,10 +40,10 @@ afterAll(async () => {
 });
 
 describe("migración 028_replay_janitor", () => {
-  it("está aplicada, detrás de la 024, y crea sus dos tablas", async () => {
+  it("está aplicada, justo detrás de la 027, y crea sus dos tablas", async () => {
     const names = MIGRATIONS.map((m) => m.name);
     expect(names).toContain(NAME);
-    expect(names[names.indexOf(NAME) - 1]).toBe("024_replay_artifacts");
+    expect(names[names.indexOf(NAME) - 1]).toBe("027_web_setup_recovery_kit");
     for (const t of MINE) expect(await tables()).toContain(t);
   });
 

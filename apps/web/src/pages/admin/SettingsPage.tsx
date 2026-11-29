@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { api, type Me } from "../../api.js";
+import { TOTP_REUSED_MESSAGE, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, FormError, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 
 export type SettingValue = number | boolean | string;
@@ -154,6 +155,8 @@ export function SettingsPage(_props: { me: Me }) {
   const [reauthFor, setReauthFor] = useState<{ s: SystemSetting; value: SettingValue } | null>(null);
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
+  // ACC-2FA (#351) · cada código TOTP vale una vez: un código repetido no es una contraseña mala.
+  const [reauthMsg, setReauthMsg] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -168,6 +171,7 @@ export function SettingsPage(_props: { me: Me }) {
       setSaveError(null);
       setPassword("");
       setTotp("");
+      setReauthMsg(null);
       setReauthFor({ s, value });
       return;
     }
@@ -189,6 +193,12 @@ export function SettingsPage(_props: { me: Me }) {
       // El aviso de reinicio se ACUMULA hasta que el admin recarga la página: no se pierde con otro cambio.
       setPendingRestart((prev) => [...new Set([...prev, ...r.pendingRestart])]);
     } catch (e) {
+      if (creds && isTotpReusedError(e)) {
+        // El formulario de reautenticación sigue abierto: hace falta el SIGUIENTE código, no otra contraseña.
+        setReauthMsg(TOTP_REUSED_MESSAGE);
+        setTotp("");
+        return;
+      }
       setSaveError(e);
       load(); // un conflicto de versión (otro admin) se resuelve viendo lo vigente
     } finally {
@@ -226,6 +236,11 @@ export function SettingsPage(_props: { me: Me }) {
             «{reauthFor.s.key}» es un ajuste crítico (puede acabar borrando replays): confirma con tu contraseña y, si
             tienes 2FA, con un código TOTP o de recuperación.
           </p>
+          {reauthMsg && (
+            <p role="alert" className="error" data-testid="settings-reauth-error">
+              {reauthMsg}
+            </p>
+          )}
           <label>
             Contraseña{" "}
             <input
