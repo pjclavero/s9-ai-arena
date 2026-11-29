@@ -72,7 +72,7 @@ M = [
        "  const job = (await t(\"jobs\").where({ id: jobId }).first()) as JobRow | undefined;\n  if (!job) throw notFound();\n  if (job.status !== \"needs_review\") {"),
       (SVC, "      .where({ id: job.id, status: \"needs_review\" })\n      .update({\n        status: \"queued\",",
        "      .where({ id: job.id })\n      .update({\n        status: \"queued\",")],
-     T, "ADM4_REENCOLAR_CARRERA"),
+     T, "ADM4_REENCOLAR_CERROJO"),
     ("N10 reencolar no concede intentos nuevos",
      [(SVC, "    const newMax = job.attempts + base;", "    const newMax = job.max_attempts;")],
      T, "ADM4_REENCOLAR_CONTROLADO"),

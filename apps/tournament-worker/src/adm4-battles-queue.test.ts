@@ -24,6 +24,7 @@ import { handleUpdateStandings } from "./standings.js";
 import { BattleResourceRegistry } from "./battle-resources.js";
 import { reapOnce } from "./battle-reaper.js";
 import { claimJob, type JobRow } from "./queue.js";
+import { requeueJob } from "../../api/src/services/admin-battle-queue.js";
 import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
@@ -495,6 +496,28 @@ describe("ADM-4 · reencolar needs_review", () => {
     expect(await h.db("jobs").where({ dedupe_key: `process_result:${b}` })).toHaveLength(1);
     expect(await audits("admin.job.requeued")).toHaveLength(1);
   }, 60_000);
+
+  it("ADM4_REENCOLAR_CERROJO: dos reencolados que esperan la misma fila ⇒ sólo uno reencola (cerrojo + guarda de estado)", async () => {
+    const b = await practiceBattle();
+    await toReview(b);
+    const j = await jobOf(b);
+    // Interleaving determinista: el test retiene la fila del trabajo; los dos reencolados arrancan a la vez y sólo
+    // pueden avanzar cuando la suelta. Sin cerrojo de lectura ni guarda de estado, los dos «reencolarían».
+    const holder = await h.db.transaction();
+    await holder("jobs").where({ id: j.id }).forUpdate().first();
+    const ctx = { actorId: adminId };
+    const both = Promise.allSettled([requeueJob(h.db, ctx, j.id), requeueJob(h.db, ctx, j.id)]);
+    await new Promise((r) => setTimeout(r, 400));
+    await holder.commit();
+    const rs = await both;
+    expect(rs.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const rejected = rs.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect((rejected.reason as { code?: string }).code).toBe("job_not_in_review");
+    const after = await jobOf(b);
+    expect(after.status).toBe("queued");
+    expect(after.payload._adminRequeues).toBe(1);
+    expect(await audits("admin.job.requeued")).toHaveLength(1);
+  });
 
   it("ADM4_REENCOLAR_OCUPADA: con la batalla en juego (lease vivo de otro titular) ⇒ 409 y nadie más la reserva", async () => {
     const b = await practiceBattle();
