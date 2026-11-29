@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) y **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)) y **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -111,6 +111,26 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 | **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y la plataforma avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
 
 Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
+
+## Replays y almacenamiento
+
+Pantalla **Administración → Replays** (`#/admin-replays`). Lo hace **un solo administrador**, sin consola. Todo se aplica **en caliente** (ningún ajuste de esta pantalla requiere reiniciar).
+
+- **Espacio**: usado (publicados + papelera), disponible en el volumen, % de la cuota (`replays.quota.max_bytes`) y disponible en % de la **reserva mínima** (`replays.quota.min_free_bytes`; por debajo del 100 % no arranca ninguna batalla), restauraciones y purgas pendientes y huérfanos de la última reconciliación.
+- **Retención, janitor y cuotas**: cambia los valores y pulsa **«Ver el efecto»**: la pantalla simula (sin cambiar nada) cuántos replays y bytes enviaría a la papelera la próxima pasada. Sin esa vista previa no se puede guardar un cambio de retención o del janitor; si supera el tope por pasada, hay que marcar que lo entiendes (la pasada se abortará sin borrar nada). Guardar estas claves pide **tu contraseña** (y el código 2FA).
+- **Limpieza manual**: **«Simular»** muestra la lista exacta y los bytes; **«Ejecutar esta limpieza»** la confirma con tu contraseña. Va a la papelera (restaurable).
+- **Janitor**: estado, frecuencia y últimas pasadas. Nace **apagado**: así no aplica la retención ni mueve o purga ficheros (sólo limpia parciales). Para **encenderlo** hay que haber revisado antes en esta pantalla una simulación vigente (D-12) y confirmar con la contraseña; apagarlo también la pide.
+- **Replays**: búsqueda por estado, clase, protegido y comienzo del identificador. Sólo aparecen los botones que el servidor permite:
+
+| Acción | Qué hace | Confirmación |
+|---|---|---|
+| **Exportar** | descarga `<id>.s9replay` (receta y vista tal cual y `checksums.sha256`; se verifica con `tar -xf` y `sha256sum -c checksums.sha256`). Un replay truncado sale marcado y **no** certificado | — |
+| **Borrar** | a la **papelera**: deja de verse, pero el resultado, las estadísticas, el Elo y la clasificación **se conservan**. Un protegido u oficial no se borra sin desprotegerlo antes; tampoco el de una batalla en curso | frase `BORRAR REPLAY <8 primeros>`, motivo y contraseña |
+| **Restaurar** | lo devuelve mientras no se haya purgado (si el janitor ya movió el fichero, lo devuelve en su próxima pasada). Opción de protegerlo a la vez | — |
+| **Purgar** | borrado **irreversible** de un replay de la papelera en la próxima pasada del janitor encendido (nunca antes de 15 min) | frase `PURGAR REPLAY <8 primeros>` y contraseña |
+| **Proteger / Desproteger** | un protegido ni caduca ni se borra. Los oficiales nacen protegidos; desproteger un **oficial** es crítico | motivo; desproteger pide contraseña y, si es oficial, la frase `DESPROTEGER OFICIAL <8 primeros>` |
+
+Borrar o purgar **no** borra las copias de seguridad ya hechas. Auditoría: `replay.deleted`, `replay.restored`, `replay.restore.requested`, `replay.purge.requested`, `replay.retention.purged`, `replay.protected`, `replay.unprotected`, `replay.exported`, `replay.cleanup.*` y `settings.system.update` (nunca la contraseña).
 
 ## Acciones de organizador y moderador
 
