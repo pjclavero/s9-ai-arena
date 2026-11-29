@@ -438,7 +438,16 @@ case "$1" in
     mkdir -p "$target"
     cp -a "${store}/$id/." "$target/"
     ;;
-  forget|check)
+  check)
+    # AUD2-02 · modela el restic real: sin lectura de datos sólo se valida la ESTRUCTURA y un pack
+    # corrupto pasa con rc=0; con --read-data o --read-data-subset (que lee esa franja) falla.
+    if [ -e "${store}/.corrupt-pack" ]; then
+      case " $* " in
+        *" --read-data"*) echo "Pack ID does not match, corrupted data" >&2; exit 1 ;;
+      esac
+    fi
+    ;;
+  forget)
     :
     ;;
 esac
@@ -1126,6 +1135,131 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     const r = runReal({});
     expect(r.code).toBe(2);
     expect(readManifest().replays.status).toBe("error");
+  });
+
+  // ── AUD2-02 (rescate de #321) · `restic check` LEE DATOS y una corrupción de pack da FULL FAILURE.
+  // Sin el arreglo (`restic check` a secas, sólo estructura) el caso del pack corrupto salía SUCCESS.
+  it("[CK1-subset-rotativo] restic check se invoca con --read-data-subset=n/7 por defecto y lo declara en métricas", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const { code } = runReal({});
+    expect(code).toBe(0);
+    const checks = readFileSync(resticLog, "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("check"));
+    expect(checks).toHaveLength(1);
+    expect(checks[0]).toMatch(/^check --read-data-subset=[1-7]\/7$/);
+    const m = readMetrics();
+    expect(metricValue(m, "s9_backup_check_ok")).toBe("1");
+    expect(metricValue(m, "s9_backup_check_read_data_fraction")).toBe("0.1429");
+  });
+
+  it("[CK2-slot-fijo] RESTIC_CHECK_SLOT fija la franja leída", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    expect(runReal({ RESTIC_CHECK_SLOT: "3" }).code).toBe(0);
+    expect(readFileSync(resticLog, "utf8")).toMatch(/^check --read-data-subset=3\/7$/m);
+  });
+
+  it("[CK3-rotacion-7-dias] la franja rotativa recorre las 7 partes en 7 días consecutivos (date falso)", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    // date falso: `date +%s` devuelve FAKE_EPOCH; el resto pasa al date real.
+    const realDate = execFileSync("sh", ["-c", "command -v date"], { encoding: "utf8" }).trim();
+    writeFileSync(
+      join(fakebin, "date"),
+      `#!/usr/bin/env bash\nif [ "$1" = "+%s" ]; then echo "$FAKE_EPOCH"; else exec ${realDate} "$@"; fi\n`,
+      { mode: 0o755 },
+    );
+    const base = 20000; // día-época arbitrario
+    const seen: number[] = [];
+    for (let d = 0; d < 7; d++) {
+      writeFileSync(resticLog, "");
+      writeFakeResticFaithful(fakebin, store, resticLog);
+      expect(runReal({ FAKE_EPOCH: String((base + d) * 86400 + 3600) }).code).toBe(0);
+      const m = readFileSync(resticLog, "utf8").match(/^check --read-data-subset=(\d)\/7$/m);
+      expect(m).not.toBeNull();
+      seen.push(Number(m![1]));
+    }
+    expect([...seen].sort()).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(seen[0]).toBe((base % 7) + 1); // fórmula documentada: día-época mod 7 + 1
+  });
+
+  it("[CK4-pack-corrupto] repositorio con un pack corrupto: el check con datos falla => FULL FAILURE y check_ok=0", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    writeFileSync(join(store, ".corrupt-pack"), "x");
+    const { code, out } = runReal({ RESTIC_CHECK_SLOT: "1" });
+    expect(code).toBe(1);
+    expect(out).toContain("restic check --read-data-subset=1/7 FALLÓ");
+    expect(out).toContain("backup FULL FAILURE");
+    const m = readMetrics();
+    expect(metricValue(m, "s9_backup_check_ok")).toBe("0");
+    expect(metricValue(m, "s9_backup_run_success")).toBe("0");
+    expect(metricValue(m, "s9_backup_last_exit_code")).toBe("1");
+  });
+
+  it("[CK5-una-parte-lee-todo] RESTIC_CHECK_SUBSET_PARTS=1 usa --read-data completo y también falla ante corrupción", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    expect(runReal({ RESTIC_CHECK_SUBSET_PARTS: "1" }).code).toBe(0);
+    expect(readFileSync(resticLog, "utf8")).toMatch(/^check --read-data$/m);
+    expect(metricValue(readMetrics(), "s9_backup_check_read_data_fraction")).toBe("1.0000");
+    writeFileSync(join(store, ".corrupt-pack"), "x");
+    expect(runReal({ RESTIC_CHECK_SUBSET_PARTS: "1" }).code).toBe(1);
+    expect(metricValue(readMetrics(), "s9_backup_check_ok")).toBe("0");
+  });
+
+  it("[CK6-config-invalida] RESTIC_CHECK_SUBSET_PARTS o RESTIC_CHECK_SLOT inválidos: exit 1 antes de tocar restic", () => {
+    for (const env of [
+      { RESTIC_CHECK_SUBSET_PARTS: "0" },
+      { RESTIC_CHECK_SUBSET_PARTS: "366" },
+      { RESTIC_CHECK_SUBSET_PARTS: "siete" },
+      { RESTIC_CHECK_SLOT: "0" },
+      { RESTIC_CHECK_SLOT: "8" },
+      { RESTIC_CHECK_SLOT: "1;x" },
+    ]) {
+      makeDirs();
+      writeFakePgDumpOk(fakebin);
+      writeFakeResticFaithful(fakebin, store, resticLog);
+      const { code, out } = runReal(env);
+      expect(code, JSON.stringify(env)).toBe(1);
+      expect(out, JSON.stringify(env)).toMatch(/RESTIC_CHECK_(SUBSET_PARTS|SLOT)='[^']*' inválido/);
+      expect(existsSync(resticLog), JSON.stringify(env)).toBe(false); // restic no llega a ejecutarse
+    }
+  });
+
+  it("[CK7-check-no-ejecutado] si restic backup falla, el check no se ejecuta y la métrica lo dice (-1)", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog, { failBackup: true });
+    expect(runReal({}).code).toBe(1);
+    expect(readFileSync(resticLog, "utf8")).not.toMatch(/^check/m);
+    const m = readMetrics();
+    expect(metricValue(m, "s9_backup_check_ok")).toBe("-1");
+    expect(metricValue(m, "s9_backup_check_read_data_fraction")).toBe("0");
+  });
+
+  // Con una locale de coma decimal, `awk printf "%.4f"` escribía «0,1429»: la línea de la métrica dejaba de ser
+  // Prometheus válido. Se fuerza es_ES.UTF-8 si el sistema la tiene (en el runner de la CI puede faltar).
+  const COMMA_LOCALE = (() => {
+    try {
+      const all = execFileSync("locale", ["-a"], { encoding: "utf8" }).split("\n");
+      return all.find((l) => /^es_ES\.utf-?8$/i.test(l.trim()))?.trim();
+    } catch {
+      return undefined;
+    }
+  })();
+  it.skipIf(!COMMA_LOCALE)("[CK8-locale-coma] la fracción leída se escribe con punto aunque la locale use coma", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    expect(runReal({ LC_ALL: COMMA_LOCALE!, LANG: COMMA_LOCALE! }).code).toBe(0);
+    expect(readMetrics()).toMatch(/^s9_backup_check_read_data_fraction 0\.1429$/m);
   });
 
   // ── D1-R5 (ronda 6, HALLAZGO DEL SUPERVISOR — bloqueante, ALTA): un
