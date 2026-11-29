@@ -136,12 +136,12 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
 |---|---|---|
 | **Hacer una copia ahora** | La misma copia completa que la programada: base de datos, mapas, fuentes, replays y secretos cifrados. | Ninguno. Queda en la auditoría. |
 | **Verificar el repositorio** | `restic check` leyendo el porcentaje de datos que elijas (0 % sólo comprueba la estructura). Desde la fila de un snapshot, además restaura ese snapshot en un directorio temporal y comprueba su manifiesto. | Ninguno. |
-| **Ensayar restauración** | **Lo seguro por defecto.** Restaura el snapshot en un directorio temporal, aislado y borrado al terminar, y comprueba: el manifiesto, que el volcado de la BD se lee, las filas de cada tabla, las migraciones frente a las de esta versión y el sha256 de cada replay frente a lo que la BD del snapshot dice que debe ser. **No toca la base de datos viva ni los ficheros.** | Ninguno. |
+| **Ensayar restauración** | **Lo seguro por defecto.** Restaura el snapshot en un directorio temporal, aislado y borrado al terminar, y comprueba: el manifiesto, que el volcado de la BD se lee, las filas de cada tabla, que la versión de los datos es la de esta plataforma y el sha256 de cada replay frente a lo que la BD del snapshot dice que debe ser. **No toca la base de datos viva ni los ficheros.** | Ninguno. |
 | **Restaurar…** | **Restauración viva** del snapshot sobre los datos reales (ver abajo). | **Crítica.** |
 
 ### Restaurar un snapshot (restauración viva)
 
-1. Haz antes un **ensayo** del mismo snapshot. Si dice «migraciones NO compatibles», el snapshot es de otra versión y la restauración viva se rechazará.
+1. Haz antes un **ensayo** del mismo snapshot. Si dice «versión de datos NO compatible», el snapshot es de otra versión de la plataforma y la restauración viva se rechazará.
 2. Pulsa **«Restaurar…»** en su fila. Escribe la frase que fija el servidor, `RESTAURAR <id corto del snapshot>`, tu **contraseña** y el código 2FA si tu cuenta lo tiene. Sin reautenticación la API responde 401; sin la frase exacta, 400. En ambos casos no se hace nada.
 3. La plataforma entra en **modo mantenimiento** (ver abajo) y se para la emisión en curso. El servicio de copias sigue estos pasos:
    1. espera a que no quede ninguna batalla en juego (como mucho 15 minutos);
@@ -149,7 +149,7 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
    3. hace una **copia previa automática** del estado actual y la **verifica**. **Sin copia previa verificada no toca nada**: la orden falla con «Rechazada sin tocar nada» y se sale del mantenimiento;
    4. restaura la **base de datos en una sola transacción**: o entra entera o no entra nada;
    5. copia los ficheros de datos (mapas, fuentes, recursos y replays). La copia es **aditiva**: sobrescribe los del snapshot y **nunca borra** nada;
-   6. **verifica** las filas por tabla, las migraciones y el sha256 de lo copiado;
+   6. **verifica** las filas por tabla, la versión de los datos y el sha256 de lo copiado;
    7. sale del modo mantenimiento.
 4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». Si también fallara la vuelta atrás, el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa. Puedes restaurar esa copia desde esta misma pantalla o salir del mantenimiento.
 5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. La auditoría de la propia restauración se reescribe tras restaurar, y una copia queda en el resultado de la orden.
@@ -161,7 +161,7 @@ La restauración viva **no** restaura los **secretos** (contraseñas de servicio
 Con el modo mantenimiento activo, todos ven un aviso arriba («Plataforma en mantenimiento»):
 
 - **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento.
-- **El worker no empieza ninguna batalla ni reclama trabajos.**
+- **No empieza ninguna batalla ni se procesa la cola de trabajos.**
 - **La limpieza automática de replays se detiene.**
 
 | Acción | Qué hace |

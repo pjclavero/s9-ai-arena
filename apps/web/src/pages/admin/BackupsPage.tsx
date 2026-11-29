@@ -112,7 +112,7 @@ export function resultSummary(op: BackupOperation): string {
     if (op.status !== "done") return `Ensayo fallido: ${err ?? "—"}`;
     const rp = (r.replays ?? {}) as Record<string, number>;
     const mig = (r.migrations ?? {}) as Record<string, unknown>;
-    return `Ensayo correcto (aislado): migraciones ${mig.compatible ? "compatibles" : "NO compatibles"}, replays ${rp.verified ?? 0}/${rp.files ?? 0} verificados`;
+    return `Ensayo correcto (aislado): versión de datos ${mig.compatible ? "compatible" : "NO compatible"}, replays ${rp.verified ?? 0}/${rp.files ?? 0} verificados`;
   }
   if (op.status === "done") return `Restaurado. Copia previa: ${String(r.precopySnapshotId ?? "").slice(0, 8)}`;
   if (r.rolledBack === true)

@@ -10,9 +10,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 vi.mock("../src/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api.js")>()),
   api: vi.fn(),
+  fetchJson: vi.fn(),
 }));
 
-import { api } from "../src/api.js";
+import { api, fetchJson } from "../src/api.js";
 import {
   BackupsPage,
   backupActionMessage,
@@ -23,6 +24,7 @@ import {
 import { MaintenanceBanner } from "../src/MaintenanceBanner.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
+const fetchMock = fetchJson as unknown as ReturnType<typeof vi.fn>;
 const ME = { id: "me", displayName: "Ana", email: "ana@x.es", roles: ["admin"], twoFactorEnabled: false } as never;
 const SID = "a1".repeat(32);
 
@@ -62,6 +64,7 @@ function overview(o: Partial<BackupsOverview> = {}): BackupsOverview {
 afterEach(() => {
   cleanup();
   apiMock.mockReset();
+  fetchMock.mockReset();
 });
 
 function route(state: { data: BackupsOverview }, extra: (m: string, p: string, b: unknown) => unknown = () => ({})) {
@@ -185,13 +188,15 @@ describe("ADM-6 · pantalla Backups", () => {
   });
 
   it("WEB6_AVISO_PUBLICO: el aviso de mantenimiento aparece para todos cuando está activo", async () => {
-    apiMock.mockResolvedValue({ active: true, reason: "restore", since: null, message: null });
+    fetchMock.mockResolvedValue({ active: true, reason: "restore", since: null, message: null });
     render(<MaintenanceBanner />);
     expect((await screen.findByTestId("maintenance-banner")).textContent).toContain("restaurando");
     cleanup();
-    apiMock.mockResolvedValue({ active: false, reason: null, since: null, message: null });
+    fetchMock.mockResolvedValue({ active: false, reason: null, since: null, message: null });
     render(<MaintenanceBanner />);
-    await waitFor(() => expect(apiMock).toHaveBeenCalled());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/v1/maintenance"));
+    // Sin sesión: nunca por api() (un 401 dispararía el refresco y «sesión caducada»).
+    expect(apiMock).not.toHaveBeenCalled();
     expect(screen.queryByTestId("maintenance-banner")).toBeNull();
   });
 });
