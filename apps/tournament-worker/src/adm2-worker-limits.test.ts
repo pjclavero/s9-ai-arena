@@ -152,6 +152,10 @@ describe("ADM-2 · validación y permisos de PATCH /admin/settings para worker.*
       expect(r.status, `${key}=${value}: ${JSON.stringify(r.body)}`).toBe(400);
     }
     expect(await h.db("system_settings").where("key", "like", "worker.%")).toEqual([]);
+    // El rechazo de 3 lo da el RANGO (1-2), no sólo la regla cruzada de memoria: sin el rango, 3 batallas con bots
+    // de 256 MiB las pararía la regla cruzada, pero con otro presupuesto de memoria pasarían.
+    const three = await patch(admin, "worker.concurrency", 3);
+    expect(String(three.body.message)).toMatch(/worker\.concurrency debe estar entre 1 y 2/);
     // Control positivo: dentro del rango ⇒ 200.
     const ok = await patch(admin, "worker.concurrency", 2);
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
