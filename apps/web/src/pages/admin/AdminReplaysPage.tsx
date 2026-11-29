@@ -677,12 +677,14 @@ export function AdminReplaysPage(props: { me: Me }) {
                     <input
                       type="checkbox"
                       data-testid={`replay-setting-${s.key}`}
+                      aria-label={s.key}
                       checked={(draft[s.key] ?? String(s.value)) === "true"}
                       onChange={(e) => setDraft({ ...draft, [s.key]: String(e.target.checked) })}
                     />
                   ) : (
                     <input
                       data-testid={`replay-setting-${s.key}`}
+                      aria-label={s.key}
                       value={draft[s.key] ?? String(s.value)}
                       onChange={(e) => setDraft({ ...draft, [s.key]: e.target.value })}
                     />
@@ -738,6 +740,7 @@ export function AdminReplaysPage(props: { me: Me }) {
         <form onSubmit={applyFilters} data-testid="replays-filters">
           <select
             data-testid="filter-state"
+            aria-label="Estado"
             value={filters.state}
             onChange={(e) => setFilters({ ...filters, state: e.target.value })}
           >
@@ -748,6 +751,7 @@ export function AdminReplaysPage(props: { me: Me }) {
           </select>{" "}
           <select
             data-testid="filter-class"
+            aria-label="Clase"
             value={filters.cls}
             onChange={(e) => setFilters({ ...filters, cls: e.target.value })}
           >
@@ -758,6 +762,7 @@ export function AdminReplaysPage(props: { me: Me }) {
           </select>{" "}
           <select
             data-testid="filter-protected"
+            aria-label="Protección"
             value={filters.prot}
             onChange={(e) => setFilters({ ...filters, prot: e.target.value })}
           >
@@ -767,6 +772,7 @@ export function AdminReplaysPage(props: { me: Me }) {
           </select>{" "}
           <input
             data-testid="filter-q"
+            aria-label="Identificador de la batalla (inicio)"
             placeholder="id de la batalla (inicio)"
             value={filters.q}
             onChange={(e) => setFilters({ ...filters, q: e.target.value })}
