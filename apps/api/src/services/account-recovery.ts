@@ -518,8 +518,14 @@ export async function resetPasswordLocal(
   const passwordHash = await hashPassword(input.password);
   return db.transaction(async (trx) => {
     const t = trx as unknown as Db;
-    const user = await t("users").where({ email }).forUpdate().first("id", "status");
+    const user = await t("users").where({ email }).forUpdate().first("id", "status", "display_name");
     if (!user) throw new ResetPasswordCliError("not_found", "No existe ninguna cuenta con ese email");
+    // Política con el contexto de la CUENTA (#348): no se admite el email ni el nombre visible como contraseña.
+    const ownerViolation = passwordPolicyViolation(input.password, "La contraseña", {
+      email,
+      displayName: user.display_name as string,
+    });
+    if (ownerViolation) throw new ResetPasswordCliError("invalid_input", ownerViolation);
     await t("users").where({ id: user.id }).update({ password_hash: passwordHash, updated_at: t.fn.now() });
     const sessionsRevoked = await revokeAllSessions(t, user.id);
     const voided = await voidOpenResets(t, user.id);

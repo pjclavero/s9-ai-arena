@@ -68,4 +68,27 @@ describe("cli.ts reset-password", () => {
     expect(argv.status).toBe(2);
     expect(argv.stdout + argv.stderr).not.toContain("secreta-en-argv-123");
   }, 240_000);
+
+  it("CLI_POLITICA_CUENTA: el CLI rechaza (código 2) el email o el nombre visible de la cuenta como contraseña, sin tocar nada", async () => {
+    const email = "cuenta-propia-larga@ejemplo.test";
+    const [u] = await h
+      .db("users")
+      .insert({ email, password_hash: await hashPassword(OLD), display_name: "Nombre Visible Largo" })
+      .returning("id");
+    const before = (await h.db("users").where({ id: u.id }).first()).password_hash as string;
+    // en proceso: el servicio devuelve invalid_input y la transacción no cambia la contraseña
+    const { resetPasswordLocal, ResetPasswordCliError } = await import("../services/account-recovery.js");
+    for (const pw of [email, "Nombre Visible Largo"]) {
+      await expect(resetPasswordLocal(h.db, { email, password: pw }), pw).rejects.toMatchObject({
+        code: "invalid_input",
+      });
+      await expect(resetPasswordLocal(h.db, { email, password: pw })).rejects.toBeInstanceOf(ResetPasswordCliError);
+    }
+    expect((await h.db("users").where({ id: u.id }).first()).password_hash).toBe(before);
+    // y como proceso: el código de salida es 2 y no se imprime la contraseña
+    const r = runCli([email, "--password-stdin"], `${email}\n`);
+    expect(r.status, r.stderr).toBe(2);
+    expect(r.stdout + r.stderr).not.toContain(email + "\n");
+    expect((await h.db("users").where({ id: u.id }).first()).password_hash).toBe(before);
+  }, 240_000);
 });

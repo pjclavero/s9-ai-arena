@@ -980,6 +980,11 @@ M = [
         [(SVC, '      if (ownerViolation) throw badRequest(ownerViolation);\n', '')],
         T, 'POLITICA_COMUN_Y_DE_LA_CUENTA',
     ),
+    (
+        'N68 el CLI reset-password no aplica la política con el contexto de la cuenta',
+        [(SVC, '    if (ownerViolation) throw new ResetPasswordCliError("invalid_input", ownerViolation);\n', '')],
+        CLIT, 'CLI_POLITICA_CUENTA',
+    ),
 ]
 
 

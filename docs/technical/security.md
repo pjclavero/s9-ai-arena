@@ -43,7 +43,7 @@ explotación. Los gates de activación de la ejecución real (Carril I) y del es
 
 ### Política de contraseñas
 
-Una única función, `passwordPolicyViolation` (`apps/api/src/auth/passwords.ts`), la aplican el registro, el cambio (`/auth/password`), la recuperación (`/auth/reset`), el servicio de primer administrador y el CLI `create-admin`. No hay copias de la política.
+Una única función, `passwordPolicyViolation` (`apps/api/src/auth/passwords.ts`), la aplican el registro, el cambio (`/auth/password`), la recuperación (`/auth/reset`), el servicio de primer administrador, el CLI `create-admin` y el CLI `reset-password` (que además rechaza el email o el nombre visible de la cuenta con el código de salida 2). No hay copias de la política.
 
 - **Longitud: 12 a 128 caracteres.** Se cuenta en puntos de código Unicode tras normalizar a NFC: un emoji o una letra acentuada cuentan 1, y «é» precompuesta y «e»+acento combinante son lo mismo. El tope es de 128 caracteres (hasta 512 bytes en UTF-8), no de bytes.
 - **Algoritmo y límite de bytes:** Argon2id no trunca la entrada (bcrypt sí, a 72 bytes), así que no hace falta prehash ni un límite de bytes distinto; el tope sólo acota el coste de procesar una petición. La normalización NFC se usa **sólo** para evaluar la política: el hash y el login usan la cadena tal como llega.
