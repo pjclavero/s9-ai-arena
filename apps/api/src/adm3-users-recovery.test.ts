@@ -533,7 +533,32 @@ describe("ADM-3 · token de recuperación", () => {
       .where({ token_hash: hashToken(token) })
       .first();
     expect(row.used_at).toBeNull();
-    expect((await reset(token, "a".repeat(12))).status).toBe(204);
+    expect((await reset(token, NEWPW)).status).toBe(204);
+  });
+
+  it("POLITICA_COMUN_Y_DE_LA_CUENTA: en el canje, una contraseña común o derivada de la cuenta (#348) es 400 y el token NO se consume", async () => {
+    const a = await mkAdmin("politica-comun");
+    const u = await mkUser("politica-comun-u", ["user", "developer"], "Nombre Visible Largo");
+    const token = (await issue(await tokenOf(a), u.id)).body.token as string;
+    const open = async () =>
+      (
+        await h
+          .db("password_resets")
+          .where({ token_hash: hashToken(token) })
+          .first()
+      ).used_at === null;
+    // lista de contraseñas comunes (10 000 entradas de 12+ caracteres), sin distinguir mayúsculas
+    for (const common of ["qwertyqwerty", "QWERTYQWERTY", "password1234"]) {
+      const r = await reset(token, common);
+      expect(r.status, common).toBe(400);
+      expect(JSON.stringify(r.body), common).not.toContain(common);
+    }
+    // derivadas de la cuenta dueña del token: su email y su nombre visible
+    expect((await reset(token, u.email)).status).toBe(400);
+    expect((await reset(token, "Nombre Visible Largo")).status).toBe(400);
+    expect(await open()).toBe(true);
+    expect((await reset(token, NEWPW)).status).toBe(204);
+    expect(await open()).toBe(false);
   });
 
   it("NO_ENUMERACION: token inexistente, ya usado, caducado y de cuenta bloqueada dan EXACTAMENTE la misma respuesta", async () => {
@@ -620,6 +645,11 @@ describe("ADM-3 · CLI local (un solo administrador)", () => {
     await expect(resetPasswordLocal(h.db, { email: u.email, password: "corta" })).rejects.toBeInstanceOf(
       ResetPasswordCliError,
     );
+    // la política genérica va ANTES de buscar la cuenta: una débil sobre una cuenta inexistente es invalid_input (2), no
+    // not_found (3), y no se hashea una entrada inválida (la comprobación con contexto de cuenta no la sustituye)
+    await expect(resetPasswordLocal(h.db, { email: "nadie@test.local", password: "corta" })).rejects.toMatchObject({
+      code: "invalid_input",
+    });
     await expect(resetPasswordLocal(h.db, { email: "nadie@test.local", password: NEWPW })).rejects.toMatchObject({
       code: "not_found",
     });

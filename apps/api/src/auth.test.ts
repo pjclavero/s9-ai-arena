@@ -231,7 +231,7 @@ describe("H15 · /auth/reset aplica la política de contraseñas", () => {
     // y con una contraseña válida el MISMO token todavía sirve
     const ok = await request(app)
       .post("/auth/reset")
-      .send({ token, newPassword: "a".repeat(MIN_PASSWORD_LENGTH) });
+      .send({ token, newPassword: "ñ".repeat(MIN_PASSWORD_LENGTH) });
     expect(ok.status).toBe(204);
   });
 });

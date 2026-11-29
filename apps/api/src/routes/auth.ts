@@ -171,7 +171,10 @@ export function authRoutes(deps: AuthDeps): Router {
     async (req, res) => {
       const { email, password, displayName } = req.body ?? {};
       if (typeof email !== "string" || !EMAIL_RE.test(email)) throw badRequest("email inválido");
-      const violation = passwordPolicyViolation(password);
+      const violation = passwordPolicyViolation(password, undefined, {
+        email,
+        displayName: typeof displayName === "string" ? displayName : null,
+      });
       if (violation) throw badRequest(violation);
       if (typeof displayName !== "string" || !displayName || displayName.length > 48) {
         throw badRequest("displayName obligatorio (máx. 48)");
@@ -413,7 +416,7 @@ export function authRoutes(deps: AuthDeps): Router {
 
   // ------------------------------------------------- cambio de contraseña
   // V1-B · Usuario AUTENTICADO que conoce su contraseña actual. Exige la actual (y TOTP/código de
-  // recuperación si hay 2FA: un access token robado no basta), aplica la política (≥12, distinta de la
+  // recuperación si hay 2FA: un access token robado no basta), aplica la política (12-128, sin comunes, distinta de la
   // actual), limita los intentos fallidos por usuario (429) y revoca TODAS las demás sesiones
   // (la actual sigue viva; sus refresh tokens mueren con la sesión). No toca el 2FA.
   defineExtension(
@@ -424,7 +427,12 @@ export function authRoutes(deps: AuthDeps): Router {
       if (typeof currentPassword !== "string" || !currentPassword) {
         throw badRequest("currentPassword obligatorio");
       }
-      const violation = passwordPolicyViolation(newPassword, "La nueva contraseña");
+      // El contexto (email/nombre de la cuenta) sale del usuario autenticado, no del cuerpo.
+      const me = await db("users").where({ id: req.auth!.userId }).first();
+      const violation = passwordPolicyViolation(newPassword, "La nueva contraseña", {
+        email: me?.email,
+        displayName: me?.display_name,
+      });
       if (violation) throw badRequest(violation);
       // Política ANTES de la reautenticación: una petición que se va a rechazar no debe gastar un código
       // de recuperación (requireStrongReauth lo consume). Sólo compara el cuerpo consigo mismo: no revela nada.
