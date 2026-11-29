@@ -450,6 +450,15 @@ describe("PR-7 · exportación portable .s9replay", () => {
     await publish(id);
     expect((await request(app).get(`/replays/${id}/export`)).status).toBe(404);
     expect((await request(app).get(`/replays/${id}/export`).set(auth(user))).status).toBe(404);
+    // Con los replays PÚBLICOS encendidos el anónimo LEE la proyección (índice 200) pero NO recibe el crudo: 404.
+    const pub = createApp({
+      db: h.db,
+      botManager: new FakeBotManager(h.db),
+      publicReplaysEnabled: true,
+      replayCleanup: { now: () => clock, replaysDir: dir },
+    });
+    expect((await request(pub).get(`/replays/${id}/index`)).status).toBe(200);
+    expect((await request(pub).get(`/replays/${id}/export`)).status).toBe(404);
     expect(await auditOf("replay.exported", id)).toHaveLength(0);
     // moderator sí tiene acceso al crudo (PRE-1).
     expect((await binary(request(app).get(`/replays/${id}/export`).set(auth(moderator)))).status).toBe(200);
