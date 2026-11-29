@@ -276,7 +276,7 @@ export async function renewBattleLease(
   battleId: string,
   owner: string,
   leaseMs: number = DEFAULT_LEASE_MS,
-  job?: { id?: string; workerId?: string },
+  job?: { id?: string; workerId?: string; attempts?: number },
 ): Promise<boolean> {
   const n = await db("battles")
     .where({ id: battleId, status: "running", claimed_by: owner })
@@ -285,7 +285,12 @@ export async function renewBattleLease(
     // Mantiene vivo el lock del trabajo: sin esto, una batalla real (minutos) se
     // vería "huérfana" a los lockTimeoutMs y otro worker re-reclamaría el trabajo.
     await db("jobs")
+      // V1 ADM-4 (H-REV354-3) · testigo COMPLETO de la entrega: con el mismo workerId (otro hueco del mismo
+      // proceso) una entrega antigua no puede refrescar el lock de la nueva.
       .where({ id: job.id, locked_by: job.workerId, status: "running" })
+      .modify((q) => {
+        if (typeof job.attempts === "number") q.where({ attempts: job.attempts });
+      })
       .update({ locked_at: db.fn.now(), updated_at: db.fn.now() });
   }
   return n === 1;
@@ -431,7 +436,7 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
     const timer = setInterval(() => {
       if (renewing) return;
       renewing = true;
-      renewBattleLease(db, battleId, owner, leaseMs, { id: job.id, workerId: ctx.workerId })
+      renewBattleLease(db, battleId, owner, leaseMs, { id: job.id, workerId: ctx.workerId, attempts: job.attempts })
         .then((ok) => {
           if (!ok) aborter.abort(new LostBattleClaim(battleId, owner));
         })
@@ -741,7 +746,14 @@ export async function markBattleForReview(db: Knex, job: JobRow): Promise<void> 
   // V1-P0 · mismo guard de antes (sólo `scheduled` o `running` con lease vencido), ahora con
   // rastro en `audit_log` y el motivo explícito del trabajo.
   if (!battleId) return;
-  await db.transaction((trx) =>
-    failBattleInfrastructure(trx, battleId, job.last_error ?? "reintentos de infraestructura agotados"),
-  );
+  await db.transaction(async (trx) => {
+    // V1 ADM-4 (H-REV354-2) · respeta la entrega: si entre el aparcado y este cierre un admin REENCOLÓ el trabajo
+    // (o lo descartó, o otra entrega lo tomó), no se cierra la batalla. Cerrojo `jobs → battles`, el orden único.
+    if (job.id) {
+      const cur = (await trx("jobs").where({ id: job.id }).forUpdate().first("status", "attempts")) as
+        { status: string; attempts: number } | undefined;
+      if (cur && (cur.status !== "needs_review" || cur.attempts !== job.attempts)) return;
+    }
+    await failBattleInfrastructure(trx, battleId, job.last_error ?? "reintentos de infraestructura agotados");
+  });
 }

@@ -1720,6 +1720,38 @@ const m028_replay_janitor: Migration = {
   },
 };
 
+// V1 ADM-4 · Batallas y cola desde la web (UN admin, sin consola ni SQL).
+//  - `battles.failure_kind` admite `cancelled`: batalla CANCELADA por un administrador (o un trabajo `needs_review`
+//    descartado). Es TERMINAL (`status = 'failed'`), sin resultado deportivo, sin Elo ni standings; la política de
+//    #299/#328 (results.ts) la trata como cualquier `failed` definitiva. Distinguirla de `infrastructure` evita
+//    presentar una decisión humana como un fallo técnico.
+//  - Índice `jobs (status, created_at DESC)` para la vista de la cola (`needs_review`, `failed`…), que antes sólo
+//    tenía índice parcial para `queued`/`running`.
+// NUMERACIÓN: va justo detrás de `028_replay_janitor` (#355), sin huecos.
+// Vuelta atrás: las batallas `cancelled` pasan a `infrastructure` (siguen `failed`: ningún resultado aparece) y se
+// restaura el CHECK original. Independiente de las demás (sólo su CHECK y su índice): entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-029.test.ts`.
+const m029_battle_admin_cancel: Migration = {
+  name: "029_battle_admin_cancel",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE battles DROP CONSTRAINT battles_failure_kind_check;
+      ALTER TABLE battles ADD CONSTRAINT battles_failure_kind_check
+        CHECK (failure_kind IN ('none','bot_timeout','bot_crash','infrastructure','cancelled'));
+      CREATE INDEX jobs_status_created_idx ON jobs (status, created_at DESC);
+    `);
+  },
+  async down(db) {
+    await db.raw(`
+      DROP INDEX IF EXISTS jobs_status_created_idx;
+      UPDATE battles SET failure_kind = 'infrastructure' WHERE failure_kind = 'cancelled';
+      ALTER TABLE battles DROP CONSTRAINT battles_failure_kind_check;
+      ALTER TABLE battles ADD CONSTRAINT battles_failure_kind_check
+        CHECK (failure_kind IN ('none','bot_timeout','bot_crash','infrastructure'));
+    `);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -1749,6 +1781,7 @@ export const MIGRATIONS: Migration[] = [
   m026_tournament_invitations,
   m027_web_setup_recovery_kit,
   m028_replay_janitor,
+  m029_battle_admin_cancel,
 ];
 
 class ProgrammaticMigrationSource {
@@ -1835,6 +1868,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "027_web_setup_recovery_kit",
   // V1 REPLAYS PR-6 · tablas propias (replay_janitor_state, replay_cleanup_plans), sin dependencias posteriores.
   "028_replay_janitor",
+  // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
+  "029_battle_admin_cancel",
 ]);
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

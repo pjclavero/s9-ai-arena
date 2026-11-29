@@ -26,7 +26,7 @@ import { DbArtifactLaunchGuard } from "../../bot-manager/src/launch-verify.js";
 import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { RedisSignal } from "./redis-signal.js";
 import { handleGenerateSchedule, handleTournamentDryRun } from "./scheduler.js";
-import { handleProcessResult } from "./results.js";
+import { handleProcessResult, handleSettleTournament } from "./results.js";
 import { handleUpdateStandings } from "./standings.js";
 import { TournamentWorker } from "./worker.js";
 import { buildLoadConfig, executorLoadOptions, workerLoadOptions } from "./load-config.js";
@@ -194,6 +194,8 @@ const worker = new TournamentWorker({
       : {}),
     generate_schedule: handleGenerateSchedule,
     process_result: handleProcessResult,
+    // V1 ADM-4 · avance del torneo tras cancelar/descartar/desatascar desde la web.
+    settle_tournament: handleSettleTournament,
     update_standings: handleUpdateStandings,
     tournament_dry_run: handleTournamentDryRun,
   },

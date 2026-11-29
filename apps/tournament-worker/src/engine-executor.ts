@@ -610,7 +610,7 @@ export function makeDefaultHandlers(opts: EngineExecutorOptions & { replaysDir?:
   return import("./battle-runner.js").then(async ({ makeRunBattleHandler }) => {
     const { onBattleJobExhausted } = await import("./battle-failure.js");
     const { handleGenerateSchedule, handleTournamentDryRun } = await import("./scheduler.js");
-    const { handleProcessResult } = await import("./results.js");
+    const { handleProcessResult, handleSettleTournament } = await import("./results.js");
     const { handleUpdateStandings } = await import("./standings.js");
     return {
       handlers: {
@@ -621,6 +621,7 @@ export function makeDefaultHandlers(opts: EngineExecutorOptions & { replaysDir?:
         }),
         generate_schedule: handleGenerateSchedule,
         process_result: handleProcessResult,
+        settle_tournament: handleSettleTournament,
         update_standings: handleUpdateStandings,
         tournament_dry_run: handleTournamentDryRun,
       },

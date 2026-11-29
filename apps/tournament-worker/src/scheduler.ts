@@ -29,7 +29,7 @@ import {
   type TeamEntry,
   type TournamentFormat,
 } from "./formats.js";
-import { enqueueJob, type JobRow } from "./queue.js";
+import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
   isTournamentModeAllowed,
@@ -403,7 +403,13 @@ export async function handleTournamentDryRun(job: JobRow, ctx: HandlerContext): 
     usedExampleBots: entries.length < 2,
     at: new Date().toISOString(),
   };
+  // V1 ADM-4 (H-REV354-4) · mismo testigo de la entrega que el final del trabajo (queue.ts `fenceOf`): un dry-run
+  // tardío de una entrega antigua no pisa el payload de otra.
+  const fence = fenceOf(job);
   await db("jobs")
     .where({ id: job.id })
+    .modify((q) => {
+      if (fence) q.where({ status: "running", locked_by: fence.lockedBy, attempts: fence.attempts });
+    })
     .update({ payload: JSON.stringify({ ...job.payload, report }) });
 }

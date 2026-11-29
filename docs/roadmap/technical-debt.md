@@ -54,7 +54,7 @@ Estados posibles:
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | ABIERTA |
 | [TD-021](#td-021) | Código muerto | P4 | Motor / ratings | ABIERTA |
 | [TD-022](#td-022) | Errores y estados de la web | P2 | Web | MEJORADA |
-| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | ABIERTA |
+| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | ABIERTA (cola y batallas ya en la web, ADM-4) |
 | [TD-024](#td-024) | Instalación no reproducible | P2 | Instalación | ABIERTA |
 | [TD-025](#td-025) | Restauración sin ensayo reciente | P1 | Operación | ABIERTA |
 | [TD-026](#td-026) | Canal Redis sin productor | P4 | Cola | ABIERTA |
@@ -656,6 +656,7 @@ Estados posibles:
 ## TD-023 — Administración operativa sólo por SSH
 
 - **Estado:** ABIERTA
+- **Actualización V1 (ADM-4):** batallas y cola desde la web (**Administración → Batallas y cola**): ver la cola y las batallas con filtros (estado, `needs_review`, tipo de fallo, torneo), cancelar una batalla, reencolar o descartar un trabajo `needs_review` y desatascar un torneo con calendario, con reautenticación, frase del servidor y auditoría. Deja de hacer falta SQL para la cola ([administration.md](../user/administration.md#batallas-y-cola)). Sigue abierto lo demás (backup, restore, readiness, drift, logs).
 - **Actualización V1 (carril B2):** el primer administrador ya se crea sin SQL con `cli.ts create-admin` (contraseña por stdin o fichero 0600; ver [first-run.md](../operations/first-run.md#3-primer-administrador)); el resto sigue abierto.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `GET /system/status` no expone backup, restore, readiness ni drift (`apps/api/src/routes/system.ts:49-85`).
 - **Prioridad:** P2

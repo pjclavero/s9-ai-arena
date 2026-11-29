@@ -51,6 +51,8 @@ const FAILURE_TEXT: Record<string, string> = {
   bot_timeout: "un bot no respondió a tiempo",
   bot_crash: "un bot se cayó",
   infrastructure: "fallo de infraestructura",
+  // ADM-4 · cancelada por un administrador: terminal y sin resultado.
+  cancelled: "cancelada por un administrador",
 };
 
 const END_REASON_TEXT: Record<string, string> = {

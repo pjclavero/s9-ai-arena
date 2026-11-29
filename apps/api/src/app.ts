@@ -33,6 +33,7 @@ import { adminOperationsRoutes } from "./routes/admin-operations.js";
 import { adminUsersRoutes } from "./routes/admin-users.js";
 import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
+import { adminBattlesRoutes } from "./routes/admin-battles.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
@@ -298,6 +299,8 @@ export function createApp(cfg: AppConfig): express.Express {
       actionLimiter: adminUsersLimiter,
     }),
   );
+  // ADM-4 · batallas y cola: ver, cancelar, reencolar/descartar `needs_review` y desatascar torneos (sólo admin).
+  app.use(adminBattlesRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(
     streamingRoutes(cfg.db, {
       streamer,
