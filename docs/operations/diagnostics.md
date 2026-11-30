@@ -41,8 +41,15 @@ reinicia nada ni cambia ningún dato. La pantalla muestra:
 | Administradores | Administradores activos y cuántos no tienen verificación en dos pasos. |
 
 Si un servicio no responde, el panel lo muestra como caído o desconocido y **sigue enseñando el resto**: cada
-comprobación tiene un plazo propio (2,5 s) y ninguna tumba la pantalla. Con la base de datos caída, el panel lo dice y
-el resto queda como desconocido.
+comprobación tiene un plazo propio y ninguna tumba la pantalla. Con la base de datos caída, el panel lo dice y el resto
+queda como desconocido.
+
+El panel no carga la base de datos:
+
+- todas sus consultas van en una sola conexión, de sólo lectura;
+- PostgreSQL impone los plazos (`statement_timeout` de 1,5 s y `lock_timeout` de 0,5 s): una tabla bloqueada no retiene
+  conexiones de la API, y ese bloque sale como «no responde a tiempo»;
+- varios paneles abiertos a la vez comparten un único cálculo, y el resultado se reutiliza durante 5 s.
 
 El panel no publica secretos, URLs internas, rutas de disco ni nombres de máquina: sólo estados, recuentos, fechas,
 identificadores y nombres de torneos y commits de build. Los fallos se describen con códigos fijos.
@@ -52,7 +59,7 @@ identificadores y nombres de torneos y commits de build. Los fallos se describen
 | Aviso | Cuándo aparece | Se resuelve en |
 |---|---|---|
 | La base de datos no responde (crítico) | La API no puede consultar PostgreSQL. | Consola: [último recurso](#último-recurso-consola). |
-| El worker de torneos no late (crítico) | No hay latido del worker en la BD, o el último tiene más de 120 s. | **Batallas y cola** para ver lo pendiente; si no vuelve solo, la consola. |
+| El worker de torneos no late (crítico; aviso si nunca ha latido) | El último latido del worker en la BD tiene más de 120 s. Si no hay ningún latido registrado (p. ej. un despliegue a medias), es un aviso. | **Batallas y cola** para ver lo pendiente; si no vuelve solo, la consola. |
 | La última copia falló (crítico) | El último backup terminó en fallo total (exit 1). | **Backups**. |
 | No hay una copia reciente (crítico) | No hay ninguna copia correcta en las últimas 26 h. | **Backups**. |
 | Los replays se acercan a su cuota (aviso a partir del 80 %, crítico a partir del 90 %) | El uso lógico supera ese porcentaje de `replays.quota.max_bytes`. | **Ajustes** (cuota) o la limpieza de replays. |
@@ -111,6 +118,7 @@ Avisos de menor gravedad:
 - `ReplayQuotaNearFull`.
 
 Todas las de métricas propias llevan una guarda de presencia: con las métricas apagadas no saltan por falta de datos.
+La de `ApiDown` mira los últimos 7 días, así que la alerta no se da por resuelta sola mientras la API sigue caída.
 Se prueban con `promtool` en la CI (`alerts-*.test.yml`).
 
 El único canal de notificación es el que ya trae el perfil `observability`: Alertmanager envía las alertas al webhook
@@ -241,9 +249,11 @@ hechos del host en solo lectura y los compara con el objetivo declarado.
 
 - El panel ve lo que la API puede observar sin privilegios nuevos (ni socket de Docker ni `docker exec`). Lo demás sale
   como *desconocido* o se cubre con las alertas: ver [lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver).
-- El latido del worker en la BD exige la migración 033 y un worker que la incluya. Con una API nueva y un worker
-  antiguo, el worker sale como caído («no hay ningún latido registrado») aunque funcione. Se comprueba con el
-  healthcheck desde la consola.
+- **API, worker y migración 033 se despliegan juntos.** El latido del worker en la BD exige la 033 y un worker que la
+  incluya. Con una API nueva y un worker antiguo, el worker sale como degradado («no hay ningún latido registrado»)
+  aunque funcione. Se comprueba con el healthcheck desde la consola.
+- **Una fila por servicio:** con varias réplicas del worker, el latido dice que *alguna* réplica latió, no que todas
+  vivan. V1 ejecuta un único worker.
 - Sin observabilidad desplegada no hay métricas históricas ni alertas
   ([TD-007](../roadmap/technical-debt.md#td-007)): el panel muestra el estado del momento, no la historia.
 

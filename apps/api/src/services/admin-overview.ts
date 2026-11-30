@@ -50,8 +50,19 @@ export const QUOTA_CRIT_RATIO = 0.9;
 export const TRASH_FULL_RATIO = 0.1;
 /** Un trabajo listo que nadie toma en 10 min: la cola no se consume. */
 export const QUEUE_STALL_S = 600;
-/** Plazo por sonda: el panel nunca espera más que esto por un servicio. */
+/** Plazo por sonda HTTP (replay-service, streamer): el panel nunca espera más que esto por un servicio. */
 export const PROBE_TIMEOUT_MS = 2500;
+/**
+ * R361 P2-1 · Plazos que impone la PROPIA BD (`SET LOCAL`): una consulta del panel que espera un cerrojo o tarda
+ * demasiado MUERE en PostgreSQL y devuelve su conexión al pool. Un `Promise.race` sólo dejaba de esperarla: con una
+ * tabla bloqueada, cada panel retenía conexiones y unos pocos agotaban el pool de la API (8).
+ */
+export const DB_STATEMENT_TIMEOUT_MS = 1500;
+export const DB_LOCK_TIMEOUT_MS = 500;
+/** Plazo total de la parte de BD (incluye esperar una conexión libre del pool). */
+export const DB_SECTION_DEADLINE_MS = 12_000;
+/** R361 P2-1 · Caché corta del panel: varios administradores o pestañas no multiplican la carga. */
+export const OVERVIEW_CACHE_MS = 5000;
 
 // ------------------------------------------------------------------------------------------------ tipos
 
@@ -101,7 +112,15 @@ export interface AdminOverviewDeps {
   now?: () => Date;
   env?: NodeJS.ProcessEnv;
   registry?: SettingsRegistry;
+  /** Plazo de las sondas HTTP. */
   timeoutMs?: number;
+  /** `statement_timeout` y `lock_timeout` de las consultas del panel (enteros, ms). */
+  statementTimeoutMs?: number;
+  lockTimeoutMs?: number;
+  /** Plazo total de la parte de BD. */
+  dbDeadlineMs?: number;
+  /** Vigencia de la caché de `overviewCache` (0 = sin caché; el cálculo en vuelo se comparte igual). */
+  cacheMs?: number;
   streamer?: StreamerClient;
   /** `/healthz` del replay-service: true = responde `status: ok`. Por defecto, por REPLAY_SERVICE_URL. */
   replayServiceHealth?: () => Promise<ReplayHealth>;
@@ -340,6 +359,89 @@ async function workerBeat(db: Db) {
   };
 }
 
+// ------------------------------------------------------------------------------------------------ parte de BD
+
+const pgCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
+/** 57014 = statement_timeout; 55P03 = lock_timeout (lock_not_available). */
+const reasonOfDbError = (e: unknown) => (pgCode(e) === "57014" || pgCode(e) === "55P03" ? "timeout" : "error");
+const msInt = (v: number) => Math.max(1, Math.min(60_000, Math.floor(Number(v) || 1)));
+
+async function dbBlock<T>(trx: Db, fn: (t: Db) => Promise<T>): Promise<Probe<T>> {
+  try {
+    // Transacción anidada = SAVEPOINT: si el bloque cae por plazo, se revierte SÓLO él y los demás siguen.
+    const value = await trx.transaction(async (sp) => fn(sp as unknown as Db));
+    return { ok: true, value, reason: null };
+  } catch (e) {
+    return { ok: false, value: null, reason: reasonOfDbError(e) };
+  }
+}
+
+interface DbSectionOptions {
+  statementTimeoutMs: number;
+  lockTimeoutMs: number;
+  registry: SettingsRegistry;
+  env: NodeJS.ProcessEnv;
+  backupFn: (db: Db) => Promise<BackupSnapshot | null>;
+}
+
+async function dbSection(db: Db, o: DbSectionOptions) {
+  return db.transaction(
+    async (trx) => {
+      const t = trx as unknown as Db;
+      // SET no admite parámetros enlazados: enteros saneados, nunca texto externo.
+      await t.raw(`SET LOCAL statement_timeout = ${msInt(o.statementTimeoutMs)}`);
+      await t.raw(`SET LOCAL lock_timeout = ${msInt(o.lockTimeoutMs)}`);
+      let ping: Probe<true>;
+      try {
+        await t.raw("SELECT 1");
+        ping = { ok: true, value: true, reason: null };
+      } catch (e) {
+        ping = { ok: false, value: null, reason: reasonOfDbError(e) };
+      }
+      // En SERIE y en la MISMA conexión: un panel ocupa como mucho una conexión del pool.
+      const blocks = {
+        mig: await dbBlock(t, (x) => migrationsBlock(x)),
+        queue: await dbBlock(t, (x) => queueBlock(x)),
+        tours: await dbBlock(t, (x) => tournamentsBlock(x)),
+        storage: await dbBlock(t, (x) => storageBlock(x, o.registry, o.env)),
+        admins: await dbBlock(t, (x) => adminsBlock(x)),
+        beat: await dbBlock(t, (x) => workerBeat(x)),
+        janitor: await dbBlock(t, (x) => getJanitorStatus(x, { registry: o.registry, env: o.env })),
+        backup: await dbBlock(t, (x) => o.backupFn(x)),
+      };
+      return { ping, blocks };
+    },
+    { readOnly: true },
+  );
+}
+type DbBlocks = Awaited<ReturnType<typeof dbSection>>["blocks"];
+
+// ------------------------------------------------------------------------------------------------ caché
+
+/**
+ * R361 P2-1 · UN solo cálculo en vuelo y caché corta: N paneles a la vez comparten el mismo cálculo (una conexión)
+ * y, durante `cacheMs`, la misma respuesta. Una instancia por router (no global): los tests crean la suya.
+ */
+export function overviewCache(db: Db, deps: AdminOverviewDeps = {}) {
+  const cacheMs = deps.cacheMs ?? OVERVIEW_CACHE_MS;
+  let inflight: Promise<Awaited<ReturnType<typeof getAdminOverview>>> | null = null;
+  let cached: { at: number; value: Awaited<ReturnType<typeof getAdminOverview>> } | null = null;
+  return async () => {
+    if (cached && Date.now() - cached.at < cacheMs) return cached.value;
+    if (!inflight) {
+      inflight = getAdminOverview(db, deps)
+        .then((value) => {
+          cached = { at: Date.now(), value };
+          return value;
+        })
+        .finally(() => {
+          inflight = null;
+        });
+    }
+    return inflight;
+  };
+}
+
 // ------------------------------------------------------------------------------------------------ agregado
 
 export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
@@ -350,27 +452,38 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
   const replayHealth = deps.replayServiceHealth ?? replayHealthFromEnv(env, timeoutMs);
   const backupFn = deps.backupSnapshot ?? readBackupSnapshot;
 
-  const ping = await probe(() => db.raw("SELECT 1"), timeoutMs);
-  const dbOk = ping.ok;
-  // Con la BD caída no se lanza ninguna consulta más (cada una esperaría su plazo): se marcan como desconocidas.
-  const dbProbe = <T>(fn: () => Promise<T>) =>
-    dbOk ? probe(fn, timeoutMs) : Promise.resolve<Probe<T>>({ ok: false, value: null, reason: "database_down" });
-
   const streamer = deps.streamer;
-  const [mig, queue, tours, storage, admins, beat, janitor, backup, replay, streamerSt] = await Promise.all([
-    dbProbe(() => migrationsBlock(db)),
-    dbProbe(() => queueBlock(db)),
-    dbProbe(() => tournamentsBlock(db)),
-    dbProbe(() => storageBlock(db, registry, env)),
-    dbProbe(() => adminsBlock(db)),
-    dbProbe(() => workerBeat(db)),
-    dbProbe(() => getJanitorStatus(db, { registry, env })),
-    dbProbe(() => backupFn(db)),
+  // HTTP en paralelo con la BD; la BD, en UNA conexión y con plazos impuestos por PostgreSQL (R361 P2-1).
+  const [dbPart, replay, streamerSt] = await Promise.all([
+    probe(
+      () =>
+        dbSection(db, {
+          statementTimeoutMs: deps.statementTimeoutMs ?? DB_STATEMENT_TIMEOUT_MS,
+          lockTimeoutMs: deps.lockTimeoutMs ?? DB_LOCK_TIMEOUT_MS,
+          registry,
+          env,
+          backupFn,
+        }),
+      deps.dbDeadlineMs ?? DB_SECTION_DEADLINE_MS,
+    ),
     probe(replayHealth, timeoutMs + 500),
     streamer && streamer.configured
       ? probe(() => streamer.call<Record<string, unknown>>("GET", "/status"), timeoutMs)
       : Promise.resolve(null),
   ]);
+  // Sin respuesta de la BD (caída, o sin conexión libre en el plazo) nada de lo que depende de ella es fiable.
+  const ping: Probe<true> = dbPart.ok ? dbPart.value.ping : { ok: false, value: null, reason: dbPart.reason };
+  const dbOk = ping.ok;
+  const blockOf = <K extends keyof DbBlocks>(k: K): DbBlocks[K] =>
+    (dbOk ? dbPart.value!.blocks[k] : { ok: false, value: null, reason: "database_down" }) as DbBlocks[K];
+  const mig = blockOf("mig");
+  const queue = blockOf("queue");
+  const tours = blockOf("tours");
+  const storage = blockOf("storage");
+  const admins = blockOf("admins");
+  const beat = blockOf("beat");
+  const janitor = blockOf("janitor");
+  const backup = blockOf("backup");
 
   const services: ServiceCheck[] = [];
   const alerts: OverviewAlert[] = [];
@@ -417,7 +530,8 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     services.push({
       id: "worker",
       label: "Worker de torneos",
-      state: !beat.value.table ? "unknown" : stale ? "down" : "ok",
+      // Sin ningún latido registrado: degradado (aviso), no caído; ver el aviso más abajo.
+      state: !beat.value.table ? "unknown" : beat.value.beatAt === null ? "degraded" : stale ? "down" : "ok",
       reason: !beat.value.table
         ? "heartbeat_table_missing"
         : beat.value.beatAt === null
@@ -430,7 +544,9 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     if (beat.value.table && stale) {
       alerts.push({
         id: "worker_no_heartbeat",
-        severity: "critical",
+        // R361 P3 · sin NINGÚN latido (p. ej. worker sin la 033 durante un despliegue a medias) es un aviso; un latido
+        // que se ha detenido es crítico. API, worker y migración se despliegan juntos (docs/operations/diagnostics.md).
+        severity: beat.value.beatAt === null ? "warning" : "critical",
         title: "El worker de torneos no late",
         message:
           (beat.value.beatAt === null

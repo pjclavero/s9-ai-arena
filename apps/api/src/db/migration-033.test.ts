@@ -91,3 +91,54 @@ describe("latido del worker en la BD", () => {
     }
   });
 });
+
+describe("latido del worker: sin solapes y con plazo en la BD (R361 P3)", () => {
+  /** knex falso: registra el SQL y deja TODAS las transacciones en vuelo hasta `release()` (nunca cuelga un test). */
+  function fakeDb() {
+    const sql: string[] = [];
+    const pending: (() => void)[] = [];
+    let transactions = 0;
+    const db = {
+      transaction: async (fn: (trx: { raw: (q: string) => Promise<void> }) => Promise<void>) => {
+        transactions++;
+        await new Promise<void>((r) => pending.push(r));
+        return fn({ raw: async (q: string) => void sql.push(q) });
+      },
+    };
+    return {
+      db: db as never,
+      sql,
+      release: () => pending.splice(0).forEach((r) => r()),
+      transactions: () => transactions,
+    };
+  }
+
+  it("HB_SIN_SOLAPE: con la escritura anterior en vuelo, el latido se salta (no abre otra conexión)", async () => {
+    const f = fakeDb();
+    const beat = makeDbHeartbeat({ db: f.db, commit: "abc" });
+    const first = beat();
+    const second = beat();
+    // La transacción se abre de forma síncrona al llamar: con solape habría 2 ya aquí.
+    const opened = f.transactions();
+    f.release();
+    expect(opened).toBe(1);
+    expect(await second).toBe("skipped");
+    expect(await first).toBe(true);
+    // Terminada la anterior, el siguiente latido vuelve a escribir.
+    const third = beat();
+    f.release();
+    expect(await third).toBe(true);
+    expect(f.transactions()).toBe(2);
+  });
+
+  it("HB_TIMEOUT: cada escritura fija statement_timeout y lock_timeout ANTES del INSERT", async () => {
+    const f = fakeDb();
+    const beat = makeDbHeartbeat({ db: f.db, commit: "abc" });
+    const p = beat();
+    f.release();
+    await p;
+    expect(f.sql[0]).toMatch(/^SET LOCAL statement_timeout = \d+$/);
+    expect(f.sql[1]).toMatch(/^SET LOCAL lock_timeout = \d+$/);
+    expect(f.sql[2]).toMatch(/INSERT INTO service_heartbeats/);
+  });
+});

@@ -197,7 +197,7 @@ describe("ADM-8 · alerta de API caída", () => {
     const rule = alerts.groups.flatMap((g: any) => g.rules).find((r: any) => r.alert === "ApiDown");
     expect(rule).toBeDefined();
     expect(rule.labels.severity).toBe("critical");
-    expect(rule.expr).toMatch(/up\{job="api"\} == 0 and on\(\) \(max_over_time\(up\{job="api"\}\[1h\]\) == 1\)/);
+    expect(rule.expr).toMatch(/up\{job="api"\} == 0 and on\(\) \(max_over_time\(up\{job="api"\}\[7d\]\) == 1\)/);
     const tests = readFileSync(obs("prometheus", "alerts-platform.test.yml"), "utf8");
     expect(tests).toContain("alertname: ApiDown");
     expect(readFileSync(join(here, "..", "..", ".github", "workflows", "ci.yml"), "utf8")).toContain(

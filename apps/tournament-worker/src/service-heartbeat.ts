@@ -12,6 +12,13 @@
  *
  * Un fallo de escritura NO tumba el worker ni el fichero de latido: se registra una vez por cambio de estado (sin
  * inundar el log cada 30 s) y se reintenta en el siguiente latido. Sin la tabla (API aún sin la 033) es lo mismo.
+ *
+ * R361 P3 · Nunca se solapan: si la escritura anterior sigue en vuelo (BD lenta o tabla bloqueada), el latido se SALTA
+ * (`"skipped"`) en vez de abrir otra conexión, y cada escritura lleva su propio `statement_timeout`/`lock_timeout`
+ * (mueren en la BD; no retienen conexiones del pool del worker).
+ *
+ * LIMITACIÓN (varias réplicas): una fila por servicio. Con varios workers, la fila dice «algún worker latió hace X»;
+ * no detecta que UNO de ellos haya muerto si otro sigue latiendo. V1 corre un único worker.
  */
 import type { Knex } from "knex";
 
@@ -24,6 +31,10 @@ export function sanitizeCommit(raw: unknown): string | null {
   return typeof raw === "string" && COMMIT_RE.test(raw) && raw !== "unknown" ? raw : null;
 }
 
+/** Plazo de cada escritura del latido, impuesto por PostgreSQL (ms). */
+export const HEARTBEAT_STATEMENT_TIMEOUT_MS = 5000;
+export const HEARTBEAT_LOCK_TIMEOUT_MS = 2000;
+
 export interface DbHeartbeatOptions {
   db: Knex;
   commit?: string | null;
@@ -31,20 +42,27 @@ export interface DbHeartbeatOptions {
   log?: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
-/** Devuelve la función que escribe un latido; nunca rechaza. */
-export function makeDbHeartbeat(o: DbHeartbeatOptions): () => Promise<boolean> {
+/** Devuelve la función que escribe un latido; nunca rechaza. `"skipped"` = la anterior seguía en vuelo. */
+export function makeDbHeartbeat(o: DbHeartbeatOptions): () => Promise<boolean | "skipped"> {
   const startedAt = o.startedAt ?? new Date();
   const commit = sanitizeCommit(o.commit);
   let failing = false;
+  let inFlight = false;
   return async () => {
+    if (inFlight) return "skipped";
+    inFlight = true;
     try {
-      await o.db.raw(
-        `INSERT INTO service_heartbeats (service, beat_at, started_at, build_commit)
-              VALUES (?, now(), ?, ?)
-         ON CONFLICT (service) DO UPDATE
-               SET beat_at = now(), started_at = EXCLUDED.started_at, build_commit = EXCLUDED.build_commit`,
-        [SERVICE_HEARTBEAT_NAME, startedAt, commit],
-      );
+      await o.db.transaction(async (trx) => {
+        await trx.raw(`SET LOCAL statement_timeout = ${HEARTBEAT_STATEMENT_TIMEOUT_MS}`);
+        await trx.raw(`SET LOCAL lock_timeout = ${HEARTBEAT_LOCK_TIMEOUT_MS}`);
+        await trx.raw(
+          `INSERT INTO service_heartbeats (service, beat_at, started_at, build_commit)
+                VALUES (?, now(), ?, ?)
+           ON CONFLICT (service) DO UPDATE
+                 SET beat_at = now(), started_at = EXCLUDED.started_at, build_commit = EXCLUDED.build_commit`,
+          [SERVICE_HEARTBEAT_NAME, startedAt, commit],
+        );
+      });
       if (failing) o.log?.("service_heartbeat_restored");
       failing = false;
       return true;
@@ -55,6 +73,8 @@ export function makeDbHeartbeat(o: DbHeartbeatOptions): () => Promise<boolean> {
       }
       failing = true;
       return false;
+    } finally {
+      inFlight = false;
     }
   };
 }

@@ -29,6 +29,26 @@ tests:
             exp_annotations:
               summary: "La API no responde al scrape: la web y su panel de estado están caídos"
 
+  # ── R361 P2-2 · ApiDown SIGUE disparando pasada la hora de caída (con [1h] se resolvía sola a los 60 min) ──
+  - interval: 1m
+    input_series:
+      # 10 min sana y después 2 h caída.
+      - series: 'up{job="api", instance="api:8080"}'
+        values: "1x10 0x120"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: api, instance: "api:8080" }
+            exp_annotations:
+              summary: "La API no responde al scrape: la web y su panel de estado están caídos"
+      - eval_time: 125m
+        alertname: ApiDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: api, instance: "api:8080" }
+            exp_annotations:
+              summary: "La API no responde al scrape: la web y su panel de estado están caídos"
+
   # ── ApiDown NO salta con las métricas de la API apagadas (scrape 404 ⇒ up=0 desde siempre) ──
   - interval: 15s
     input_series:

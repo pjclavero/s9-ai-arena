@@ -45,11 +45,13 @@ groups:
           summary: "PostgreSQL caído (pg_up=0 o exporter inaccesible)"
 
       # V1 ADM-8 · la API dejó de responder al scrape. Es lo único que el panel «Estado y avisos» de la web NO puede
-      # avisar (lo sirve la propia API). Guarda de presencia: sólo si la API exportaba métricas en la última hora
-      # (S9_METRICS_ENABLED=1); con la capability apagada el scrape da 404 (up=0 siempre) y NO salta.
-      # Probada con promtool: alerts-platform.test.yml.
+      # avisar (lo sirve la propia API). Guarda de presencia: sólo si la API llegó a exportar métricas en los últimos
+      # 7 días (S9_METRICS_ENABLED=1); con la capability apagada el scrape da 404 (up=0 siempre) y NO salta.
+      # R361 P2-2 · la ventana es de 7 días y no de 1 h: con [1h] la alerta se daba por RESUELTA sola tras 60 min de
+      # caída. `present_over_time(up[…])` no sirve de guarda: `up` existe (a 0) también con las métricas apagadas.
+      # Probada con promtool (incluido un caso a 75 min): alerts-platform.test.yml.
       - alert: ApiDown
-        expr: up{job="api"} == 0 and on() (max_over_time(up{job="api"}[1h]) == 1)
+        expr: up{job="api"} == 0 and on() (max_over_time(up{job="api"}[7d]) == 1)
         for: 2m
         labels: { severity: critical }
         annotations:

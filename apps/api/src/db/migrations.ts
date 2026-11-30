@@ -1760,6 +1760,8 @@ const m029_battle_admin_cancel: Migration = {
 //  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
 //    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
 // NUMERACIÓN: la 030, 031 y 032 las reservan PR abiertos (#357 PR-7, #359 ADM-6, #356 ADM-2/4b); esta es la 033.
+// LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
+// todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
 // Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.
 const m033_service_heartbeats: Migration = {
   name: "033_service_heartbeats",

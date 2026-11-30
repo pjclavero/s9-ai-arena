@@ -58,6 +58,8 @@ function build(): Express {
       replayServiceHealth: () => replay(),
       backupSnapshot: (db) => backup(db),
       timeoutMs: 800,
+      // Sin caché: cada test cambia el estado y relee al momento (la caché tiene su propio test, ADM8_UN_CALCULO).
+      cacheMs: 0,
       env: {},
     },
   });
@@ -226,6 +228,7 @@ describe("ADM-8 · sin fugas", () => {
         },
       })),
       overview: {
+        cacheMs: 0,
         env: { REPLAY_SERVICE_URL: `http://127.0.0.1:${port}`, BUILD_COMMIT: "0123456789abcdef" },
         backupSnapshot: async () => ({
           executorHeartbeatAt: new Date(),
@@ -320,8 +323,9 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     expect(o.services.find((s) => s.id === "worker")).toMatchObject({ state: "down", reason: "stale" });
     await h.db("service_heartbeats").delete();
     o = await overview();
-    expect(o.services.find((s) => s.id === "worker")).toMatchObject({ state: "down", reason: "never_seen" });
-    expect(o.alerts.map((a) => a.id)).toContain("worker_no_heartbeat");
+    // R361 P3 · sin NINGÚN latido (despliegue a medias) es un aviso, no un crítico.
+    expect(o.services.find((s) => s.id === "worker")).toMatchObject({ state: "degraded", reason: "never_seen" });
+    expect(o.alerts.find((a) => a.id === "worker_no_heartbeat")?.severity).toBe("warning");
     await beat(10);
     expect(await alertIds()).not.toContain("worker_no_heartbeat");
   });
@@ -402,7 +406,7 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
   });
 
   it("ADM8_BACKUP_TABLA: la sonda por defecto lee el estado del ejecutor de ADM-6 si su tabla existe", async () => {
-    app = createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {} } });
+    app = createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0 } });
     expect((await service("backup")).reason).toBe("not_observable");
     await h.db.raw(
       `CREATE TABLE backup_executor_state (executor text, heartbeat_at timestamptz, last_run jsonb NOT NULL DEFAULT '{}')`,
@@ -467,5 +471,70 @@ describe("ADM-8 · degradación sin 500", () => {
     } finally {
       await dead.destroy();
     }
+  });
+});
+
+describe("ADM-8 · R361 P2-1: el panel no agota el pool de la API", () => {
+  it("ADM8_POOL: con `jobs` bloqueada en ACCESS EXCLUSIVE, N paneles responden, la API sigue viva y el pool queda libre", async () => {
+    const locker = knex({ client: "pg", connection: h.url, pool: { min: 0, max: 1 } });
+    // Cada panel con su propia instancia de app (su propia caché): el peor caso, sin cálculo compartido.
+    const apps = Array.from({ length: 10 }, () =>
+      createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0 } }),
+    );
+    const trx = await locker.transaction();
+    try {
+      await trx.raw("LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE");
+      const t0 = Date.now();
+      const res = await Promise.all(apps.map((a) => request(a).get("/admin/overview").set(auth(admin))));
+      expect(Date.now() - t0).toBeLessThan(15_000);
+      for (const r of res) {
+        expect(r.status).toBe(200);
+        // La cola no se pudo leer (cerrojo): desconocida por plazo; el resto del panel sí.
+        expect(r.body.services.find((s: { id: string }) => s.id === "queue")).toMatchObject({
+          state: "unknown",
+          reason: "timeout",
+        });
+        expect(r.body.services.find((s: { id: string }) => s.id === "database").state).toBe("ok");
+      }
+      // El resto de la API sigue respondiendo con el cerrojo aún puesto (no hay conexiones retenidas).
+      const other = await request(app).get("/system/status").set(auth(admin));
+      expect(other.status).toBe(200);
+      // Ninguna consulta del panel sigue esperando el cerrojo en la BD y el pool de la API está libre.
+      const waiting = await h.db.raw(
+        `SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()`,
+      );
+      expect(waiting.rows[0].n).toBe(0);
+      const pool = (h.db.client as { pool: { numUsed(): number; numPendingAcquires(): number } }).pool;
+      expect(pool.numPendingAcquires()).toBe(0);
+      expect(pool.numUsed()).toBeLessThanOrEqual(1);
+    } finally {
+      await trx.rollback();
+      await locker.destroy();
+    }
+  });
+
+  it("ADM8_UN_CALCULO: paneles simultáneos comparten UN cálculo y, durante la caché, la misma respuesta", async () => {
+    let calls = 0;
+    const cachedApp = createApp({
+      db: h.db,
+      overview: {
+        replayServiceHealth: okReplay,
+        env: {},
+        cacheMs: 60_000,
+        backupSnapshot: async () => {
+          calls++;
+          await new Promise((r) => setTimeout(r, 200));
+          return null;
+        },
+      },
+    });
+    const res = await Promise.all(
+      Array.from({ length: 5 }, () => request(cachedApp).get("/admin/overview").set(auth(admin))),
+    );
+    expect(res.map((r) => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(calls).toBe(1);
+    const again = await request(cachedApp).get("/admin/overview").set(auth(admin));
+    expect(again.body.generatedAt).toBe(res[0].body.generatedAt);
+    expect(calls).toBe(1);
   });
 });

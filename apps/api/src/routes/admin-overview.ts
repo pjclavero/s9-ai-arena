@@ -10,13 +10,15 @@
 import { Router } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
-import { getAdminOverview, type AdminOverviewDeps } from "../services/admin-overview.js";
+import { overviewCache, type AdminOverviewDeps } from "../services/admin-overview.js";
 
 export function adminOverviewRoutes(db: Db, deps: AdminOverviewDeps = {}): Router {
   const router = Router();
+  // R361 P2-1 · un cálculo en vuelo y caché corta (5 s): N paneles no multiplican consultas ni conexiones.
+  const overview = overviewCache(db, deps);
   defineOperation(router, "getAdminOverview", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json(await getAdminOverview(db, deps));
+    res.json(await overview());
   });
   return router;
 }
