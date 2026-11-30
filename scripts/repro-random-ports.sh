@@ -33,7 +33,14 @@ verdict() { # caso, versión, rc, salida, esperado(rojo|verde), tipo(vitest|harn
   if [ "$want" = rojo ]; then [ "$rc" -ne 0 ] && ok=1; else [ "$rc" -eq 0 ] && ok=1; fi
   # Verde vacío no vale: vitest debe ejecutar ≥1 test; el arnés, terminar su tabla con FALLOS=0.
   if [ "$want" = verde ] && [ "$kind" = vitest ] && ! echo "$out" | grep -Eq "Tests +[1-9][0-9]* passed"; then ok=0; fi
-  if [ $ok -eq 1 ]; then echo "$caso $ver: $want como se esperaba (rc=$rc)"; else
+  # Un rojo sólo vale si es POR EL PUERTO (veredicto ≠ diagnóstico): se exige la huella y se muestra.
+  if [ "$want" = rojo ] && [ $ok -eq 1 ] && ! echo "$out" | grep -q "EADDRINUSE"; then
+    echo "$caso $ver: rojo, pero SIN huella EADDRINUSE: no cuenta"; fail=1; return
+  fi
+  if [ $ok -eq 1 ]; then
+    echo "$caso $ver: $want como se esperaba (rc=$rc)"
+    [ "$want" = rojo ] && echo "    huella: $(echo "$out" | grep -m1 -o '.\{0,60\}EADDRINUSE.\{0,40\}')"
+  else
     echo "$caso $ver: NO $want (rc=$rc)"; echo "$out" | grep -E "FAIL|Error|EADDRINUSE|FALLOS|repro-puertos" | head -8; fail=1
   fi
 }
@@ -82,7 +89,9 @@ case_harness() { # nombre, fichero
   rm -f "$old"
   sig=$(harness_sig "$out")
   if ! echo "$out" | grep -q "\[repro-puertos\] ocupado"; then echo "$name ANTERIOR: SIN-EJECUCIÓN del entorno hostil"; fail=1
-  elif [ "$sig" != "$sigB" ]; then echo "$name ANTERIOR: rojo como se esperaba ($sig ≠ línea base, rc=$rc)"
+  elif [ "$sig" != "$sigB" ] && echo "$out" | grep -Eq "EADDRINUSE|ECONNREFUSED|no arrancó"; then
+    echo "$name ANTERIOR: rojo como se esperaba ($sig ≠ línea base, rc=$rc)"
+    echo "    huella: $(echo "$out" | grep -Em1 -o '.{0,40}(EADDRINUSE|ECONNREFUSED|no arrancó).{0,40}')"
   else echo "$name ANTERIOR: NO rojo ($sig = línea base, rc=$rc)"; fail=1; fi
   out=$(HN "$f"); rc=$?
   sig=$(harness_sig "$out")
