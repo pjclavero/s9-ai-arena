@@ -852,6 +852,13 @@ export class ReplayJanitor {
             const name = finalName(r.battle_id, att, k);
             const inTrash = await vol.stat(vol.path(TRASH_DIR, name));
             if (inTrash.kind !== "file") continue;
+            // R357-06 · sólo el fichero del replay: el tamaño debe ser el registrado (como en `processRestores`). Un
+            // homónimo de otro tamaño no se devuelve como si fuera la receta o la vista; se cuenta como inseguro.
+            const want = k === "s9r" ? Number(r.recipe_bytes) : Number(r.view_bytes);
+            if (inTrash.st.size !== want) {
+              res.reconcile.unsafe++;
+              continue;
+            }
             if (await vol.moveSafe(vol.path(TRASH_DIR, name), "")) {
               seen.add(`${r.battle_id}.${att}.${k}`);
               res.reconcile.recovered++;

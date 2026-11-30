@@ -171,7 +171,19 @@ const MUTANTES = [
     test: T_A,
     nombre: "[R4b-reconciliar-publicado-en-papelera]",
   },
+  {
+    id: "M-R357c-no-size-check",
+    edits: [{ fichero: JAN, de: "if (inTrash.st.size !== want) {", a: "if (false as boolean) {" }],
+    test: T_A,
+    nombre: "[R4c-homonimo-distinto-tamano]",
+  },
   // ---- PR7-05 / R357-04: carreras con puerta de cerrojo
+  {
+    id: "M-R1-api-lockrow-without-lock",
+    edits: [{ fichero: ADM, de: '    .forUpdate("ra")\n', a: "" }],
+    test: T_A,
+    nombre: "[R1-janitor-primero]",
+  },
   {
     id: "M-R1-move-without-lock",
     edits: [

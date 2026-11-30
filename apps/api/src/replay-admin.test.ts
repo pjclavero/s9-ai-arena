@@ -727,6 +727,27 @@ describe("R357-01 · movimiento a .trash a medias: publicado ⇒ ficheros en la 
   });
 });
 
+describe("R357-06 · la reconciliación sólo devuelve el fichero del replay", () => {
+  it("[R4c-homonimo-distinto-tamano] un homónimo de OTRO tamaño en .trash/ no se devuelve como si fuera la receta", async () => {
+    const id = await battle();
+    const fx = await publish(id);
+    mkdirSync(join(dir, ".trash"), { recursive: true });
+    const real = readFileSync(fx.path);
+    rmSync(fx.path);
+    writeFileSync(inTrash(fx.path), "no es la receta");
+    const r = await janitor().runPass();
+    expect(r.reconcile.recovered).toBe(0);
+    expect(r.reconcile.unsafe).toBeGreaterThanOrEqual(1);
+    expect(existsSync(fx.path)).toBe(false);
+    expect(readFileSync(inTrash(fx.path), "utf8")).toBe("no es la receta");
+    // Control: con el fichero correcto (mismo tamaño), sí se devuelve.
+    writeFileSync(inTrash(fx.path), real);
+    const r2 = await janitor().runPass();
+    expect(r2.reconcile.recovered).toBe(1);
+    expect(sha(readFileSync(fx.path))).toBe(fx.sha256);
+  });
+});
+
 describe("PR7-05 / R357-04 · carreras deterministas con puerta de cerrojo (pg_stat_activity)", () => {
   it("[R1-janitor-primero] el janitor mueve a .trash con la fila bloqueada; la restauración espera y queda PENDIENTE", async () => {
     await set("replays.janitor.enabled", true);

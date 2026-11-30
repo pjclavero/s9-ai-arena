@@ -22,7 +22,7 @@
  */
 import type { Knex } from "knex";
 import { workerMetrics } from "./worker-metrics.js";
-import { classifyFailure, hasOwnRetryPolicy, retryPolicyFor, type FailureCode } from "./errors.js";
+import { classifyFailure, hasOwnRetryPolicy, retryPolicyFor, type FailureCode, type RetryOverrides } from "./errors.js";
 
 export type JobKind =
   | "generate_schedule"
@@ -370,7 +370,7 @@ export async function failJobInfrastructure(
   job: JobRow,
   code: FailureCode,
   message: string,
-  opts: { backoffMs?: number; now?: Date } = {},
+  opts: { backoffMs?: number; now?: Date; retryOverrides?: RetryOverrides } = {},
 ): Promise<FailResult> {
   if (classifyFailure(code) === "sporting") {
     throw new Error(
@@ -378,7 +378,8 @@ export async function failJobInfrastructure(
     );
   }
   const now = opts.now ?? new Date();
-  const policy = retryPolicyFor(code);
+  // V1 ADM-2 · el tope de la clase puede venir de `worker.retry.*` (en caliente: se lee en cada fallo).
+  const policy = retryPolicyFor(code, opts.retryOverrides);
   // Fallos ya sufridos POR CLASE (persistidos en el payload del trabajo, sin migración):
   // un fallo de otra clase no gasta el reintento de ésta. Esto es el contador tras sumar
   // el fallo actual.

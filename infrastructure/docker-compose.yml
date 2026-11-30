@@ -196,6 +196,10 @@ services:
       # tournament-worker y el cliente la ancla a wss:// bajo https. Antes no se
       # pasaba y el navegador recibía el defecto de desarrollo ws://localhost:8081.
       SPECTATE_WS_URL: ${SPECTATE_WS_URL:-/ws/spectate}
+      # V1 ADM-2 (H-REV356-3) · la API evalúa los presupuestos de CPU y memoria de bots con la concurrencia EFECTIVA del
+      # worker: sin valor guardado en la web, la del entorno del worker (las MISMAS variables que recibe el worker).
+      TOURNAMENT_WORKER_CONCURRENCY: ${TOURNAMENT_WORKER_CONCURRENCY:-1}
+      TOURNAMENT_WORKER_CONCURRENCY_MAX: ${TOURNAMENT_WORKER_CONCURRENCY_MAX:-}
       # REVIEW (cierre funcional) · TD-030: variables que la API LEE y el compose no
       # entregaba (un valor en infrastructure/.env no tenía efecto). Defaults
       # IDÉNTICOS a los del código: declararlas no cambia el comportamiento.
@@ -388,6 +392,8 @@ services:
       BOT_EXECUTION_TIMEOUT_MS: ${BOT_EXECUTION_TIMEOUT_MS:-5000}
       # Carga del host (AUD2-10): defecto 1 batalla simultánea; `auto` o 1..16 sólo explícito; ver .env.example.
       TOURNAMENT_WORKER_CONCURRENCY: ${TOURNAMENT_WORKER_CONCURRENCY:-1}
+      # V1 ADM-2 · techo duro opcional de la concurrencia configurada en la web (vacío = sin techo propio).
+      TOURNAMENT_WORKER_CONCURRENCY_MAX: ${TOURNAMENT_WORKER_CONCURRENCY_MAX:-}
       TOURNAMENT_WORKER_CPU_SAMPLE_MS: ${TOURNAMENT_WORKER_CPU_SAMPLE_MS:-2000}
       # V1-P0 · heap de V8 coherente con el límite del contenedor (`memory: 1G`, más abajo): 640 MiB
       # de old-space dejan ~380 MiB para new-space, código, Buffers/sockets y RSS no-heap. Con el
