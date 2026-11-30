@@ -10,6 +10,9 @@
  *  - POST /admin/jobs/{jobId}/discard                 descartar un `needs_review` (terminal, sin resultado)
  *  - GET  /admin/tournaments/{tournamentId}/stuck     qué haría el desatasco (sin cambiar nada)
  *  - POST /admin/tournaments/{tournamentId}/unstick   desatascar un torneo con calendario
+ *  - POST /admin/tournaments/{tournamentId}/schedule/retry   ADM-4b · reintentar el calendario de un torneo cerrado
+ *                                                     sin calendario (sin duplicar)
+ *  - POST /admin/tournaments/{tournamentId}/cancel    ADM-4b · cancelar un torneo cerrado sin calendario (#288/#289)
  *
  * MODELO DE UN ADMINISTRADOR: lo hace UN admin, sin segundo admin. Las escrituras llevan, por este orden, límite de
  * intentos por admin, reautenticación fuerte (401), frase literal comprobada por el servidor (400) y audit_log.
@@ -26,6 +29,7 @@ import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import {
   battleCancelPhrase,
   cancelBattle,
+  cancelStuckTournament,
   discardJob,
   getAdminJob,
   getTournamentStuckReport,
@@ -35,6 +39,9 @@ import {
   listAdminJobs,
   requeueJob,
   requirePhrase,
+  retryTournamentSchedule,
+  scheduleRetryPhrase,
+  tournamentCancelPhrase,
   tournamentUnstickPhrase,
   unstickTournament,
 } from "../services/admin-battle-queue.js";
@@ -118,6 +125,22 @@ export function adminBattlesRoutes(db: Db, deps: AdminBattlesDeps): Router {
     requirePhrase(body(req).confirmPhrase, tournamentUnstickPhrase(id));
     res.setHeader("Cache-Control", "no-store");
     res.json(await unstickTournament(db, ctx(req), id));
+  });
+
+  defineOperation(router, "retryAdminTournamentSchedule", async (req, res) => {
+    await reauth(req);
+    const id = idParam(req, "tournamentId");
+    requirePhrase(body(req).confirmPhrase, scheduleRetryPhrase(id));
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await retryTournamentSchedule(db, ctx(req), id));
+  });
+
+  defineOperation(router, "cancelAdminTournament", async (req, res) => {
+    await reauth(req);
+    const id = idParam(req, "tournamentId");
+    requirePhrase(body(req).confirmPhrase, tournamentCancelPhrase(id));
+    res.setHeader("Cache-Control", "no-store");
+    res.json(await cancelStuckTournament(db, ctx(req), id, body(req).reason));
   });
 
   return router;

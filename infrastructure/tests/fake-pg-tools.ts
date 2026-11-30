@@ -240,6 +240,7 @@ export function writeStubBackupSh(path: string): void {
     path,
     `#!/usr/bin/env bash
 set -uo pipefail
+sleep "\${FAKE_BACKUP_SLEEP:-0}"
 if [ "\${FAKE_BACKUP_RC:-0}" = 1 ]; then echo '{"level":"error","msg":"backup FULL FAILURE (inyectado)"}'; exit 1; fi
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 S="$W/staging"; mkdir -p "$S"

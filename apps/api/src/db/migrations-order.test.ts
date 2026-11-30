@@ -25,10 +25,10 @@ describe("MIGRATIONS: numeración y orden", () => {
   // puede faltar, pero sólo ése. EQ5e · con `017_streaming_admin` (PR #227) integrada detrás
   // de `018_battle_reverted` (#229) ya no queda ninguno: la numeración vuelve a ser consecutiva.
   // V1 · con la 025 (ADM-3, #347) integrada, la 026 (torneos por invitación) va detrás: sin huecos.
-  // V1 REPLAYS PR-6 · la 028 va justo detrás de la 027 (#352); V1 ADM-4 · la 029 justo detrás de la 028: sin huecos.
-  // V1 ADM-6 · la 031 (copias desde la web) va detrás del hueco 030, que reserva el carril de replays PR-7/PR-8.
-  // V1 ADM-7 · la 035 va detrás de los huecos 032 (ADM-2/ADM-4b), 033 (ADM-8) y 034 (MOD-WEB), reservados por sus PR.
-  const RESERVED_GAPS = new Set<number>([30, 32, 33, 34]);
+  // V1 REPLAYS PR-6 · la 028 va justo detrás de la 027 (#352); V1 ADM-4 · la 029 justo detrás de la 028; V1 REPLAYS PR-7 · la 030 justo detrás de la 029; V1 ADM-6 · la 031 justo detrás de la 030 (#357): sin huecos.
+  // V1 ADM-7 · la 035 va detrás de la 034: la 032 queda como hueco PERMANENTE; la 033 (ADM-8) y la 034 (MOD-WEB)
+  // las reservan sus PR abiertos (#361, #362) hasta que entren.
+  const RESERVED_GAPS = new Set<number>([32, 33, 34]);
 
   it("prefijos únicos, consecutivos desde 001 (salvo huecos reservados) y en orden de aplicación", () => {
     const prefixes = names.map((n) => Number(n.slice(0, 3)));

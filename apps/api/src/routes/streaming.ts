@@ -46,6 +46,7 @@ import { audit } from "../audit.js";
 import { parseLimit } from "../serialize.js";
 import { isSealedSecret, sealSecret } from "../../../../packages/stream-secrets/index.js";
 import { StreamerUnavailable, type StreamerClient } from "../services/streamer-client.js";
+import { isMaintenanceActive } from "../services/admin-backups.js";
 import type { BattleVisibility } from "../battle-access.js";
 import {
   appliedConfig,
@@ -1201,6 +1202,8 @@ export async function reconcileOrphanEmission(
   o: { trigger: string; actorId?: string | null; correlationId?: string; memo?: ReconcileMemo },
 ): Promise<"stopped" | "stop_failed" | null> {
   if (!streamer.configured) return null;
+  // V1 ADM-6 (REV359-P3a) · en modo mantenimiento no escribe (auditoría) ni actúa: lo que hiciera se perdería al restaurar.
+  if (await isMaintenanceActive(db)) return null;
   const first = await emittingSnapshot(streamer);
   if (!first || !first.emitting) {
     if (o.memo) o.memo.lastFailed = null;
@@ -1279,6 +1282,9 @@ export async function runRetention(
   s: StreamingSettings,
   o: { dryRun: boolean; actorId: string | null; trigger: "manual" | "auto"; correlationId?: string },
 ) {
+  // V1 ADM-6 (REV359-P3a) · la retención PROGRAMADA no borra ni audita en modo mantenimiento (la manual ya la bloquea la
+  // API: es una escritura).
+  if (o.trigger === "auto" && (await isMaintenanceActive(db))) return { skipped: "maintenance" };
   const policy = {
     maxAgeDays: s.retention.maxAgeDays,
     maxTotalBytes: s.retention.maxTotalBytes,

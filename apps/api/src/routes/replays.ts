@@ -22,11 +22,18 @@ import { Router, type Request, type Response } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { pathParam } from "../params.js";
-import { ApiError, badRequest } from "../errors.js";
+import { ApiError, badRequest, tooMany } from "../errors.js";
 import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
 import { anonQuota, type AnonQuotaConfig } from "../middleware/anon-quota.js";
 import { flagSource } from "../runtime-settings.js";
 import { getReadableReplayBattleOr404, replayNotFound, whereReplayReadable } from "../replay-access.js";
+import { audit } from "../audit.js";
+import {
+  ExportUnavailableError,
+  acquireExportSlot,
+  prepareReplayExport,
+  type ExportArtifact,
+} from "../replay-export.js";
 import { applyReplayListFilters, assertCursorShape, parseReplayListFilters } from "../services/replay-list.js";
 import { projectIndex, rawReplayAllowed } from "../replay-projection.js";
 import {
@@ -163,6 +170,71 @@ export function replayRoutes(
       }
     },
     (req, res, next) => anonQuota(db, "replays", quota)(req, res, next),
+  );
+
+  // ------------------------------------------- exportación portable (PR-7)
+  // `.s9replay` (tar en streaming con manifest, receta y vista byte a byte y checksums al final). Mismo permiso que el
+  // crudo (`rawReplayAllowed`: dueño de TODOS los bots, moderator, admin); cualquier otro, el 404 uniforme.
+  defineOperation(
+    router,
+    "exportReplay",
+    async (req, res) => {
+      const battle = await readableS9r(req);
+      if (!(await rawReplayAllowed(db, battle.id, req.auth))) throw replayNotFound();
+      const art = (await db("replay_artifacts")
+        .where({ battle_id: battle.id, state: "published" })
+        .first(
+          "attempt",
+          "recipe_path",
+          "recipe_bytes",
+          "recipe_sha256",
+          "view_path",
+          "view_bytes",
+          "view_sha256",
+          "chain_hash",
+          "view_chain_hash",
+          "ticks",
+          "truncated",
+        )) as (ExportArtifact & { recipe_path: string }) | undefined;
+      // La fila debe describir EXACTAMENTE la receta referenciada por la batalla.
+      if (!art || art.recipe_path !== battle.replay_ref || art.recipe_sha256 !== battle.replay_hash) {
+        throw replayNotFound();
+      }
+      const release = acquireExportSlot();
+      if (!release) throw tooMany("Hay demasiadas exportaciones en curso: inténtalo en unos segundos");
+      try {
+        let pkg: Awaited<ReturnType<typeof prepareReplayExport>>;
+        try {
+          pkg = await prepareReplayExport(battle, art);
+        } catch (e) {
+          if (e instanceof ExportUnavailableError) throw replayNotFound();
+          throw e;
+        }
+        try {
+          await audit(db, {
+            actorId: req.auth?.userId ?? null,
+            action: "replay.exported",
+            target: `battle:${battle.id}`,
+            detail: { kind: "raw", bytes: pkg.totalBytes, truncated: pkg.truncated, files: pkg.files.length },
+            correlationId: req.correlationId,
+          });
+        } catch (e) {
+          await pkg.close();
+          throw e;
+        }
+        noStore(res);
+        try {
+          await pkg.write(res);
+        } catch {
+          // Cabeceras ya enviadas: se corta la respuesta (descarga incompleta, sin checksums).
+          if (!res.headersSent) throw replayNotFound();
+          res.destroy();
+        }
+      } finally {
+        release();
+      }
+    },
+    (req, res, next) => anonQuota(db, "replay-export", quota)(req, res, next),
   );
 
   // -------------------------------------------------------------- índice

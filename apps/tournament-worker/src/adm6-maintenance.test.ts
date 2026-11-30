@@ -15,6 +15,9 @@ import { claimJob } from "./queue.js";
 import { claimBattle } from "./battle-runner.js";
 import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import { ReplayJanitor } from "../../replay-service/src/janitor.js";
+import { claimBuildJob, BOT_BUILD_JOB_KIND } from "../../bot-manager/src/build-worker.js";
+import { sweepExpiredBattles } from "./orphan-recovery.js";
+import { rescueStuckTournaments } from "./results.js";
 
 let h: TestDbHandle;
 let bots: TestBot[];
@@ -77,5 +80,50 @@ describe("ADM-6 · el stack respeta el modo mantenimiento", () => {
     expect(r.reconcile.published).toBe(0);
     await setMaintenance(false);
     expect((await j.runPass("manual")).outcome).not.toBe("locked");
+  });
+  it("[ADM6_BUILD_NO_RECLAMA] en mantenimiento el bot-manager no reclama builds; al salir, sí", async () => {
+    await h
+      .db("jobs")
+      .insert({ kind: BOT_BUILD_JOB_KIND, payload: JSON.stringify({}), dedupe_key: `adm6-build:${Date.now()}` });
+    await setMaintenance(true);
+    expect(await claimBuildJob(h.db, { workerId: "adm6-bm" })).toBeNull();
+    await setMaintenance(false);
+    expect((await claimBuildJob(h.db, { workerId: "adm6-bm" }))?.kind).toBe(BOT_BUILD_JOB_KIND);
+  });
+
+  it("[ADM6_BARREDOR_PAUSA] en mantenimiento el barredor de huérfanos no toca una batalla con el lease caducado", async () => {
+    const id = await insertScheduledBattle(h.db, bots[0]!, bots[1]!);
+    await h
+      .db("battles")
+      .where({ id })
+      .update({ status: "running", claimed_by: "muerto", lease_expires_at: h.db.raw("now() - interval '1 hour'") });
+    await setMaintenance(true);
+    const r = await sweepExpiredBattles(h.db);
+    expect([...r.requeued, ...r.failed]).toEqual([]);
+    expect((await h.db("battles").where({ id }).first()).status).toBe("running");
+    await setMaintenance(false);
+    const r2 = await sweepExpiredBattles(h.db);
+    expect([...r2.requeued, ...r2.failed]).toContain(id);
+  });
+
+  it("[ADM6_RESCATE_PAUSA] en mantenimiento el rescate periódico de torneos no consulta ni escribe", async () => {
+    const sql: string[] = [];
+    const listener = (q: { sql: string }) => sql.push(q.sql);
+    await setMaintenance(true);
+    h.db.on("query", listener);
+    try {
+      expect(await rescueStuckTournaments(h.db)).toEqual([]);
+    } finally {
+      h.db.removeListener("query", listener);
+    }
+    expect(sql.some((x) => /tournaments/.test(x))).toBe(false);
+    await setMaintenance(false);
+    h.db.on("query", listener);
+    try {
+      await rescueStuckTournaments(h.db);
+    } finally {
+      h.db.removeListener("query", listener);
+    }
+    expect(sql.some((x) => /tournaments/.test(x))).toBe(true);
   });
 });

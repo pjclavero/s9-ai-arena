@@ -284,6 +284,19 @@ export async function getMaintenance(db: Db) {
   };
 }
 
+/**
+ * ¿Modo mantenimiento activo? Para los escritores EN SEGUNDO PLANO de la API (reconciliador de emisiones, retención
+ * programada de grabaciones): si no se puede leer, se trata como activo (no se escribe a ciegas). REV359-P3a.
+ */
+export async function isMaintenanceActive(db: Db): Promise<boolean> {
+  try {
+    const r = (await db("maintenance_state").first("active")) as { active: boolean } | undefined;
+    return r?.active === true;
+  } catch {
+    return true;
+  }
+}
+
 /** Vista PÚBLICA (cualquier visitante ve el aviso): sin quién ni qué orden. */
 export async function getPublicMaintenance(db: Db) {
   await expireMaintenanceIfDue(db).catch(() => false);
@@ -675,10 +688,22 @@ export async function requestLiveRestore(
       const st = await lockFamily(t, now);
       const snap = resolveSnapshot(st, snapshot.id); // la lista pudo cambiar entre la comprobación y aquí
       const cur = (await t("maintenance_state").forUpdate().first()) as MaintenanceRow;
+      // REV359-F2 · un mantenimiento ligado a una restauración que YA NO está activa (el ejecutor murió, falló o no pudo
+      // volver atrás) NO bloquea: el admin reintenta o vuelve a la copia previa SIN abrir antes las escrituras. Sólo una
+      // restauración aún viva lo impide (y el cerrojo de familia ya lo cubre).
+      let exitMaintenance = !cur.active;
       if (cur.active && cur.reason === "restore") {
-        throw conflict("restore_in_progress", "Ya hay una restauración en curso");
+        const linked = cur.operation_id
+          ? ((await t("admin_operations").where({ id: cur.operation_id }).first("status", "params")) as
+              { status: string; params: Record<string, unknown> } | undefined)
+          : undefined;
+        if (linked && ["awaiting_confirmation", "pending", "running"].includes(linked.status)) {
+          throw conflict("restore_in_progress", "Ya hay una restauración en curso");
+        }
+        // Al terminar bien se sale del mantenimiento sólo si la restauración interrumpida también lo habría hecho.
+        exitMaintenance = linked?.params?.exitMaintenance !== false;
       }
-      const params = { snapshotId: snap.id, exitMaintenance: !cur.active };
+      const params = { snapshotId: snap.id, exitMaintenance };
       const phrase = restorePhrase(snap.shortId);
       const impact = {
         summary:

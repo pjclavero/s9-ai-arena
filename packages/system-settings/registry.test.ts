@@ -115,7 +115,7 @@ describe("registro de ajustes: construcción", () => {
     expect(() => createSettingsRegistry([{ ...INT, default: 99 }])).toThrow(/por defecto/);
   });
 
-  it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: sólo replays.*)", () => {
+  it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: replays.*; ADM-2: worker.*)", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
       "replays.janitor.enabled",
       "replays.janitor.interval_minutes",
@@ -131,10 +131,17 @@ describe("registro de ajustes: construcción", () => {
       "replays.retention.practice_days",
       "replays.retention.tournament_days",
       "replays.retention.trash_days",
+      "worker.battle.guard_factor",
+      "worker.bots.cpus",
+      "worker.bots.memory_mib",
+      "worker.concurrency",
+      "worker.retry.battle_timeout_max_failures",
+      "worker.retry.storage_max_failures",
     ]);
     for (const d of SYSTEM_SETTINGS_REGISTRY.defs) {
-      expect(d.key.startsWith("replays.")).toBe(true);
-      // PR-5: el grabador (worker); PR-6: el janitor (replay-service). Ninguna clave sin consumidor real.
+      expect(d.key.startsWith("replays.") || d.key.startsWith("worker.")).toBe(true);
+      // PR-5: el grabador (worker); PR-6: el janitor (replay-service); ADM-2: el worker (WorkerLimits). Ninguna clave
+      // sin consumidor real.
       expect(d.consumer).toBe(
         d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.")
           ? "replay-service"

@@ -2,7 +2,9 @@
  * V1 ADM-7 · El mantenimiento manual CADUCA solo también para el worker y el janitor, contra PostgreSQL REAL: vencido,
  * deja de bloquear en el MISMO UPDATE del claim aunque nadie haya cerrado todavía la fila.
  *  [ADM7_WORKER_CADUCADO]  con el mantenimiento vencido el worker reclama trabajos y empieza batallas;
- *  [ADM7_JANITOR_CADUCADO] con el mantenimiento vencido el janitor vuelve a hacer pasadas.
+ *  [ADM7_JANITOR_CADUCADO] con el mantenimiento vencido el janitor vuelve a hacer pasadas;
+ *  [ADM7_BUILD_Y_FONDO_CADUCADO] con el mantenimiento vencido el bot-manager reclama builds y las tareas de fondo del
+ *                               worker (barredor, rescate) vuelven a trabajar.
  * Mutantes en scripts/adm7-mutants.py.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -15,6 +17,8 @@ import { claimJob } from "./queue.js";
 import { claimBattle } from "./battle-runner.js";
 import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import { ReplayJanitor } from "../../replay-service/src/janitor.js";
+import { claimBuildJob, BOT_BUILD_JOB_KIND } from "../../bot-manager/src/build-worker.js";
+import { maintenanceActive } from "./maintenance.js";
 
 let h: TestDbHandle;
 let bots: TestBot[];
@@ -62,6 +66,19 @@ describe("ADM-7 · la caducidad del mantenimiento la respeta todo el stack", () 
     expect((await h.db("maintenance_state").first()).active).toBe(true);
     expect((await claimJob(h.db, { workerId: "adm7-w1" }))?.kind).toBe("update_standings");
     expect((await claimBattle(h.db, id, "adm7-owner"))?.status).toBe("running");
+  });
+
+  it("[ADM7_BUILD_Y_FONDO_CADUCADO] vigente bloquea builds y tareas de fondo; vencido (sin cerrar) vuelven", async () => {
+    await h
+      .db("jobs")
+      .insert({ kind: BOT_BUILD_JOB_KIND, payload: JSON.stringify({}), dedupe_key: `adm7-build:${Date.now()}` });
+    await manual(false);
+    expect(await maintenanceActive(h.db)).toBe(true);
+    expect(await claimBuildJob(h.db, { workerId: "adm7-bm" })).toBeNull();
+    await manual(true);
+    expect((await h.db("maintenance_state").first()).active).toBe(true);
+    expect(await maintenanceActive(h.db)).toBe(false);
+    expect((await claimBuildJob(h.db, { workerId: "adm7-bm" }))?.kind).toBe(BOT_BUILD_JOB_KIND);
   });
 
   it("[ADM7_JANITOR_CADUCADO] vigente no hay pasada; vencido el janitor vuelve", async () => {

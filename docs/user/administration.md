@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)) y **Backups** (ver [Backups](#backups)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)) y **Backups** (ver [Backups](#backups)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -42,6 +42,20 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 ## Sistema
 
 «Estado del sistema» muestra el entorno, la versión, si la base de datos responde, si la plataforma puede **ejecutar batallas** («Runner real» habilitado o deshabilitado), cuántos bots están listos para jugar y cuántos mapas hay publicados, además de los recuentos de batallas, builds y versiones por estado. Si las batallas no se ejecutan, lo dice con un aviso.
+
+### Servicio de batallas (en Ajustes del sistema)
+
+En **Ajustes del sistema**, la sección **«Servicio de batallas»** agrupa los límites del servicio que ejecuta las batallas. Todos se aplican **en caliente**, sin reiniciar nada:
+
+| Ajuste | Rango | Cuándo surte efecto |
+|---|---|---|
+| Batallas simultáneas | 1–2 (defecto 1) | En unos 5 segundos. Subirlo empieza batallas nuevas al momento; bajarlo **no corta ninguna** batalla en curso: las que sobran terminan y no se empieza otra hasta bajar del nuevo valor. |
+| Tope de tiempo por batalla | factor 1,1–2 (defecto 1,25) sobre su duración teórica | En la siguiente batalla que empiece. Pasado el tope, la batalla se detiene como fallo técnico. |
+| CPU y memoria de cada bot | 0,5–1 CPU y 256–512 MiB (defecto 0,5 y 256) | En la siguiente batalla; todos los bots de una batalla reciben lo mismo. Nunca por debajo de lo usado al validar los bots. |
+| Fallos de almacenamiento tolerados | 1–10 (defecto 5) | En el siguiente fallo de ese tipo. |
+| Veces que una batalla puede agotar su tiempo | 1–3 (defecto 2) | En el siguiente fallo de ese tipo. |
+
+Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el código 2FA). Por el hardware fijo de la instalación, contando el caso peor de 8 bots por batalla, batallas simultáneas × 8 × memoria por bot no puede pasar de 4096 MiB, ni batallas simultáneas × 8 × CPU por bot de 4 CPU. Hoy eso deja **una batalla a la vez con 0,5 CPU por bot** (la memoria sí puede subir a 512 MiB); para más hace falta ampliar ese presupuesto en la instalación. Un valor fuera de rango o que rompa esas cuentas se rechaza sin guardar nada, y la cuenta usa las batallas simultáneas que de verdad aplica la instalación aunque no hayas guardado ninguna. El número de ticks de una batalla no se configura aquí (lo fijan las reglas del modo), ni los recursos de los servicios de la instalación.
 
 ## Auditoría
 
@@ -108,9 +122,31 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 | **Cancelar** | batalla programada, en cola o en juego | La batalla termina **cancelada** (`failed` / `cancelled`): **sin resultado, sin Elo ni clasificación**. Si se estaba jugando, el servicio que la ejecuta la detiene en unos segundos (al renovar su reserva) y retira los procesos de los bots; si ese servicio ya no existe, los retira el recolector automático. Cancelar dos veces no hace nada más. Una batalla terminada no se cancela. Frase `CANCELAR BATALLA <8 primeros caracteres>`. |
 | **Reencolar** | trabajo pendiente de revisión | Vuelve a la cola con **intentos nuevos** (como mucho **5 reencolados** por trabajo). Si es una batalla, sólo se reabre si **nadie la está jugando**, no terminó, no se canceló y su enfrentamiento y su torneo siguen abiertos: **nunca se juega dos veces**. Frase `REENCOLAR <8 primeros>`. |
 | **Descartar** | trabajo pendiente de revisión | El trabajo queda **descartado** (terminal). Si su batalla seguía abierta, termina **cancelada** sin resultado. Frase `DESCARTAR <8 primeros>`. |
+| **Reintentar calendario** | torneo **cerrado sin calendario** (su generación falló y quedó pendiente de revisión o descartada) | En la cola, la fila de la generación del calendario tiene **«Torneo sin calendario»**, que abre el diagnóstico. El calendario vuelve a generarse con **intentos nuevos** (como mucho 5 reintentos). Se genera **entero o nada**: nunca se duplican enfrentamientos ni batallas, y si ya se está generando otro reintento se rechaza. Si el torneo tiene restos de un calendario a medias de una versión anterior, no se reintenta: sólo queda cancelarlo. Frase `REINTENTAR CALENDARIO <8 primeros>`. |
+| **Cancelar torneo** | torneo **cerrado sin calendario** con la generación atascada | El torneo queda **cancelado** (terminal), como al cancelarlo antes del cierre: se conservan las inscripciones, **no se inventa ningún resultado** ni se toca el Elo. Si su calendario se está generando todavía, no se puede (no está atascado). Frase `CANCELAR TORNEO <8 primeros>`. |
 | **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y la plataforma avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
 
-Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried` y `tournament.cancelled` (con quién lo hizo; nunca el texto del error ni la contraseña).
+
+## Replays y almacenamiento
+
+Pantalla **Administración → Replays** (`#/admin-replays`). Lo hace **un solo administrador**, sin consola. Todo se aplica **en caliente** (ningún ajuste de esta pantalla requiere reiniciar).
+
+- **Espacio**: usado (publicados + papelera), disponible en el volumen, % de la cuota (`replays.quota.max_bytes`) y disponible en % de la **reserva mínima** (`replays.quota.min_free_bytes`; por debajo del 100 % no arranca ninguna batalla), restauraciones y purgas pendientes y huérfanos de la última reconciliación.
+- **Retención, janitor y cuotas**: cambia los valores y pulsa **«Ver el efecto»**: la pantalla simula (sin cambiar nada) cuántos replays y bytes enviaría a la papelera la próxima pasada. Sin esa vista previa no se puede guardar un cambio de retención o del janitor; si supera el tope por pasada, hay que marcar que lo entiendes (la pasada se abortará sin borrar nada). Guardar estas claves pide **tu contraseña** (y el código 2FA).
+- **Limpieza manual**: **«Simular»** muestra la lista exacta y los bytes; **«Ejecutar esta limpieza»** la confirma con tu contraseña. Va a la papelera (restaurable).
+- **Janitor**: estado, frecuencia y últimas pasadas. Nace **apagado**: así no aplica la retención ni mueve o purga ficheros (sólo limpia parciales). Para **encenderlo** hay que haber revisado antes en esta pantalla una simulación vigente (D-12) y confirmar con la contraseña; apagarlo también la pide.
+- **Replays**: búsqueda por estado, clase, protegido y comienzo del identificador. Sólo aparecen los botones que el servidor permite:
+
+| Acción | Qué hace | Confirmación |
+|---|---|---|
+| **Exportar** | descarga `<id>.s9replay` (receta y vista tal cual y `checksums.sha256`; se verifica con `tar -xf` y `sha256sum -c checksums.sha256`). Un replay truncado sale marcado y **no** certificado | — |
+| **Borrar** | a la **papelera**: deja de verse, pero el resultado, las estadísticas, el Elo y la clasificación **se conservan**. Un protegido u oficial no se borra sin desprotegerlo antes; tampoco el de una batalla en curso | frase `BORRAR REPLAY <8 primeros>`, motivo y contraseña |
+| **Restaurar** | lo devuelve mientras no se haya purgado (si el janitor ya movió el fichero, lo devuelve en su próxima pasada). Opción de protegerlo a la vez | — |
+| **Purgar** | borrado **irreversible** de un replay de la papelera en la próxima pasada del janitor encendido (nunca antes de 15 min) | frase `PURGAR REPLAY <8 primeros>` y contraseña |
+| **Proteger / Desproteger** | un protegido ni caduca ni se borra. Los oficiales nacen protegidos; desproteger un **oficial** es crítico | motivo; desproteger pide contraseña y, si es oficial, la frase `DESPROTEGER OFICIAL <8 primeros>` |
+
+Borrar o purgar **no** borra las copias de seguridad ya hechas. Auditoría: `replay.deleted`, `replay.restored`, `replay.restore.requested`, `replay.purge.requested`, `replay.retention.purged`, `replay.protected`, `replay.unprotected`, `replay.exported`, `replay.cleanup.*` y `settings.system.update` (nunca la contraseña).
 
 ## Backups
 
@@ -151,8 +187,12 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
    5. copia los ficheros de datos (mapas, fuentes, recursos y replays). La copia es **aditiva**: sobrescribe los del snapshot y **nunca borra** nada;
    6. **verifica** las filas por tabla, la versión de los datos y el sha256 de lo copiado;
    7. sale del modo mantenimiento.
-4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». Si también fallara la vuelta atrás, el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa. Puedes restaurar esa copia desde esta misma pantalla o salir del mantenimiento.
-5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. La auditoría de la propia restauración se reescribe tras restaurar, y una copia queda en el resultado de la orden.
+4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». La vuelta atrás deja los ficheros **idénticos** a la copia previa: retira sólo lo que trajo el snapshot fallido y lo comprueba contra el manifiesto de la copia previa. Si no puede confirmarlo, no lo da por hecho: el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa.
+
+   Lo mismo ocurre si el servicio de copias se cae a mitad: la orden queda fallida y el mantenimiento sigue activo. En los dos casos puedes **restaurar la copia previa (o reintentar) desde esta misma pantalla sin salir del mantenimiento**, es decir, sin abrir los cambios sobre unos datos a medias. También puedes salir del mantenimiento si lo prefieres.
+
+   La operación sólo se ejecuta si la confirmó un administrador activo con su contraseña y la frase.
+5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. **La auditoría no se pierde**: todo lo registrado después del snapshot, incluida la propia restauración, se conserva con su fecha. El historial lo indica en `backup.restore.applied` con el número de entradas conservadas. Restaurar una copia antigua no borra el rastro de nada.
 
 La restauración viva **no** restaura los **secretos** (contraseñas de servicios, claves): cambiarlos con los servicios en marcha los dejaría sin acceso. Eso, y montar la plataforma en un **host nuevo**, son de la consola ([restauración](../operations/restore.md)).
 
@@ -160,7 +200,8 @@ La restauración viva **no** restaura los **secretos** (contraseñas de servicio
 
 Con el modo mantenimiento activo, todos ven un aviso arriba («Plataforma en mantenimiento»):
 
-- **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento.
+- **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento. El **canje del kit de recuperación** de una cuenta de administrador tampoco funciona mientras dura: si has perdido tu segundo factor, espera a que termine o pide a otro administrador que salga del mantenimiento.
+- **Las tareas automáticas también se detienen**: la cola de construcción de bots, el rescate automático de torneos y de batallas abandonadas, la retención programada de grabaciones y la corrección automática de emisiones.
 - **No empieza ninguna batalla ni se procesa la cola de trabajos.**
 - **La limpieza automática de replays se detiene.**
 

@@ -498,6 +498,12 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       "STREAMER_BROADCAST_BASE_URL",
       // V1 ADM-SETUP · token del asistente de primer arranque (llega con la recreación de la API).
       "SETUP_TOKEN_FILE",
+      // V1 ADM-2 (H-REV356-3) · la API evalúa los presupuestos de bots con la concurrencia EFECTIVA del worker: recibe
+      // sus mismas variables (llegan con la recreación de la API).
+      "TOURNAMENT_WORKER_CONCURRENCY",
+      "TOURNAMENT_WORKER_CONCURRENCY_MAX",
+      // V1 REPLAYS PR-8 · raíz del volumen de replays (sólo lectura) para `statfs` (llega con la recreación de la API).
+      "REPLAYS_DIR",
     ];
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);
@@ -535,6 +541,8 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
     // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
     const otros = b.filter((x: any) => x.code !== CODIGOS.ENV_FALTA);
+    // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
+    // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
     expect(codigos(otros).sort()).toEqual(
       [CODIGOS.HEALTHCHECK_DIVERGENTE, CODIGOS.IMAGEN_DIVERGENTE, ...Array(5).fill(CODIGOS.MONTAJE_FALTA)].sort(),
     );

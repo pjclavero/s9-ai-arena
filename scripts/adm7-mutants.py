@@ -123,6 +123,12 @@ M = [
     ("M23 el janitor ignora la caducidad",
      [(JAN, "WHERE active AND (expires_at IS NULL OR expires_at > now())) AS ok", "WHERE active) AS ok")],
      WT, "ADM7_JANITOR_CADUCADO"),
+    ("M23b el bot-manager ignora la caducidad",
+     [("apps/bot-manager/src/build-worker.ts", f"WHERE m.active AND {COND})", "WHERE m.active)")],
+     WT, "ADM7_BUILD_Y_FONDO_CADUCADO"),
+    ("M23c las tareas de fondo del worker ignoran la caducidad",
+     [("apps/tournament-worker/src/maintenance.ts", "(active AND (expires_at IS NULL OR expires_at > now())) AS active", "active")],
+     WT, "ADM7_BUILD_Y_FONDO_CADUCADO"),
     # --- migración 035
     ("M24 cualquier motivo puede caducar",
      [(MIGS, "CHECK (expires_at IS NULL OR (reason = 'manual' AND started_at IS NOT NULL AND expires_at > started_at));", "CHECK (expires_at IS NULL OR expires_at > started_at);")],
