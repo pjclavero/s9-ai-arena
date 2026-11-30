@@ -420,7 +420,8 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     const phases = (
       await h.db("audit_log").where({ action: "backup.restore.applied", target: `operation:${operation.id}` })
     ).map((a) => a.detail.phase);
-    expect(phases).toContain("precopy");
+    // La auditoría del intento fallido (fase target) también se conserva tras volver a la copia previa.
+    expect(phases.sort()).toEqual(["precopy", "target"]);
     expect((await maintenance()).active).toBe(false);
     expect(workLeft()).toEqual([]);
     rmSync(join(vol.assets, "a1.png"), { recursive: true });

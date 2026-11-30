@@ -719,6 +719,11 @@ SQL
 
   # VUELTA ATRÁS a la copia previa: BD por el mismo camino y volúmenes IDÉNTICOS a la copia previa. Sólo se declara
   # `rolledBack:true` si la verificación estricta lo confirma.
+  # La auditoría a conservar se vuelve a exportar AHORA: incluye lo escrito durante el intento (p. ej. el
+  # `backup.restore.applied` de la fase target), que el volcado de la copia previa tampoco tiene.
+  pq -v from="$pmax" -f - > "$EXEC_WORK_DIR/audit.json" <<'SQL' || log error "vuelta atrás: no se pudo volver a exportar la auditoría"
+SELECT COALESCE(json_agg(row_to_json(a) ORDER BY a.id), '[]'::json)::text FROM audit_log a WHERE a.id > :from;
+SQL
   if apply_db "$pdump" "$id" precopy "$pre" "$pmax" "$(prog)" && rollback_volumes "$pstage" && post_verify "$pstage" "$pdump" precopy; then
     ph rollback ok
     r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --arg e "$err" --argjson v "$PV_JSON" --argjson ap "$applied" \

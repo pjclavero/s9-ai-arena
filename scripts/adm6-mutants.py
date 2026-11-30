@@ -178,6 +178,9 @@ M = [
     ("M40 tras morir el ejecutor sólo se puede reintentar abriendo antes las escrituras",
      [(SVC, "        if (linked && [\"awaiting_confirmation\", \"pending\", \"running\"].includes(linked.status)) {", "        if (true) {")],
      T, "ADM6_API_REINTENTO_EN_MANTENIMIENTO"),
+    ("M41 la vuelta atrás pierde la auditoría del intento fallido",
+     [(EX, "  pq -v from=\"$pmax\" -f - > \"$EXEC_WORK_DIR/audit.json\" <<'SQL' || log error", "  false && pq -v from=\"$pmax\" -f - > \"$EXEC_WORK_DIR/audit.json\" <<'SQL' || log error")],
+     ET, "ADM6_EXEC_FALLO_A_MITAD"),
     # --- web
     ("W1 la restauración no pide reautenticación",
      [(PAGE, "        { reauth: true },\n      );\n      setRestoreOf(null);", "        {},\n      );\n      setRestoreOf(null);")],
