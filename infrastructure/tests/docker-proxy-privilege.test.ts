@@ -133,13 +133,9 @@ describe("B · bundle autocontenido del proxy", () => {
     const lock = join(tmp, "lock-copy");
     copyFileSync(LOCK, lock);
     const { p } = await startCopied(lock);
-    let r: { out: string };
-    try {
-      r = { out: p.output() };
-    } finally {
-      await killTree(p.child, "SIGKILL");
-      await p.exited;
-    }
+    const r = { out: p.output() };
+    await killTree(p.child, "SIGKILL");
+    await p.exited;
     const line = r.out.split("\n").find((l) => l.includes("escuchando"));
     expect(line, r.out).toBeTruthy();
     const j = JSON.parse(line!);
