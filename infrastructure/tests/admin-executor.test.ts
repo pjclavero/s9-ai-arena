@@ -404,7 +404,12 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     mkdirSync(join(vol.assets, "a1.png"));
     writeFileSync(join(vol.assets, "a1.png", "dentro.txt"), "vivo");
     const operation = await liveRestore(S1);
-    const r = runExec();
+    // Un evento auditado DURANTE el intento (como un inicio de sesión, permitido en mantenimiento): se inserta justo
+    // después de confirmar la BD del snapshot y antes de los volúmenes. Debe sobrevivir a la vuelta atrás (F7).
+    const r = runExecWith(
+      `eval "orig_$(declare -f apply_volumes)"\n` +
+        `apply_volumes() { if [ "$2" = target ]; then pq -f - <<<"INSERT INTO audit_log (action, target, detail) VALUES ('adm6.test.durante', 'adm6', '{}');"; fi; orig_apply_volumes "$@"; }`,
+    );
     const row = await opRow(operation.id);
     expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("failed");
     expect(row.result.appliedDb).toBe(true);
@@ -422,6 +427,7 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     ).map((a) => a.detail.phase);
     // La auditoría del intento fallido (fase target) también se conserva tras volver a la copia previa.
     expect(phases.sort()).toEqual(["precopy", "target"]);
+    expect(await h.db("audit_log").where({ action: "adm6.test.durante" }).first()).toBeTruthy();
     expect((await maintenance()).active).toBe(false);
     expect(workLeft()).toEqual([]);
     rmSync(join(vol.assets, "a1.png"), { recursive: true });
