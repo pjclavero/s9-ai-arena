@@ -151,8 +151,12 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
    5. copia los ficheros de datos (mapas, fuentes, recursos y replays). La copia es **aditiva**: sobrescribe los del snapshot y **nunca borra** nada;
    6. **verifica** las filas por tabla, la versión de los datos y el sha256 de lo copiado;
    7. sale del modo mantenimiento.
-4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». Si también fallara la vuelta atrás, el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa. Puedes restaurar esa copia desde esta misma pantalla o salir del mantenimiento.
-5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. La auditoría de la propia restauración se reescribe tras restaurar, y una copia queda en el resultado de la orden.
+4. **Si algo falla a mitad**, vuelve a la **copia previa** por el mismo camino y lo dice en el historial: «Fallida y DEVUELTA a la copia previa…». La vuelta atrás deja los ficheros **idénticos** a la copia previa: retira sólo lo que trajo el snapshot fallido y lo comprueba contra el manifiesto de la copia previa. Si no puede confirmarlo, no lo da por hecho: el modo mantenimiento **sigue activo** y el historial muestra el id de la copia previa.
+
+   Lo mismo ocurre si el servicio de copias se cae a mitad: la orden queda fallida y el mantenimiento sigue activo. En los dos casos puedes **restaurar la copia previa (o reintentar) desde esta misma pantalla sin salir del mantenimiento**, es decir, sin abrir los cambios sobre unos datos a medias. También puedes salir del mantenimiento si lo prefieres.
+
+   La operación sólo se ejecuta si la confirmó un administrador activo con su contraseña y la frase.
+5. **Después de restaurar**, las cuentas, los roles y las **sesiones** son las del snapshot. Es normal tener que volver a iniciar sesión, con la contraseña que tenías en esa fecha. **La auditoría no se pierde**: todo lo registrado después del snapshot, incluida la propia restauración, se conserva con su fecha. El historial lo indica en `backup.restore.applied` con el número de entradas conservadas. Restaurar una copia antigua no borra el rastro de nada.
 
 La restauración viva **no** restaura los **secretos** (contraseñas de servicios, claves): cambiarlos con los servicios en marcha los dejaría sin acceso. Eso, y montar la plataforma en un **host nuevo**, son de la consola ([restauración](../operations/restore.md)).
 
@@ -160,7 +164,8 @@ La restauración viva **no** restaura los **secretos** (contraseñas de servicio
 
 Con el modo mantenimiento activo, todos ven un aviso arriba («Plataforma en mantenimiento»):
 
-- **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento.
+- **La API rechaza cualquier cambio** (503 `maintenance`). Sólo se puede consultar, iniciar o cerrar sesión, usar esta pantalla y salir del mantenimiento. El **canje del kit de recuperación** de una cuenta de administrador tampoco funciona mientras dura: si has perdido tu segundo factor, espera a que termine o pide a otro administrador que salga del mantenimiento.
+- **Las tareas automáticas también se detienen**: la cola de construcción de bots, el rescate automático de torneos y de batallas abandonadas, la retención programada de grabaciones y la corrección automática de emisiones.
 - **No empieza ninguna batalla ni se procesa la cola de trabajos.**
 - **La limpieza automática de replays se detiene.**
 

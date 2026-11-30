@@ -15,6 +15,7 @@ import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
 import { SlidingWindowLimiter } from "./middleware/rate-limit.js";
 import { nextCronRun } from "./services/admin-backups.js";
+import { reconcileOrphanEmission, runRetention } from "./routes/streaming.js";
 import type { StreamerClient } from "./services/streamer-client.js";
 
 let h: TestDbHandle;
@@ -391,6 +392,86 @@ describe("ADM-6 · API de copias y mantenimiento (un admin)", () => {
     await request(app).post("/admin/backups/restore").set(auth(admin)).send(restoreBody());
     const audit = JSON.stringify(await h.db("audit_log").select("detail"));
     expect(audit).not.toContain(DEV_PASSWORD);
+  });
+
+  it("[ADM6_API_REINTENTO_EN_MANTENIMIENTO] tras morir el ejecutor, el admin reintenta (o vuelve a la copia previa) SIN abrir las escrituras", async () => {
+    const r1 = await request(app).post("/admin/backups/restore").set(auth(admin)).send(restoreBody());
+    expect(r1.status).toBe(202);
+    // El ejecutor la tomó y murió: su lease caducó y el ejecutor siguiente la dio por perdida.
+    await h
+      .db("admin_operations")
+      .where({ id: r1.body.operation.id })
+      .update({
+        status: "running",
+        lease_owner: "e:1",
+        lease_expires_at: h.db.raw("now() - interval '1 minute'"),
+        attempts: 1,
+      });
+    await h
+      .db("admin_operations")
+      .where({ id: r1.body.operation.id })
+      .update({
+        status: "failed",
+        finished_at: h.db.fn.now(),
+        lease_expires_at: null,
+        result: JSON.stringify({ error: "executor_lost" }),
+      });
+    expect((await h.db("maintenance_state").first()).active).toBe(true);
+    // Reintento (p. ej. de la copia previa) dentro del MISMO mantenimiento: nunca se abren las escrituras entre medias.
+    const r2 = await request(app)
+      .post("/admin/backups/restore")
+      .set(auth(admin))
+      .send(restoreBody({ snapshotId: SNAP_B, confirmPhrase: `RESTAURAR ${SNAP_B.slice(0, 8)}` }));
+    expect(r2.status).toBe(202);
+    const m = await h.db("maintenance_state").first();
+    expect(m).toMatchObject({ active: true, reason: "restore", operation_id: r2.body.operation.id });
+    expect(r2.body.operation.params.exitMaintenance).toBe(true);
+    // Mientras la nueva siga viva, una tercera sí se rechaza.
+    const r3 = await request(app).post("/admin/backups/restore").set(auth(admin)).send(restoreBody());
+    expect(r3.status).toBe(409);
+  });
+
+  it("[ADM6_API_RECONCILIADOR_PAUSA] en mantenimiento el reconciliador de emisiones no escribe ni actúa", async () => {
+    const calls: string[] = [];
+    const emitting: StreamerClient = {
+      configured: true,
+      async call(method, path) {
+        calls.push(`${method} ${path}`);
+        if (method === "GET")
+          return {
+            ok: true,
+            status: 200,
+            body: { desired: true, state: "streaming", session: { sessionId: "huerfana" } },
+          } as never;
+        return { ok: true, status: 200, body: {} } as never;
+      },
+    };
+    await h.db("maintenance_state").update({ active: true, reason: "manual", started_at: h.db.fn.now() });
+    const floor = Number((await h.db("audit_log").max({ m: "id" }).first())?.m ?? 0);
+    expect(await reconcileOrphanEmission(h.db, emitting, { trigger: "periodic" })).toBeNull();
+    expect(calls.filter((c) => c.startsWith("POST"))).toEqual([]);
+    expect(await h.db("audit_log").where("id", ">", floor)).toHaveLength(0);
+    // Fuera del mantenimiento, la misma emisión huérfana SÍ se para (la prueba puede ponerse roja).
+    await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+    expect(await reconcileOrphanEmission(h.db, emitting, { trigger: "periodic" })).toBe("stopped");
+  });
+
+  it("[ADM6_API_RETENCION_PAUSA] en mantenimiento la retención PROGRAMADA de grabaciones no borra ni audita", async () => {
+    const calls: string[] = [];
+    const rec: StreamerClient = {
+      configured: true,
+      async call(method, path) {
+        calls.push(`${method} ${path}`);
+        return { ok: true, status: 200, body: { deleted: [] } } as never;
+      },
+    };
+    const settings = { retention: { enabled: true, maxAgeDays: 14, maxTotalBytes: null } } as never;
+    await h.db("maintenance_state").update({ active: true, reason: "manual", started_at: h.db.fn.now() });
+    await runRetention(h.db, rec, settings, { dryRun: false, actorId: null, trigger: "auto" });
+    expect(calls).toEqual([]);
+    await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+    await runRetention(h.db, rec, settings, { dryRun: false, actorId: null, trigger: "auto" });
+    expect(calls).toEqual(["POST /recordings/retention"]);
   });
 
   it("[ADM6_API_CRON] próxima ejecución del cron (UTC), con listas, rangos, pasos y la semántica OR de día", () => {

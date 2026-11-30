@@ -13,7 +13,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDb, type Db } from "../../apps/api/src/db/connection.js";
@@ -207,7 +207,26 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
     expect(await db("system_settings").where({ key: "adm6e2e.marker_b" }).first()).toBeUndefined();
     expect((await db("maintenance_state").first()).active).toBe(false);
     const audit = await db("audit_log").where({ target: `operation:${operation.id}` });
-    expect(audit.some((a) => a.detail.rewrittenAfterRestore === true)).toBe(true);
+    expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["admin.op.requested", "admin.op.confirmed"]));
     expect(audit.map((a) => a.action)).toContain("backup.restore.applied");
+  }, 900_000);
+  it("[ADM6_E2E_VUELTA_ATRAS] fallo a mitad con pg_restore REAL: vuelve a la copia previa (BD y volúmenes idénticos)", async () => {
+    await db("system_settings").insert({ key: "adm6e2e.marker_c", value: JSON.stringify(true) });
+    // m2.json sólo existe tras el snapshot (no lo trae); el snapshot trae m1.json como FICHERO y el vivo tiene ahí un
+    // DIRECTORIO: el cp real de los volúmenes falla después de confirmar la BD del snapshot.
+    rmSync(join(dirs.maps!, "m1.json"), { force: true, recursive: true });
+    mkdirSync(join(dirs.maps!, "m1.json"));
+    writeFileSync(join(dirs.maps!, "m1.json", "dentro.txt"), "vivo");
+    const { snapshot } = await liveRestoreTarget(db, { snapshotId: S1 });
+    const { operation } = await requestLiveRestore(db, { actorId: adminId }, snapshot);
+    const r = runExecutor();
+    const row = await db("admin_operations").where({ id: operation.id }).first();
+    expect(row?.status, `${JSON.stringify(row?.result)}\n${r.stdout}\n${r.stderr}`).toBe("failed");
+    expect(row.result.appliedDb).toBe(true);
+    expect(row.result.rolledBack).toBe(true);
+    expect(await db("system_settings").where({ key: "adm6e2e.marker_c" }).first()).toBeTruthy();
+    expect((await db("maintenance_state").first()).active).toBe(false);
+    const audit = await db("audit_log").where({ action: "backup.restore.applied", target: `operation:${operation.id}` });
+    expect(audit.map((a) => a.detail.phase).sort()).toEqual(["precopy", "target"]);
   }, 900_000);
 });

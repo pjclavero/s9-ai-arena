@@ -28,6 +28,13 @@
 #                       verificación (recuentos, migraciones, sha256) → sale del mantenimiento. Si algo falla tras tocar
 #                       algo, vuelve a la COPIA PREVIA por el mismo camino; si también eso falla, deja el mantenimiento
 #                       activo y la orden fallida con el id de la copia previa (la web permite salir y reintentar).
+#                       Antes de tocar nada exige que la orden la haya CONFIRMADO un admin activo (`confirmed_by` +
+#                       `admin.op.confirmed`): la fila no es de fiar. La auditoría posterior al snapshot se CONSERVA
+#                       (se exporta antes y se reinserta, con su id y su fecha, en la misma transacción). La vuelta
+#                       atrás deja los volúmenes IDÉNTICOS a la copia previa: retira sólo lo que trajo el snapshot
+#                       fallido (registrado antes de copiar), sin seguir enlaces ni salir de /restore-target/*.
+#   Ningún volcado SQL toca el disco (pg_restore | psql por tubería); el directorio de trabajo es 0700/0600 y se vacía
+#   al terminar CADA orden (y al arrancar, por si el anterior murió).
 #
 # Variables (todas con valor por defecto del contenedor; los tests las apuntan a dobles):
 #   PGHOST PGUSER PGDATABASE PGPASSWORD_FILE  conexión (la contraseña va en el ENTORNO del proceso, nunca en argv)
@@ -56,6 +63,10 @@ set -uo pipefail
 : "${EXEC_SNAPSHOTS_EVERY:=600}"
 : "${EXEC_LEASE_SECONDS:=300}"
 : "${EXEC_LIVE_LEASE_SECONDS:=1800}"
+# Cada cuánto renueva el lease el subproceso de renovación (que muere si muere el ejecutor: REV359-F1).
+: "${EXEC_RENEW_SECONDS:=30}"
+# Un trabajo o build `running` tocado en esta ventana cuenta como «en juego» (cubre el lock de 10 min de los builds).
+: "${EXEC_QUIESCE_STALE_SECONDS:=900}"
 : "${EXEC_QUIESCE_TIMEOUT:=900}"
 : "${EXEC_LOCK_TIMEOUT:=7200}"
 : "${EXEC_DB_LOCK_TIMEOUT:=120}"
@@ -98,6 +109,12 @@ bounded_json() {
   else
     printf '%s' "$j"
   fi
+}
+
+# Vacía el directorio de trabajo (restauraciones, dumps, listas): nada de datos en claro entre órdenes (REV359-F6).
+clean_workdir() {
+  [ -n "$EXEC_WORK_DIR" ] && [ "$EXEC_WORK_DIR" != "/" ] && [ -d "$EXEC_WORK_DIR" ] || return 0
+  find "$EXEC_WORK_DIR" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} + 2>/dev/null || true
 }
 
 # ------------------------------------------------------------------------------------------- protocolo de órdenes
@@ -424,12 +441,16 @@ SELECT NULL, CASE WHEN active THEN 'maintenance.handover' ELSE 'maintenance.exit
 SQL
 }
 
-quiesce() { # espera a que no quede nada en juego (el claim del worker ya no toma nada nuevo)
+# Espera a que no quede nada en juego (los claims del worker y del bot-manager ya no toman nada nuevo). Cuenta las
+# batallas con lease vivo y los trabajos y builds `running` tocados en EXEC_QUIESCE_STALE_SECONDS (un build largo
+# mantiene su trabajo `running` con el `locked_at` del claim; el lock de los builds es de 10 min: REV359-F3).
+quiesce() {
   local waited=0 busy
   while :; do
-    busy="$(pq -f - <<'SQL'
+    busy="$(pq -v stale="$EXEC_QUIESCE_STALE_SECONDS" -f - <<'SQL'
 SELECT (SELECT count(*) FROM battles WHERE status = 'running' AND lease_expires_at > now())
-     + (SELECT count(*) FROM jobs WHERE status = 'running' AND locked_at > now() - interval '5 minutes');
+     + (SELECT count(*) FROM jobs WHERE status = 'running' AND locked_at > now() - make_interval(secs => :stale))
+     + (SELECT count(*) FROM builds WHERE status = 'running' AND updated_at > now() - make_interval(secs => :stale));
 SQL
 )" || return 1
     [ "$busy" = "0" ] && return 0
@@ -439,6 +460,31 @@ SQL
   done
 }
 
+# La orden la confirmó un ADMIN ACTIVO y consta su confirmación auditada (la fila no es de fiar: REV359-P3c).
+confirmed_by_admin() { # $1 id
+  [ "$(pq -v id="$1" -f - <<'SQL'
+SELECT (EXISTS (SELECT 1 FROM admin_operations o
+                  JOIN users u ON u.id = o.confirmed_by
+                  JOIN user_roles ur ON ur.user_id = u.id AND ur.role = 'admin'
+                 WHERE o.id = :'id' AND o.confirmed_at IS NOT NULL AND u.status = 'active')
+    AND EXISTS (SELECT 1 FROM audit_log a WHERE a.target = 'operation:' || :'id' AND a.action = 'admin.op.confirmed'))::text;
+SQL
+)" = "true" ]
+}
+
+# Mayor id de audit_log en un volcado (0 si no hay): lo posterior a él es la auditoría que la restauración pisaría.
+dump_max_audit_id() { # $1 dump
+  pg_restore -a -t audit_log -f - "$1" 2>/dev/null | awk '
+    incopy && $0 == "\\." { incopy = 0; next }
+    incopy { v = $ci + 0; if (v > m) m = v; next }
+    /^COPY [A-Za-z0-9_."]*audit_log \(/ {
+      cols = $0; sub(/^[^(]*\(/, "", cols); sub(/\).*$/, "", cols); n = split(cols, c, /, */)
+      for (i = 1; i <= n; i++) if (c[i] == "id") ci = i
+      FS = "\t"; incopy = 1
+    }
+    END { printf "%d", m + 0 }'
+}
+
 restore_targets_ok() {
   local d
   for d in "$RESTORE_TARGET_MAPS" "$RESTORE_TARGET_BOT_SOURCES" "$RESTORE_TARGET_REPLAYS" "$RESTORE_TARGET_ASSETS"; do
@@ -446,15 +492,17 @@ restore_targets_ok() {
   done
 }
 
-# Aplica la BD de un directorio restaurado en UNA transacción: el SQL de pg_restore --clean y, dentro de la MISMA
-# transacción, la orden en curso, el modo mantenimiento y la auditoría reescritos (la restauración los pisaría).
-apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId
-  local sqlf="$EXEC_WORK_DIR/apply-$3.sql" post="$EXEC_WORK_DIR/post-$3.sql"
-  pg_restore --clean --if-exists --no-owner --no-acl -f "$sqlf" "$1" 2>&2 || return 1
-  local opj auj
+# Aplica la BD de un directorio restaurado en UNA transacción: el SQL de pg_restore --clean POR TUBERÍA (ningún volcado
+# en claro toca el disco: REV359-F6) y, dentro de la MISMA transacción, la orden en curso (con su progreso), el modo
+# mantenimiento y TODA la auditoría posterior al volcado (exportada antes en audit.json y reinsertada con su id y su
+# fecha: el rastro no se puede borrar restaurando: REV359-F7). Si pg_restore falla a mitad, se inyecta un error para
+# que psql revierta en vez de confirmar un SQL incompleto.
+apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id máximo de auditoría del volcado $6 progreso
+  local opj auj post
   opj="$(cat "$EXEC_WORK_DIR/op.json")"
   auj="$(cat "$EXEC_WORK_DIR/audit.json")"
-  {
+  [[ "$5" =~ ^[0-9]+$ ]] || return 1
+  post="$(
     echo "-- V1 ADM-6 · reescritura tras restaurar (misma transacción). pg_restore deja search_path vacío."
     echo "SET search_path = public, pg_catalog;"
     echo "UPDATE admin_operations SET status = 'failed', finished_at = now(), lease_owner = NULL, lease_expires_at = NULL,"
@@ -469,41 +517,92 @@ apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId
     echo "  FROM (SELECT $(sqlq "$opj")::jsonb AS j) s ON CONFLICT (id) DO NOTHING;"
     echo "UPDATE admin_operations SET status = 'running', lease_owner = $(sqlq "$OWNER"),"
     echo "       lease_expires_at = now() + make_interval(secs => $EXEC_LIVE_LEASE_SECONDS),"
-    echo "       attempts = GREATEST(attempts, 1), started_at = COALESCE(started_at, now())"
+    echo "       attempts = GREATEST(attempts, 1), started_at = COALESCE(started_at, now()),"
+    echo "       result = $(sqlq "$6")::jsonb"
     echo " WHERE id = $(sqlq "$2")::uuid AND status IN ('pending','running');"
     echo "UPDATE maintenance_state SET active = true, reason = 'restore', operation_id = $(sqlq "$2")::uuid,"
     echo "       started_at = COALESCE(started_at, now()), updated_at = now();"
     echo "UPDATE streaming_sessions SET state = 'stopped', stopped_at = now(), stop_reason = 'restore' WHERE state = 'active';"
-    echo "INSERT INTO audit_log (actor_id, action, target, detail, correlation_id, at)"
-    echo "SELECT (SELECT u.id FROM users u WHERE u.id = (e->>'actor_id')::uuid), e->>'action', e->>'target',"
-    echo "       COALESCE(e->'detail', '{}'::jsonb) || '{\"rewrittenAfterRestore\":true}'::jsonb, e->>'correlation_id', (e->>'at')::timestamptz"
+    echo "INSERT INTO audit_log (id, actor_id, action, target, detail, correlation_id, at) OVERRIDING SYSTEM VALUE"
+    echo "SELECT (e->>'id')::bigint, (SELECT u.id FROM users u WHERE u.id = (e->>'actor_id')::uuid), e->>'action', e->>'target',"
+    echo "       COALESCE(e->'detail', '{}'::jsonb), e->>'correlation_id', (e->>'at')::timestamptz"
     echo "  FROM jsonb_array_elements($(sqlq "$auj")::jsonb) e"
-    echo " WHERE NOT EXISTS (SELECT 1 FROM audit_log x WHERE x.action = e->>'action' AND x.target = e->>'target' AND x.at = (e->>'at')::timestamptz);"
+    echo " WHERE (e->>'id')::bigint > $5"
+    echo "   AND NOT EXISTS (SELECT 1 FROM audit_log x WHERE x.id = (e->>'id')::bigint);"
+    echo "SELECT setval(pg_get_serial_sequence('public.audit_log', 'id'), GREATEST((SELECT max(id) FROM audit_log), 1));"
     echo "INSERT INTO audit_log (actor_id, action, target, detail)"
     echo "VALUES (NULL, 'backup.restore.applied', 'operation:' || $(sqlq "$2"),"
-    echo "        jsonb_build_object('phase', $(sqlq "$3"), 'snapshotId', $(sqlq "$4"), 'executor', $(sqlq "$OWNER")));"
-  } > "$post"
-  { printf "SET lock_timeout = '%ss';\n" "$EXEC_DB_LOCK_TIMEOUT"; cat "$sqlf"; cat "$post"; } \
-    | psql -X -q -v ON_ERROR_STOP=1 --single-transaction -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -f - >/dev/null
+    echo "        jsonb_build_object('phase', $(sqlq "$3"), 'snapshotId', $(sqlq "$4"), 'executor', $(sqlq "$OWNER"),"
+    echo "          'preservedAuditRows', (SELECT count(*) FROM jsonb_array_elements($(sqlq "$auj")::jsonb) e WHERE (e->>'id')::bigint > $5)));"
+  )"
+  {
+    printf "SET lock_timeout = '%ss';\n" "$EXEC_DB_LOCK_TIMEOUT"
+    if ! pg_restore --clean --if-exists --no-owner --no-acl -f - "$1"; then
+      # Termina un posible COPY a medias y fuerza el error: ON_ERROR_STOP + --single-transaction ⇒ no se confirma nada.
+      printf '\n\\.\nSELECT 1 / 0; -- pg_restore falló: la transacción NO se confirma\n'
+    fi
+    printf '%s\n' "$post"
+  } | psql -X -q -v ON_ERROR_STOP=1 --single-transaction -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -f - >/dev/null
 }
 
-# Volúmenes: copia ADITIVA desde el directorio restaurado (sobrescribe lo que trae el snapshot; nunca borra nada).
-apply_volumes() { # $1 stage
-  local name dst
+vol_dst() { # $1 nombre ⇒ destino
+  case "$1" in
+    maps) printf '%s' "$RESTORE_TARGET_MAPS" ;; bot_sources) printf '%s' "$RESTORE_TARGET_BOT_SOURCES" ;;
+    assets) printf '%s' "$RESTORE_TARGET_ASSETS" ;; replays) printf '%s' "$RESTORE_TARGET_REPLAYS" ;;
+  esac
+}
+
+# Volúmenes: copia ADITIVA desde el directorio restaurado (sobrescribe lo que trae el snapshot; nunca borra nada). Con
+# `target`, ANTES de copiar se registra en new-<volumen>.list (NUL, 0600) cada entrada que el snapshot va a CREAR (no
+# existía): es exactamente lo que la vuelta atrás tendrá que retirar.
+apply_volumes() { # $1 stage $2 target|precopy
+  local name dst rel
   for name in maps bot_sources assets replays; do
     [ -d "$1/$name" ] || continue
-    case "$name" in
-      maps) dst="$RESTORE_TARGET_MAPS" ;; bot_sources) dst="$RESTORE_TARGET_BOT_SOURCES" ;;
-      assets) dst="$RESTORE_TARGET_ASSETS" ;; replays) dst="$RESTORE_TARGET_REPLAYS" ;;
-    esac
+    dst="$(vol_dst "$name")"
+    if [ "$2" = target ]; then
+      : > "$EXEC_WORK_DIR/new-$name.list"
+      while IFS= read -r -d '' rel; do
+        rel="${rel#./}"
+        [ -e "$dst/$rel" ] || [ -L "$dst/$rel" ] || printf '%s\0' "$rel" >> "$EXEC_WORK_DIR/new-$name.list"
+      done < <(cd "$1/$name" && find . -mindepth 1 -print0)
+    fi
     cp -a "$1/$name/." "$dst/" || return 1
   done
 }
 
-# Verificación posterior: recuentos de la BD viva = los del dump (salvo tablas volátiles), migraciones iguales y
-# sha256 de lo copiado en cada volumen = manifest. Deja PV_JSON.
-post_verify() { # $1 stage $2 dump
-  local expected t n live mism=0 checked=0 name dst vol_ok=true
+# Vuelta atrás de los volúmenes: retira (de lo más profundo a lo más alto) SÓLO lo registrado en new-*.list, sin seguir
+# enlaces ni salir del destino (cada padre debe resolverse DENTRO del destino), y vuelve a copiar la copia previa.
+rollback_volumes() { # $1 stage de la copia previa
+  local name dst root rel p parent errs=0
+  for name in maps bot_sources assets replays; do
+    dst="$(vol_dst "$name")"
+    [ -f "$EXEC_WORK_DIR/new-$name.list" ] || continue
+    root="$(realpath -e "$dst" 2>/dev/null)" || { errs=$((errs + 1)); continue; }
+    while IFS= read -r -d '' rel; do
+      case "/$rel/" in */../*|*/./*|//*) errs=$((errs + 1)); continue ;; esac
+      p="$dst/$rel"
+      [ -e "$p" ] || [ -L "$p" ] || continue
+      parent="$(realpath -e "$(dirname "$p")" 2>/dev/null)" || { errs=$((errs + 1)); continue; }
+      case "$parent/" in "$root"/*) ;; *) errs=$((errs + 1)); continue ;; esac
+      if [ -d "$p" ] && [ ! -L "$p" ]; then
+        rmdir -- "$p" 2>/dev/null || errs=$((errs + 1))
+      else
+        rm -f -- "$p" || errs=$((errs + 1))
+      fi
+    done < <(tr '\0' '\n' < "$EXEC_WORK_DIR/new-$name.list" | sort -r | tr '\n' '\0')
+  done
+  [ "$errs" -eq 0 ] || { log error "vuelta atrás: $errs entradas del snapshot fallido no se pudieron retirar"; return 1; }
+  apply_volumes "$1" precopy
+}
+
+# Verificación posterior: recuentos de la BD viva = los del dump (salvo tablas volátiles); migraciones vivas = las del
+# dump Y = las que había ANTES de restaurar (LIVE_MIGS_BEFORE: un snapshot de otra versión no puede pasar aunque se
+# colara la comprobación previa: REV359-F5); sha256 de lo copiado = manifest. En la VUELTA ATRÁS, además, el volumen
+# debe ser IDÉNTICO a la copia previa: no queda nada de lo que trajo el snapshot fallido y, en mapas, fuentes y
+# recursos, los ficheros son exactamente los del manifest (REV359-F4). Deja PV_JSON.
+post_verify() { # $1 stage $2 dump $3 target|precopy
+  local expected t n live mism=0 checked=0 name dst vol_ok=true leftovers=0 rel lm
   expected="$(dump_counts "$2")"
   for t in $(jq -r 'keys[]' <<<"$expected"); do
     [[ "$t" =~ ^[a-z_][a-z0-9_]*$ ]] || continue
@@ -513,16 +612,28 @@ post_verify() { # $1 stage $2 dump
     checked=$((checked + 1))
     [ "$live" = "$n" ] || { log error "verificación: $t tiene $live filas y el snapshot $n"; mism=$((mism + 1)); }
   done
-  [ "$(dump_migrations "$2")" = "$(live_migrations)" ] || mism=$((mism + 1))
+  lm="$(live_migrations)"
+  [ "$(dump_migrations "$2")" = "$lm" ] || mism=$((mism + 1))
+  [ "$lm" = "${LIVE_MIGS_BEFORE:-}" ] || { log error "verificación: las migraciones vivas ya no son las de esta versión"; mism=$((mism + 1)); }
   for name in maps bot_sources assets replays; do
-    [ -d "$1/$name" ] || continue
-    case "$name" in
-      maps) dst="$RESTORE_TARGET_MAPS" ;; bot_sources) dst="$RESTORE_TARGET_BOT_SOURCES" ;;
-      assets) dst="$RESTORE_TARGET_ASSETS" ;; replays) dst="$RESTORE_TARGET_REPLAYS" ;;
-    esac
-    grep "  $name/" "$1/manifest.sha256" | sed "s|  $name/|  |" | (cd "$dst" && sha256sum -c --quiet - >/dev/null 2>&1) || vol_ok=false
+    dst="$(vol_dst "$name")"
+    if [ -d "$1/$name" ]; then
+      grep "  $name/" "$1/manifest.sha256" | sed "s|  $name/|  |" | (cd "$dst" && sha256sum -c --quiet - >/dev/null 2>&1) || vol_ok=false
+    fi
+    [ "$3" = precopy ] || continue
+    if [ -f "$EXEC_WORK_DIR/new-$name.list" ]; then
+      while IFS= read -r -d '' rel; do
+        if [ -e "$dst/$rel" ] || [ -L "$dst/$rel" ]; then leftovers=$((leftovers + 1)); fi
+      done < "$EXEC_WORK_DIR/new-$name.list"
+    fi
+    if [ "$name" != replays ]; then
+      diff <(cd "$dst" && find . -type f | sed 's|^\./||' | sort) \
+           <(grep "  $name/" "$1/manifest.sha256" | sed "s|^[0-9a-f]*  $name/||" | sort) >/dev/null 2>&1 || vol_ok=false
+    fi
   done
-  PV_JSON="$(jq -cn --argjson c "$checked" --argjson m "$mism" --argjson v "$vol_ok" '{tablesChecked:$c, mismatches:$m, volumes:$v}')"
+  [ "$leftovers" -eq 0 ] || vol_ok=false
+  PV_JSON="$(jq -cn --argjson c "$checked" --argjson m "$mism" --argjson v "$vol_ok" --argjson l "$leftovers" \
+    '{tablesChecked:$c, mismatches:$m, volumes:$v, leftoverFromFailedSnapshot:$l}')"
   [ "$mism" -eq 0 ] && [ "$vol_ok" = true ]
 }
 
@@ -530,12 +641,12 @@ op_restore_live() { # $1 id $2 params
   local id="$1" sid exitm phases='[]' pre="" r
   sid="$(jq -r '.snapshotId // ""' <<<"$2")"
   exitm="$(jq -r 'if .exitMaintenance == false then "false" else "true" end' <<<"$2")"
-  ph() { phases="$(jq -c --arg p "$1" --arg s "$2" '. + [{phase:$p, status:$s}]' <<<"$phases")"; progress "$id" "$(jq -cn --argjson p "$phases" --arg s "$sid" --arg pre "$pre" '{snapshotId:$s, precopySnapshotId:(if $pre=="" then null else $pre end), phases:$p}')"; }
+  prog() { jq -cn --argjson p "$phases" --arg s "$sid" --arg pre "$pre" '{snapshotId:$s, precopySnapshotId:(if $pre=="" then null else $pre end), phases:$p}'; }
+  ph() { phases="$(jq -c --arg p "$1" --arg s "$2" '. + [{phase:$p, status:$s}]' <<<"$phases")"; progress "$id" "$(prog)"; }
   fail_untouched() { # nada tocado: se sale del mantenimiento ligado a la orden
     ph "$1" failed
     finish_op "$id" failed "$(jq -cn --arg e "$2" --argjson p "$phases" --arg s "$sid" --arg pre "$pre" '{snapshotId:$s, precopySnapshotId:(if $pre=="" then null else $pre end), phases:$p, touched:false, error:$e}')"
     release_maintenance "$id" "$exitm"
-    rm -rf "$EXEC_WORK_DIR/target" "$EXEC_WORK_DIR/pre"
   }
 
   if ! is_snapshot_id "$sid"; then
@@ -545,11 +656,13 @@ op_restore_live() { # $1 id $2 params
     # Sin el mantenimiento ligado a ESTA orden no se toca nada (ni siquiera el mantenimiento, que no es suyo).
     finish_op "$id" failed '{"error":"maintenance_not_bound","touched":false}'; return
   fi
+  confirmed_by_admin "$id" || { fail_untouched precheck "la orden no la confirmó un administrador activo"; return; }
   restore_targets_ok || { fail_untouched precheck "los volúmenes de destino no están montados en escritura"; return; }
   ph precheck ok
 
   quiesce || { fail_untouched quiesce "quedan batallas o trabajos en juego tras ${EXEC_QUIESCE_TIMEOUT}s"; return; }
   ph quiesce ok
+  LIVE_MIGS_BEFORE="$(live_migrations)"
 
   RV_ERR=""
   restore_and_verify "$sid" "$EXEC_WORK_DIR/target" || { fail_untouched validate "snapshot no válido: $RV_ERR"; return; }
@@ -569,27 +682,31 @@ op_restore_live() { # $1 id $2 params
   [ "$MIG_COMPATIBLE" = true ] && [ "$RH_OK" = 1 ] || { fail_untouched precopy "la copia previa no supera la verificación"; return; }
   ph precopy ok
 
-  # Lo que la restauración pisaría: la propia orden y su auditoría (se reescriben dentro de la transacción).
+  # Lo que la restauración pisaría: la propia orden y TODA la auditoría posterior al volcado más antiguo de los dos
+  # (se reinsertan dentro de la transacción: REV359-F7).
+  local tmax pmax
+  tmax="$(dump_max_audit_id "$tdump")"
+  pmax="$(dump_max_audit_id "$pdump")"
   pq -v id="$id" -f - <<<"SELECT row_to_json(o)::text FROM admin_operations o WHERE id = :'id';" > "$EXEC_WORK_DIR/op.json" || { fail_untouched precopy "no se pudo leer la orden"; return; }
-  pq -v id="$id" -f - > "$EXEC_WORK_DIR/audit.json" <<'SQL' || { fail_untouched precopy "no se pudo leer la auditoría"; return; }
-SELECT COALESCE(json_agg(row_to_json(a) ORDER BY a.id), '[]'::json)::text FROM audit_log a
- WHERE a.target = 'operation:' || :'id'
-    OR (a.action LIKE 'maintenance.%' AND (a.detail->>'operationId') = :'id');
+  pq -v from="$tmax" -f - > "$EXEC_WORK_DIR/audit.json" <<'SQL' || { fail_untouched precopy "no se pudo leer la auditoría"; return; }
+SELECT COALESCE(json_agg(row_to_json(a) ORDER BY a.id), '[]'::json)::text FROM audit_log a WHERE a.id > :from;
 SQL
+  local preserved
+  preserved="$(jq 'length' "$EXEC_WORK_DIR/audit.json")"
 
   local applied=0 err=""
-  if apply_db "$tdump" "$id" target "$sid"; then
+  if apply_db "$tdump" "$id" target "$sid" "$tmax" "$(prog)"; then
     applied=1
     ph apply_db ok
-    if apply_volumes "$tstage"; then
+    if apply_volumes "$tstage" target; then
       ph apply_volumes ok
-      if post_verify "$tstage" "$tdump"; then
+      if post_verify "$tstage" "$tdump" target; then
         ph verify ok
-        r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --argjson v "$PV_JSON" --argjson a "$(cat "$EXEC_WORK_DIR/audit.json")" \
-            '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, verify:$v, touched:true, rolledBack:false, auditCopy:($a | map({action, target, at}) | .[-20:])}')"
+        r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --argjson v "$PV_JSON" --argjson n "$preserved" \
+            --argjson a "$(jq -c --arg t "operation:$id" '[.[] | select(.target == $t)]' "$EXEC_WORK_DIR/audit.json")" \
+            '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, verify:$v, touched:true, rolledBack:false, preservedAuditRows:$n, auditCopy:($a | map({action, target, at}) | .[-20:])}')"
         finish_op "$id" "done" "$r"
         release_maintenance "$id" "$exitm"
-        rm -rf "$EXEC_WORK_DIR/target" "$EXEC_WORK_DIR/pre"
         return
       fi
       err="la verificación posterior falló"; ph verify failed
@@ -600,9 +717,9 @@ SQL
     err="falló la restauración de la BD (transacción revertida)"; ph apply_db failed
   fi
 
-  # VUELTA ATRÁS a la copia previa (BD y volúmenes por el mismo camino).
-  if apply_db "$pdump" "$id" precopy "$pre" && apply_volumes "$pstage" && post_verify "$pstage" "$pdump"; then
-
+  # VUELTA ATRÁS a la copia previa: BD por el mismo camino y volúmenes IDÉNTICOS a la copia previa. Sólo se declara
+  # `rolledBack:true` si la verificación estricta lo confirma.
+  if apply_db "$pdump" "$id" precopy "$pre" "$pmax" "$(prog)" && rollback_volumes "$pstage" && post_verify "$pstage" "$pdump" precopy; then
     ph rollback ok
     r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --arg e "$err" --argjson v "$PV_JSON" --argjson ap "$applied" \
         '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, touched:true, rolledBack:true, verify:$v, appliedDb:($ap==1), error:$e}')"
@@ -611,16 +728,15 @@ SQL
   else
     ph rollback failed
     # Se deja el mantenimiento ACTIVO: los datos pueden estar a medias. La orden queda fallida con la copia previa: el
-    # admin puede reintentar la restauración de esa copia (o salir del mantenimiento) desde la web.
-    r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --arg e "$err" \
-        '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, touched:true, rolledBack:false, error:("rollback_failed: " + $e)}')"
+    # admin puede restaurar esa copia (o reintentar) desde la web SIN salir del mantenimiento (REV359-F2).
+    r="$(jq -cn --arg s "$sid" --arg pre "$pre" --argjson p "$phases" --arg e "$err" --argjson v "${PV_JSON:-null}" \
+        '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, touched:true, rolledBack:false, verify:$v, error:("rollback_failed: " + $e)}')"
     finish_op "$id" failed "$r"
     pq -v id="$id" -f - <<'SQL' >/dev/null 2>&1
 UPDATE maintenance_state SET reason = 'manual', operation_id = NULL, message = 'Restauración fallida sin vuelta atrás: revisa «Backups»', updated_at = now()
  WHERE operation_id = :'id';
 SQL
   fi
-  rm -rf "$EXEC_WORK_DIR/target" "$EXEC_WORK_DIR/pre"
 }
 
 # ----------------------------------------------------------------------------------------------------- bucle
@@ -636,8 +752,13 @@ run_one() { # reclama y ejecuta una orden; 0 si había
   lease="$EXEC_LEASE_SECONDS"
   [ "$kind" = "restore.live" ] && lease="$EXEC_LIVE_LEASE_SECONDS"
   renew_lease "$id" "$lease"
-  ( while sleep 30; do renew_lease "$id" "$lease"; done ) &
+  # El renovador muere con el ejecutor: antes de CADA renovación comprueba que su padre sigue vivo. Si el ejecutor muere
+  # (SIGKILL, OOM, `set -u`…), deja de renovar y el lease CADUCA de verdad: la web puede salir del mantenimiento y el
+  # ejecutor siguiente la da por perdida (REV359-F1). El EXIT de main() lo mata además en una salida normal.
+  local parent=$$
+  ( trap - EXIT; while sleep "$EXEC_RENEW_SECONDS"; do kill -0 "$parent" 2>/dev/null || exit 0; renew_lease "$id" "$lease"; done ) &
   renew_pid=$!
+  RENEW_PID=$renew_pid
   log info "orden $id ($kind) tomada"
   mkdir -p "$EXEC_WORK_DIR"
   exec 8>"$BACKUP_LOCK_FILE"
@@ -657,6 +778,9 @@ run_one() { # reclama y ejecuta una orden; 0 si había
   exec 8>&-
   kill "$renew_pid" 2>/dev/null
   wait "$renew_pid" 2>/dev/null
+  RENEW_PID=""
+  # Nada de la orden queda en disco (restauraciones, volcados, listas, registro de backup.sh): REV359-F6.
+  clean_workdir
   log info "orden $id ($kind) terminada"
   return 0
 }
@@ -670,8 +794,15 @@ main() {
     command -v "$c" >/dev/null 2>&1 || { log error "falta '$c' en la imagen: el ejecutor no arranca"; exit 1; }
   done
   setup_ssh || { log error "no se pudo preparar ~/.ssh para el backend sftp"; exit 1; }
+  umask 077
   mkdir -p "$EXEC_WORK_DIR" "$(dirname "$BACKUP_LOCK_FILE")"
   chmod 700 "$EXEC_WORK_DIR" 2>/dev/null || true
+  # Restos de un ejecutor anterior que murió a mitad: fuera antes de empezar.
+  clean_workdir
+  # Salida normal o por señal: el renovador muere con el ejecutor. Los restos de una orden a medias los limpia el
+  # siguiente arranque (arriba); cada orden terminada limpia lo suyo en run_one.
+  trap '[ -n "${RENEW_PID:-}" ] && kill "$RENEW_PID" 2>/dev/null' EXIT
+  trap 'exit 143' TERM INT
   log info "ejecutor de órdenes de copias en marcha ($OWNER)"
   local last_snap=0 now
   while :; do

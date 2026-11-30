@@ -50,10 +50,20 @@ Cómo funciona por dentro:
   - **Mantenimiento.** Exige el modo mantenimiento ligado a la orden; la API lo activa al confirmarla.
   - **Espera y validación.** Espera a que no haya batallas con lease vivo ni trabajos en curso y valida el snapshot. Sus migraciones deben ser **iguales** a las de la BD viva; si no, se rechaza sin tocar nada.
   - **Copia previa.** Hace una copia previa con `backup.sh` (exit 0 obligatorio) y la verifica igual. **Sin copia previa verificada no toca nada.**
-  - **BD.** Aplica `pg_restore --clean --if-exists --no-owner --no-acl -f -` y lo ejecuta con `psql --single-transaction`. Al final de esa misma transacción reescribe la orden en curso, el modo mantenimiento y la auditoría de la orden, que la restauración pisaría, y añade `backup.restore.applied`. Además, para la sesión de streaming activa del snapshot.
-  - **Volúmenes.** Copia los volúmenes de forma **aditiva** (`cp -a`, nunca borra) a `/restore-target/*`, el único montaje en escritura del servicio.
+  - **Confirmación.** Antes de tocar nada, comprueba que la orden la confirmó un admin activo: debe existir `confirmed_by` y la fila `admin.op.confirmed`.
+  - **BD.** Pasa `pg_restore --clean --if-exists --no-owner --no-acl -f -` por tubería a `psql --single-transaction`. Ningún volcado SQL en claro toca el disco. Si `pg_restore` falla a mitad, se inyecta un error para que psql revierta.
+    - Al final de esa misma transacción reescribe la orden en curso, con su progreso, y el modo mantenimiento.
+    - **Conserva TODA la auditoría posterior al volcado.** La exporta antes y la reinserta con su `id` y su fecha, para que restaurar una copia antigua no borre ningún rastro.
+    - Añade `backup.restore.applied`, con el snapshot y `preservedAuditRows`.
+    - Para la sesión de streaming activa del snapshot.
+  - **Directorio de trabajo.** Es `0700`/`0600` y se vacía al terminar cada orden, y también al arrancar si el ejecutor anterior murió.
+  - **Volúmenes.** Copia los volúmenes de forma **aditiva** (`cp -a`, nunca borra) a `/restore-target/*`, el único montaje en escritura del servicio. Antes de copiar registra cada entrada que el snapshot va a **crear**.
   - **Verificación y salida.** Verifica las filas, las migraciones y los sha256, y sale del mantenimiento.
-  - **Fallo.** Si algo falla tras tocar la BD o los volúmenes, aplica la **copia previa** por el mismo camino. Si también eso falla, deja el mantenimiento activo con el id de la copia previa en el resultado de la orden.
+  - **Fallo.** Si algo falla tras tocar la BD o los volúmenes, aplica la **copia previa** por el mismo camino.
+    - Los volúmenes vuelven a quedar **idénticos** a la copia previa: retira sólo lo registrado, sin seguir enlaces ni salir de `/restore-target/*`, y verifica contra el manifiesto de la copia previa.
+    - Sólo informa `rolledBack:true` si esa verificación pasa. Si no, deja el mantenimiento activo con el id de la copia previa en el resultado de la orden.
+    - Desde la web se puede restaurar esa copia, o reintentar, **sin salir del mantenimiento**.
+  - **Ejecutor muerto.** El renovador del lease comprueba antes de cada renovación que el ejecutor sigue vivo. Si muere (SIGKILL, OOM…), el lease caduca: la web puede salir del mantenimiento o reintentar.
 - **Modo mantenimiento** (`maintenance_state`):
   - la API rechaza las escrituras con 503 `maintenance`;
   - el claim del worker y el de las batallas llevan `NOT EXISTS (… maintenance_state WHERE active)` en la misma sentencia;
@@ -267,7 +277,7 @@ no hay uno posterior ([TD-025](../roadmap/technical-debt.md#td-025)).
   de manifest (cubierto por E2E en CI: `e2e-restore-sftp-bootstrap`).
 - **IMPLEMENTADO (V1 ADM-6, sin desplegar):** copia, verificación, ensayo aislado y restauración viva desde la web
   (`admin-executor.sh`), probados con PostgreSQL real y dobles fieles de restic/pg_dump/pg_restore
-  (`infrastructure/tests/admin-executor.test.ts`). Pendiente de validar con la imagen real en el laboratorio.
+  (`infrastructure/tests/admin-executor.test.ts`), y con la imagen `backup` real, postgres 16 y restic local en el E2E de CI (`infrastructure/tests/admin-executor-e2e.test.ts`: copia, ensayo, restauración viva y vuelta atrás). Pendiente de medir en el laboratorio con un volumen y un tiempo de transacción realistas.
 - **PARCIAL:** en un host nuevo, la colocación en BD y volúmenes sigue siendo manual; el último ensayo completo es de agosto.
 - **PENDIENTE:** ensayo periódico registrado ([TD-025](../roadmap/technical-debt.md#td-025)).
 

@@ -2,18 +2,24 @@
  * V1 ADM-6 · `admin-executor.sh` (el ejecutor de «Backups» del contenedor `backup`) de VERDAD: bash real, el
  * `restore.sh` real, PostgreSQL REAL (embebido) y dobles fieles de psql/pg_dump/pg_restore/restic (fake-pg-tools.ts)
  * que ejecutan el SQL de verdad y guardan snapshots de verdad en disco. Las órdenes las crea el servicio REAL de la
- * API (services/admin-backups.ts), igual que desde la web.
+ * API (services/admin-backups.ts), igual que desde la web. Cada caso tiene su mutante en scripts/adm6-mutants.py.
  *
- * Casos (cada uno con su mutante en scripts/adm6-mutants.py):
- *  [ADM6_EXEC_BACKUP_RUN]          copia ahora ⇒ snapshot nuevo, orden `done` y lista publicada (sin rutas).
- *  [ADM6_EXEC_ENSAYO_AISLADO]      el ensayo valida recuentos, migraciones y sha256 de replays y NO toca la BD viva.
- *  [ADM6_EXEC_SIN_COPIA_PREVIA]    sin copia previa verificada la restauración viva se rechaza sin tocar nada.
- *  [ADM6_EXEC_FALLO_A_MITAD]       un fallo tras confirmar la BD vuelve a la copia previa (BD y volúmenes).
- *  [ADM6_EXEC_RESTAURACION_VIVA]   restauración viva completa: datos del snapshot, auditoría reescrita, sale del
- *                                  mantenimiento.
- *  [ADM6_EXEC_MANTENIMIENTO_AJENO] una restauración sin el mantenimiento ligado a ella no toca nada.
- *  [ADM6_EXEC_CERROJO]             con otra copia en marcha (cerrojo del cron) no se ejecuta nada a la vez.
- *  [ADM6_EXEC_SIN_CREDENCIALES]    ninguna credencial en argv, salidas, resultados, auditoría ni estado publicado.
+ *  [ADM6_EXEC_BACKUP_RUN]              copia ahora ⇒ snapshot nuevo, orden `done` y lista publicada (sin rutas).
+ *  [ADM6_EXEC_ENSAYO_AISLADO]          el ensayo valida recuentos, migraciones y replays y NO toca la BD viva.
+ *  [ADM6_EXEC_SIN_RESTOS]              tras cada orden (bien o mal) el directorio de trabajo queda vacío (REV359-F6).
+ *  [ADM6_EXEC_SIN_COPIA_PREVIA]        sin copia previa verificada la restauración viva no toca nada.
+ *  [ADM6_EXEC_QUIESCE_LARGO]           un build de más de 5 min cuenta como en juego (REV359-F3).
+ *  [ADM6_EXEC_SIN_CONFIRMACION]        sin la confirmación de un admin activo no se toca nada (REV359-P3c).
+ *  [ADM6_EXEC_OTRA_VERSION]            un snapshot de otra versión de esquema se rechaza (REV359-F5).
+ *  [ADM6_EXEC_POSTVERIFY_MIGRACIONES]  y si se colara, la verificación posterior lo detecta y vuelve atrás (F5).
+ *  [ADM6_EXEC_FALLO_A_MITAD]           un fallo tras confirmar la BD vuelve a la copia previa, volúmenes IDÉNTICOS (F4).
+ *  [ADM6_EXEC_VUELTA_ATRAS_HONESTA]   si la vuelta atrás no queda idéntica, no se declara éxito y el mantenimiento sigue.
+ *  [ADM6_EXEC_AUDITORIA_CONSERVADA]    la auditoría posterior al snapshot se conserva con su id y fecha (REV359-F7).
+ *  [ADM6_EXEC_RESTAURACION_VIVA]       restauración viva completa y salida del mantenimiento.
+ *  [ADM6_EXEC_MANTENIMIENTO_AJENO]     sin el mantenimiento ligado a la orden no se toca nada.
+ *  [ADM6_EXEC_CERROJO]                 con otra copia en marcha (cerrojo del cron) no se ejecuta nada a la vez.
+ *  [ADM6_EXEC_LEASE_HUERFANO]          si el ejecutor muere, el lease caduca y la web sale (REV359-F1).
+ *  [ADM6_EXEC_SIN_CREDENCIALES]        ninguna credencial en argv, salidas, resultados, auditoría ni estado.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
@@ -26,6 +32,7 @@ import { startTestDb, type TestDbHandle } from "../../apps/api/src/testing/test-
 import { seedDev, DEV_USERS } from "../../apps/api/src/db/seeds/dev.js";
 import {
   backupsOverview,
+  exitMaintenance,
   requestBackupOperation,
   requestLiveRestore,
   liveRestoreTarget,
@@ -161,6 +168,32 @@ async function addReplay(name: string, content: string) {
 }
 
 let S1: string;
+let S_OTRA: string;
+const WORK = () => join(root, "exec-work");
+const workLeft = () => (existsSync(WORK()) ? readdirSync(WORK()) : []);
+
+/** Ejecutor con una función de bash sustituida DESPUÉS de cargarlo (sólo para aislar una defensa en su test). */
+function runExecWith(override: string, extra: Record<string, string> = {}) {
+  const script = `S9_ADMIN_EXECUTOR_SOURCE_ONLY=1 source ${JSON.stringify(EXECUTOR)}\n${override}\nmain`;
+  const r = spawnSync(BASH, ["-c", script], { env: env(extra), encoding: "utf8", timeout: 240_000 });
+  outputs.push(`${r.stdout}\n${r.stderr}`);
+  return r;
+}
+
+async function backupNow(): Promise<string> {
+  await heartbeatFresh();
+  const op = await requestBackupOperation(h.db, { actorId: adminId }, "backup.run", {});
+  const r = runExec();
+  const row = await opRow(op.id);
+  expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-3000)}`).toBe("done");
+  return row.result.snapshotId as string;
+}
+
+async function liveRestore(snapshotId: string) {
+  await heartbeatFresh();
+  const { snapshot } = await liveRestoreTarget(h.db, { snapshotId });
+  return (await requestLiveRestore(h.db, { actorId: adminId }, snapshot)).operation;
+}
 
 beforeAll(async () => {
   h = await startTestDb();
@@ -182,6 +215,8 @@ beforeAll(async () => {
   };
   for (const d of Object.values(vol)) mkdirSync(d, { recursive: true });
   writeFileSync(join(vol.maps, "m1.json"), '{"mapa":"original"}');
+  mkdirSync(join(vol.maps, "carpeta"));
+  writeFileSync(join(vol.maps, "carpeta", "solo-en-snapshot.json"), '{"mapa":"antiguo"}');
   writeFileSync(join(vol.assets, "a1.png"), "png-original");
   await addReplay("r1", "replay-uno");
   await h.db("system_settings").insert({ key: "adm6.marker_a", value: JSON.stringify(true) });
@@ -213,7 +248,6 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     expect(snap?.tags).toContain("s9-arena-data");
     expect(JSON.stringify(st.snapshots)).not.toContain(root);
     expect(st.repo.ok).toBe(true);
-    // Auditoría: la toma y el final, del ejecutor.
     const acts = (
       await h
         .db("audit_log")
@@ -239,20 +273,32 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     expect(row.result.migrations.compatible).toBe(true);
     expect(row.result.tables.users).toBeGreaterThan(0);
     expect(row.result.replays).toMatchObject({ files: 1, verified: 1, mismatched: 0 });
-    // La BD viva y los volúmenes, intactos: ni un pg_restore --clean ni un cambio de datos.
     expect(await fingerprint()).toBe(before);
     expect(cleanRuns()).toBe(cleanBefore);
     expect(await setting("adm6.marker_b")).toBeTruthy();
     expect(readFileSync(join(vol.maps, "m1.json"), "utf8")).toBe(mapsBefore);
-    expect(readdirSync(join(root, "exec-work")).filter((f) => f === "rehearsal")).toEqual([]);
+  });
+
+  it("[ADM6_EXEC_SIN_RESTOS] tras cada orden (bien o mal) el directorio de trabajo queda VACÍO: ningún volcado en claro", async () => {
+    await heartbeatFresh();
+    const ok = await requestBackupOperation(h.db, { actorId: adminId }, "restore.rehearsal", { snapshotId: S1 });
+    runExec();
+    expect((await opRow(ok.id)).status).toBe("done");
+    expect(workLeft()).toEqual([]);
+    // Un ensayo que falla a mitad (snapshot que restic no tiene) tampoco deja nada.
+    const [bad] = await h
+      .db("admin_operations")
+      .insert({ kind: "restore.rehearsal", params: JSON.stringify({ snapshotId: "deadbeef" }), status: "pending" })
+      .returning("id");
+    runExec();
+    expect((await opRow(bad.id)).status).toBe("failed");
+    expect(workLeft()).toEqual([]);
   });
 
   it("[ADM6_EXEC_SIN_COPIA_PREVIA] sin copia previa verificada la restauración viva se rechaza sin tocar nada", async () => {
-    await heartbeatFresh();
     const before = await fingerprint();
     const cleanBefore = cleanRuns();
-    const { snapshot } = await liveRestoreTarget(h.db, { snapshotId: S1 });
-    const { operation } = await requestLiveRestore(h.db, { actorId: adminId }, snapshot);
+    const operation = await liveRestore(S1);
     expect((await maintenance()).active).toBe(true);
     const r = runExec({ FAKE_BACKUP_RC: "1" });
     expect(r.status, r.stderr).toBe(0);
@@ -263,41 +309,172 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     expect(cleanRuns()).toBe(cleanBefore);
     expect(await fingerprint()).toBe(before);
     expect(await setting("adm6.marker_b")).toBeTruthy();
-    // Nada tocado ⇒ sale del mantenimiento que activó la orden.
+    expect((await maintenance()).active).toBe(false);
+    expect(workLeft()).toEqual([]);
+  });
+
+  it("[ADM6_EXEC_QUIESCE_LARGO] un build que lleva más de 5 min en marcha cuenta como «en juego»: no se restaura", async () => {
+    const [job] = await h
+      .db("jobs")
+      .insert({
+        kind: "bot_build",
+        payload: JSON.stringify({}),
+        dedupe_key: `adm6-largo:${Date.now()}`,
+        status: "running",
+        locked_by: "bot-manager-x",
+        locked_at: h.db.raw("now() - interval '6 minutes'"),
+        attempts: 1,
+      })
+      .returning("id");
+    try {
+      const cleanBefore = cleanRuns();
+      const operation = await liveRestore(S1);
+      runExec();
+      const row = await opRow(operation.id);
+      expect(row.status).toBe("failed");
+      expect(row.result.touched).toBe(false);
+      expect(row.result.error).toMatch(/en juego/);
+      expect(cleanRuns()).toBe(cleanBefore);
+    } finally {
+      await h.db("jobs").where({ id: job.id }).update({ status: "done", locked_by: null });
+    }
+  });
+
+  it("[ADM6_EXEC_SIN_CONFIRMACION] una orden sin la confirmación de un admin activo no toca nada", async () => {
+    const cleanBefore = cleanRuns();
+    const before = await fingerprint();
+    const [op] = await h
+      .db("admin_operations")
+      .insert({
+        kind: "restore.live",
+        params: JSON.stringify({ snapshotId: S1, exitMaintenance: true }),
+        status: "pending",
+      })
+      .returning("id");
+    // Alguien con el rol de BD liga el mantenimiento a la orden (lo que la API sólo hace tras reautenticación y frase).
+    await h
+      .db("maintenance_state")
+      .update({ active: true, reason: "restore", operation_id: op.id, started_at: h.db.fn.now() });
+    runExec();
+    const row = await opRow(op.id);
+    expect(row.status).toBe("failed");
+    expect(row.result.error).toMatch(/confirmó un administrador/);
+    expect(cleanRuns()).toBe(cleanBefore);
+    expect(await fingerprint()).toBe(before);
     expect((await maintenance()).active).toBe(false);
   });
 
-  it("[ADM6_EXEC_FALLO_A_MITAD] un fallo tras confirmar la BD (volúmenes) vuelve a la copia previa: BD y volúmenes", async () => {
-    await heartbeatFresh();
-    // Conflicto inyectado en un volumen: donde el snapshot trae el FICHERO maps/m1.json, el vivo tiene un DIRECTORIO.
-    rmSync(join(vol.maps, "m1.json"));
-    mkdirSync(join(vol.maps, "m1.json"));
-    writeFileSync(join(vol.maps, "m1.json", "dentro.txt"), "vivo");
-    const { snapshot } = await liveRestoreTarget(h.db, { snapshotId: S1 });
-    const { operation } = await requestLiveRestore(h.db, { actorId: adminId }, snapshot);
-    const r = runExec();
-    expect(r.status, r.stderr).toBe(0);
+  it("[ADM6_EXEC_OTRA_VERSION] un snapshot de otra versión de esquema se rechaza sin tocar nada", async () => {
+    await h.db("knex_migrations").insert({ name: "999_adm6_futura", batch: 99, migration_time: new Date() });
+    S_OTRA = await backupNow();
+    await h.db("knex_migrations").where({ name: "999_adm6_futura" }).del();
+    await h.db("system_settings").insert({ key: "adm6.posterior_otra", value: JSON.stringify(true) });
+    const cleanBefore = cleanRuns();
+    const operation = await liveRestore(S_OTRA);
+    runExec();
     const row = await opRow(operation.id);
-    expect(row.status, JSON.stringify(row.result)).toBe("failed");
-    expect(row.result.appliedDb).toBe(true); // la BD del snapshot SÍ llegó a confirmarse…
-    expect(row.result.rolledBack).toBe(true); // …y se volvió a la copia previa
+    expect(row.status).toBe("failed");
+    expect(row.result.touched).toBe(false);
+    expect(row.result.error).toMatch(/migraciones del snapshot no son las de esta versión/);
+    expect(cleanRuns()).toBe(cleanBefore);
+    expect(await setting("adm6.posterior_otra")).toBeTruthy();
+    expect((await maintenance()).active).toBe(false);
+  });
+
+  it("[ADM6_EXEC_POSTVERIFY_MIGRACIONES] aunque se colara la comprobación previa, la verificación posterior detecta la otra versión y vuelve a la copia previa", async () => {
+    const operation = await liveRestore(S_OTRA);
+    // Se ANULA sólo la comprobación previa (analyze_stage dice «compatible»): queda la defensa de post_verify.
+    const r = runExecWith(
+      `eval "orig_$(declare -f analyze_stage)"\nanalyze_stage() { orig_analyze_stage "$@"; MIG_COMPATIBLE=true; }`,
+    );
+    const row = await opRow(operation.id);
+    expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("failed");
+    expect(row.result.rolledBack).toBe(true);
+    expect(row.result.appliedDb).toBe(true);
+    expect(await h.db("knex_migrations").where({ name: "999_adm6_futura" }).first()).toBeUndefined();
+    expect(await setting("adm6.posterior_otra")).toBeTruthy();
+    expect((await maintenance()).active).toBe(false);
+  });
+
+  it("[ADM6_EXEC_FALLO_A_MITAD] un fallo tras confirmar la BD vuelve a la copia previa: BD y volúmenes IDÉNTICOS a ella", async () => {
+    // Borrado legítimo posterior al snapshot: el snapshot lo volvería a traer.
+    rmSync(join(vol.maps, "carpeta"), { recursive: true });
+    // Conflicto inyectado en el TERCER volumen (assets): mapas ya se ha copiado del snapshot cuando falla.
+    rmSync(join(vol.assets, "a1.png"));
+    mkdirSync(join(vol.assets, "a1.png"));
+    writeFileSync(join(vol.assets, "a1.png", "dentro.txt"), "vivo");
+    const operation = await liveRestore(S1);
+    const r = runExec();
+    const row = await opRow(operation.id);
+    expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("failed");
+    expect(row.result.appliedDb).toBe(true);
+    expect(row.result.rolledBack).toBe(true);
+    expect(row.result.verify.leftoverFromFailedSnapshot).toBe(0);
     expect(row.result.precopySnapshotId).toMatch(/^[0-9a-f]{64}$/);
-    // Estado = copia previa: el marcador posterior al snapshot sigue (la BD del snapshot no lo tenía).
+    // BD = copia previa (el marcador posterior al snapshot sigue).
     expect(await setting("adm6.marker_b")).toBeTruthy();
-    expect(readFileSync(join(vol.maps, "m1.json", "dentro.txt"), "utf8")).toBe("vivo");
+    // Volúmenes = copia previa: lo que sólo traía el snapshot fallido (fichero y carpeta) ya no está.
+    expect(existsSync(join(vol.maps, "carpeta"))).toBe(false);
+    expect(readdirSync(vol.maps).sort()).toEqual(["m1.json"]);
+    expect(readFileSync(join(vol.assets, "a1.png", "dentro.txt"), "utf8")).toBe("vivo");
     const phases = (
       await h.db("audit_log").where({ action: "backup.restore.applied", target: `operation:${operation.id}` })
     ).map((a) => a.detail.phase);
     expect(phases).toContain("precopy");
     expect((await maintenance()).active).toBe(false);
-    rmSync(join(vol.maps, "m1.json"), { recursive: true });
+    expect(workLeft()).toEqual([]);
+    rmSync(join(vol.assets, "a1.png"), { recursive: true });
+    writeFileSync(join(vol.assets, "a1.png"), "png-original");
     writeFileSync(join(vol.maps, "m1.json"), '{"mapa":"cambiado"}');
   });
 
-  it("[ADM6_EXEC_RESTAURACION_VIVA] restauración viva: datos del snapshot, copia previa, auditoría reescrita y fuera del mantenimiento", async () => {
-    await heartbeatFresh();
-    const { snapshot } = await liveRestoreTarget(h.db, { snapshotId: S1 });
-    const { operation } = await requestLiveRestore(h.db, { actorId: adminId }, snapshot);
+  it("[ADM6_EXEC_VUELTA_ATRAS_HONESTA] si la vuelta atrás no deja los volúmenes idénticos, NO se declara: rolledBack:false y el mantenimiento sigue", async () => {
+    rmSync(join(vol.assets, "a1.png"));
+    mkdirSync(join(vol.assets, "a1.png"));
+    writeFileSync(join(vol.assets, "a1.png", "dentro.txt"), "vivo");
+    const operation = await liveRestore(S1);
+    // Se rompe SÓLO la retirada de lo que trajo el snapshot fallido: la verificación estricta debe negarse a dar el éxito.
+    const r = runExecWith(`rollback_volumes() { apply_volumes "$1" precopy; }`);
+    const row = await opRow(operation.id);
+    expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("failed");
+    expect(row.result.rolledBack).toBe(false);
+    expect(row.result.error).toMatch(/rollback_failed/);
+    expect(row.result.verify.leftoverFromFailedSnapshot).toBeGreaterThan(0);
+    const m = await maintenance();
+    expect(m.active).toBe(true);
+    expect(m.reason).toBe("manual");
+    // Limpieza del caso: el admin lo resuelve desde la web.
+    rmSync(join(vol.maps, "carpeta"), { recursive: true, force: true });
+    rmSync(join(vol.assets, "a1.png"), { recursive: true });
+    writeFileSync(join(vol.assets, "a1.png"), "png-original");
+    await exitMaintenance(h.db, { actorId: adminId });
+  });
+
+  it("[ADM6_EXEC_AUDITORIA_CONSERVADA] la auditoría posterior al snapshot se CONSERVA tras restaurar (mismo id y fecha)", async () => {
+    await h.db("audit_log").insert({ action: "adm6.test.posterior", target: "adm6", detail: JSON.stringify({ n: 1 }) });
+    const posterior = await h.db("audit_log").where({ action: "adm6.test.posterior" }).first();
+    const operation = await liveRestore(S1);
+    const r = runExec();
+    const row = await opRow(operation.id);
+    expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("done");
+    const kept = await h.db("audit_log").where({ id: posterior.id }).first();
+    expect(kept).toMatchObject({ action: "adm6.test.posterior", target: "adm6" });
+    expect(new Date(kept.at).toISOString()).toBe(new Date(posterior.at).toISOString());
+    expect(row.result.preservedAuditRows).toBeGreaterThan(0);
+    const applied = await h
+      .db("audit_log")
+      .where({ action: "backup.restore.applied", target: `operation:${operation.id}` })
+      .first();
+    expect(applied.detail).toMatchObject({ phase: "target", snapshotId: S1 });
+    expect(applied.detail.preservedAuditRows).toBe(row.result.preservedAuditRows);
+    // La secuencia sigue por encima de lo conservado: una inserción nueva no choca.
+    await h.db("audit_log").insert({ action: "adm6.test.tras", target: "adm6", detail: "{}" });
+  });
+
+  it("[ADM6_EXEC_RESTAURACION_VIVA] restauración viva: datos del snapshot, copia previa, orden y auditoría conservadas y fuera del mantenimiento", async () => {
+    await h.db("system_settings").insert({ key: "adm6.marker_c", value: JSON.stringify(true) });
+    writeFileSync(join(vol.maps, "m1.json"), '{"mapa":"cambiado"}');
+    const operation = await liveRestore(S1);
     const r = runExec();
     expect(r.status, r.stderr).toBe(0);
     const row = await opRow(operation.id);
@@ -305,22 +482,26 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     expect(row.result.rolledBack).toBe(false);
     expect(row.result.verify.mismatches).toBe(0);
     expect(row.result.verify.volumes).toBe(true);
-    // BD = snapshot: marcador A sí, B (posterior) no. Volúmenes = snapshot.
     expect(await setting("adm6.marker_a")).toBeTruthy();
-    expect(await setting("adm6.marker_b")).toBeUndefined();
+    expect(await setting("adm6.marker_c")).toBeUndefined();
     expect(readFileSync(join(vol.maps, "m1.json"), "utf8")).toBe('{"mapa":"original"}');
-    // La copia previa existe y es restaurable desde la web (está en la lista publicada).
     const st = await h.db("backup_executor_state").first();
     expect((st.snapshots as { id: string }[]).some((s) => s.id === row.result.precopySnapshotId)).toBe(true);
-    // La auditoría sobrevive a la propia restauración: reescrita dentro de la transacción y copiada en el resultado.
-    const audit = await h
-      .db("audit_log")
-      .where({ target: `operation:${operation.id}` })
-      .orderBy("id");
-    const rewritten = audit.filter((a) => a.detail.rewrittenAfterRestore === true).map((a) => a.action);
-    expect(rewritten).toEqual(expect.arrayContaining(["admin.op.requested", "admin.op.confirmed"]));
-    expect(audit.map((a) => a.action)).toEqual(
-      expect.arrayContaining(["backup.restore.applied", "admin.op.succeeded"]),
+    // La orden y su auditoría sobreviven a la propia restauración (conservadas dentro de la transacción).
+    const acts = (
+      await h
+        .db("audit_log")
+        .where({ target: `operation:${operation.id}` })
+        .orderBy("id")
+    ).map((a) => a.action);
+    expect(acts).toEqual(
+      expect.arrayContaining([
+        "admin.op.requested",
+        "admin.op.confirmed",
+        "admin.op.started",
+        "backup.restore.applied",
+        "admin.op.succeeded",
+      ]),
     );
     expect(row.result.auditCopy.map((a: { action: string }) => a.action)).toEqual(
       expect.arrayContaining(["admin.op.requested", "admin.op.confirmed"]),
@@ -331,6 +512,7 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
       .where({ action: "maintenance.exit" })
       .whereRaw("detail->>'operationId' = ?", [operation.id]);
     expect(exits).toHaveLength(1);
+    expect(workLeft()).toEqual([]);
   });
 
   it("[ADM6_EXEC_MANTENIMIENTO_AJENO] sin el mantenimiento ligado a la orden no se toca nada", async () => {
@@ -357,7 +539,7 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     await heartbeatFresh();
     const lock = join(root, "metrics", ".s9-backup.lock");
     mkdirSync(dirname(lock), { recursive: true });
-    const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore" });
+    const holder = spawn("flock", [lock, "sleep", "20"], { stdio: "ignore", detached: true });
     try {
       await new Promise((r) => setTimeout(r, 500));
       const before = readdirSync(join(root, "repo", "snapshots")).length;
@@ -369,7 +551,58 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
       expect(row.result.error).toMatch(/cerrojo/);
       expect(readdirSync(join(root, "repo", "snapshots")).length).toBe(before);
     } finally {
-      holder.kill();
+      try {
+        process.kill(-holder.pid!, "SIGKILL");
+      } catch {
+        /* ya terminó */
+      }
+    }
+  });
+
+  it("[ADM6_EXEC_LEASE_HUERFANO] si el ejecutor muere (SIGKILL) a mitad de una restauración, el lease CADUCA y la web puede salir", async () => {
+    const operation = await liveRestore(S1);
+    const child = spawn(BASH, [EXECUTOR], {
+      env: env({ FAKE_BACKUP_SLEEP: "60", EXEC_LIVE_LEASE_SECONDS: "4", EXEC_RENEW_SECONDS: "1" }),
+      stdio: "ignore",
+      detached: true,
+    });
+    const lease = async () => {
+      const r = await h.db.raw(
+        "SELECT lease_expires_at, lease_expires_at > now() AS live FROM admin_operations WHERE id = ?",
+        [operation.id],
+      );
+      return r.rows[0] as { lease_expires_at: Date | null; live: boolean };
+    };
+    try {
+      // Espera a que esté en la copia previa (backup.sh dormido): la restauración está EN CURSO.
+      for (let i = 0; i < 120; i++) {
+        const row = await opRow(operation.id);
+        if (
+          row.status === "running" &&
+          (row.result?.phases ?? []).some((p: { phase: string }) => p.phase === "validate")
+        )
+          break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      const l1 = (await lease()).lease_expires_at!;
+      await new Promise((r) => setTimeout(r, 2500));
+      expect(new Date((await lease()).lease_expires_at!).getTime()).toBeGreaterThan(new Date(l1).getTime()); // renueva
+      process.kill(child.pid!, "SIGKILL"); // SÓLO el ejecutor: su renovador y backup.sh siguen vivos
+      await new Promise((r) => setTimeout(r, 6000));
+      const a = await lease();
+      await new Promise((r) => setTimeout(r, 2000));
+      const b = await lease();
+      expect(new Date(b.lease_expires_at!).getTime()).toBe(new Date(a.lease_expires_at!).getTime()); // ya no renueva
+      expect(b.live).toBe(false); // caducado de verdad
+      const out = await exitMaintenance(h.db, { actorId: adminId });
+      expect(out.released).toEqual({ operationId: operation.id, status: "failed" });
+      expect((await maintenance()).active).toBe(false);
+    } finally {
+      try {
+        process.kill(-child.pid!, "SIGKILL");
+      } catch {
+        /* ya terminó */
+      }
     }
   });
 
@@ -384,7 +617,6 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     await heartbeatFresh();
     texts.push(JSON.stringify(await backupsOverview(h.db)));
     expect(texts.length).toBeGreaterThan(8);
-    // La prueba es capaz de ponerse roja: el psql falso SÍ ve la contraseña (en su entorno, no en argv).
     expect(outputs.join("")).toContain("orden");
     for (const t of texts) {
       expect(t).not.toContain(PG_SECRET);
