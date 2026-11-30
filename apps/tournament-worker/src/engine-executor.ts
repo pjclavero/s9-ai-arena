@@ -26,7 +26,7 @@ import type { Knex } from "knex";
 import { loadRuleset, type Ruleset } from "../../../packages/game-rules/index.js";
 import { resolveVehicle } from "../../../packages/module-catalog/resolve/index.js";
 import type { LoadoutInput, ModuleDefinition } from "../../../packages/module-catalog/types.js";
-import { getCatalog } from "../../api/src/services/catalog.js";
+import { getCatalog, latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { toEngineMap } from "../../map-service/src/to-engine-map.js";
 import type { InternalMap } from "../../map-service/src/types.js";
 import { buildHeaderV2, runningVersions } from "../../arena-engine/src/replay.js";
@@ -308,10 +308,11 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
         );
       }
     } else {
-      // Batalla de práctica sin torneo: última versión importada.
-      const latest = await db("catalog_versions").orderBy("imported_at", "desc").first();
+      // Batalla de práctica sin torneo: el catálogo vigente NO RETIRADO (V1 MOD-WEB, regla única de
+      // services/catalog.ts; la misma con la que la API validó la composición).
+      const latest = await latestActiveCatalogVersion(db);
       if (!latest) throw new InfrastructureFailure("artifact_unavailable", "sin catálogo importado");
-      effectiveCatalogVersion = latest.catalog_version as string;
+      effectiveCatalogVersion = latest;
       catalog = await getCatalog(db, effectiveCatalogVersion);
     }
 

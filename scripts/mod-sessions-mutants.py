@@ -47,6 +47,8 @@ LOGIN = "apps/web/src/pages/LoginPage.tsx"
 MAINT = "apps/api/src/middleware/maintenance.ts"
 SCHED = "apps/tournament-worker/src/scheduler.ts"
 BRULES = "apps/api/src/services/battle-rules.ts"
+CATSVC = "apps/api/src/services/catalog.ts"
+WK = "apps/tournament-worker/src/v1-mod-catalog-schedule.test.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -236,14 +238,22 @@ M = [
      [(SCHED, "    const mv = published.find((r: { retired_at: Date | null }) => r.retired_at == null) ?? published[0];",
        "    const mv = published[0];")],
      T, "MAP_POOL_VERSION_ACTIVA"),
-    ("N55 las batallas nuevas se anclan a un catálogo retirado",
-     [(BRULES, "db(\"catalog_versions\").whereNull(\"retired_at\").orderBy(\"imported_at\", \"desc\")",
+    ("N55 la regla única del catálogo vigente no excluye los retirados (API: práctica)",
+     [(CATSVC, "db(\"catalog_versions\").whereNull(\"retired_at\").orderBy(\"imported_at\", \"desc\")",
        "db(\"catalog_versions\").orderBy(\"imported_at\", \"desc\")")],
      T, "CAT_PRACTICA_NO_USA_RETIRADO"),
     ("N56 sin caída al catálogo por defecto",
-     [(BRULES, "  const fallback = await db(\"catalog_versions\").where({ catalog_version: CATALOG_VERSION }).first();\n  return (fallback?.catalog_version as string | undefined) ?? null;",
+     [(CATSVC, "  const fallback = await db(\"catalog_versions\").where({ catalog_version: CATALOG_VERSION }).first();\n  return (fallback?.catalog_version as string | undefined) ?? null;",
        "  return null;")],
      T, "CAT_PRACTICA_DEFECTO"),
+    ("N55b la regla única no excluye los retirados (worker: calendario de torneo web)",
+     [(CATSVC, "db(\"catalog_versions\").whereNull(\"retired_at\").orderBy(\"imported_at\", \"desc\")",
+       "db(\"catalog_versions\").orderBy(\"imported_at\", \"desc\")")],
+     WK, "MOD_CAT_SCHEDULE_NO_RETIRADO"),
+    ("N57 el worker congela el último importado sin la regla única",
+     [(SCHED, "    const latest = await latestActiveCatalogVersion(db);\n    if (!latest) throw new Error(\"generate_schedule: no hay catálogo importado\");\n    catalogVersion = latest;",
+       "    const row = await db(\"catalog_versions\").orderBy(\"imported_at\", \"desc\").first();\n    const latest = row?.catalog_version as string | undefined;\n    if (!latest) throw new Error(\"generate_schedule: no hay catálogo importado\");\n    catalogVersion = latest;")],
+     WK, "MOD_CAT_SCHEDULE_NO_RETIRADO"),
 ]
 
 

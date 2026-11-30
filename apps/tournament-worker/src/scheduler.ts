@@ -30,6 +30,7 @@ import {
   type TournamentFormat,
 } from "./formats.js";
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
+import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
   isTournamentModeAllowed,
@@ -283,9 +284,11 @@ export async function handleGenerateSchedule(job: JobRow, ctx: HandlerContext): 
   // a la versión vigente; los cambios de catálogo posteriores no afectan.
   let catalogVersion = t.catalog_version;
   if (!catalogVersion) {
-    const latest = await db("catalog_versions").orderBy("imported_at", "desc").first();
+    // V1 MOD-WEB (REV362-7) · el vigente NO RETIRADO (regla única de services/catalog.ts): un torneo creado desde la web
+    // (sin catalogVersion) no se congela con un catálogo retirado.
+    const latest = await latestActiveCatalogVersion(db);
     if (!latest) throw new Error("generate_schedule: no hay catálogo importado");
-    catalogVersion = latest.catalog_version as string;
+    catalogVersion = latest;
     await db("tournaments").where({ id: t.id }).update({ catalog_version: catalogVersion });
     t.catalog_version = catalogVersion;
   }
