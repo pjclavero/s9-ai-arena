@@ -27,7 +27,8 @@ import { initPhysics } from "../../arena-engine/src/sim/physics.js";
 import { record, type Replay } from "../../arena-engine/src/replay.js";
 import { emptyArena, gunnerLoadout, scoutLoadout } from "../../arena-engine/src/fixtures.js";
 import { HunterBot } from "../../arena-engine/src/stubs.js";
-import { killTree, spawnService } from "../../../packages/test-process/index.js";
+import { killTree } from "../../../packages/test-process/index.js";
+import { freePort, startOrExit } from "../../../packages/test-process/start-service.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, "..", "..", "..");
@@ -79,71 +80,57 @@ afterEach(async () => {
   await Promise.all(vivos.splice(0).map((p) => killTree(p)));
 });
 
-async function puertoLibre(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => resolve(port));
-    });
-  });
-}
-
 interface Arranque {
   proc: ChildProcessWithoutNullStreams;
   salida: string;
   /** Código de salida si el proceso ya terminó; null si sigue vivo. */
   code: number | null;
   port: number;
+  /** Intentos de arranque (>1 sólo si un puerto elegido estaba ocupado: EADDRINUSE). */
+  intentos: number;
 }
 
 /**
- * Lanza el servicio real y espera a que (a) diga que escucha, o (b) muera.
- * No hay terceros caminos: eso es justamente lo que se está probando.
+ * Lanza el servicio real y espera a que (a) diga que escucha EN SU PUERTO, o (b) muera.
+ * No hay terceros caminos: eso es justamente lo que se está probando (un cuelgue de 30 s rechaza).
+ *
+ * Flaky de CI (72a40ce4, «el servicio murió al arrancar: … listen EADDRINUSE … :::44131»): el
+ * puerto salía de un sondeo `listen(0)` que se CERRABA antes de que el hijo lo abriera; en ese
+ * hueco otro proceso del job `unit` se quedaba con él. Ahora el puerto lo da el SO y sólo una
+ * muerte por `listen EADDRINUSE` se relanza, con tope (packages/test-process/start-service.ts).
+ * `fixedPort` fija el puerto y NO relanza (el caso «puerto ocupado» lo exige).
  */
 async function arrancar(
   replaysDir: string,
   ingestSecret: string | undefined = INGEST_SECRET,
-  fixedPort?: number,
+  o: { fixedPort?: number; pickPort?: () => Promise<number> } = {},
 ): Promise<Arranque> {
-  const port = fixedPort ?? (await puertoLibre());
-  const proc = spawnService(process.execPath, [TSX as string, MAIN], {
-    cwd: REPO,
-    env: {
-      ...process.env,
+  const r = await startOrExit(
+    (port) => ({
       REPLAYS_DIR: replaysDir,
       PORT: String(port),
       // B8 · la ingesta es una ruta autenticada. Se pasa el secreto por entorno,
       // que es EXACTAMENTE como lo recibe el contenedor real (docker-compose:
       // REPLAY_INGEST_SECRET_FILE / REPLAY_INGEST_SECRET).
       ...(ingestSecret === undefined ? {} : { REPLAY_INGEST_SECRET: ingestSecret }),
+    }),
+    {
+      command: process.execPath,
+      args: [TSX as string, MAIN],
+      cwd: REPO,
+      inheritEnv: true,
+      untilLog: (port) => new RegExp(`escuchando en :${port}\\b`),
+      timeoutMs: 30_000,
+      ...(o.fixedPort !== undefined
+        ? { pickPort: async () => o.fixedPort as number, maxAttempts: 1 }
+        : o.pickPort
+          ? { pickPort: o.pickPort }
+          : {}),
     },
-    stdio: ["ignore", "pipe", "pipe"],
-  }) as ChildProcessWithoutNullStreams;
+  );
+  const proc = r.p.child as ChildProcessWithoutNullStreams;
   vivos.push(proc);
-
-  let salida = "";
-  proc.stdout.on("data", (b: Buffer) => (salida += b.toString()));
-  proc.stderr.on("data", (b: Buffer) => (salida += b.toString()));
-
-  const code = await new Promise<number | null>((resolve) => {
-    const limite = setTimeout(() => resolve(null), 30_000);
-    proc.once("exit", (c) => {
-      clearTimeout(limite);
-      resolve(c);
-    });
-    const tic = setInterval(() => {
-      if (salida.includes("escuchando")) {
-        clearInterval(tic);
-        clearTimeout(limite);
-        resolve(null);
-      }
-    }, 100);
-    proc.once("exit", () => clearInterval(tic));
-  });
-
-  return { proc, salida, code, port };
+  return { proc, salida: r.p.output(), code: r.code, port: r.port, intentos: r.attempts };
 }
 
 /** B8 · secreto de ingesta con el que se arranca el servicio real en estos tests. */
@@ -286,7 +273,7 @@ describe("puerto ocupado: el servicio falla con 1 y lo dice (nunca «escuchando�
     const port = (busy.address() as { port: number }).port;
     try {
       const dir = join(mkdtempSync(join(tmpdir(), "b9-port-")), "replays");
-      const s = await arrancar(dir, undefined, port);
+      const s = await arrancar(dir, undefined, { fixedPort: port });
       expect(s.code, s.salida).toBe(1);
       expect(s.salida).not.toMatch(/escuchando/);
       expect(s.salida).toMatch(/no se pudo escuchar/);
@@ -294,4 +281,30 @@ describe("puerto ocupado: el servicio falla con 1 y lo dice (nunca «escuchando�
       await new Promise((r) => busy.close(r));
     }
   });
+
+  // Calibración del flaky de 72a40ce4 (reproducción determinista: el primer puerto elegido ya
+  // está ocupado, como cuando otro proceso se queda con el puerto del sondeo). Con el `arrancar`
+  // anterior (sondeo cerrado + un solo intento) esto es «el servicio murió al arrancar» SIEMPRE.
+  it(
+    "PUERTO: si el puerto elegido ya lo ocupa otro (EADDRINUSE), relanza y el servicio REAL arranca en otro",
+    { timeout: 120_000 },
+    async () => {
+      const busy = createServer();
+      await new Promise<void>((r) => busy.listen(0, "0.0.0.0", () => r()));
+      const ocupado = (busy.address() as { port: number }).port;
+      let n = 0;
+      try {
+        const dir = join(mkdtempSync(join(tmpdir(), "b9-retry-")), "replays");
+        const s = await arrancar(dir, undefined, {
+          pickPort: () => (n++ === 0 ? Promise.resolve(ocupado) : freePort()),
+        });
+        expect(s.code, s.salida).toBeNull();
+        expect(s.intentos).toBe(2);
+        expect(s.port).not.toBe(ocupado);
+        expect((await fetch(`http://127.0.0.1:${s.port}/healthz`)).status).toBe(200);
+      } finally {
+        await new Promise((r) => busy.close(r));
+      }
+    },
+  );
 });

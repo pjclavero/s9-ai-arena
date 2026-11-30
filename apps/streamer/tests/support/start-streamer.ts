@@ -15,13 +15,23 @@
  * propio hijo (que sólo se emite tras un `listen` con éxito en todas las direcciones, así que el
  * puerto es suyo) y relanzamiento ÚNICAMENTE si el hijo ya murió con `listen EADDRINUSE` (hueco
  * TOCTOU entre cerrar el sondeo y el `listen` del hijo). Mismo mecanismo calibrado que el
- * docker-proxy (`apps/bot-manager/tests/support/spawn-main.ts`, mutantes en
- * `scripts/mutants-spawn-main.sh`); no hay timeout subido ni reintento ciego.
+ * docker-proxy y el replay-service (`packages/test-process/start-service.ts`, mutantes en
+ * `scripts/mutants-start-service.sh`); no hay timeout subido ni reintento ciego.
+ *
+ * La línea de escucha se ata además al PUERTO de este intento (`"port":N` del log JSON), y la ruta
+ * del `main.ts` y el `cwd` son absolutos: lo usan también los arneses `tests/eq6b/key-surfaces.ts`
+ * y `tests/eq6c/argv-harness.ts`.
  */
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { killTree } from "../../../../packages/test-process/index.js";
-import { startMain, type MainProcess } from "../../../bot-manager/tests/support/spawn-main.js";
+import { startMain, type MainProcess } from "../../../../packages/test-process/start-service.js";
 
-export const STREAMER_READY = /API de control escuchando/;
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+const MAIN = join(REPO, "apps", "streamer", "src", "main.ts");
+
+/** La línea de escucha de ESTE intento: mensaje y puerto (logger JSON de `main.ts`). */
+const streamerReady = (port: number) => new RegExp(`"msg":"API de control escuchando","port":${port}[,}]`);
 
 export interface StreamerProcess {
   p: MainProcess;
@@ -34,7 +44,7 @@ export interface StreamerProcess {
 
 export async function startStreamer(
   env: Record<string, string>,
-  o: { pickPort?: () => Promise<number>; maxAttempts?: number } = {},
+  o: { pickPort?: () => Promise<number>; maxAttempts?: number; timeoutMs?: number } = {},
 ): Promise<StreamerProcess> {
   const { p, port, attempts } = await startMain(
     (port) => ({
@@ -45,8 +55,13 @@ export async function startStreamer(
     }),
     {
       command: process.execPath,
-      args: ["--import", "tsx", "apps/streamer/src/main.ts"],
-      untilLog: STREAMER_READY,
+      args: ["--import", "tsx", MAIN],
+      cwd: REPO,
+      untilLog: streamerReady,
+      // OBS-2 de #353: el plazo del helper queda POR DEBAJO del de los tests (20 s en eq6b) para que un
+      // hijo colgado falle con la salida del hijo y no con el «Test timed out» de vitest. Era 15 s el
+      // sondeo antiguo: no se sube nada.
+      timeoutMs: o.timeoutMs ?? 15_000,
       ...(o.pickPort ? { pickPort: o.pickPort } : {}),
       ...(o.maxAttempts ? { maxAttempts: o.maxAttempts } : {}),
     },
