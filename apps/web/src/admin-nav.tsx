@@ -108,6 +108,42 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // V1 REPLAYS PR-8 / ADM-5 · Administración → Replays y almacenamiento (espacio, retención con vista previa, limpieza
+  // manual, janitor y acciones por replay).
+  {
+    href: "#/admin-replays",
+    label: "Replays",
+    testId: "admin-replays-link",
+    operations: [
+      "getReplayStorageUsage",
+      "getReplayJanitorStatus",
+      "replayCleanup",
+      "listAdminReplays",
+      "deleteAdminReplay",
+      "restoreAdminReplay",
+      "purgeAdminReplay",
+      "protectAdminReplay",
+      "unprotectAdminReplay",
+      "listSystemSettings",
+      "updateSystemSettings",
+    ],
+    minRole: "admin",
+  },
+  // ADM-6 · Administración → Backups (copias, verificación, ensayo, restauración viva y modo mantenimiento).
+  {
+    href: "#/backups",
+    label: "Backups",
+    testId: "backups-link",
+    operations: [
+      "getAdminBackups",
+      "runAdminBackup",
+      "verifyAdminBackup",
+      "rehearseAdminRestore",
+      "restoreAdminBackup",
+      "setMaintenanceMode",
+    ],
+    minRole: "admin",
+  },
   // V1 MOD-WEB · Administración → Moderación de bots: suspender/reactivar versiones. El moderador ya podía suspender por
   // API (x-min-role moderator): ve SÓLO esta pantalla del apartado.
   {

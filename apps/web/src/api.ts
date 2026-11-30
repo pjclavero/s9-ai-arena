@@ -283,6 +283,29 @@ export async function api<T = unknown>(
 }
 
 /**
+ * V1 REPLAYS PR-7 · Descarga la exportación portable `.s9replay` de un replay con la sesión actual y la entrega al
+ * navegador como fichero. El servidor la escribe en streaming; aquí se guarda como Blob (memoria del navegador, no del
+ * servidor). Un fallo HTTP se lanza como `ApiRequestError` (403/404 = sin permiso o sin replay).
+ */
+export async function downloadReplayExport(battleId: string): Promise<{ bytes: number; truncated: boolean }> {
+  const path = `/replays/${encodeURIComponent(battleId)}/export`;
+  const opts = { timeoutMs: 10 * 60_000 };
+  let res = await rawFetch("GET", path, undefined, opts);
+  if (res.status === 401 && (await refreshSession())) res = await rawFetch("GET", path, undefined, opts);
+  if (!res.ok) await parseResponse(res);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${battleId}.s9replay`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return { bytes: blob.size, truncated: res.headers.get("x-replay-truncated") === "true" };
+}
+
+/**
  * Arranque del panel (y F5): intenta recuperar la sesión desde la cookie.
  * Devuelve `null` si NO hay sesión. FC-D (TD-022): si la API está caída (red,
  * plazo, 5xx) LANZA `ApiRequestError`, para que el App diga «API no disponible»

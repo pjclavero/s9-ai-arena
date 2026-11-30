@@ -140,7 +140,11 @@ export interface ContainerAgentsOptions {
   network: string;
   /** Host de ESTE proceso alcanzable desde `network` (p. ej. el nombre del servicio). */
   engineHost: string;
-  limits?: ContainerLimits;
+  /**
+   * Límites de cada contenedor de bot. V1 ADM-2 · también una FUNCIÓN (`worker.bots.*` en caliente): se lee UNA vez
+   * al arrancar la batalla, así todos sus bots reciben el mismo valor y una batalla en curso conserva el suyo.
+   */
+  limits?: ContainerLimits | (() => ContainerLimits);
   seccompProfilePath?: string;
   /** ms reales por tick; por defecto el ritmo real del motor (~34 ms). */
   tickIntervalMs?: number;
@@ -161,7 +165,7 @@ export interface ContainerAgentsOptions {
    * Factor PROPORCIONAL del guard sobre la duración teórica (`ticks × ms`), calculada
    * con las reglas reales del modo (`maxBattleTicks`). Def. BATTLE_GUARD_FACTOR (1,25).
    */
-  guardFactor?: number;
+  guardFactor?: number | (() => number);
   /** Cada cuánto se muestrea la CPU de los contenedores durante la batalla. Def. 2000 ms, acotado a [1000, 10000] (cpu-sampler.ts). */
   cpuSampleMs?: number;
   /** OLA2-MF · registro de recursos de batalla (def. el del proceso). */
@@ -188,6 +192,10 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
       const SCOPE = "agents";
       const termGraceS = opts.termGraceS ?? 5;
       const inFlightWaitMs = opts.launchInFlightWaitMs ?? DEFAULT_LAUNCH_IN_FLIGHT_WAIT_MS;
+      // V1 ADM-2 · límites de bots y factor del tope de tiempo: una sola lectura por batalla, al arrancarla.
+      const botLimits = typeof opts.limits === "function" ? opts.limits() : (opts.limits ?? DEFAULT_LIMITS);
+      const guardFactor =
+        typeof opts.guardFactor === "function" ? opts.guardFactor() : (opts.guardFactor ?? BATTLE_GUARD_FACTOR);
 
       let host: BattleLaunchHost;
       try {
@@ -273,7 +281,7 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
             network: opts.network,
             engineEndpoint: wsUrl,
             env: { ...(plan.env ?? {}), WS_URL: wsUrl, BATTLE_TOKEN: expected[i].battleToken, BOT_ID: wire[i] },
-            limits: opts.limits ?? DEFAULT_LIMITS,
+            limits: botLimits,
             seccompProfilePath: opts.seccompProfilePath ?? DEFAULT_SECCOMP_PROFILE,
             ...(plan.cmd ? { cmd: plan.cmd } : {}),
             ...(plan.autoRemove ? { autoRemove: true } : {}),
@@ -519,7 +527,7 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
           maxBattleTicks(engine.config.ruleset),
           tickIntervalMs,
           opts.graceMs ?? CONTAINER_BATTLE_GRACE_MS,
-          opts.guardFactor ?? BATTLE_GUARD_FACTOR,
+          guardFactor,
         );
         const result = await Promise.race([
           server.waitForResult(),

@@ -42,6 +42,9 @@ import { BattleNewPage } from "./pages/BattleNewPage.js";
 import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administración → Streaming
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
+import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
+import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
+import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
@@ -160,6 +163,8 @@ export type StaticPanelRoute =
   | "streaming"
   | "settings"
   | "queue"
+  | "adminReplays"
+  | "backups"
   | "moderation"
   | "content"
   | "account"
@@ -184,6 +189,10 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "settings", pattern: /^#\/settings(?:[/?].*)?$/ },
   // ADM-4 · Administración → Batallas y cola.
   { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
+  // V1 REPLAYS PR-8 / ADM-5 · Administración → Replays y almacenamiento.
+  { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
+  // ADM-6 · Administración → Backups (copias, ensayo, restauración viva y modo mantenimiento).
+  { name: "backups", pattern: /^#\/backups(?:[/?].*)?$/ },
   // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
   { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
@@ -284,6 +293,7 @@ export function App() {
   const shell = (content: ReactNode, label = "esta pantalla") => (
     <ErrorBoundary label="el panel">
       <ShellNav me={me && getToken() ? me : null} route={route} booting={booting} onLogout={doLogout} />
+      <MaintenanceBanner />
       <main>
         <ErrorBoundary label={label}>{content}</ErrorBoundary>
       </main>
@@ -461,6 +471,10 @@ export function App() {
         return admin(<SettingsPage me={me!} />);
       case "queue":
         return admin(<BattleQueuePage me={me!} />);
+      case "adminReplays":
+        return admin(<AdminReplaysPage me={me!} />);
+      case "backups":
+        return admin(<BackupsPage me={me!} />);
       case "moderation":
         return admin(<ModerationPage me={me!} />);
       case "content":

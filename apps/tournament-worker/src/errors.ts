@@ -146,8 +146,17 @@ export const RETRY_POLICY: Partial<Record<FailureCode, RetryPolicy>> = {
 /** Esperas (ms) tras el 1.º, 2.º, 3.º y 4.º fallo de almacenamiento: 1, 2, 5 y 10 min. */
 export const STORAGE_BACKOFF_MS = [60_000, 120_000, 300_000, 600_000];
 
-export function retryPolicyFor(code: FailureCode): RetryPolicy {
-  return RETRY_POLICY[code] ?? DEFAULT_RETRY_POLICY;
+/**
+ * V1 ADM-2 · Topes de fallos por clase configurados en caliente (`worker.retry.*` de `system_settings`). Sólo
+ * sustituyen `maxFailures` de una clase que YA tiene política propia; el backoff y `overridesJobMax` no cambian.
+ */
+export type RetryOverrides = Partial<Record<FailureCode, number>>;
+
+export function retryPolicyFor(code: FailureCode, overrides?: RetryOverrides): RetryPolicy {
+  const base = RETRY_POLICY[code] ?? DEFAULT_RETRY_POLICY;
+  const o = overrides?.[code];
+  if (RETRY_POLICY[code] && typeof o === "number" && Number.isInteger(o) && o >= 1) return { ...base, maxFailures: o };
+  return base;
 }
 
 /** ¿Esta clase lleva política propia (y por tanto cuenta sus fallos por clase)? */

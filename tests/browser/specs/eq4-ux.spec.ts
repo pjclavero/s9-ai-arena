@@ -58,6 +58,8 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Ajustes", // ADM-1
       "Kit de recuperación", // V1 ADM-SETUP
       "Batallas y cola", // ADM-4
+      "Replays", // V1 REPLAYS PR-8 / ADM-5
+      "Backups", // ADM-6
       "Moderación", // V1 MOD-WEB
       "Catálogo y mapas", // V1 MOD-WEB
     ]);

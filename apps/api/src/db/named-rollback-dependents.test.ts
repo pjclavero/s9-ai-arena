@@ -84,6 +84,8 @@ describe("R-09 · dependencias de la vuelta atrás por nombre", () => {
   it("[R09-derivacion-exacta] NAMED_ROLLBACK_DEPENDENTS coincide EXACTAMENTE con lo que se deriva del SQL", () => {
     expect(asPlain(NAMED_ROLLBACK_DEPENDENTS)).toEqual(deriveDependents(MIGRATIONS));
     expect(NAMED_ROLLBACK_DEPENDENTS["024_replay_artifacts"]).toContain("028_replay_janitor");
+    // V1 REPLAYS PR-7 (R357-03) · la 030 también altera replay_artifacts.
+    expect(NAMED_ROLLBACK_DEPENDENTS["024_replay_artifacts"]).toContain("030_replay_admin_actions");
     expect(Object.isFrozen(NAMED_ROLLBACK_DEPENDENTS)).toBe(true);
   });
 
@@ -98,7 +100,11 @@ describe("R-09 · dependencias de la vuelta atrás por nombre", () => {
       },
     };
     const derived = deriveDependents([...MIGRATIONS, later]);
-    expect(derived["024_replay_artifacts"]).toEqual(["028_replay_janitor", "999_r09_simulada"]);
+    expect(derived["024_replay_artifacts"]).toEqual([
+      "028_replay_janitor",
+      "030_replay_admin_actions",
+      "999_r09_simulada",
+    ]);
     expect(asPlain(NAMED_ROLLBACK_DEPENDENTS)).not.toEqual(derived);
   });
 
@@ -128,8 +134,16 @@ describe("R-09 · dependencias de la vuelta atrás por nombre", () => {
     expect(downs).toHaveLength(0);
   });
 
-  it("[R09-guarda-deja-pasar] sin la posterior aplicada, la 024 se revierte (y una sin dependientes, siempre)", async () => {
-    const sin028 = fakeDb(ALL.filter((n) => n !== "028_replay_janitor"));
+  it("[R357-guarda-024-con-030] con la 030 aplicada (y sin la 028), la 024 TAMBIÉN se rechaza", async () => {
+    const { db, downs } = fakeDb(ALL.filter((n) => n !== "028_replay_janitor"));
+    await expect(rollbackNamed(db, "024_replay_artifacts")).rejects.toThrow(
+      /024_replay_artifacts no se puede revertir por nombre mientras esté aplicada 030_replay_admin_actions/,
+    );
+    expect(downs).toHaveLength(0);
+  });
+
+  it("[R09-guarda-deja-pasar] sin las posteriores aplicadas, la 024 se revierte (y una sin dependientes, siempre)", async () => {
+    const sin028 = fakeDb(ALL.filter((n) => n !== "028_replay_janitor" && n !== "030_replay_admin_actions"));
     await rollbackNamed(sin028.db, "024_replay_artifacts");
     expect(sin028.downs).toHaveLength(1);
     expect(sin028.downs[0]).toMatchObject({ name: "024_replay_artifacts" });

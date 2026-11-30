@@ -223,11 +223,34 @@ Toma `pg_try_advisory_lock` (una sola instancia; la otra termina `locked`) y una
 - `GET /admin/replays/cleanup/plans/{id}/items` (páginas) y `GET /admin/replays/janitor` (estado y últimas pasadas).
 - La API no toca ficheros: pasa filas a la papelera; mover y purgar lo hace el janitor, y con él apagado no ocurre (`physicalCleanup: deferred_until_enabled`).
 
+### Acciones sobre un replay (V1 REPLAYS PR-7, sólo admin)
+
+Las decide UN administrador desde la web (D-OP-44). La API sigue sin tocar ficheros: cambia filas y deja peticiones que ejecuta el janitor (`apps/api/src/replay-admin.ts`, migración 030).
+
+| Ruta | Qué hace | Protección |
+|---|---|---|
+| `DELETE /admin/replays/{battleId}` | `published → trashed`, `battles.replay_ref = NULL`, `replay.deleted`. No toca batalla, resultado, estadísticas, Elo ni clasificación | reautenticación fuerte primero (401, `totp_code_reused`), frase `BORRAR REPLAY <8>` (400), motivo. 409 `replay_protected` (protegido u oficial: desprotegerlo antes), `replay_not_deletable` (no publicado o batalla sin terminar), `stats_pending` |
+| `POST /admin/replays/{battleId}/restore` | Ficheros aún en la raíz: publica en el acto. Ya en `.trash/`: `restore_requested_at` y el janitor los devuelve (también APAGADO; nunca en la ventana silenciosa). `protect: true` lo protege a la vez; `expiredUnderCurrentPolicy` avisa si la retención lo volvería a retirar | 409 `replay_purged`, `replay_not_trashed` |
+| `POST /admin/replays/{battleId}/purge` | `purge_requested_at`: el janitor ENCENDIDO lo purga en la siguiente pasada sin esperar a `trash_days`, nunca antes de 15 min en la papelera (`replay.retention.purged` con `trigger: admin_request`) | reautenticación, frase `PURGAR REPLAY <8>`. 409 `replay_not_trashed`, `restore_pending` |
+| `POST /admin/replays/{battleId}/protect` / `unprotect` | protección con motivo (`replay.protected` / `replay.unprotected`) | desproteger: reautenticación; si es OFICIAL, también la frase `DESPROTEGER OFICIAL <8>` (D-7, sin enfriamiento) |
+| `GET /admin/replays` | listado y búsqueda (estado, clase efectiva, protegido, prefijo del id) con `actions` y `confirmPhrases` del servidor | — |
+| `GET /admin/replays/usage` | usado (BD, por estado y clase), disponible (`statfs` del volumen montado en la API en SÓLO LECTURA), cuota y reserva efectivas, mayores, peticiones pendientes, huérfanos | sin rutas en la respuesta |
+
+Carreras: cada movimiento a `.trash/`, cada purga y cada restauración del janitor se hacen con la fila bloqueada (`FOR UPDATE`), igual que las acciones de la API (orden `battles → replay_artifacts`). Una restauración concurrente con el movimiento espera y ve `trash_moved_at` (pide la vuelta en vez de publicar un replay sin fichero en la raíz); con la purga, encuentra `purged` (409). La migración 030 impide por CHECK una petición fuera de `trashed` o las dos a la vez.
+
+### Exportación portable `.s9replay` (PR-7)
+
+`GET /replays/{battleId}/export`: mismo permiso que el crudo (dueño de todos los bots, moderator, admin); el resto, el 404 uniforme. Tar ustar sin compresión, escrito en streaming desde descriptores abiertos antes de enviar (un borrado a mitad no corta la descarga): `manifest.json`, `replay.s9r` y `replay.s9v` byte a byte y `checksums.sha256` AL FINAL. Verificación: `tar -xf x.s9replay && sha256sum -c checksums.sha256`. El tamaño se comprueba antes de enviar (404 si no cuadra) y el sha256 de cada fichero al vuelo contra la BD: si no coincide, la respuesta se corta antes de `checksums.sha256` (nunca sale un paquete «completo» manipulado). Nombres fijos dentro del tar y escáner de rutas/direcciones en el manifest. Un truncado (`recording_limit`) se exporta con `truncated: true` y un aviso, **nunca** certificado como válido. Como mucho 4 exportaciones simultáneas por proceso (429). Auditoría `replay.exported`. La exportación pública (proyección) sigue siendo `downloadPublicReplay`.
+
+### Métricas del janitor (PR-8, PR6-04)
+
+`GET /metrics` del replay-service (job `replay-service` de Prometheus, red interna): contadores `s9_replay_janitor_{runs,trashed,purged,restored,blocked,errors,settings_unreadable}_total` y, tras la primera pasada, `s9_replay_janitor_enabled`, `_interval_seconds`, `_last_run_timestamp_seconds`, `_last_outcome{outcome}` y `s9_replay_orphans{kind}`. Alertas `ReplayJanitorStale`, `ReplayJanitorBlocked`, `ReplayJanitorSettingsUnreadable` y `ReplayOrphans` (probadas con promtool en `alerts-worker.test.yml`).
+
 ## Gobernanza actual
 
 - **Acceso** (PR #158, incluida en el commit de producción RC5.5): una autoridad (la API) y el gateway cerrado en `/replays*`; ver [Autorización de acceso](#autorización-de-acceso-td-004) y [TD-004](../roadmap/technical-debt.md#td-004) (cerrada).
 - **Esquema**: ninguna respuesta de replay redirige; `absolute_redirect off` en cada `server` y `/replays` responde 404 sin `Location` ([TD-014](../roadmap/technical-debt.md#td-014)).
-- **Escritura**: sólo el worker publica (dentro de la transacción de cierre, con prueba de cierre). No existe ninguna ruta HTTP de escritura de replays.
+- **Escritura**: sólo el worker publica (dentro de la transacción de cierre, con prueba de cierre). No existe ninguna ruta HTTP que escriba ficheros de replay: las acciones del admin (PR-7) cambian filas y el janitor mueve, devuelve o purga.
 
 ## Errores / limitaciones
 
@@ -242,7 +265,8 @@ Toma `pg_try_advisory_lock` (una sola instancia; la otra termina `locked`) y una
 - **FUNCIONA ACTUALMENTE (PR #158, incluida en el commit de producción RC5.5)**: autorización de replays (TD-004) probada a través del gateway real y en navegador real; con el replay-service parado los replays siguen leyéndose (la API lee el volumen).
 - **RETIRADO (V1 REPLAYS PR-4b, decisión del operador)**: la capa de depuración del replay (`debugOpen`, comandos de los bots en el visor). Cambio de contrato registrado en [known-issues](../roadmap/known-issues.md).
 - **IMPLEMENTADO Y PROBADO EN LOCAL (V1 REPLAYS PR-6, sin integrar ni desplegar)**: janitor, limpieza manual con dry-run y selección del backup por `replay_artifacts`.
-- **PENDIENTE**: pantalla de administración (PR-8), exportación y borrado individual (PR-7), métricas Prometheus del janitor.
+- **IMPLEMENTADO Y PROBADO EN LOCAL (V1 REPLAYS PR-7 + PR-8, sin integrar ni desplegar)**: borrado individual a la papelera, restauración, purga pedida, protección, exportación `.s9replay`, uso del almacenamiento, pantalla `#/admin-replays` y métricas/alertas del janitor.
+- **PENDIENTE**: CLI `replay-service verify --file x.s9replay` (re-simulación del paquete; hoy se verifica con `sha256sum -c`), borrado por el dueño o por moderator (D-1/D-2) y E2E en navegador real del panel.
 
 ## Documentación relacionada
 

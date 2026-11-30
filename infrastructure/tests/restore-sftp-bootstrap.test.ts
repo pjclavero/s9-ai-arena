@@ -767,7 +767,15 @@ describe.skipIf(SKIP_LOCALLY_WITHOUT_DOCKER)(
       mkdirSync(libDir, { recursive: true });
       mkdirSync(dockerDir, { recursive: true });
       const src = join(REPO_ROOT, "infrastructure", "backup");
-      for (const f of ["backup.sh", "restore.sh", "entrypoint.sh", "healthcheck.sh", "evidence.sh"]) {
+      // V1 ADM-6 · el Dockerfile copia también el ejecutor de «Backups».
+      for (const f of [
+        "backup.sh",
+        "restore.sh",
+        "entrypoint.sh",
+        "healthcheck.sh",
+        "evidence.sh",
+        "admin-executor.sh",
+      ]) {
         copyFileSync(join(src, f), join(backupDir, f));
       }
       copyFileSync(join(REPO_ROOT, "infrastructure", "docker", "backup", "Dockerfile"), join(dockerDir, "Dockerfile"));

@@ -29,6 +29,10 @@ import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { isUuid } from "../params.js";
+import {
+  isTournamentModeAllowed,
+  tournamentModeNotAllowedReason,
+} from "../../../tournament-worker/src/tournament-modes.js";
 
 export const BATTLE_STATUSES = ["scheduled", "running", "finished", "failed"] as const;
 export const FAILURE_KINDS = ["none", "bot_timeout", "bot_crash", "infrastructure", "cancelled"] as const;
@@ -64,6 +68,9 @@ export const battleCancelPhrase = (battleId: string) => `CANCELAR BATALLA ${batt
 export const jobRequeuePhrase = (jobId: string) => `REENCOLAR ${jobId.slice(0, 8)}`;
 export const jobDiscardPhrase = (jobId: string) => `DESCARTAR ${jobId.slice(0, 8)}`;
 export const tournamentUnstickPhrase = (tournamentId: string) => `DESATASCAR TORNEO ${tournamentId.slice(0, 8)}`;
+// V1 ADM-4b · torneo `closed` sin calendario.
+export const scheduleRetryPhrase = (tournamentId: string) => `REINTENTAR CALENDARIO ${tournamentId.slice(0, 8)}`;
+export const tournamentCancelPhrase = (tournamentId: string) => `CANCELAR TORNEO ${tournamentId.slice(0, 8)}`;
 
 /** Confirmación EXPLÍCITA en el servidor: la frase literal la fija el servidor, nunca el cliente. */
 export function requirePhrase(supplied: unknown, expected: string): void {
@@ -883,6 +890,8 @@ interface Analysis {
   failedOpen: string[];
   readyMatches: number;
   reviewJobs: { id: string; kind: string; lastErrorCode: string | null }[];
+  /** V1 ADM-4b · sólo con el torneo `closed`: su trabajo `generate_schedule` y si ya hay enfrentamientos. */
+  schedule: ScheduleState | null;
 }
 
 async function analyze(t: Db, tournamentId: string, lock: boolean): Promise<Analysis> {
@@ -939,7 +948,8 @@ async function analyze(t: Db, tournamentId: string, lock: boolean): Promise<Anal
       .limit(200)
       .select("id", "kind", "last_error")) as { id: string; kind: string; last_error: string | null }[]
   ).map((j) => ({ id: j.id, kind: j.kind, lastErrorCode: errorCodeOf(j.last_error) }));
-  return { tournament: tour, battles, failedOpen, readyMatches: ready.rows[0]?.n ?? 0, reviewJobs };
+  const schedule = tour.state === "closed" ? await scheduleStateOf(t, tour.id, lock) : null;
+  return { tournament: tour, battles, failedOpen, readyMatches: ready.rows[0]?.n ?? 0, reviewJobs, schedule };
 }
 
 function reportView(a: Analysis) {
@@ -957,8 +967,10 @@ function reportView(a: Analysis) {
     needsReviewJobs: a.reviewJobs,
     canUnstick: a.tournament.state === "running" && (stuck > 0 || a.failedOpen.length > 0 || a.readyMatches > 0),
     confirmPhrase: tournamentUnstickPhrase(a.tournament.id),
-    impact:
-      a.tournament.state !== "running"
+    schedule: a.schedule ? scheduleView(a.tournament.id, a.schedule) : null,
+    impact: a.schedule
+      ? scheduleView(a.tournament.id, a.schedule).impact
+      : a.tournament.state !== "running"
         ? `El torneo está ${a.tournament.state}: no hay nada que desatascar.`
         : `Se cerrarán ${stuck} batalla(s) atascada(s) como fallidas SIN resultado y el worker cerrará sus ` +
           `enfrentamientos con la política de batalla fallida (sin ganador; en eliminatorias avanza el mejor ` +
@@ -1031,4 +1043,247 @@ function countsOf(a: Analysis) {
     liveBattles: a.battles.filter((b) => b.cls === "live").length,
     waitingBattles: a.battles.filter((b) => b.cls === "waiting").length,
   };
+}
+
+// ------------------------------------------------- torneo sin calendario (ADM-4b)
+
+/**
+ * V1 ADM-4b · Un torneo `closed` cuyo `generate_schedule` acabó en `needs_review` (o descartado: `failed`) se queda
+ * cerrado y SIN calendario: nada lo hará avanzar. Desde «Batallas y cola» el admin puede reintentar la generación
+ * (sin duplicar: el worker la hace en UNA transacción con la fila del torneo bloqueada y comprueba que no haya
+ * enfrentamientos) o cancelar el torneo con la semántica de #288/#289: sólo el estado pasa a `cancelled` (terminal),
+ * inscripciones y auditoría se conservan, ningún resultado se inventa y queda en `audit_log`.
+ */
+interface ScheduleState {
+  job: JobRow | null;
+  matches: number;
+  battles: number;
+  modeAllowed: boolean;
+  mode: string;
+}
+
+const scheduleDedupe = (tournamentId: string) => `generate_schedule:${tournamentId}`;
+
+async function scheduleStateOf(t: Db, tournamentId: string, lock: boolean): Promise<ScheduleState> {
+  let jq = t("jobs").where({ dedupe_key: scheduleDedupe(tournamentId) });
+  if (lock) jq = jq.forUpdate();
+  const job = ((await jq.first()) as JobRow | undefined) ?? null;
+  const tour = (await t("tournaments").where({ id: tournamentId }).first("mode")) as { mode: string };
+  const m = (await t("matches").where({ tournament_id: tournamentId }).count({ n: "*" }).first()) as { n: unknown };
+  const b = (await t("battles").where({ tournament_id: tournamentId }).count({ n: "*" }).first()) as { n: unknown };
+  return {
+    job,
+    matches: Number(m?.n ?? 0),
+    battles: Number(b?.n ?? 0),
+    modeAllowed: isTournamentModeAllowed(tour.mode),
+    mode: tour.mode,
+  };
+}
+
+/** ¿La generación está atascada? Su trabajo no se va a ejecutar: `needs_review`, descartado (`failed`) o ausente. */
+const scheduleStuck = (s: ScheduleState) => !s.job || s.job.status === "needs_review" || s.job.status === "failed";
+
+/** Motivo por el que NO se puede reintentar (null = se puede). */
+function scheduleRetryBlocker(s: ScheduleState): { code: string; message: string } | null {
+  if (!s.modeAllowed) {
+    return { code: "tournament_mode_not_allowed", message: tournamentModeNotAllowedReason(s.mode) };
+  }
+  if (s.job && (s.job.status === "queued" || s.job.status === "running")) {
+    return { code: "schedule_in_progress", message: "La generación del calendario ya está en cola o en marcha" };
+  }
+  if (s.job?.status === "done") {
+    return { code: "schedule_done", message: "La generación del calendario ya terminó: recarga el torneo" };
+  }
+  if (s.matches > 0 || s.battles > 0) {
+    return {
+      code: "schedule_partial",
+      message:
+        "El torneo tiene un calendario parcial de una generación anterior: reintentarlo lo duplicaría; cancélalo",
+    };
+  }
+  if (s.job && requeuesOf(s.job) >= MAX_ADMIN_REQUEUES) {
+    return {
+      code: "requeue_limit",
+      message: `El calendario ya se reintentó ${MAX_ADMIN_REQUEUES} veces: cancela el torneo`,
+    };
+  }
+  return null;
+}
+
+function scheduleView(tournamentId: string, s: ScheduleState) {
+  const retry = scheduleRetryBlocker(s);
+  const stuck = scheduleStuck(s);
+  return {
+    job: s.job
+      ? {
+          id: s.job.id,
+          status: s.job.status,
+          attempts: s.job.attempts,
+          maxAttempts: s.job.max_attempts,
+          lastErrorCode: errorCodeOf(s.job.last_error),
+          lastError: redactError(s.job.last_error),
+          adminRequeues: requeuesOf(s.job),
+        }
+      : null,
+    matches: s.matches,
+    battles: s.battles,
+    stuck,
+    actions: { retry: stuck && retry === null, cancel: stuck },
+    retryBlockedBy: stuck ? (retry?.code ?? null) : "schedule_not_stuck",
+    confirmPhrases: { retry: scheduleRetryPhrase(tournamentId), cancel: tournamentCancelPhrase(tournamentId) },
+    impact: !stuck
+      ? "El torneo está cerrado y su calendario se está generando: no hay nada que hacer todavía."
+      : "El torneo está cerrado y SIN calendario: su generación falló y nada la va a repetir. Puedes reintentarla " +
+        "(se genera entera o nada, nunca duplicada) o cancelar el torneo (queda cancelado, se conservan las " +
+        "inscripciones y no se inventa ningún resultado).",
+  };
+}
+
+/** Bloquea el torneo (cerrojo consultivo + fila) y comprueba que está `closed`. */
+async function lockClosedTournament(t: Db, tournamentId: string) {
+  await lockTournament(t, tournamentId);
+  const tour = (await t("tournaments").where({ id: tournamentId }).forUpdate().first()) as
+    { id: string; state: string; mode: string; created_by: string | null } | undefined;
+  if (!tour) throw notFound();
+  if (tour.state !== "closed") {
+    throw conflict(
+      "tournament_not_closed",
+      `El torneo está ${tour.state}: sólo se actúa sobre un torneo cerrado sin calendario`,
+      { state: tour.state },
+    );
+  }
+  return tour;
+}
+
+/**
+ * Reintenta la generación del calendario de un torneo `closed` atascado: su `generate_schedule` vuelve a `queued` con
+ * intentos nuevos y controlados (como `requeueJob`: `max_attempts = attempts + base`, máx. `MAX_ADMIN_REQUEUES`). Sin
+ * trabajo se crea uno con su `dedupe_key`. NUNCA duplica: con la generación en cola o en marcha ⇒ 409
+ * `schedule_in_progress`; con un calendario parcial ⇒ 409 `schedule_partial`; y el worker vuelve a comprobar `closed`
+ * y la ausencia de enfrentamientos dentro de su transacción.
+ */
+export async function retryTournamentSchedule(db: Db, ctx: Ctx, tournamentId: string) {
+  if (!isUuid(tournamentId)) throw notFound();
+  const exists = await db("tournaments").where({ id: tournamentId }).first("id");
+  if (!exists) throw notFound();
+  return db.transaction(async (trx) => {
+    const t = trx as unknown as Db;
+    await lockClosedTournament(t, tournamentId);
+    const s = await scheduleStateOf(t, tournamentId, true);
+    const blocker = scheduleRetryBlocker(s);
+    if (blocker) throw conflict(blocker.code, blocker.message);
+    let jobId: string;
+    let newMax: number;
+    let requeues: number;
+    if (s.job) {
+      const p = payloadOf(s.job);
+      const base =
+        typeof p[BASE_MAX_KEY] === "number" && Number.isInteger(p[BASE_MAX_KEY]) && (p[BASE_MAX_KEY] as number) > 0
+          ? (p[BASE_MAX_KEY] as number)
+          : Math.max(1, Math.min(s.job.max_attempts || DEFAULT_REQUEUE_ALLOWANCE, 10));
+      const { [FAILURE_COUNTS_KEY]: _dropped, ...rest } = p;
+      void _dropped;
+      newMax = s.job.attempts + base;
+      requeues = requeuesOf(s.job) + 1;
+      const n = await t("jobs")
+        .where({ id: s.job.id })
+        .whereIn("status", ["needs_review", "failed"])
+        .update({
+          status: "queued",
+          locked_by: null,
+          locked_at: null,
+          run_after: t.fn.now(),
+          max_attempts: newMax,
+          error_class: null,
+          last_error: `[admin_schedule_retry] ${String(s.job.last_error ?? "").slice(0, 1000)}`,
+          payload: JSON.stringify({ ...rest, tournamentId, [REQUEUES_KEY]: requeues, [BASE_MAX_KEY]: base }),
+          updated_at: t.fn.now(),
+        });
+      if (n !== 1) throw conflict("schedule_in_progress", "El trabajo del calendario cambió de estado: recarga");
+      jobId = s.job.id;
+    } else {
+      newMax = DEFAULT_REQUEUE_ALLOWANCE;
+      requeues = 1;
+      const [row] = await t("jobs")
+        .insert({
+          kind: "generate_schedule",
+          payload: JSON.stringify({ tournamentId, [REQUEUES_KEY]: 1, [BASE_MAX_KEY]: DEFAULT_REQUEUE_ALLOWANCE }),
+          dedupe_key: scheduleDedupe(tournamentId),
+          max_attempts: newMax,
+        })
+        .returning("id");
+      jobId = (row as { id: string }).id;
+    }
+    await audit(t, {
+      actorId: ctx.actorId,
+      action: "admin.tournament.schedule_retried",
+      target: `tournament:${tournamentId}`,
+      detail: {
+        jobId,
+        previousStatus: s.job?.status ?? null,
+        previousAttempts: s.job?.attempts ?? 0,
+        newMaxAttempts: newMax,
+        adminRequeues: requeues,
+        lastErrorCode: errorCodeOf(s.job?.last_error ?? null),
+      },
+      correlationId: ctx.correlationId,
+    });
+    return { tournamentId, jobId, status: "queued", maxAttempts: newMax, adminRequeues: requeues };
+  });
+}
+
+/**
+ * Cancela un torneo `closed` cuya generación de calendario está atascada (#288/#289): estado `cancelled` (terminal),
+ * nada más; inscripciones, enfrentamientos y batallas que hubiera se conservan y no se escribe ningún resultado (el
+ * worker no ejecuta batallas ni genera calendario de un torneo cancelado). Su `generate_schedule` en revisión pasa a
+ * `failed`. Con la generación en cola o en marcha ⇒ 409 `schedule_in_progress` (no está atascado). Auditado con la
+ * acción de siempre, `tournament.cancelled`, y `via: "admin_queue"`.
+ */
+export async function cancelStuckTournament(db: Db, ctx: Ctx, tournamentId: string, reasonRaw: unknown) {
+  if (!isUuid(tournamentId)) throw notFound();
+  const reason = parseReason(reasonRaw);
+  const exists = await db("tournaments").where({ id: tournamentId }).first("id");
+  if (!exists) throw notFound();
+  return db.transaction(async (trx) => {
+    const t = trx as unknown as Db;
+    const tour = await lockClosedTournament(t, tournamentId);
+    const s = await scheduleStateOf(t, tournamentId, true);
+    if (!scheduleStuck(s)) {
+      throw conflict(
+        "schedule_in_progress",
+        "La generación del calendario está en cola o en marcha: el torneo no está atascado",
+      );
+    }
+    const n = await t("tournaments").where({ id: tournamentId, state: "closed" }).update({ state: "cancelled" });
+    if (n !== 1) throw conflict("tournament_not_closed", "El torneo cambió de estado: recarga");
+    if (s.job?.status === "needs_review") {
+      await t("jobs")
+        .where({ id: s.job.id, status: "needs_review" })
+        .update({
+          status: "failed",
+          last_error: t.raw("'[admin_tournament_cancelled] ' || left(coalesce(last_error, ''), 1000)"),
+          updated_at: t.fn.now(),
+        });
+    }
+    const entries = (await t("entries").where({ tournament_id: tournamentId }).count({ n: "*" }).first()) as {
+      n: unknown;
+    };
+    await audit(t, {
+      actorId: ctx.actorId,
+      action: "tournament.cancelled",
+      target: `tournament:${tournamentId}`,
+      detail: {
+        from: "closed",
+        entries: Number(entries?.n ?? 0),
+        by: ctx.actorId !== null && ctx.actorId === tour.created_by ? "owner" : "staff",
+        via: "admin_queue",
+        scheduleJobStatus: s.job?.status ?? null,
+        lastErrorCode: errorCodeOf(s.job?.last_error ?? null),
+        partialMatches: s.matches,
+        ...(reason ? { reason } : {}),
+      },
+      correlationId: ctx.correlationId,
+    });
+    return { tournamentId, state: "cancelled", partialMatches: s.matches, partialBattles: s.battles };
+  });
 }

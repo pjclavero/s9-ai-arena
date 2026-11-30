@@ -112,7 +112,7 @@ jobs:
         # V1 · tests/acceptance y tests/gamedays (doc-b/doc-c: topologia interna y enlaces rotos en
         # docs; mapas publicados) no corria en NINGUN job: el filtro posicional de
         # esta orden solo cubria apps/packages/infrastructure. Ligero, sin Docker.
-        run: npx vitest run apps packages infrastructure tests/acceptance tests/gamedays --exclude "**/backup-sftp-e2e.test.ts" --exclude "**/restore-sftp-bootstrap.test.ts" --maxWorkers=2 --coverage.enabled --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=html --coverage.reportsDirectory=coverage
+        run: npx vitest run apps packages infrastructure tests/acceptance tests/gamedays --exclude "**/backup-sftp-e2e.test.ts" --exclude "**/restore-sftp-bootstrap.test.ts" --exclude "**/admin-executor-e2e.test.ts" --maxWorkers=2 --coverage.enabled --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=html --coverage.reportsDirectory=coverage
       - name: Informe de cobertura como artefacto
         if: always()
         uses: actions/upload-artifact@v4
@@ -210,8 +210,9 @@ jobs:
     # prueba de huella se pone roja cuando la garantía se rompe de verdad.
     # Debería reutilizar por caché las capas de la imagen que este job ya
     # cargó del artefacto (mismo FROM y mismo apk add), pero el margen no se
-    # asume.
-    timeout-minutes: 15
+    # asume. V1 ADM-6: +10 min para el E2E del ejecutor de «Backups» (pull de postgres ya en caché, 5 ejecuciones de la
+    # imagen y tres copias reales con restic local).
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -237,6 +238,9 @@ jobs:
         # síncrono) — ver el comentario de ese job para el incidente real que
         # lo motivó.
         run: npx vitest run infrastructure/tests/restore-sftp-bootstrap.test.ts --maxWorkers=1
+      - name: E2E real - V1 ADM-6 ejecutor de «Backups» (copia, ensayo y restauración viva) con la imagen backup, postgres 16 y restic local
+        # Misma imagen (artefacto backup-image-tar) y mismo runner con Docker. Con CI=true y sin Docker FALLA (no se salta).
+        run: npx vitest run infrastructure/tests/admin-executor-e2e.test.ts --maxWorkers=1
 
   # ── Etapa 3: esquemas y compatibilidad de contratos ────────────────────────
   contracts:

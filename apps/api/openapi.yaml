@@ -176,7 +176,27 @@ info:
   # cancelAdminBattle, requeueAdminJob, discardAdminJob, getTournamentStuckReport y unstickAdminTournament (escrituras
   # con reautenticación fuerte, frase literal del servidor y audit_log). `Battle.failureKind` admite `cancelled`.
   # Migración 029.
-  # 0.33.0 · V1 MOD-WEB + sesiones (D-OP-44; aditivo salvo lo marcado). Moderación desde la web, sin borrar nada:
+  # 0.33.0 · ADM-2 + ADM-4b (aditivo, admin; MODELO DE UN ADMINISTRADOR). ADM-2: claves `worker.*` en
+  # system_settings (concurrencia, tope de tiempo por batalla, CPU/memoria de bots, reintentos), en caliente; las
+  # críticas son `sensitive` (password/totp en updateSystemSettings, 401 sin ellos) y concurrencia × 8 × memoria de bot
+  # ≤ 4096 MiB (400). ADM-4b: retryAdminTournamentSchedule y cancelAdminTournament para un torneo `closed` sin
+  # calendario (reautenticación fuerte, frase literal y audit_log); TournamentStuckReport.schedule. Sin migración.
+  # 0.34.0 · V1 REPLAYS PR-7 + PR-8/ADM-5 (aditivo; MODELO DE UN ADMINISTRADOR): exportReplay (GET
+  # /replays/{battleId}/export, paquete portable `.s9replay` en streaming con manifest, receta y vista byte a byte y
+  # checksums.sha256 al final; mismo permiso que el crudo, 404 uniforme en otro caso), listAdminReplays,
+  # getReplayStorageUsage (usado de la BD + statfs del volumen en sólo lectura, cuota y reserva), deleteAdminReplay
+  # (papelera lógica, reversible), restoreAdminReplay, purgeAdminReplay (irreversible), protectAdminReplay y
+  # unprotectAdminReplay. Borrar, purgar y desproteger exigen reautenticación fuerte (401, `totp_code_reused`);
+  # borrar y purgar, además, la frase literal del servidor (400); desproteger un OFICIAL, la frase
+  # `DESPROTEGER OFICIAL <8>` (D-7). Migración 030.
+  # 0.35.0 · ADM-6 (aditivo; D-2, MODELO DE UN ADMINISTRADOR): copias y restauración desde la web. getAdminBackups
+  # (estado del ejecutor y del repositorio, última copia, próxima programada, snapshots y órdenes, sin secretos),
+  # getAdminBackupOperation, runAdminBackup, verifyAdminBackup y rehearseAdminRestore (no destructivas, una a la vez:
+  # 409 backup_busy), restoreAdminBackup (RESTAURACIÓN VIVA: reautenticación fuerte, frase `RESTAURAR <id corto>`,
+  # copia previa automática verificada, modo mantenimiento y vuelta atrás) y setMaintenanceMode. getMaintenanceStatus
+  # (público). Con el modo mantenimiento activo TODA escritura salvo sesión, el interruptor y «Backups» responde
+  # 503 `maintenance`. La API no recibe credenciales de restic: encola en admin_operations. Migración 031.
+  # 0.37.0 · V1 MOD-WEB + sesiones (va tras la 0.35.0 de ADM-6 y la 0.36.0 de #361) (D-OP-44; aditivo salvo lo marcado). Moderación desde la web, sin borrar nada:
   # reinstateBotVersion (POST …/versions/{version}/actions/reinstate, moderator: vuelve al estado previo a la suspensión),
   # setCatalogVersionStatus (PUT /admin/catalog/{catalogVersion}/status, admin: retirar/reactivar un catálogo),
   # setMapVersionRetirement (PUT /maps/{mapId}/versions/{version}/retirement, admin: retirar/reactivar una versión
@@ -187,7 +207,7 @@ info:
   # truncada (/24 o /48) y `current`. CatalogVersion y MapVersion ganan `retired`/`retiredAt`; un catálogo o mapa
   # retirado responde 409 catalog_retired / map_retired al elegirlo para loadouts, batallas o torneos NUEVOS.
   # Migración 034.
-  version: 0.33.0
+  version: 0.37.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -2357,6 +2377,34 @@ paths:
               schema: { type: string, format: binary }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /replays/{battleId}/export:
+    get:
+      tags: [replays]
+      operationId: exportReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Exportación PORTABLE `.s9replay`: tar (ustar) sin compresión escrito en streaming con
+        `manifest.json`, `replay.s9r` (receta) y `replay.s9v` (vista) BYTE A BYTE y `checksums.sha256` AL FINAL
+        (verificar: `tar -xf x.s9replay && sha256sum -c checksums.sha256`). Mismo permiso que el crudo (PRE-1:
+        dueño de TODOS los bots participantes, moderator, admin); cualquier otro lector recibe el 404 uniforme. El
+        sha256 de cada fichero se comprueba al vuelo contra la BD: si no coincide, la respuesta se corta antes de
+        `checksums.sha256` (descarga incompleta, nunca un paquete «completo» manipulado). Sin rutas internas. Un
+        replay truncado (`recording_limit`) se exporta marcado `truncated: true` y SIN certificarse como válido.
+        Auditoría `replay.exported`. 429 si hay demasiadas exportaciones simultáneas.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '200':
+          description: Paquete `.s9replay`
+          headers:
+            X-Replay-Sha256: { schema: { type: string }, description: sha256 de la receta registrado en la BD }
+            X-Replay-Truncated: { schema: { type: string, enum: ['true'] }, description: Sólo si el replay está truncado }
+          content:
+            application/x-tar:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { description: Demasiadas exportaciones en curso, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /replays/{battleId}/index:
     get:
       tags: [replays]
@@ -3128,7 +3176,334 @@ paths:
       responses:
         '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayJanitorStatus' } } } }
 
+  /admin/replays:
+    get:
+      tags: [admin, replays]
+      operationId: listAdminReplays
+      summary: >-
+        V1 REPLAYS PR-8 · Listado y búsqueda de replays para el administrador: por `state` (por defecto publicados y
+        en la papelera), `class` (efectiva: oficial por clase o por la batalla, torneo, práctica), `protected` y `q`
+        (prefijo del id de la batalla). Más recientes primero, paginación por cursor. Cada elemento trae `actions` (qué
+        permite el servidor ahora) y `confirmPhrases` (frase literal de cada acción que la exige). Sin rutas internas.
+      x-min-role: admin
+      parameters:
+        - { name: state, in: query, schema: { type: string, enum: [published, trashed, purged] } }
+        - { name: class, in: query, schema: { type: string, enum: [official, tournament, practice] } }
+        - { name: protected, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: q, in: query, schema: { type: string, maxLength: 36 }, description: 'Prefijo del id de la batalla.' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200': { description: Página de replays, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/replays/usage:
+    get:
+      tags: [admin, replays]
+      operationId: getReplayStorageUsage
+      summary: >-
+        V1 REPLAYS PR-8 · Espacio de los replays: usado (suma de `replay_artifacts` publicados y en la papelera, por
+        estado y clase), disponible (`statfs` del volumen montado en la API en SÓLO LECTURA; sin ruta en la
+        respuesta), cuota (`replays.quota.max_bytes`) y % usado, reserva mínima (`replays.quota.min_free_bytes`) y
+        disponible en % de la reserva, los mayores replays, peticiones pendientes y el último resultado del janitor
+        (huérfanos, parciales vivos).
+      x-min-role: admin
+      responses:
+        '200': { description: Uso, content: { application/json: { schema: { $ref: '#/components/schemas/ReplayStorageUsage' } } } }
+
+  /admin/replays/{battleId}:
+    delete:
+      tags: [admin, replays]
+      operationId: deleteAdminReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Borra UN replay a la papelera LÓGICA (reversible): `published → trashed`, `replay_ref = NULL`
+        (deja de leerse por cualquier vía) y `audit_log` (`replay.deleted`). NO borra la batalla, su resultado,
+        estadísticas, Elo ni clasificación. Reautenticación fuerte PRIMERO (401; `totp_code_reused` si el código ya
+        se usó), frase `BORRAR REPLAY <8 primeros del id>` (400) y motivo obligatorio. 409 `replay_protected`
+        (protegido; los oficiales nacen protegidos: hay que desprotegerlos antes), `replay_not_deletable` (no
+        publicado o batalla sin terminar), `stats_pending`. Con el janitor apagado los ficheros no se mueven
+        (`physicalCleanup: deferred_until_enabled`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReplayDestructiveRequest' }
+      responses:
+        '200': { description: En la papelera, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayDeleteResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/replays/{battleId}/restore:
+    post:
+      tags: [admin, replays]
+      operationId: restoreAdminReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Restaura un replay de la papelera mientras no se haya purgado. Si sus ficheros siguen en la
+        raíz del volumen se publica en el acto (`status: restored`); si el janitor ya los movió a la papelera física,
+        queda la petición y el janitor los devuelve en su siguiente pasada, también con el janitor apagado
+        (`status: pending`). Cancela una purga pedida. `protect: true` lo protege a la vez. `expiredUnderCurrentPolicy`
+        avisa de que la retención vigente lo volvería a mandar a la papelera (salvo protegido). 409 `replay_purged`,
+        `replay_not_trashed`. Auditoría `replay.restored` / `replay.restore.requested`.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                protect: { type: boolean }
+      responses:
+        '200': { description: Restaurado o pendiente, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayRestoreResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/replays/{battleId}/purge:
+    post:
+      tags: [admin, replays]
+      operationId: purgeAdminReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Pide la PURGA (irreversible) de un replay que ya está en la papelera, sin esperar a
+        `retention.trash_days`. La ejecuta el janitor ENCENDIDO en su siguiente pasada, nunca antes de 15 min en la
+        papelera (`notBefore`); con el janitor apagado queda pendiente (`deferred_until_enabled`). Reautenticación
+        fuerte PRIMERO (401) y frase `PURGAR REPLAY <8>` (400). Idempotente (`changed: false`). 409
+        `replay_not_trashed` (bórralo antes), `replay_purged`, `restore_pending`. Auditoría `replay.purge.requested`
+        y, al ejecutarse, `replay.retention.purged`. Las copias de seguridad existentes NO se purgan (D-9).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminReplayDestructiveRequest' }
+      responses:
+        '200': { description: Purga pedida, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayPurgeResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/replays/{battleId}/protect:
+    post:
+      tags: [admin, replays]
+      operationId: protectAdminReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Protege un replay publicado (ni caduca ni se puede borrar) con motivo obligatorio; se guarda
+        quién, cuándo y por qué y queda en `audit_log` (`replay.protected`). Idempotente. 409 `replay_not_published`.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 300 }
+      responses:
+        '200': { description: Protegido, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayProtection' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/replays/{battleId}/unprotect:
+    post:
+      tags: [admin, replays]
+      operationId: unprotectAdminReplay
+      summary: >-
+        V1 REPLAYS PR-7 · Quita la protección de un replay publicado (D-7). Reautenticación fuerte PRIMERO (401) y
+        motivo obligatorio; si el replay es OFICIAL (por clase o por la batalla) es una acción CRÍTICA y exige además
+        la frase `DESPROTEGER OFICIAL <8>` (400). Después se puede borrar; con `retention.official_days = 0` la
+        retención sigue sin tocarlo. Auditoría `replay.unprotected`. 409 `replay_not_published`.
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [password, reason]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+                reason: { type: string, minLength: 3, maxLength: 300 }
+                confirmPhrase: { type: string, description: 'Sólo para oficiales: `DESPROTEGER OFICIAL <8 primeros del id>`.' }
+      responses:
+        '200': { description: Desprotegido, content: { application/json: { schema: { $ref: '#/components/schemas/AdminReplayProtection' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   # ------------------------------------------------- ADMIN · BATALLAS Y COLA (ADM-4)
+  /maintenance:
+    get:
+      tags: [admin]
+      operationId: getMaintenanceStatus
+      summary: >-
+        ADM-6 · Aviso PÚBLICO del modo mantenimiento (la web lo muestra a todos). Sin quién lo activó ni qué orden.
+        Con `active: true` toda escritura de la API (salvo sesión, el interruptor y «Backups») responde 503 `maintenance`.
+      x-min-role: visitor
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/MaintenancePublic' } } } }
+
+  /admin/maintenance:
+    put:
+      tags: [admin]
+      operationId: setMaintenanceMode
+      summary: >-
+        ADM-6 · Entra (`active: true`) o sale (`active: false`) del modo mantenimiento. Reautenticación fuerte (401).
+        Al entrar se para la emisión en curso. Al salir: una restauración viva aún no tomada se cancela; una en curso con
+        el ejecutor vivo ⇒ 409 `restore_in_progress` (termina sola y sale del mantenimiento); con el ejecutor muerto
+        (lease caducado) se marca fallida y se sale. Nunca queda bloqueado para siempre. Auditado
+        (`maintenance.enter` / `maintenance.exit`).
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MaintenanceSet' }
+      responses:
+        '200': { description: Estado tras el cambio, content: { application/json: { schema: { $ref: '#/components/schemas/MaintenanceResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups:
+    get:
+      tags: [admin]
+      operationId: getAdminBackups
+      summary: >-
+        ADM-6 · Estado de las copias: ejecutor del servicio `backup` (latido), salud del repositorio, última copia
+        (resultado, duración, cobertura por fuente), próxima programada (cron en UTC), snapshots con su última
+        verificación y ensayo, órdenes recientes y modo mantenimiento. Lo publica el ejecutor; nunca credenciales,
+        rutas ni contenido del dump.
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackups' } } } }
+
+  /admin/backups/operations/{id}:
+    get:
+      tags: [admin]
+      operationId: getAdminBackupOperation
+      summary: ADM-6 · Una orden de copias (backup.run, backup.verify, restore.rehearsal, restore.live) con su resultado saneado.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Orden, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/backups/run:
+    post:
+      tags: [admin]
+      operationId: runAdminBackup
+      summary: >-
+        ADM-6 · Copia completa AHORA (no destructiva, auditada). Una operación de copias a la vez (409 backup_busy); sin
+        latido reciente del ejecutor, 409 executor_unavailable. La ejecuta el servicio `backup` (mismo backup.sh que el
+        cron, serializado con él).
+      x-min-role: admin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '202': { description: Encargada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/verify:
+    post:
+      tags: [admin]
+      operationId: verifyAdminBackup
+      summary: >-
+        ADM-6 · Verifica el repositorio: `restic check --read-data-subset=<readDataPercent>%` (por defecto 5; 0 = sólo
+        estructura) y, con `snapshotId` (de la lista), restaura ese snapshot en un directorio temporal y comprueba su
+        manifest. No destructiva; una a la vez.
+      x-min-role: admin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupVerifyRequest' }
+      responses:
+        '202': { description: Encargada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/rehearsal:
+    post:
+      tags: [admin]
+      operationId: rehearseAdminRestore
+      summary: >-
+        ADM-6 · ENSAYO de restauración AISLADO (lo seguro por defecto): restaura el snapshot en un directorio temporal,
+        verifica el manifest, el dump (`pg_restore --list`), recuentos por tabla, migraciones frente a las de la BD viva
+        y el sha256 de cada replay frente a `replay_artifacts` del dump; después lo borra. NO toca la BD viva ni los
+        volúmenes.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupSnapshotRequest' }
+      responses:
+        '202': { description: Encargado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/restore:
+    post:
+      tags: [admin]
+      operationId: restoreAdminBackup
+      summary: >-
+        ADM-6 · RESTAURACIÓN VIVA (D-2; crítica e irreversible salvo por la copia previa). Reautenticación fuerte PRIMERO
+        (401) y frase literal `RESTAURAR <id corto del snapshot>` (400). Activa el modo mantenimiento ligado a la orden y
+        para la emisión. El ejecutor espera a que no haya batallas en juego, valida el snapshot, hace y VERIFICA una
+        copia previa automática (sin ella no toca nada), restaura la BD en una sola transacción y los volúmenes de datos,
+        verifica y sale del mantenimiento; si algo falla a mitad vuelve a la copia previa. Las sesiones vuelven a las del
+        snapshot. Auditado de punta a punta; la auditoría se reescribe tras restaurar.
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupRestoreRequest' }
+      responses:
+        '202': { description: Encargada (orden y estado del mantenimiento), content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupRestoreResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /admin/battles:
     get:
       tags: [admin]
@@ -3306,6 +3681,62 @@ paths:
             schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
       responses:
         '200': { description: Resultado del desatasco, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentUnstickResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/schedule/retry:
+    post:
+      tags: [admin]
+      operationId: retryAdminTournamentSchedule
+      summary: >-
+        ADM-4b · Reintenta la generación del calendario de un torneo `closed` SIN calendario cuyo `generate_schedule`
+        está en `needs_review` o descartado: vuelve a `queued` con intentos nuevos (máx. 5 reintentos manuales). NUNCA
+        duplica: la generación es una única transacción del worker con el torneo bloqueado. Generación en cola o en
+        marcha ⇒ 409 `schedule_in_progress`; calendario parcial anterior ⇒ 409 `schedule_partial`; torneo no `closed` ⇒
+        409 `tournament_not_closed`; modo excluido ⇒ 409 `tournament_mode_not_allowed`. Reautenticación fuerte (401) y
+        frase `REINTENTAR CALENDARIO <8 primeros del id>` (400). Auditado (`admin.tournament.schedule_retried`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Calendario reencolado, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentScheduleRetryResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminTournament
+      summary: >-
+        ADM-4b · Cancela un torneo `closed` cuya generación de calendario está atascada (`needs_review`, descartada o
+        sin trabajo), con la semántica de #288/#289: sólo el estado pasa a `cancelled` (terminal); inscripciones,
+        enfrentamientos y batallas que hubiera se conservan y no se inventa ningún resultado. Su `generate_schedule` en
+        revisión pasa a `failed`. Generación en cola o en marcha ⇒ 409 `schedule_in_progress`; torneo no `closed` ⇒ 409
+        `tournament_not_closed`. Reautenticación fuerte (401) y frase `CANCELAR TORNEO <8 primeros del id>` (400).
+        Auditado (`tournament.cancelled`, `via: admin_queue`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBattleCancelRequest' }
+      responses:
+        '200': { description: Torneo cancelado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminTournamentCancelResult' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -4901,7 +5332,45 @@ components:
         needsReviewJobs: { type: array, items: { type: object, properties: { id: { type: string }, kind: { type: string }, lastErrorCode: { type: string, nullable: true } } } }
         canUnstick: { type: boolean }
         confirmPhrase: { type: string }
+        schedule:
+          nullable: true
+          description: 'ADM-4b · sólo con el torneo `closed`: estado de la generación del calendario y acciones posibles.'
+          type: object
+          properties:
+            job:
+              nullable: true
+              type: object
+              properties:
+                id: { type: string }
+                status: { type: string }
+                attempts: { type: integer }
+                maxAttempts: { type: integer }
+                lastErrorCode: { type: string, nullable: true }
+                lastError: { type: string, nullable: true }
+                adminRequeues: { type: integer }
+            matches: { type: integer }
+            battles: { type: integer }
+            stuck: { type: boolean }
+            actions: { type: object, properties: { retry: { type: boolean }, cancel: { type: boolean } } }
+            retryBlockedBy: { type: string, nullable: true }
+            confirmPhrases: { type: object, properties: { retry: { type: string }, cancel: { type: string } } }
+            impact: { type: string }
         impact: { type: string }
+    TournamentScheduleRetryResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        maxAttempts: { type: integer }
+        adminRequeues: { type: integer }
+    AdminTournamentCancelResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        state: { type: string, enum: [cancelled] }
+        partialMatches: { type: integer }
+        partialBattles: { type: integer }
     TournamentUnstickResult:
       type: object
       properties:
@@ -4978,6 +5447,115 @@ components:
         total: { type: integer }
         items: { type: array, items: { $ref: '#/components/schemas/ReplayCleanupItem' } }
         nextCursor: { type: string, nullable: true }
+    AdminReplayDestructiveRequest:
+      type: object
+      additionalProperties: false
+      required: [password, confirmPhrase]
+      properties:
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP (de un solo uso) o de recuperación si la cuenta tiene 2FA.' }
+        confirmPhrase: { type: string, description: '`BORRAR REPLAY <8>` (borrar) o `PURGAR REPLAY <8>` (purgar).' }
+        reason: { type: string, minLength: 3, maxLength: 300, description: 'Obligatorio al borrar; queda en audit_log.' }
+    AdminReplay:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        state: { type: string, enum: [published, trashed, purged] }
+        class: { type: string, enum: [official, tournament, practice] }
+        official: { type: boolean }
+        protected: { type: boolean }
+        protectedReason: { type: string, nullable: true }
+        protectedAt: { type: string, format: date-time, nullable: true }
+        battleStatus: { type: string }
+        mode: { type: string }
+        statsState: { type: string, enum: [pending, ready, not_applicable] }
+        truncated: { type: boolean }
+        ticks: { type: integer }
+        bytes: { type: integer }
+        createdAt: { type: string, format: date-time }
+        trashedAt: { type: string, format: date-time, nullable: true }
+        trashReason: { type: string, nullable: true }
+        inTrashFolder: { type: boolean, description: 'El janitor ya movió sus ficheros a la papelera física.' }
+        purgedAt: { type: string, format: date-time, nullable: true }
+        restoreRequested: { type: boolean }
+        purgeRequested: { type: boolean }
+        actions:
+          type: object
+          properties:
+            delete: { type: boolean }
+            restore: { type: boolean }
+            purge: { type: boolean }
+            protect: { type: boolean }
+            unprotect: { type: boolean }
+            export: { type: boolean }
+        confirmPhrases:
+          type: object
+          properties:
+            delete: { type: string }
+            purge: { type: string }
+            unprotect: { type: string, description: 'Sólo en oficiales.' }
+    AdminReplayPage:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/AdminReplay' } }
+        nextCursor: { type: string, nullable: true }
+    AdminReplayDeleteResult:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        state: { type: string, enum: [trashed] }
+        class: { type: string }
+        bytes: { type: integer }
+        trashDays: { type: integer, nullable: true }
+        janitorEnabled: { type: boolean }
+        physicalCleanup: { type: string, enum: [scheduled, deferred_until_enabled] }
+    AdminReplayRestoreResult:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        status: { type: string, enum: [restored, pending] }
+        protected: { type: boolean }
+        expiredUnderCurrentPolicy: { type: boolean }
+    AdminReplayPurgeResult:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        status: { type: string, enum: [pending] }
+        changed: { type: boolean }
+        janitorEnabled: { type: boolean }
+        physicalCleanup: { type: string, enum: [next_pass, deferred_until_enabled] }
+        notBefore: { type: string, format: date-time }
+    AdminReplayProtection:
+      type: object
+      properties:
+        battleId: { type: string, format: uuid }
+        protected: { type: boolean }
+        changed: { type: boolean }
+        official: { type: boolean }
+    ReplayStorageUsage:
+      type: object
+      properties:
+        usedBytes: { type: integer }
+        byState: { type: object, additionalProperties: { type: object, properties: { count: { type: integer }, bytes: { type: integer } } } }
+        byClass: { type: object, additionalProperties: { type: object, properties: { count: { type: integer }, bytes: { type: integer } } } }
+        pendingRequests: { type: object, properties: { restore: { type: integer }, purge: { type: integer } } }
+        quota: { type: object, properties: { maxBytes: { type: integer, nullable: true }, usedPercent: { type: number, nullable: true } } }
+        reserve:
+          type: object
+          properties:
+            minFreeBytes: { type: integer, nullable: true }
+            availablePercentOfReserve: { type: number, nullable: true, description: '100 = disponible exactamente igual a la reserva mínima.' }
+            belowReserve: { type: boolean, nullable: true }
+        filesystem:
+          type: object
+          nullable: true
+          properties:
+            totalBytes: { type: integer }
+            freeBytes: { type: integer }
+            availableBytes: { type: integer }
+        filesystemError: { type: string, nullable: true, description: 'Sólo un código (nunca la ruta).' }
+        largest: { type: array, items: { type: object } }
+        janitor: { type: object }
     ReplayJanitorStatus:
       type: object
       properties:
@@ -4997,6 +5575,105 @@ components:
               lastOutcome: { type: string, nullable: true, description: "ok | blocked | locked | settings_unreadable | error" }
               heartbeatAt: { type: string, format: date-time, nullable: true }
         lastRuns: { type: array, items: { type: object } }
+    MaintenancePublic:
+      type: object
+      properties:
+        active: { type: boolean }
+        reason: { type: string, enum: [manual, restore], nullable: true }
+        since: { type: string, format: date-time, nullable: true }
+        message: { type: string, nullable: true }
+    Maintenance:
+      type: object
+      properties:
+        active: { type: boolean }
+        reason: { type: string, enum: [manual, restore], nullable: true }
+        operationId: { type: string, format: uuid, nullable: true }
+        message: { type: string, nullable: true }
+        startedBy: { type: string, format: uuid, nullable: true }
+        since: { type: string, format: date-time, nullable: true }
+    MaintenanceSet:
+      type: object
+      additionalProperties: false
+      required: [active, password]
+      properties:
+        active: { type: boolean }
+        message: { type: string, maxLength: 300 }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    MaintenanceResult:
+      type: object
+      properties:
+        changed: { type: boolean }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+        released: { type: object, nullable: true }
+        streaming: { type: object, nullable: true }
+    AdminBackupOperation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [backup.run, backup.verify, restore.rehearsal, restore.live] }
+        status: { type: string, enum: [awaiting_confirmation, pending, running, done, failed, expired, cancelled] }
+        params: { type: object }
+        result: { nullable: true, description: 'Resultado del ejecutor, sin secretos; textos libres redactados.' }
+        requestedBy: { type: string, format: uuid, nullable: true }
+        attempts: { type: integer }
+        leaseLive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    AdminBackupSnapshot:
+      type: object
+      properties:
+        id: { type: string }
+        shortId: { type: string }
+        time: { type: string, format: date-time, nullable: true }
+        tags: { type: array, items: { type: string } }
+        host: { type: string, nullable: true }
+        sizeBytes: { type: number, nullable: true }
+        files: { type: number, nullable: true }
+        restorable: { type: boolean }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        rehearsedAt: { type: string, format: date-time, nullable: true }
+        restorePhrase: { type: string, nullable: true }
+    AdminBackups:
+      type: object
+      properties:
+        executor: { type: object, properties: { alive: { type: boolean }, heartbeatAt: { type: string, nullable: true } } }
+        schedule: { type: object }
+        repository: { type: object }
+        lastBackup: { type: object }
+        snapshots: { type: array, items: { $ref: '#/components/schemas/AdminBackupSnapshot' } }
+        snapshotsAt: { type: string, format: date-time, nullable: true }
+        activeOperation: { nullable: true, allOf: [{ $ref: '#/components/schemas/AdminBackupOperation' }] }
+        operations: { type: array, items: { $ref: '#/components/schemas/AdminBackupOperation' } }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+    AdminBackupVerifyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+        readDataPercent: { type: integer, minimum: 0, maximum: 100 }
+    AdminBackupSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [snapshotId]
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+    AdminBackupRestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [snapshotId, confirmPhrase, password]
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+        confirmPhrase: { type: string, description: 'RESTAURAR <id corto del snapshot> (la fija el servidor).' }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    AdminBackupRestoreResult:
+      type: object
+      properties:
+        operation: { $ref: '#/components/schemas/AdminBackupOperation' }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+        streaming: { type: object, nullable: true }
     AdminOperationConfirm:
       type: object
       additionalProperties: false
