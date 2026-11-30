@@ -46,17 +46,20 @@ describe("modelo de configuración", () => {
   });
 
   it("el contrato real de secretos son las claves *_FILE con ruta montada", () => {
-    for (const key of [
-      "JWT_SECRET_FILE",
-      "PGPASSWORD_FILE",
-      "RESTIC_PASSWORD_FILE",
-      "ARENA_ENGINE_SHARED_SECRET_FILE",
-      "REPLAY_INGEST_SECRET_FILE",
-    ]) {
+    for (const key of ["JWT_SECRET_FILE", "PGPASSWORD_FILE", "RESTIC_PASSWORD_FILE", "REPLAY_INGEST_SECRET_FILE"]) {
       const entry = CONFIG_MODEL.find((e) => e.key === key);
       expect(entry, `${key} debe estar en el modelo`).toBeDefined();
       expect(entry!.pathToSecret).toBe(true);
     }
+  });
+
+  // V1 deploy-prep (R-10) · residuo de TD-074: la API ya no monta `arena_engine_internal_secret`, así que el modelo no
+  // puede exigirle su ruta (era una clave `required` imposible de satisfacer con el compose vigente).
+  it("[R10-readiness-sin-residuo] el modelo ya no declara ARENA_ENGINE_SHARED_SECRET_FILE y el nominal no la necesita", () => {
+    expect(CONFIG_MODEL.some((e) => e.key === "ARENA_ENGINE_SHARED_SECRET_FILE")).toBe(false);
+    expect(Object.keys(nominalEnv())).not.toContain("ARENA_ENGINE_SHARED_SECRET_FILE");
+    const r = resolveConfig(nominalEnv());
+    expect(r.problems.filter((p) => p.key === "ARENA_ENGINE_SHARED_SECRET_FILE")).toEqual([]);
   });
 
   it("un secreto puesto en la clave *_FILE en vez de su ruta es ERROR", () => {
