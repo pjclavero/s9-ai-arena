@@ -211,7 +211,13 @@ info:
   # truncada (/24 o /48) y `current`. CatalogVersion y MapVersion ganan `retired`/`retiredAt`; un catálogo o mapa
   # retirado responde 409 catalog_retired / map_retired al elegirlo para loadouts, batallas o torneos NUEVOS.
   # Migración 034.
-  version: 0.37.0
+  # 0.38.0 · ADM-7 (aditivo; MODELO DE UN ADMINISTRADOR): mantenimiento manual con motivo obligatorio y duración máxima
+  # (`durationMinutes`, caduca solo; `expiresAt` en Maintenance y MaintenancePublic) y el reset previo a V1 como orden
+  # irreversible del marco admin_operations (`maintenance.reset_v1`): getAdminResetStatus, previewAdminReset (dry-run
+  # obligatorio con recuentos por tabla y huella del plan), confirmAdminReset (reautenticación fuerte, frase, token y
+  # huella; una transacción con DELETE por orden de FK y marca en audit_log) y cancelAdminReset. Exige modo
+  # mantenimiento, una copia verificada reciente de ADM-6 y nada en curso. Migración 035.
+  version: 0.38.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -3397,6 +3403,79 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /admin/maintenance/reset:
+    get:
+      tags: [admin]
+      operationId: getAdminResetStatus
+      summary: >-
+        ADM-7 · Estado del reset previo a V1: modo mantenimiento, precondiciones (mantenimiento manual activo, copia de
+        ADM-6 hecha en esta ventana y verificada, nada en curso, no aplicado aún), plan de borrado por orden de FK, tablas
+        que se conservan y órdenes recientes. Sin secretos.
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminResetStatus' } } } }
+    post:
+      tags: [admin]
+      operationId: previewAdminReset
+      summary: >-
+        ADM-7 · DRY-RUN obligatorio del reset previo a V1: ejecuta todo en una transacción y hace ROLLBACK. Devuelve los
+        recuentos por tabla, la huella del esquema y la del PLAN, y crea la orden irreversible `maintenance.reset_v1` en
+        `awaiting_confirmation` con su token de un solo uso (caduca), y la frase literal del servidor. Una simulación
+        anterior sin confirmar queda cancelada. 409 `reset_preconditions` si falta el modo mantenimiento, la copia
+        verificada o hay algo en curso. Pasa el gate del modo mantenimiento.
+      x-min-role: admin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '201': { description: Dry-run y orden a confirmar, content: { application/json: { schema: { $ref: '#/components/schemas/AdminResetPreview' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/maintenance/reset/{id}/confirm:
+    post:
+      tags: [admin]
+      operationId: confirmAdminReset
+      summary: >-
+        ADM-7 · Confirma y EJECUTA el reset previo a V1. Reautenticación fuerte PRIMERO (401); después la frase literal
+        (400), la huella del plan del dry-run y el token de un solo uso, por el MISMO admin que hizo el dry-run (403). En
+        una sola transacción vuelve a comprobar las precondiciones y la huella tras los bloqueos (si algo cambió, 409
+        `reset_rejected` sin tocar nada), borra por orden de FK, deja la marca en audit_log y cierra la orden. Conserva
+        cuentas, bots, versiones y auditoría. No toca ficheros de replay.
+      x-min-role: admin
+      x-reauth: true
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminResetConfirm' }
+      responses:
+        '200': { description: Reset aplicado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminResetResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/maintenance/reset/{id}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminReset
+      summary: ADM-7 · Cancela la simulación del reset aún sin confirmar (auditado). Pasa el gate del modo mantenimiento.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Orden cancelada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminOperation' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /admin/backups:
     get:
       tags: [admin]
@@ -5608,6 +5687,7 @@ components:
         reason: { type: string, enum: [manual, restore], nullable: true }
         since: { type: string, format: date-time, nullable: true }
         message: { type: string, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true, description: 'ADM-7 · caducidad del mantenimiento manual (null = no caduca).' }
     Maintenance:
       type: object
       properties:
@@ -5617,22 +5697,59 @@ components:
         message: { type: string, nullable: true }
         startedBy: { type: string, format: uuid, nullable: true }
         since: { type: string, format: date-time, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
     MaintenanceSet:
       type: object
       additionalProperties: false
       required: [active, password]
       properties:
         active: { type: boolean }
-        message: { type: string, maxLength: 300 }
+        message: { type: string, maxLength: 300, description: 'Motivo. ADM-7 · obligatorio al entrar (400 sin él).' }
+        durationMinutes: { type: integer, minimum: 5, maximum: 480, description: 'ADM-7 · duración máxima (por defecto 60); caduca sola. Con un mantenimiento manual activo, renueva.' }
         password: { type: string, x-private: true }
         totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
     MaintenanceResult:
       type: object
       properties:
         changed: { type: boolean }
+        extended: { type: boolean }
         maintenance: { $ref: '#/components/schemas/Maintenance' }
         released: { type: object, nullable: true }
         streaming: { type: object, nullable: true }
+    AdminResetStatus:
+      type: object
+      properties:
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+        preconditions: { type: object, description: 'ok, failures[{code,message}], backup, runningBattles, runningJobs, alreadyApplied' }
+        plan: { type: array, items: { type: string }, description: 'Tablas en orden de borrado (FK).' }
+        preserved: { type: array, items: { type: string } }
+        activeOperation: { nullable: true, type: object }
+        operations: { type: array, items: { type: object } }
+        backupMaxAgeHours: { type: integer }
+    AdminResetPreview:
+      type: object
+      properties:
+        operation: { type: object }
+        confirmToken: { type: string, x-private: true }
+        confirmPhrase: { type: string }
+        confirmTtlSeconds: { type: integer }
+        dryRun: { type: object, description: 'Recuentos por tabla (antes/después), borrados, huellas, torneos y batallas.' }
+        backup: { type: object, nullable: true }
+    AdminResetConfirm:
+      type: object
+      additionalProperties: false
+      required: [confirmToken, phrase, fingerprint, password]
+      properties:
+        confirmToken: { type: string, x-private: true }
+        phrase: { type: string }
+        fingerprint: { type: string, description: 'Huella del PLAN que devolvió el dry-run.' }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true }
+    AdminResetResult:
+      type: object
+      properties:
+        operation: { type: object }
+        report: { type: object }
     AdminBackupOperation:
       type: object
       properties:

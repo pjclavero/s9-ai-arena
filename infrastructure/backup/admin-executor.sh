@@ -431,6 +431,7 @@ WITH m AS (
      SET active = CASE WHEN :'exitm' = 'true' THEN false ELSE true END,
          reason = CASE WHEN :'exitm' = 'true' THEN NULL ELSE 'manual' END,
          operation_id = NULL,
+         expires_at = NULL,
          message = CASE WHEN :'exitm' = 'true' THEN NULL ELSE message END,
          started_by = CASE WHEN :'exitm' = 'true' THEN NULL ELSE started_by END,
          started_at = CASE WHEN :'exitm' = 'true' THEN NULL ELSE started_at END,
@@ -524,7 +525,7 @@ apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id má
     echo "       result = $(sqlq "$6")::jsonb"
     echo " WHERE id = $(sqlq "$2")::uuid AND status IN ('pending','running');"
     echo "UPDATE maintenance_state SET active = true, reason = 'restore', operation_id = $(sqlq "$2")::uuid,"
-    echo "       started_at = COALESCE(started_at, now()), updated_at = now();"
+    echo "       expires_at = NULL, started_at = COALESCE(started_at, now()), updated_at = now();"
     echo "UPDATE streaming_sessions SET state = 'stopped', stopped_at = now(), stop_reason = 'restore' WHERE state = 'active';"
     echo "INSERT INTO audit_log (id, actor_id, action, target, detail, correlation_id, at) OVERRIDING SYSTEM VALUE"
     echo "SELECT (e->>'id')::bigint, (SELECT u.id FROM users u WHERE u.id = (e->>'actor_id')::uuid), e->>'action', e->>'target',"
@@ -741,7 +742,7 @@ SQL
         '{snapshotId:$s, precopySnapshotId:$pre, phases:$p, touched:true, rolledBack:false, verify:$v, error:("rollback_failed: " + $e)}')"
     finish_op "$id" failed "$r"
     pq -v id="$id" -f - <<'SQL' >/dev/null 2>&1
-UPDATE maintenance_state SET reason = 'manual', operation_id = NULL, message = 'Restauración fallida sin vuelta atrás: revisa «Backups»', updated_at = now()
+UPDATE maintenance_state SET reason = 'manual', operation_id = NULL, expires_at = NULL, message = 'Restauración fallida sin vuelta atrás: revisa «Backups»', updated_at = now()
  WHERE operation_id = :'id';
 SQL
   fi

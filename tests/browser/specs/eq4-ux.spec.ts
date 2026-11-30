@@ -63,6 +63,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Backups", // ADM-6
       "Moderación", // V1 MOD-WEB
       "Catálogo y mapas", // V1 MOD-WEB
+      "Mantenimiento", // ADM-7
     ]);
     await sub.getByRole("link", { name: "Roles y permisos" }).click();
     await expect(adm.getByRole("heading", { name: "Roles y permisos" })).toBeVisible();

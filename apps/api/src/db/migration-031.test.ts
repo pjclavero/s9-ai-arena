@@ -59,11 +59,15 @@ describe("migración 031_backup_admin", () => {
 
   it("[MIG031_VUELTA_ATRAS] rollback por nombre y reaplicación", async () => {
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
+    // V1 ADM-7 · con la 035 aplicada (amplía maintenance_state) la 031 no se revierte por nombre: antes, la 035.
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/035_maintenance_reset/);
+    await rollbackNamed(h.db, "035_maintenance_reset");
     await rollbackNamed(h.db, NAME);
     expect(await h.db.schema.hasTable("maintenance_state")).toBe(false);
     await expect(h.db("admin_operations").insert({ kind: "backup.run", status: "pending" })).rejects.toThrow();
     expect(await h.db("admin_operations").whereIn("kind", ["backup.run", "restore.live"])).toHaveLength(0);
     await migrateNamed(h.db, NAME);
+    await migrateNamed(h.db, "035_maintenance_reset");
     expect((await h.db("maintenance_state").first()).active).toBe(false);
   });
 });

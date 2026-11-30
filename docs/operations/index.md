@@ -59,6 +59,7 @@ documenta [TD-023](../roadmap/technical-debt.md#td-023).
 | Comprobar las copias | [backup.md](backup.md) | host |
 | Recuperar una cuenta (contraseña olvidada; CLI local con un solo admin) | [account-recovery.md](account-recovery.md) | web + host |
 | Restaurar | [restore.md](restore.md) | host nuevo o aislado |
+| Borrar el historial competitivo anterior a V1 (reset previo a V1, irreversible, en modo mantenimiento) | [v1-reset.md](v1-reset.md) | web (Administración → Mantenimiento); CLI sólo como último recurso |
 | Llevar bots y equipos a una instalación nueva (export/import portable) | [portable-export.md](portable-export.md) | cualquier host con Node y acceso a las dos APIs |
 | Saber si la instalación está lista | [readiness.md](readiness.md) | host |
 | Diagnosticar | [diagnostics.md](diagnostics.md) · [troubleshooting.md](troubleshooting.md) | host |

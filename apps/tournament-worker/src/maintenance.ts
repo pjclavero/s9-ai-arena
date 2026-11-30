@@ -8,7 +8,10 @@ import type { Knex } from "knex";
 
 export async function maintenanceActive(db: Knex): Promise<boolean> {
   try {
-    const r = (await db("maintenance_state").first("active")) as { active: boolean } | undefined;
+    // V1 ADM-7 · mantenimiento EFECTIVO: un manual caducado ya no cuenta (misma condición que el claim).
+    const r = (await db("maintenance_state").first(
+      db.raw("(active AND (expires_at IS NULL OR expires_at > now())) AS active"),
+    )) as { active: boolean } | undefined;
     return r?.active === true;
   } catch {
     return true;

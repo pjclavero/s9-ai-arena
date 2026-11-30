@@ -12,6 +12,8 @@ interface PublicMaintenance {
   reason: "manual" | "restore" | null;
   since: string | null;
   message: string | null;
+  /** V1 ADM-7 · caducidad del mantenimiento manual (null = sin caducidad). */
+  expiresAt?: string | null;
 }
 
 export function MaintenanceBanner(props: { pollMs?: number }) {
@@ -36,6 +38,7 @@ export function MaintenanceBanner(props: { pollMs?: number }) {
       {m.reason === "restore" ? ": se está restaurando una copia de seguridad." : "."} Puedes consultar, pero los
       cambios están bloqueados y no empieza ninguna batalla hasta que termine.
       {m.message ? ` ${m.message}` : ""}
+      {m.expiresAt ? ` Previsto hasta ${new Date(m.expiresAt).toLocaleString()}.` : ""}
     </div>
   );
 }

@@ -120,6 +120,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/backups", // ADM-6
       "#/moderation", // V1 MOD-WEB
       "#/content", // V1 MOD-WEB
+      "#/maintenance", // ADM-7
     ]);
   });
 
@@ -160,6 +161,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Backups", // ADM-6
       "Moderación", // V1 MOD-WEB
       "Catálogo y mapas", // V1 MOD-WEB
+      "Mantenimiento", // ADM-7
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });

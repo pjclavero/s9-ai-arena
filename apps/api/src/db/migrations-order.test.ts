@@ -31,6 +31,7 @@ describe("MIGRATIONS: numeración y orden", () => {
   // BD ya conoce 031 y 033 en este orden): ninguna migración llevará el 032.
   const RESERVED_GAPS = new Set<number>([32]);
   // V1 MOD-WEB · la 034 va detrás de la 033 (ADM-8, #361).
+  // V1 ADM-7 · la 035 va detrás de la 034 (#362).
 
   it("prefijos únicos, consecutivos desde 001 (salvo huecos reservados) y en orden de aplicación", () => {
     const prefixes = names.map((n) => Number(n.slice(0, 3)));

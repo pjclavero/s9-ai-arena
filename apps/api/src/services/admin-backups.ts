@@ -253,17 +253,34 @@ interface MaintenanceRow {
   message: string | null;
   started_by: string | null;
   started_at: Date | null;
+  /** V1 ADM-7 (035) · caducidad del mantenimiento MANUAL; NULL = no caduca (restauración y bloqueos de seguridad). */
+  expires_at: Date | null;
 }
 
+/** V1 ADM-7 · Duración del mantenimiento manual desde la web: mínima, por defecto y máxima (caduca solo al cumplirse). */
+export const MAINTENANCE_DEFAULT_MINUTES = 60;
+export const MAINTENANCE_MAX_MINUTES = 480;
+export const MAINTENANCE_MIN_MINUTES = 5;
+
+/**
+ * Condición SQL de «mantenimiento EFECTIVO» (la misma en el gate de la API, el claim del worker y el janitor): activo y
+ * sin caducar. Un manual caducado deja de bloquear en el acto, aunque nadie haya materializado todavía la salida.
+ */
+export const MAINTENANCE_EFFECTIVE_SQL = "active AND (expires_at IS NULL OR expires_at > now())";
+
 export async function getMaintenance(db: Db) {
-  const r = (await db("maintenance_state").first()) as MaintenanceRow | undefined;
+  const r = (await db("maintenance_state")
+    .select("*", db.raw(`(${MAINTENANCE_EFFECTIVE_SQL}) AS effective`))
+    .first()) as (MaintenanceRow & { effective: boolean }) | undefined;
+  const active = !!r?.effective;
   return {
-    active: !!r?.active,
-    reason: r?.reason ?? null,
-    operationId: r?.operation_id ?? null,
-    message: r?.message ?? null,
-    startedBy: r?.started_by ?? null,
-    since: iso(r?.started_at ?? null),
+    active,
+    reason: active ? (r?.reason ?? null) : null,
+    operationId: active ? (r?.operation_id ?? null) : null,
+    message: active ? (r?.message ?? null) : null,
+    startedBy: active ? (r?.started_by ?? null) : null,
+    since: active ? iso(r?.started_at ?? null) : null,
+    expiresAt: active ? iso(r?.expires_at ?? null) : null,
   };
 }
 
@@ -273,7 +290,10 @@ export async function getMaintenance(db: Db) {
  */
 export async function isMaintenanceActive(db: Db): Promise<boolean> {
   try {
-    const r = (await db("maintenance_state").first("active")) as { active: boolean } | undefined;
+    // V1 ADM-7 (R364-04) · mantenimiento EFECTIVO: un manual caducado ya no pausa estas tareas, aunque la salida
+    // aún no se haya materializado (misma condición que el gate, el claim del worker y el janitor).
+    const r = (await db("maintenance_state").first(db.raw(`(${MAINTENANCE_EFFECTIVE_SQL}) AS active`))) as
+      { active: boolean } | undefined;
     return r?.active === true;
   } catch {
     return true;
@@ -282,8 +302,49 @@ export async function isMaintenanceActive(db: Db): Promise<boolean> {
 
 /** Vista PÚBLICA (cualquier visitante ve el aviso): sin quién ni qué orden. */
 export async function getPublicMaintenance(db: Db) {
+  await expireMaintenanceIfDue(db).catch(() => false);
   const m = await getMaintenance(db);
-  return { active: m.active, reason: m.reason, since: m.since, message: m.message };
+  return { active: m.active, reason: m.reason, since: m.since, message: m.message, expiresAt: m.expiresAt };
+}
+
+/**
+ * V1 ADM-7 · Materializa la CADUCIDAD del mantenimiento manual: si venció, se sale (y queda `maintenance.expired` en
+ * audit_log, sin actor). Idempotente y segura en concurrencia (fila bloqueada). La llaman el aviso público, la entrada
+ * y salida, la pantalla y un temporizador de la API; aunque nadie la llame, el mantenimiento caducado ya no bloquea
+ * (`MAINTENANCE_EFFECTIVE_SQL`). Una restauración (motivo `restore`) no caduca nunca.
+ */
+export async function expireMaintenanceIfDue(db: Db, ctx?: Ctx): Promise<boolean> {
+  return db.transaction(async (trx) => {
+    const t = trx as unknown as Db;
+    const [due] = (await t("maintenance_state")
+      .where({ active: true, reason: "manual" })
+      .whereNotNull("expires_at")
+      .where("expires_at", "<=", t.fn.now())
+      .forUpdate()
+      .select("started_at", "expires_at", "started_by")) as Pick<
+      MaintenanceRow,
+      "started_at" | "expires_at" | "started_by"
+    >[];
+    if (!due) return false;
+    await t("maintenance_state").update({
+      active: false,
+      reason: null,
+      operation_id: null,
+      message: null,
+      started_by: null,
+      started_at: null,
+      expires_at: null,
+      updated_at: t.fn.now(),
+    });
+    await audit(t, {
+      actorId: null,
+      action: "maintenance.expired",
+      target: "maintenance",
+      detail: { since: iso(due.started_at), expiresAt: iso(due.expires_at), startedBy: due.started_by },
+      correlationId: ctx?.correlationId,
+    });
+    return true;
+  });
 }
 
 /**
@@ -323,13 +384,54 @@ function parseMessage(raw: unknown): string | null {
   return redactError(raw.trim()) || null;
 }
 
-/** Entrar (o seguir) en mantenimiento a mano. Idempotente. La reautenticación la hace la ruta. */
-export async function enterMaintenance(db: Db, ctx: Ctx, rawMessage: unknown, streamer?: StreamerClient) {
+/** V1 ADM-7 · Duración en minutos del mantenimiento manual: entero en [MIN, MAX]; sin valor, la de por defecto. */
+export function parseDurationMinutes(raw: unknown): number {
+  if (raw === undefined || raw === null) return MAINTENANCE_DEFAULT_MINUTES;
+  if (
+    typeof raw !== "number" ||
+    !Number.isInteger(raw) ||
+    raw < MAINTENANCE_MIN_MINUTES ||
+    raw > MAINTENANCE_MAX_MINUTES
+  ) {
+    throw badRequest(
+      `durationMinutes debe ser un entero entre ${MAINTENANCE_MIN_MINUTES} y ${MAINTENANCE_MAX_MINUTES} (duración máxima)`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * Entrar en mantenimiento a mano, con MOTIVO obligatorio (V1 ADM-7) y duración máxima: caduca solo al cumplirse. Con
+ * un mantenimiento manual ya activo, renueva motivo y caducidad (`maintenance.extend`); con una restauración en curso
+ * no cambia nada. La reautenticación la hace la ruta.
+ */
+export async function enterMaintenance(
+  db: Db,
+  ctx: Ctx,
+  rawMessage: unknown,
+  streamer?: StreamerClient,
+  rawDuration?: unknown,
+) {
   const message = parseMessage(rawMessage);
-  const changed = await db.transaction(async (trx) => {
+  if (!message) throw badRequest("message (motivo del mantenimiento) es obligatorio");
+  const minutes = parseDurationMinutes(rawDuration);
+  await expireMaintenanceIfDue(db, ctx);
+  const outcome = await db.transaction(async (trx): Promise<"entered" | "extended" | "unchanged"> => {
     const t = trx as unknown as Db;
     const cur = (await t("maintenance_state").forUpdate().first()) as MaintenanceRow;
-    if (cur.active) return false;
+    const expiresAt = t.raw("now() + make_interval(mins => ?)", [minutes]);
+    if (cur.active && cur.reason !== "manual") return "unchanged";
+    if (cur.active) {
+      await t("maintenance_state").update({ message, expires_at: expiresAt, updated_at: t.fn.now() });
+      await audit(t, {
+        actorId: ctx.actorId,
+        action: "maintenance.extend",
+        target: "maintenance",
+        detail: { reason: "manual", durationMinutes: minutes, reauth: true },
+        correlationId: ctx.correlationId,
+      });
+      return "extended";
+    }
     await t("maintenance_state").update({
       active: true,
       reason: "manual",
@@ -337,19 +439,21 @@ export async function enterMaintenance(db: Db, ctx: Ctx, rawMessage: unknown, st
       message,
       started_by: ctx.actorId,
       started_at: t.fn.now(),
+      expires_at: expiresAt,
       updated_at: t.fn.now(),
     });
     await audit(t, {
       actorId: ctx.actorId,
       action: "maintenance.enter",
       target: "maintenance",
-      detail: { reason: "manual", reauth: true },
+      detail: { reason: "manual", durationMinutes: minutes, reauth: true },
       correlationId: ctx.correlationId,
     });
-    return true;
+    return "entered";
   });
+  const changed = outcome === "entered";
   const streaming = changed ? await stopStreamingForMaintenance(db, streamer, ctx) : null;
-  return { changed, maintenance: await getMaintenance(db), streaming };
+  return { changed, extended: outcome === "extended", maintenance: await getMaintenance(db), streaming };
 }
 
 /**
@@ -361,6 +465,7 @@ export async function enterMaintenance(db: Db, ctx: Ctx, rawMessage: unknown, st
  *    dejó, y el resultado de la orden dice qué copia previa usar para volver atrás desde «Backups».
  */
 export async function exitMaintenance(db: Db, ctx: Ctx) {
+  await expireMaintenanceIfDue(db, ctx);
   return db.transaction(async (trx) => {
     const t = trx as unknown as Db;
     const cur = (await t("maintenance_state").forUpdate().first()) as MaintenanceRow;
@@ -428,6 +533,7 @@ export async function exitMaintenance(db: Db, ctx: Ctx) {
       message: null,
       started_by: null,
       started_at: null,
+      expires_at: null,
       updated_at: t.fn.now(),
     });
     await audit(t, {
@@ -578,6 +684,7 @@ export async function requestLiveRestore(
   now: Date = new Date(),
 ) {
   let row: OpRow;
+  await expireMaintenanceIfDue(db, ctx);
   try {
     row = await db.transaction(async (trx) => {
       const t = trx as unknown as Db;
@@ -637,10 +744,13 @@ export async function requestLiveRestore(
         detail: { kind: "restore.live", requestedBy: ctx.actorId, reauth: true, phrase: true },
         correlationId: ctx.correlationId,
       });
+      // V1 ADM-7 · una restauración no caduca: el mantenimiento manual previo pierde su caducidad (al terminar queda
+      // manual SIN caducidad y se sale a mano: nunca se reabre la escritura sola tras restaurar).
       await t("maintenance_state").update({
         active: true,
         reason: "restore",
         operation_id: ins!.id,
+        expires_at: null,
         message: cur.message,
         started_by: ctx.actorId,
         started_at: cur.active ? cur.started_at : t.fn.now(),
@@ -676,6 +786,7 @@ export async function getBackupOperation(db: Db, id: string, now: Date = new Dat
 
 /** Pantalla «Backups»: estado del ejecutor y del repositorio, última copia, próxima programada, snapshots y órdenes. */
 export async function backupsOverview(db: Db, now: Date = new Date()) {
+  await expireMaintenanceIfDue(db).catch(() => false);
   const st = await executorState(db);
   const ops = (await db("admin_operations")
     .whereIn("kind", BACKUP_KINDS as unknown as string[])

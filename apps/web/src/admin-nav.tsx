@@ -176,6 +176,20 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // ADM-7 · Administración → Mantenimiento (modo mantenimiento con motivo y caducidad; reset previo a V1).
+  {
+    href: "#/maintenance",
+    label: "Mantenimiento",
+    testId: "maintenance-link",
+    operations: [
+      "getAdminResetStatus",
+      "previewAdminReset",
+      "confirmAdminReset",
+      "cancelAdminReset",
+      "setMaintenanceMode",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

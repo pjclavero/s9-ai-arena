@@ -44,6 +44,7 @@ import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Admini
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
 import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
+import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
@@ -169,6 +170,7 @@ export type StaticPanelRoute =
   | "status"
   | "moderation"
   | "content"
+  | "maintenance"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -200,6 +202,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
   { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
+  // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
+  { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -485,6 +489,8 @@ export function App() {
         return admin(<ModerationPage me={me!} />);
       case "content":
         return admin(<ContentPage me={me!} />);
+      case "maintenance":
+        return admin(<MaintenancePage me={me!} />);
       case "account":
         return <AccountPage />;
       case "recoveryKit":

@@ -37,6 +37,7 @@ import type { CleanupDeps } from "./replay-cleanup.js";
 import type { ReplayAdminDeps } from "./replay-admin.js";
 import { adminBattlesRoutes } from "./routes/admin-battles.js";
 import { adminBackupsRoutes } from "./routes/admin-backups.js";
+import { adminMaintenanceRoutes } from "./routes/admin-maintenance.js";
 import { maintenanceGate } from "./middleware/maintenance.js";
 import { adminOverviewRoutes } from "./routes/admin-overview.js";
 import type { AdminOverviewDeps } from "./services/admin-overview.js";
@@ -319,6 +320,8 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(adminBackupsRoutes(cfg.db, { actionLimiter: adminUsersLimiter, streamer }));
   // V1 ADM-8 · Estado del sistema (sólo lectura): el mismo cliente del streamer que Administración → Streaming.
   app.use(adminOverviewRoutes(cfg.db, { ...(cfg.overview ?? {}), streamer }));
+  // ADM-7 · reset previo a V1 (dry-run, confirmación con huella y frase, en modo mantenimiento; sólo admin).
+  app.use(adminMaintenanceRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(
     streamingRoutes(cfg.db, {
       streamer,
