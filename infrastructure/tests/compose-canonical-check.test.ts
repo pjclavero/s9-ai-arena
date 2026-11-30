@@ -502,6 +502,8 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       // sus mismas variables (llegan con la recreación de la API).
       "TOURNAMENT_WORKER_CONCURRENCY",
       "TOURNAMENT_WORKER_CONCURRENCY_MAX",
+      // V1 REPLAYS PR-8 · raíz del volumen de replays (sólo lectura) para `statfs` (llega con la recreación de la API).
+      "REPLAYS_DIR",
     ];
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);

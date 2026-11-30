@@ -42,6 +42,7 @@ import { BattleNewPage } from "./pages/BattleNewPage.js";
 import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administración → Streaming
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
+import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -158,6 +159,7 @@ export type StaticPanelRoute =
   | "streaming"
   | "settings"
   | "queue"
+  | "adminReplays"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -180,6 +182,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "settings", pattern: /^#\/settings(?:[/?].*)?$/ },
   // ADM-4 · Administración → Batallas y cola.
   { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
+  // V1 REPLAYS PR-8 / ADM-5 · Administración → Replays y almacenamiento.
+  { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -451,6 +455,8 @@ export function App() {
         return admin(<SettingsPage me={me!} />);
       case "queue":
         return admin(<BattleQueuePage me={me!} />);
+      case "adminReplays":
+        return admin(<AdminReplaysPage me={me!} />);
       case "account":
         return <AccountPage />;
       case "recoveryKit":

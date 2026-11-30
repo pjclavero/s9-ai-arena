@@ -257,6 +257,9 @@ services:
       # en `api`. Sin fichero (o vacío) el asistente está cerrado; el log muestra sólo su
       # huella. Tras crear el primer administrador deja de tener efecto.
       SETUP_TOKEN_FILE: /run/secrets/setup_token
+      # V1 REPLAYS PR-8 · raíz del volumen de replays montado aquí en SÓLO LECTURA: la API mide el espacio libre con
+      # `statfs` (Administración → Replays). Debe coincidir con el montaje `arena_replays` de abajo.
+      REPLAYS_DIR: /data/replays
     # V1 · SIN arena_engine_internal_secret: la API ya no llama a POST /run de
     # arena-engine (launcher HTTP retirado de server.ts) y no debe poder hacerlo.
     secrets: [postgres_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token]

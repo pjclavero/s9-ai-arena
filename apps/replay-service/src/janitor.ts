@@ -19,6 +19,14 @@
  *      6. `participants.diagnostics = NULL` pasada `retention.logs_days`.
  *   7. Auditoría (`replay.retention.run`) y estado (`replay_janitor_state`).
  *
+ * PR-7 · ACCIONES DEL ADMIN (la API no toca ficheros, supuesto S-1):
+ *   - RESTAURAR (`restore_requested_at`): devuelve los ficheros de `.trash/` a la raíz y publica de nuevo. No borra
+ *     nada, así que se hace TAMBIÉN con el janitor apagado (nunca en la ventana silenciosa).
+ *   - PURGAR (`purge_requested_at`): borrado físico inmediato de un replay de la papelera, sin esperar a
+ *     `trash_days` (pasada la gracia mínima de 15 min desde que entró). Sólo con el janitor ENCENDIDO, como toda purga.
+ *   Cada movimiento y cada purga se hacen con la fila BLOQUEADA (FOR UPDATE): una restauración concurrente espera y
+ *   ve el estado final (nunca publica un replay cuyos ficheros están en `.trash/` o ya se borraron).
+ *
  * FALLO SEGURO. Configuración ilegible ⇒ no borra nada (`settings_unreadable`). Nunca toca un replay protegido,
  * uno de una batalla no terminada, uno con estadísticas pendientes ni nada fuera del volumen (ver janitor-fs.ts).
  * Un fichero que no se puede comprobar se deja y se cuenta en `unsafe`.
@@ -46,8 +54,9 @@ import {
   retentionPolicyOf,
   type JanitorConfig,
 } from "./janitor-config.js";
-import { planRetention, trashExpiryCutoff, trashIfEligible } from "./janitor-policy.js";
+import { TRASH_MIN_GRACE_MS, planRetention, trashExpiryCutoff, trashIfEligible } from "./janitor-policy.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
+import { addPass, emptyTotals, type JanitorTotals } from "./janitor-metrics.js";
 
 /** Clave del cerrojo de BD (una sola instancia de janitor a la vez). */
 export const JANITOR_LOCK_KEY = "s9-arena:replay-janitor";
@@ -57,6 +66,8 @@ export const PARTIAL_TTL_MS = 2 * 3_600_000;
 export const ORPHAN_GRACE_MS = 30 * 60_000;
 /** Lote máximo de `participants.diagnostics` por pasada. */
 export const LOGS_BATCH = 5000;
+/** PR-7 · restauraciones pedidas que se atienden como mucho por pasada. */
+export const RESTORE_BATCH = 200;
 
 export type PassOutcome = "ok" | "blocked" | "locked" | "settings_unreadable" | "error";
 
@@ -78,10 +89,14 @@ export interface PassResult {
     unknown: number;
     unsafe: number;
     quarantined: number;
+    /** R357-01 (b) · ficheros de publicados que estaban en `.trash/` (movimiento a medias) devueltos a la raíz. */
+    recovered: number;
   };
   retention: { candidates: number; cap: number; trashed: number; skipped: Record<string, number> };
   moved: number;
   purged: number;
+  /** PR-7 · replays devueltos de la papelera a petición de un admin. */
+  restored: number;
   logsCleared: number;
   errors: string[];
 }
@@ -141,10 +156,12 @@ function emptyResult(trigger: PassResult["trigger"], startedAt: Date): PassResul
       unknown: 0,
       unsafe: 0,
       quarantined: 0,
+      recovered: 0,
     },
     retention: { candidates: 0, cap: 0, trashed: 0, skipped: {} },
     moved: 0,
     purged: 0,
+    restored: 0,
     logsCleared: 0,
     errors: [],
   };
@@ -195,6 +212,8 @@ export class ReplayJanitor {
   /** Próxima pasada programada (ms epoch) y su retardo, observables. */
   nextRunAt: Date | null = null;
   lastResult: PassResult | null = null;
+  /** PR-8 · contadores acumulados desde el arranque (GET /metrics). */
+  readonly totals: JanitorTotals = emptyTotals();
 
   constructor(private readonly o: JanitorOptions) {
     this.owner = o.owner ?? `replay-service:${hostname()}:${process.pid}`;
@@ -207,6 +226,11 @@ export class ReplayJanitor {
     this.registry = o.registry ?? SYSTEM_SETTINGS_REGISTRY;
     this.env = o.env ?? process.env;
     this.log = o.log ?? ((x) => console.log(JSON.stringify({ service: "replay-service", ...x })));
+  }
+
+  /** Frecuencia vigente (minutos) o null si aún no se leyó (GET /metrics). */
+  get intervalMinutes(): number | null {
+    return this.currentInterval;
   }
 
   // ------------------------------------------------------------------ planificación
@@ -322,6 +346,7 @@ export class ReplayJanitor {
     res.finishedAt = this.now().toISOString();
     this.lastResult = res;
     if (res.outcome !== "locked") await this.finish(res).catch((e) => res.errors.push(errCode(e)));
+    addPass(this.totals, res);
     return res;
   }
 
@@ -342,6 +367,8 @@ export class ReplayJanitor {
 
     await this.cleanPartials(vol, res, now);
     await this.reconcile(vol, res, now, cfg, quiet);
+    // PR-7 · restaurar no borra nada: también con el janitor apagado (nunca en la ventana silenciosa).
+    if (!quiet) await this.processRestores(vol, res);
     if (!cfg.enabled || quiet) return;
 
     const policy = retentionPolicyOf(cfg);
@@ -428,23 +455,33 @@ export class ReplayJanitor {
     names: string[],
     now: Date,
   ): Promise<void> {
-    let ok = true;
-    for (const n of names) {
-      try {
-        if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
-      } catch (e) {
-        rethrowFatal(e);
-        ok = false;
-        res.errors.push(errCode(e));
-      }
-    }
-    if (ok) {
-      await this.o
-        .db("replay_artifacts")
+    // PR-7 · con la fila BLOQUEADA: una restauración desde la API espera a que termine el movimiento y entonces ve
+    // `trash_moved_at` (pide la vuelta al janitor en vez de publicar un replay cuyos ficheros están en `.trash/`).
+    await this.o.db.transaction(async (trx) => {
+      const row = await trx("replay_artifacts")
         .where({ battle_id: battleId, state: "trashed" })
         .whereNull("trash_moved_at")
-        .update({ trash_moved_at: now });
-    }
+        .whereNull("restore_requested_at")
+        .forUpdate()
+        .first("battle_id");
+      if (!row) return;
+      let ok = true;
+      for (const n of names) {
+        try {
+          if (await vol.moveSafe(vol.path("", n), TRASH_DIR)) res.moved++;
+        } catch (e) {
+          rethrowFatal(e);
+          ok = false;
+          res.errors.push(errCode(e));
+        }
+      }
+      if (ok) {
+        await trx("replay_artifacts")
+          .where({ battle_id: battleId, state: "trashed" })
+          .whereNull("trash_moved_at")
+          .update({ trash_moved_at: now });
+      }
+    });
   }
 
   /** Filas `trashed` cuyos ficheros siguen en la raíz (limpieza manual, o un movimiento que falló). */
@@ -474,38 +511,162 @@ export class ReplayJanitor {
       .where({ state: "trashed" })
       .whereNotNull("trash_moved_at")
       .where("trash_moved_at", "<", cutoff)
+      .whereNull("restore_requested_at")
       .orderBy("trash_moved_at", "asc")
       .limit(cfg.maxDeletesPerRun)
       .select("battle_id", "attempt")) as { battle_id: string; attempt: number }[];
-    for (const r of rows) {
-      const attempt = Number(r.attempt);
-      const inTrash = await this.safeFiles(vol, TRASH_DIR, r.battle_id, attempt);
-      const inRoot = await this.safeFiles(vol, "", r.battle_id, attempt);
-      if (!inTrash || !inRoot) {
-        res.reconcile.unsafe++;
-        continue;
-      }
-      try {
-        for (const n of inTrash) await vol.unlinkSafe(vol.path(TRASH_DIR, n));
-        for (const n of inRoot) await vol.unlinkSafe(vol.path("", n));
-      } catch (e) {
-        rethrowFatal(e);
-        res.errors.push(errCode(e));
-        continue;
-      }
+    // PR-7 · purgas pedidas por un admin (reautenticado, con frase): sin esperar a `trash_days`, pero nunca antes de
+    // la gracia mínima desde que entró en la papelera (una descarga ya abierta termina igual: el fichero abierto
+    // sobrevive al `unlink`). Siempre dentro del mismo tope por pasada.
+    const graceCutoff = new Date(now.getTime() - TRASH_MIN_GRACE_MS);
+    const requested = (await this.o
+      .db("replay_artifacts")
+      .where({ state: "trashed" })
+      .whereNotNull("purge_requested_at")
+      .where("trashed_at", "<", graceCutoff)
+      .orderBy("purge_requested_at", "asc")
+      .limit(cfg.maxDeletesPerRun)
+      .select("battle_id", "attempt")) as { battle_id: string; attempt: number }[];
+    const todo: { id: string; requested: boolean }[] = requested.map((r) => ({ id: r.battle_id, requested: true }));
+    for (const r of rows) if (!todo.some((t) => t.id === r.battle_id)) todo.push({ id: r.battle_id, requested: false });
+    for (const t of todo.slice(0, cfg.maxDeletesPerRun)) await this.purgeOne(vol, res, t.id, t.requested, cfg, now);
+  }
+
+  /**
+   * Purga física de UN replay de la papelera con su fila BLOQUEADA: se revalida (sigue `trashed`, sin restauración
+   * pedida y, si la pidió un admin, la petición sigue en pie), se borran sus ficheros (papelera y raíz) y pasa a `purged` en la misma
+   * transacción. Una restauración concurrente espera y encuentra `purged` (409 en la API).
+   */
+  private async purgeOne(
+    vol: SafeVolume,
+    res: PassResult,
+    battleId: string,
+    requested: boolean,
+    cfg: JanitorConfig,
+    now: Date,
+  ): Promise<void> {
+    try {
       await this.o.db.transaction(async (trx) => {
+        const a = (await trx("replay_artifacts")
+          .where({ battle_id: battleId, state: "trashed" })
+          .whereNull("restore_requested_at")
+          .forUpdate()
+          .first("attempt", "purge_requested_at", "purge_requested_by")) as
+          { attempt: number; purge_requested_at: Date | null; purge_requested_by: string | null } | undefined;
+        if (!a || (requested && a.purge_requested_at === null)) return;
+        const attempt = Number(a.attempt);
+        const inTrash = await this.safeFiles(vol, TRASH_DIR, battleId, attempt);
+        const inRoot = await this.safeFiles(vol, "", battleId, attempt);
+        if (!inTrash || !inRoot) {
+          res.reconcile.unsafe++;
+          return;
+        }
+        try {
+          for (const n of inTrash) await vol.unlinkSafe(vol.path(TRASH_DIR, n));
+          for (const n of inRoot) await vol.unlinkSafe(vol.path("", n));
+        } catch (e) {
+          rethrowFatal(e);
+          res.errors.push(errCode(e));
+          return;
+        }
         const n = await trx("replay_artifacts")
-          .where({ battle_id: r.battle_id, state: "trashed" })
-          .update({ state: "purged", purged_at: now });
+          .where({ battle_id: battleId, state: "trashed" })
+          .update({ state: "purged", purged_at: now, purge_requested_at: null, purge_requested_by: null });
         if (n !== 1) return;
         await trx("audit_log").insert({
-          actor_id: null,
+          actor_id: requested ? a.purge_requested_by : null,
           action: "replay.retention.purged",
-          target: `battle:${r.battle_id}`,
-          detail: JSON.stringify({ attempt, trashDays: cfg.trashDays }),
+          target: `battle:${battleId}`,
+          detail: JSON.stringify({
+            attempt,
+            trashDays: cfg.trashDays,
+            trigger: requested ? "admin_request" : "expired",
+          }),
         });
         res.purged++;
       });
+    } catch (e) {
+      rethrowFatal(e);
+      res.errors.push(errCode(e));
+    }
+  }
+
+  /**
+   * PR-7 · Restauraciones pedidas desde la web cuyos ficheros ya estaban en `.trash/`: con la fila bloqueada, se
+   * devuelven a la raíz (sin sobrescribir), se comprueba que la receta (y la vista) están y miden lo registrado, y el
+   * replay vuelve a `published` con su `battles.replay_ref`. Un fichero raro o ausente ⇒ no se publica (la petición
+   * queda pendiente y se cuenta el error).
+   */
+  private async processRestores(vol: SafeVolume, res: PassResult): Promise<void> {
+    const rows = (await this.o
+      .db("replay_artifacts")
+      .where({ state: "trashed" })
+      .whereNotNull("restore_requested_at")
+      .orderBy("restore_requested_at", "asc")
+      .limit(RESTORE_BATCH)
+      .select("battle_id")) as { battle_id: string }[];
+    for (const r of rows) {
+      const battleId = r.battle_id;
+      try {
+        await this.o.db.transaction(async (trx) => {
+          await trx("battles").where({ id: battleId }).forUpdate().first("id");
+          const a = (await trx("replay_artifacts")
+            .where({ battle_id: battleId, state: "trashed" })
+            .whereNotNull("restore_requested_at")
+            .forUpdate()
+            .first("attempt", "recipe_path", "recipe_sha256", "recipe_bytes", "view_bytes", "restore_requested_by")) as
+            | {
+                attempt: number;
+                recipe_path: string;
+                recipe_sha256: string;
+                recipe_bytes: string | number;
+                view_bytes: string | number | null;
+                restore_requested_by: string | null;
+              }
+            | undefined;
+          if (!a) return;
+          const attempt = Number(a.attempt);
+          const inTrash = await this.safeFiles(vol, TRASH_DIR, battleId, attempt);
+          const inRoot = await this.safeFiles(vol, "", battleId, attempt);
+          if (!inTrash || !inRoot) {
+            res.reconcile.unsafe++;
+            return;
+          }
+          // Sólo lo que falta en la raíz (un movimiento a medias deja parte ya fuera; lo que está en la raíz no se toca).
+          for (const n of inTrash) {
+            if ((await vol.stat(vol.path("", n))).kind === "absent") await vol.moveSafe(vol.path(TRASH_DIR, n), "");
+          }
+          const recipe = await vol.stat(vol.path("", finalName(battleId, attempt, "s9r")));
+          const view = await vol.stat(vol.path("", finalName(battleId, attempt, "s9v")));
+          const viewOk = a.view_bytes === null || (view.kind === "file" && view.st.size === Number(a.view_bytes));
+          if (recipe.kind !== "file" || recipe.st.size !== Number(a.recipe_bytes) || !viewOk) {
+            res.errors.push("restore_missing");
+            return;
+          }
+          await trx("replay_artifacts").where({ battle_id: battleId, state: "trashed" }).update({
+            state: "published",
+            trashed_at: null,
+            trashed_by: null,
+            trash_reason: null,
+            trash_moved_at: null,
+            restore_requested_at: null,
+            restore_requested_by: null,
+          });
+          await trx("battles")
+            .where({ id: battleId })
+            .update({ replay_ref: a.recipe_path, replay_hash: a.recipe_sha256 });
+          await trx("audit_log").insert({
+            actor_id: a.restore_requested_by,
+            action: "replay.restored",
+            target: `battle:${battleId}`,
+            detail: JSON.stringify({ attempt, trigger: "janitor", fromTrashFolder: true }),
+          });
+          res.restored++;
+        });
+      } catch (e) {
+        rethrowFatal(e);
+        res.errors.push(errCode(e));
+      }
     }
   }
 
@@ -653,11 +814,61 @@ export class ReplayJanitor {
         res.errors.push(errCode(err));
       }
     }
+    if (!quiet) await this.recoverPublished(vol, res, rows, seen);
     for (const r of rows) {
       if (r.state !== "published") continue;
       res.reconcile.published++;
       const name = `${r.battle_id}.${Number(r.attempt)}.s9r`;
       if (!seen.has(name)) res.reconcile.missingFiles++;
+    }
+  }
+
+  /**
+   * R357-01 (b) · Un replay PUBLICADO cuyo fichero (receta o vista) no está en la raíz pero sí en `.trash/` (un movimiento
+   * a la papelera que se quedó a medias y una restauración entre medias) vuelve a la raíz. Con la fila bloqueada y aún
+   * `published`; `moveSafe` comprueba `dev`/`ino`, nunca sobrescribe y nunca borra. No toca ninguna otra fila ni estado.
+   */
+  private async recoverPublished(
+    vol: SafeVolume,
+    res: PassResult,
+    rows: ArtifactRow[],
+    seen: Set<string>,
+  ): Promise<void> {
+    for (const r of rows) {
+      if (r.state !== "published") continue;
+      const att = Number(r.attempt);
+      const kinds = (r.view_path ? (["s9r", "s9v"] as const) : (["s9r"] as const)).filter(
+        (k) => !seen.has(`${r.battle_id}.${att}.${k}`),
+      );
+      if (kinds.length === 0) continue;
+      try {
+        await this.o.db.transaction(async (trx) => {
+          const still = (await trx("replay_artifacts")
+            .where({ battle_id: r.battle_id, state: "published" })
+            .forUpdate()
+            .first("attempt")) as { attempt: number } | undefined;
+          if (!still || Number(still.attempt) !== att) return;
+          for (const k of kinds) {
+            const name = finalName(r.battle_id, att, k);
+            const inTrash = await vol.stat(vol.path(TRASH_DIR, name));
+            if (inTrash.kind !== "file") continue;
+            // R357-06 · sólo el fichero del replay: el tamaño debe ser el registrado (como en `processRestores`). Un
+            // homónimo de otro tamaño no se devuelve como si fuera la receta o la vista; se cuenta como inseguro.
+            const want = k === "s9r" ? Number(r.recipe_bytes) : Number(r.view_bytes);
+            if (inTrash.st.size !== want) {
+              res.reconcile.unsafe++;
+              continue;
+            }
+            if (await vol.moveSafe(vol.path(TRASH_DIR, name), "")) {
+              seen.add(`${r.battle_id}.${att}.${k}`);
+              res.reconcile.recovered++;
+            }
+          }
+        });
+      } catch (e) {
+        rethrowFatal(e);
+        res.errors.push(errCode(e));
+      }
     }
   }
 
