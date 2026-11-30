@@ -627,10 +627,11 @@ describe("V1 · sesiones: lista redactada y revocación", () => {
           .set(as(tok))
           .send({ currentPassword: DEV_PASSWORD, newPassword: "otra-contraseña-larga-1" }),
       ];
-      for (const r of await Promise.all(calls)) {
-        expect(r.status, `${r.req.method} ${r.req.path}`).toBe(503);
-        expect(r.body.error).toBe("maintenance");
-      }
+      const results = await Promise.all(calls);
+      results.forEach((r, i) => {
+        expect(r.status, `escritura #${i + 1}`).toBe(503);
+        expect(r.body.error, `escritura #${i + 1}`).toBe("maintenance");
+      });
     });
     // Nada cambió: la sesión sigue viva.
     expect((await me(tok)).status).toBe(200);
