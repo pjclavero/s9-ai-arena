@@ -296,12 +296,10 @@ describe("ADM-7 · caducidad en los escritores de fondo de la API", () => {
   it("[ADM7_MANT_FONDO_API] isMaintenanceActive (reconciliador y retención) usa el mantenimiento EFECTIVO", async () => {
     await setMaint(true);
     expect(await isMaintenanceActive(h.db)).toBe(true);
-    await h
-      .db("maintenance_state")
-      .update({
-        started_at: h.db.raw("now() - interval '2 minutes'"),
-        expires_at: h.db.raw("now() - interval '1 second'"),
-      });
+    await h.db("maintenance_state").update({
+      started_at: h.db.raw("now() - interval '2 minutes'"),
+      expires_at: h.db.raw("now() - interval '1 second'"),
+    });
     // Vencido y sin materializar: la fila sigue `active`, pero ya no pausa las tareas de fondo.
     expect((await h.db("maintenance_state").first()).active).toBe(true);
     expect(await isMaintenanceActive(h.db)).toBe(false);
