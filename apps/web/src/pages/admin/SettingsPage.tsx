@@ -4,7 +4,7 @@
  * API) y AVISA de las que requieren reinicio del servicio consumidor. La UI no inventa claves ni
  * calcula límites: pinta lo que devuelve la API; la autorización la hace la API (sólo admin).
  */
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Me } from "../../api.js";
 import { TOTP_REUSED_MESSAGE, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, FormError, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
@@ -42,6 +42,19 @@ const SOURCE_TEXT: Record<SystemSetting["source"], string> = {
   environment: "entorno",
   default: "por defecto",
 };
+
+/** Sección de la pantalla de cada clave (por dominio). V1 ADM-2 · `worker.*` tiene la suya. */
+export function settingSection(key: string): string {
+  if (key.startsWith("worker.")) return "Servicio de batallas: batallas simultáneas, tope de tiempo, bots y reintentos";
+  if (key.startsWith("replays.")) return "Replays: almacenamiento y limpieza";
+  return "Otros";
+}
+
+/** Por qué una clave sensible exige reautenticación (lo que puede salir mal). */
+export function criticalReason(key: string): string {
+  if (key.startsWith("worker.")) return "puede saturar la máquina o cortar batallas sanas";
+  return "puede acabar borrando replays";
+}
 
 /** Texto del rango/techo que ve el admin (lo que la API validará). */
 export function rangeText(s: SystemSetting): string {
@@ -233,8 +246,8 @@ export function SettingsPage(_props: { me: Me }) {
           }}
         >
           <p role="alert" className="warn">
-            «{reauthFor.s.key}» es un ajuste crítico (puede acabar borrando replays): confirma con tu contraseña y, si
-            tienes 2FA, con un código TOTP o de recuperación.
+            «{reauthFor.s.key}» es un ajuste crítico ({criticalReason(reauthFor.s.key)}): confirma con tu contraseña y,
+            si tienes 2FA, con un código TOTP o de recuperación.
           </p>
           {reauthMsg && (
             <p role="alert" className="error" data-testid="settings-reauth-error">
@@ -282,9 +295,20 @@ export function SettingsPage(_props: { me: Me }) {
             </tr>
           </thead>
           <tbody>
-            {settings.map((s) => (
-              <SettingRow key={s.key} s={s} busy={busy} onSave={(row, v) => requestSave(row, v)} />
-            ))}
+            {settings.map((s, i) => {
+              const section = settingSection(s.key);
+              const first = i === 0 || settingSection(settings[i - 1].key) !== section;
+              return (
+                <Fragment key={s.key}>
+                  {first && (
+                    <tr data-testid={`settings-section-${s.key.split(".")[0]}`}>
+                      <th colSpan={4}>{section}</th>
+                    </tr>
+                  )}
+                  <SettingRow s={s} busy={busy} onSave={(row, v) => requestSave(row, v)} />
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       )}

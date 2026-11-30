@@ -43,6 +43,20 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 
 «Estado del sistema» muestra el entorno, la versión, si la base de datos responde, si la plataforma puede **ejecutar batallas** («Runner real» habilitado o deshabilitado), cuántos bots están listos para jugar y cuántos mapas hay publicados, además de los recuentos de batallas, builds y versiones por estado. Si las batallas no se ejecutan, lo dice con un aviso.
 
+### Servicio de batallas (en Ajustes del sistema)
+
+En **Ajustes del sistema**, la sección **«Servicio de batallas»** agrupa los límites del servicio que ejecuta las batallas. Todos se aplican **en caliente**, sin reiniciar nada:
+
+| Ajuste | Rango | Cuándo surte efecto |
+|---|---|---|
+| Batallas simultáneas | 1–2 (defecto 1) | En unos 5 segundos. Subirlo empieza batallas nuevas al momento; bajarlo **no corta ninguna** batalla en curso: las que sobran terminan y no se empieza otra hasta bajar del nuevo valor. |
+| Tope de tiempo por batalla | factor 1,1–2 (defecto 1,25) sobre su duración teórica | En la siguiente batalla que empiece. Pasado el tope, la batalla se detiene como fallo técnico. |
+| CPU y memoria de cada bot | 0,5–1 CPU y 256–512 MiB (defecto 0,5 y 256) | En la siguiente batalla; todos los bots de una batalla reciben lo mismo. Nunca por debajo de lo usado al validar los bots. |
+| Fallos de almacenamiento tolerados | 1–10 (defecto 5) | En el siguiente fallo de ese tipo. |
+| Veces que una batalla puede agotar su tiempo | 1–3 (defecto 2) | En el siguiente fallo de ese tipo. |
+
+Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el código 2FA). Por el hardware fijo de la instalación, contando el caso peor de 8 bots por batalla, batallas simultáneas × 8 × memoria por bot no puede pasar de 4096 MiB, ni batallas simultáneas × 8 × CPU por bot de 4 CPU. Hoy eso deja **una batalla a la vez con 0,5 CPU por bot** (la memoria sí puede subir a 512 MiB); para más hace falta ampliar ese presupuesto en la instalación. Un valor fuera de rango o que rompa esas cuentas se rechaza sin guardar nada, y la cuenta usa las batallas simultáneas que de verdad aplica la instalación aunque no hayas guardado ninguna. El número de ticks de una batalla no se configura aquí (lo fijan las reglas del modo), ni los recursos de los servicios de la instalación.
+
 ## Auditoría
 
 Tabla de las últimas 100 acciones: fecha, acción (por ejemplo `tournament.created`, `map.published`, `bot.version.rejected`), objetivo, actor y correlación. El registro no se puede modificar ni borrar.
@@ -108,9 +122,11 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 | **Cancelar** | batalla programada, en cola o en juego | La batalla termina **cancelada** (`failed` / `cancelled`): **sin resultado, sin Elo ni clasificación**. Si se estaba jugando, el servicio que la ejecuta la detiene en unos segundos (al renovar su reserva) y retira los procesos de los bots; si ese servicio ya no existe, los retira el recolector automático. Cancelar dos veces no hace nada más. Una batalla terminada no se cancela. Frase `CANCELAR BATALLA <8 primeros caracteres>`. |
 | **Reencolar** | trabajo pendiente de revisión | Vuelve a la cola con **intentos nuevos** (como mucho **5 reencolados** por trabajo). Si es una batalla, sólo se reabre si **nadie la está jugando**, no terminó, no se canceló y su enfrentamiento y su torneo siguen abiertos: **nunca se juega dos veces**. Frase `REENCOLAR <8 primeros>`. |
 | **Descartar** | trabajo pendiente de revisión | El trabajo queda **descartado** (terminal). Si su batalla seguía abierta, termina **cancelada** sin resultado. Frase `DESCARTAR <8 primeros>`. |
+| **Reintentar calendario** | torneo **cerrado sin calendario** (su generación falló y quedó pendiente de revisión o descartada) | En la cola, la fila de la generación del calendario tiene **«Torneo sin calendario»**, que abre el diagnóstico. El calendario vuelve a generarse con **intentos nuevos** (como mucho 5 reintentos). Se genera **entero o nada**: nunca se duplican enfrentamientos ni batallas, y si ya se está generando otro reintento se rechaza. Si el torneo tiene restos de un calendario a medias de una versión anterior, no se reintenta: sólo queda cancelarlo. Frase `REINTENTAR CALENDARIO <8 primeros>`. |
+| **Cancelar torneo** | torneo **cerrado sin calendario** con la generación atascada | El torneo queda **cancelado** (terminal), como al cancelarlo antes del cierre: se conservan las inscripciones, **no se inventa ningún resultado** ni se toca el Elo. Si su calendario se está generando todavía, no se puede (no está atascado). Frase `CANCELAR TORNEO <8 primeros>`. |
 | **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y la plataforma avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
 
-Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck` (con quién lo hizo; nunca el texto del error ni la contraseña).
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried` y `tournament.cancelled` (con quién lo hizo; nunca el texto del error ni la contraseña).
 
 ## Backups
 
