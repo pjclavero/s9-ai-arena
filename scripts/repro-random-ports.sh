@@ -60,6 +60,9 @@ case_vitest() { # nombre, fichero, [filtro -t sin metacaracteres]
 # no recibe publish ni medios; igual en c419ea88, sin diagnosticar en este carril). Por eso no se exige FALLOS=0: se exige
 # que, bajo el entorno hostil, la versión ACTUAL llegue a la tabla con /control/start 200 y el MISMO
 # FALLOS que su línea base sin hostilidad, y que la ANTERIOR no (no arranca o mide otra cosa).
+# Huella de un arnés que no mide a SU streamer: el hijo no escucha (no arrancó / ECONNREFUSED) o el
+# puerto lo tiene OTRO proceso (aquí, el ocupante del entorno hostil, que cierra la conexión).
+HUELLA_ARNES='EADDRINUSE|ECONNREFUSED|ECONNRESET|other side closed|no arrancó'
 harness_sig() {
   echo "$1" | grep -Eq '/control/start( status)? \| 200' || { echo NO-ARRANCA; return; }
   echo "$1" | grep -E '^FALLOS=' | tail -1
@@ -89,10 +92,10 @@ case_harness() { # nombre, fichero
   rm -f "$old"
   sig=$(harness_sig "$out")
   if ! echo "$out" | grep -q "\[repro-puertos\] ocupado"; then echo "$name ANTERIOR: SIN-EJECUCIÓN del entorno hostil"; fail=1
-  elif [ "$sig" != "$sigB" ] && echo "$out" | grep -Eq "EADDRINUSE|ECONNREFUSED|no arrancó"; then
+  elif [ "$sig" != "$sigB" ] && echo "$out" | grep -Eq "$HUELLA_ARNES"; then
     echo "$name ANTERIOR: rojo como se esperaba ($sig ≠ línea base, rc=$rc)"
-    echo "    huella: $(echo "$out" | grep -Em1 -o '.{0,40}(EADDRINUSE|ECONNREFUSED|no arrancó).{0,40}')"
-  else echo "$name ANTERIOR: NO rojo ($sig = línea base, rc=$rc)"; fail=1; fi
+    echo "    huella: $(echo "$out" | grep -Em1 -o ".{0,40}($HUELLA_ARNES).{0,40}")"
+  else echo "$name ANTERIOR: NO rojo o sin huella del puerto ($sig vs línea base $sigB, rc=$rc)"; echo "$out" | grep -vE "repro-puertos" | tail -6; fail=1; fi
   out=$(HN "$f"); rc=$?
   sig=$(harness_sig "$out")
   if ! echo "$out" | grep -q "\[repro-puertos\] ocupado"; then echo "$name ACTUAL: SIN-EJECUCIÓN del entorno hostil"; fail=1
