@@ -1824,8 +1824,9 @@ const m031_backup_admin: Migration = {
 //  - `admin_operations.kind` admite `maintenance.reset_v1`: el reset competitivo previo a V1 (librería de #295) como
 //    operación IRREVERSIBLE del marco ADM-1, con ruta propia (no la crea `POST /admin/operations`).
 // NUMERACIÓN: la 030 la reserva replays PR-7/PR-8 (#357/#358), la 032 ADM-2/ADM-4b, la 033 ADM-8 y la 034 MOD-WEB.
-// Reescribe el CHECK de `kind` de la 031: la 031 SALE de NAMED_ROLLBACK_ALLOWED (revertirla sola dejaría a esta sin el
-// CHECK que restaurar) y entra la 035 (columna propia y su CHECK, sin dependencias posteriores).
+// Amplía `maintenance_state` y reescribe el CHECK de `kind` de la 031: se declara como dependiente de la 031 en
+// NAMED_ROLLBACK_DEPENDENTS (la 031 no se revierte por nombre con ésta aplicada) y entra en NAMED_ROLLBACK_ALLOWED
+// (columna propia y su CHECK, sin dependencias posteriores).
 // Probada en `migration-035.test.ts`.
 export const RESET_OPERATION_KIND = "maintenance.reset_v1";
 const m035_maintenance_reset: Migration = {
@@ -1990,9 +1991,10 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "028_replay_janitor",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
-  // V1 ADM-6 · la 031 SALIÓ de esta lista con la 035 (ADM-7): la 035 reescribe el CHECK de `admin_operations.kind`
-  // y añade `maintenance_state.expires_at`; revertir la 031 sola borraría esa tabla y ese CHECK por debajo de la 035.
-  // Se revierte en orden (035 → 031) con `rollback:1`.
+  // V1 ADM-6 · tablas propias (maintenance_state, backup_executor_state) y el CHECK de `admin_operations.kind`. Con la
+  // 035 aplicada (que añade `maintenance_state.expires_at` y reescribe ese CHECK) la guarda de NAMED_ROLLBACK_DEPENDENTS
+  // exige revertir antes la 035.
+  "031_backup_admin",
   // V1 ADM-7 · columna propia (maintenance_state.expires_at) y el CHECK de `kind`, sin dependencias posteriores.
   "035_maintenance_reset",
 ]);
@@ -2009,6 +2011,8 @@ export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[
   "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
   // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024).
   "024_replay_artifacts": Object.freeze(["028_replay_janitor"]),
+  // V1 ADM-7 · la 035 añade `maintenance_state.expires_at` (tabla de la 031) y reescribe el CHECK de `kind` de la 031.
+  "031_backup_admin": Object.freeze(["035_maintenance_reset"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

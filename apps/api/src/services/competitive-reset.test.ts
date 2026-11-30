@@ -28,6 +28,7 @@ import {
   runReset,
   type ResetReport,
 } from "./competitive-reset.js";
+import { claimBuildJob } from "../../../bot-manager/src/build-worker.js";
 
 let h: TestDbHandle;
 
@@ -435,6 +436,42 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     } finally {
       await h.db.raw(`UPDATE matches SET state = 'finished' WHERE id = '${M1}'`);
       await h.db.raw(`UPDATE tournaments SET state = 'open' WHERE id = '${T2}'`);
+    }
+  });
+
+  // ADM-7 (revisión de #359, F3) · mientras dura la transacción del reset el bot-manager NO puede reclamar un build:
+  // `jobs` está en EXCLUSIVE y el UPDATE de `claimBuildJob` espera; al terminar, vuelve a poder.
+  it("[RESET_BOTMANAGER_BLOQUEADO] durante el reset claimBuildJob espera (no reclama); después sí", async () => {
+    const [job] = await h
+      .db("jobs")
+      .insert({ kind: "bot_build", status: "queued", payload: JSON.stringify({ botId: B1, version: 1 }) })
+      .returning("id");
+    let during: string | null = null;
+    try {
+      const before = await dbHash();
+      const r = await runReset(h.db, {
+        mode: "dry-run",
+        allowQueuedJobs: true,
+        testHooks: {
+          afterLock: async () => {
+            try {
+              await h.db.transaction(async (t) => {
+                await t.raw(`SET LOCAL lock_timeout = '300ms'`);
+                await claimBuildJob(t, { workerId: "adm7-bm" });
+              });
+              during = "reclamado";
+            } catch (err) {
+              during = (err as Error).message;
+            }
+          },
+        },
+      });
+      expect(r.status, r.guardFailures.join()).toBe("DRY_RUN_OK");
+      expect(during).toMatch(/lock timeout/i);
+      expect(await dbHash()).toEqual(before);
+      expect((await claimBuildJob(h.db, { workerId: "adm7-bm" }))?.id).toBe(job.id);
+    } finally {
+      await h.db("jobs").where({ id: job.id }).del();
     }
   });
 

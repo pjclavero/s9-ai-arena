@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { seedDev } from "./seeds/dev.js";
-import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
+import { NAMED_ROLLBACK_ALLOWED, NAMED_ROLLBACK_DEPENDENTS, migrateNamed, rollbackNamed } from "./migrations.js";
 
 let h: TestDbHandle;
 const NAME = "035_maintenance_reset";
@@ -57,7 +57,7 @@ describe("migración 035_maintenance_reset", () => {
 
   it("[MIG035_VUELTA_ATRAS] rollback por nombre y reaplicación", async () => {
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
-    expect(NAMED_ROLLBACK_ALLOWED).not.toContain("031_backup_admin");
+    expect(NAMED_ROLLBACK_DEPENDENTS["031_backup_admin"]).toEqual(["035_maintenance_reset"]);
     await rollbackNamed(h.db, NAME);
     expect(await h.db.schema.hasColumn("maintenance_state", "expires_at")).toBe(false);
     expect(await h.db("admin_operations").where({ kind: "maintenance.reset_v1" })).toHaveLength(0);
