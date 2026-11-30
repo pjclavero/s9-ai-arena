@@ -108,6 +108,9 @@ export function mapVersionToJson(m: Record<string, unknown>, viewer?: { userId: 
       content && typeof content === "object" ? mapModeCompatibility(content as MapCompatInput) : undefined,
     thumbnailUrl: m.thumbnail_url ?? undefined,
     generation: m.generation ?? undefined,
+    // V1 MOD-WEB (034) · retirada = publicada pero no se elige para batallas ni torneos NUEVOS.
+    retired: m.retired_at != null,
+    retiredAt: m.retired_at ? (m.retired_at as Date).toISOString() : undefined,
   };
 }
 

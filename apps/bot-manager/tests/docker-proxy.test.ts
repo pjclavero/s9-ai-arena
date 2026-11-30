@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";
 import net from "node:net";
 import { killAllServices, killTree } from "../../../packages/test-process/index.js";
-import { runMain as runMainProc, startMain } from "./support/spawn-main.js";
+import { runMain as runMainProc, startMain } from "../../../packages/test-process/start-service.js";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

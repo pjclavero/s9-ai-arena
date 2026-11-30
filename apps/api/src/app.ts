@@ -31,6 +31,7 @@ import { runtimeSettingsRoutes } from "./routes/runtime-settings.js";
 import { adminSettingsRoutes } from "./routes/admin-settings.js";
 import { adminOperationsRoutes } from "./routes/admin-operations.js";
 import { adminUsersRoutes } from "./routes/admin-users.js";
+import { moderationRoutes } from "./routes/moderation.js";
 import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
 import type { ReplayAdminDeps } from "./replay-admin.js";
@@ -38,6 +39,8 @@ import { adminBattlesRoutes } from "./routes/admin-battles.js";
 import { adminBackupsRoutes } from "./routes/admin-backups.js";
 import { adminMaintenanceRoutes } from "./routes/admin-maintenance.js";
 import { maintenanceGate } from "./middleware/maintenance.js";
+import { adminOverviewRoutes } from "./routes/admin-overview.js";
+import type { AdminOverviewDeps } from "./services/admin-overview.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
@@ -140,6 +143,8 @@ export interface AppConfig {
   /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
   /** V1 REPLAYS PR-6/7/8 · reloj, clave del token, registro y raíz del volumen (sólo tests los sustituyen). */
   replayCleanup?: CleanupDeps & ReplayAdminDeps;
+  /** V1 ADM-8 · Estado del sistema: sondas inyectables en tests (replay-service, backup, reloj, plazo). */
+  overview?: Omit<AdminOverviewDeps, "streamer">;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
   /**
@@ -271,6 +276,9 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(buildRoutes(cfg.db));
   app.use(keyRoutes());
   app.use(catalogRoutes(cfg.db));
+  // V1 MOD-WEB + sesiones · suspender/reactivar versiones, importar/retirar catálogos, retirar mapas y cerrar las sesiones
+  // de otra cuenta: reautenticación fuerte con el MISMO límite por actor que ADM-3 (claves `moderation:*`).
+  app.use(moderationRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(adminRoutes(cfg.db));
   const streamer = cfg.streamer ?? streamerClientFromEnv();
   app.use(runtimeSettingsRoutes(cfg.db, runtimeSettings, { streamerConfigured: streamer.configured }));
@@ -310,6 +318,8 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(adminBattlesRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   // ADM-6 · copias, ensayo de restauración, restauración viva y modo mantenimiento (sólo admin; aviso público).
   app.use(adminBackupsRoutes(cfg.db, { actionLimiter: adminUsersLimiter, streamer }));
+  // V1 ADM-8 · Estado del sistema (sólo lectura): el mismo cliente del streamer que Administración → Streaming.
+  app.use(adminOverviewRoutes(cfg.db, { ...(cfg.overview ?? {}), streamer }));
   // ADM-7 · reset previo a V1 (dry-run, confirmación con huella y frase, en modo mantenimiento; sólo admin).
   app.use(adminMaintenanceRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(

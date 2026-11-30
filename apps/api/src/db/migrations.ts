@@ -1858,6 +1858,72 @@ const m031_backup_admin: Migration = {
   },
 };
 
+// V1 ADM-8 · Estado del sistema desde la web: LATIDO de los procesos sin HTTP que la API no puede observar.
+//  - `service_heartbeats`: una fila por servicio (hoy sólo `tournament-worker`), que el propio servicio refresca cada
+//    30 s (el mismo ritmo que su fichero /tmp/heartbeat del healthcheck del Compose). La API la LEE para el panel
+//    «Estado del sistema» y su aviso «worker sin latido»; sin ella el latido sólo existía dentro del contenedor y la
+//    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
+//  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
+//    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
+// NUMERACIÓN: va detrás de la 031 (ADM-6, #359); la 032 es un hueco permanente (#356 no
+// la necesitó); esta es la 033.
+// LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
+// todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
+// Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.
+const m033_service_heartbeats: Migration = {
+  name: "033_service_heartbeats",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE service_heartbeats (
+        service     text PRIMARY KEY CHECK (service IN ('tournament-worker')),
+        beat_at     timestamptz NOT NULL DEFAULT now(),
+        started_at  timestamptz NOT NULL DEFAULT now(),
+        build_commit text CHECK (build_commit IS NULL OR build_commit ~ '^[0-9a-zA-Z._-]{1,64}$')
+      );
+    `);
+  },
+  // Vuelta atrás: se pierde sólo el último latido (el worker lo vuelve a escribir si la tabla existe).
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS service_heartbeats;`);
+  },
+};
+
+// V1 MOD-WEB + sesiones · 034_moderation_content (número RESERVADO por el coordinador: va detrás de la 033 de ADM-8,
+// #361; la 032 es un hueco permanente). Sólo columnas NUEVAS y nullable; ninguna fila cambia:
+//  - `bot_versions.suspended_from`: estado que tenía la versión al suspenderla. Reactivar la devuelve a ese estado
+//    (nunca a uno que no tuvo). Las suspensiones anteriores a la 034 quedan con NULL y se infieren (ver moderation.ts).
+//    El guardián `s9_bot_version_guard` NO se reescribe (no protege columnas de moderación): la 019 sigue en
+//    NAMED_ROLLBACK_ALLOWED.
+//  - `map_versions.retired_at` / `retired_reason`: una versión PUBLICADA retirada no se elige para batallas ni torneos
+//    NUEVOS, pero sigue `published` (las batallas ya agendadas, en curso y los replays la resuelven igual). No hay borrado
+//    (TD-042): retirar es reversible y no toca nada con batallas asociadas.
+//  - `catalog_versions.retired_at`: un catálogo retirado no admite loadouts ni torneos NUEVOS; los loadouts anclados a él
+//    siguen evaluándose contra él (inmutable).
+// Vuelta atrás: quita las columnas. Las versiones suspendidas siguen `suspended` (pierden sólo el estado previo), los
+// mapas y catálogos retirados vuelven a ser seleccionables. Independiente de las demás: entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-034.test.ts`.
+const m034_moderation_content: Migration = {
+  name: "034_moderation_content",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE bot_versions ADD COLUMN suspended_from text
+        CHECK (suspended_from IS NULL OR suspended_from IN ('draft','validating','rejected','validated','published','frozen'));
+      ALTER TABLE map_versions ADD COLUMN retired_at timestamptz, ADD COLUMN retired_reason text;
+      ALTER TABLE map_versions ADD CONSTRAINT map_versions_retired_published
+        CHECK (retired_at IS NULL OR state = 'published');
+      ALTER TABLE catalog_versions ADD COLUMN retired_at timestamptz;
+    `);
+  },
+  async down(db) {
+    await db.raw(`
+      ALTER TABLE catalog_versions DROP COLUMN IF EXISTS retired_at;
+      ALTER TABLE map_versions DROP CONSTRAINT IF EXISTS map_versions_retired_published;
+      ALTER TABLE map_versions DROP COLUMN IF EXISTS retired_reason, DROP COLUMN IF EXISTS retired_at;
+      ALTER TABLE bot_versions DROP COLUMN IF EXISTS suspended_from;
+    `);
+  },
+};
+
 // V1 ADM-7 · Mantenimiento manual con caducidad y reset previo a V1 desde la web (D-OP-44: UN admin, sin consola).
 //  - `maintenance_state.expires_at`: el modo mantenimiento MANUAL que se activa desde la web lleva duración máxima y
 //    CADUCA SOLO. La caducidad es efectiva en el acto para todo el stack (el gate de la API, el claim del worker, el
@@ -1867,7 +1933,7 @@ const m031_backup_admin: Migration = {
 //    no caducan nunca. Sólo el motivo `manual` puede caducar, y nunca antes de empezar.
 //  - `admin_operations.kind` admite `maintenance.reset_v1`: el reset competitivo previo a V1 (librería de #295) como
 //    operación IRREVERSIBLE del marco ADM-1, con ruta propia (no la crea `POST /admin/operations`).
-// NUMERACIÓN: la 030 la reserva replays PR-7/PR-8 (#357/#358), la 032 ADM-2/ADM-4b, la 033 ADM-8 y la 034 MOD-WEB.
+// NUMERACIÓN: va detrás de la 034 (MOD-WEB, #362); la 032 es un hueco permanente (ADM-2/ADM-4b entró sin migración).
 // Amplía `maintenance_state` y reescribe el CHECK de `kind` de la 031: se declara como dependiente de la 031 en
 // NAMED_ROLLBACK_DEPENDENTS (la 031 no se revierte por nombre con ésta aplicada) y entra en NAMED_ROLLBACK_ALLOWED
 // (columna propia y su CHECK, sin dependencias posteriores).
@@ -1931,6 +1997,8 @@ export const MIGRATIONS: Migration[] = [
   m029_battle_admin_cancel,
   m030_replay_admin_actions,
   m031_backup_admin,
+  m033_service_heartbeats,
+  m034_moderation_content,
   m035_maintenance_reset,
 ];
 
@@ -2042,6 +2110,10 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // 035 aplicada (que añade `maintenance_state.expires_at` y reescribe ese CHECK) la guarda de NAMED_ROLLBACK_DEPENDENTS
   // exige revertir antes la 035.
   "031_backup_admin",
+  // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
+  "033_service_heartbeats",
+  // V1 MOD-WEB · columnas propias y nullable (suspended_from, retired_at, retired_reason), sin dependencias posteriores.
+  "034_moderation_content",
   // V1 ADM-7 · columna propia (maintenance_state.expires_at) y el CHECK de `kind`, sin dependencias posteriores.
   "035_maintenance_reset",
 ]);

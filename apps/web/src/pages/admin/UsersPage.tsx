@@ -46,7 +46,9 @@ export const ASSIGNABLE_ROLES = ["user", "developer", "team_captain", "organizer
 type Action =
   | { kind: "roles"; user: AdminUser; roles: string[]; reauth: boolean }
   | { kind: "status"; user: AdminUser; to: "active" | "blocked" }
-  | { kind: "token"; user: AdminUser };
+  | { kind: "token"; user: AdminUser }
+  // V1 MOD-WEB + sesiones · cerrar TODAS las sesiones de la cuenta (no la bloquea).
+  | { kind: "sessions"; user: AdminUser };
 
 /** Frase literal de cada acción (la fija la web: las acciones son directas, sin orden del servidor). */
 export function userActionPhrase(a: Action, resetTwoFactor = false): string {
@@ -57,6 +59,8 @@ export function userActionPhrase(a: Action, resetTwoFactor = false): string {
       return `${a.to === "blocked" ? "BLOQUEAR" : "DESBLOQUEAR"} ${a.user.email}`;
     case "token":
       return resetTwoFactor ? `RESTABLECER 2FA ${a.user.email}` : `RECUPERAR ${a.user.email}`;
+    case "sessions":
+      return `CERRAR SESIONES ${a.user.email}`;
   }
 }
 
@@ -163,6 +167,14 @@ export function UsersPage(props: { me: Me }) {
         setNotice(
           a.to === "blocked" ? `${a.user.email} bloqueado: sesiones cerradas.` : `${a.user.email} desbloqueado.`,
         );
+      } else if (a.kind === "sessions") {
+        const r = await api<{ revoked: number }>(
+          "POST",
+          `/admin/users/${a.user.id}/sessions/revoke`,
+          { ...reauth, confirmPhrase: c.phrase },
+          { reauth: true },
+        );
+        setNotice(`${a.user.email}: ${r.revoked} sesión(es) cerrada(s).`);
       } else {
         const r = await api<{ token: string; expiresAt: string; userId: string }>(
           "POST",
@@ -209,6 +221,20 @@ export function UsersPage(props: { me: Me }) {
             action.to === "blocked"
               ? "No podrá iniciar sesión; se cierran todas sus sesiones y se anulan sus tokens de recuperación. Nunca puede quedar 0 administradores activos."
               : "Podrá volver a iniciar sesión.",
+          counts: {},
+        },
+        phrase,
+        askPassword: true,
+      };
+    }
+    if (action.kind === "sessions") {
+      return {
+        title: `Cerrar todas las sesiones de ${action.user.email}`,
+        impact: {
+          summary:
+            action.user.id === props.me.id
+              ? "Se cierran todas tus demás sesiones (esta sigue abierta). Sus tokens dejan de valer en el acto."
+              : "Se cierran todas sus sesiones: tendrá que volver a iniciar sesión en cada dispositivo. Sus tokens dejan de valer en el acto. No bloquea la cuenta (para eso, «Bloquear»).",
           counts: {},
         },
         phrase,
@@ -400,6 +426,9 @@ export function UsersPage(props: { me: Me }) {
                       }
                     >
                       {u.status === "blocked" ? "Desbloquear" : "Bloquear"}
+                    </Button>{" "}
+                    <Button data-testid={`sessions-${u.id}`} onClick={() => setAction({ kind: "sessions", user: u })}>
+                      Cerrar sesiones
                     </Button>{" "}
                     {!isMe && u.status === "active" && (
                       <Button data-testid={`recover-${u.id}`} onClick={() => setAction({ kind: "token", user: u })}>

@@ -31,6 +31,7 @@ import { planRetention, trashIfEligible, type RetentionCandidate } from "../../r
 import { REPLAY_JANITOR_KEYS } from "../../../packages/system-settings/replay-janitor-settings.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { isUuid } from "./params.js";
+import { publicOwner } from "../../replay-service/src/janitor-owner.js";
 
 export const CLEANUP_TOKEN_TTL_MS = 10 * 60_000;
 export const CLEANUP_PAGE_DEFAULT = 50;
@@ -379,7 +380,8 @@ export async function getJanitorStatus(db: Db, deps: CleanupDeps = {}) {
     quietWindow: config ? { startMinuteUtc: config.quietStartMinute, endMinuteUtc: config.quietEndMinute } : null,
     settingsError,
     instances: instances.map((r) => ({
-      owner: r.owner as string,
+      // R361 · nunca el `owner` guardado tal cual (las filas antiguas llevan hostname y pid): ver janitor-owner.ts.
+      owner: publicOwner(r.owner as string),
       lastStartedAt: iso(r.last_started_at),
       lastFinishedAt: iso(r.last_finished_at),
       nextRunAt: iso(r.next_run_at),

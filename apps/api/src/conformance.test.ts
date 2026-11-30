@@ -60,10 +60,13 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   //   unprotectAdminReplay).
   // + 8 de copias y mantenimiento (ADM-6, contrato 0.35.0: getMaintenanceStatus, setMaintenanceMode, getAdminBackups,
   //   getAdminBackupOperation, runAdminBackup, verifyAdminBackup, rehearseAdminRestore, restoreAdminBackup).
+  // + 1 de estado del sistema (ADM-8, contrato 0.36.0: getAdminOverview).
+  // + 5 de moderación y sesiones (V1 MOD-WEB, contrato 0.37.0: reinstateBotVersion, setCatalogVersionStatus,
+  //   setMapVersionRetirement, revokeOtherSessions, revokeUserSessions).
   // + 4 de reset previo a V1 (ADM-7, contrato 0.38.0: getAdminResetStatus, previewAdminReset, confirmAdminReset,
   //   cancelAdminReset).
-  it("el contrato tiene 163 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 4 ADM-7)", () => {
-    expect(loadContract().operations.length).toBe(163);
+  it("el contrato tiene 169 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 1 ADM-8 + 5 MOD-WEB + 4 ADM-7)", () => {
+    expect(loadContract().operations.length).toBe(169);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

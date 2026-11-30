@@ -10,9 +10,8 @@ import { Router } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { pathParam } from "../params.js";
-import { audit } from "../audit.js";
-import { ApiError, badRequest, conflict, notFound } from "../errors.js";
-import { CatalogImmutableError, getCatalog, importCatalogVersion, listCatalogVersions } from "../services/catalog.js";
+import { ApiError, badRequest, notFound } from "../errors.js";
+import { getCatalog, listCatalogVersions } from "../services/catalog.js";
 import { safeLookup } from "../../../../packages/game-rules/safe-lookup.js";
 import { disabledModes } from "../ctf-practice.js";
 import { mapModeProblems, teamMapProblems, type MapCompatInput } from "../../../../packages/game-rules/map-compat.js";
@@ -110,8 +109,21 @@ export async function checkBattleContent(
     }
     q = q.where({ version: v });
   }
-  const mapRow = await q.orderBy("version", "desc").first();
-  if (!mapRow) return { ok: false, status: 400, code: "map_not_published", message: "Mapa inexistente o no publicado" };
+  // V1 MOD-WEB · una versión RETIRADA no se elige para batallas NUEVAS: sin versión explícita se toma la última
+  // publicada sin retirar; pedir explícitamente una retirada (o un mapa con todas retiradas) ⇒ 409 map_retired.
+  const candidates = await q.orderBy("version", "desc");
+  const mapRow = candidates.find((r: Record<string, unknown>) => r.retired_at == null);
+  if (!mapRow) {
+    if (candidates.length > 0) {
+      return {
+        ok: false,
+        status: 409,
+        code: "map_retired",
+        message: `El mapa ${input.mapId} está retirado: no se elige para batallas nuevas`,
+      };
+    }
+    return { ok: false, status: 400, code: "map_not_published", message: "Mapa inexistente o no publicado" };
+  }
   const modes = parseJson(mapRow.supported_modes);
   const supportedModes = Array.isArray(modes) ? (modes as string[]) : [];
   if (!supportedModes.includes(mode)) {
@@ -209,26 +221,7 @@ export function catalogRoutes(db: Db): Router {
     });
   });
 
-  defineOperation(router, "importCatalogVersion", async (req, res) => {
-    const { catalogVersion, modules } = req.body ?? {};
-    if (typeof catalogVersion !== "string" || !Array.isArray(modules)) {
-      throw badRequest("catalogVersion y modules obligatorios");
-    }
-    try {
-      const result = await importCatalogVersion(db, catalogVersion, modules);
-      await audit(db, {
-        actorId: req.auth!.userId,
-        action: "admin.catalog.imported",
-        target: `catalog:${catalogVersion}`,
-        detail: { inserted: result.inserted, unchanged: result.unchanged },
-        correlationId: req.correlationId,
-      });
-      res.status(201).json(result);
-    } catch (e) {
-      if (e instanceof CatalogImmutableError) throw conflict("immutable", e.message);
-      throw e;
-    }
-  });
+  // V1 MOD-WEB · `importCatalogVersion` vive en routes/moderation.ts (reautenticación y validación por esquema).
 
   return router;
 }

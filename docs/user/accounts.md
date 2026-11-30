@@ -29,6 +29,14 @@ Con la sesión iniciada, entra en **«Mi cuenta»** (barra de navegación, junto
 - Tras **5 intentos fallidos** seguidos con la contraseña actual, el cambio queda bloqueado unos 15 minutos («Demasiados intentos fallidos»).
 - No desactiva la verificación en dos pasos: el siguiente inicio de sesión sigue pidiendo el código.
 
+## Sesiones activas
+
+En **«Mi cuenta» → «Sesiones activas»** ves cada navegador o dispositivo con la sesión abierta: la **familia** del navegador y del sistema (p. ej. «Firefox · Linux», nunca el texto completo de tu navegador), una **IP parcial** (`203.0.113.*`), cuándo empezó y su última actividad. La actual va marcada como **«esta sesión»**.
+
+- **«Cerrar»** cierra esa sesión; **«Cerrar todas las demás sesiones»** cierra todas menos la actual. La actual se cierra con «Salir».
+- Cerrar una sesión la invalida **en el acto**: ese dispositivo tendrá que volver a iniciar sesión.
+- Sólo ves y cierras **tus** sesiones. Un administrador puede cerrar todas las sesiones de una cuenta desde la gestión de usuarios.
+
 ## Verificación en dos pasos
 
 Con la verificación en dos pasos (2FA), además de la contraseña se pide un código de 6 cifras que genera una aplicación de autenticación del móvil (Google Authenticator, Aegis, FreeOTP, 1Password…). Se gestiona en **«Mi cuenta» → «Verificación en dos pasos»**, que muestra si está activada y cuántos **códigos de recuperación** te quedan. Con menos de 3 verás un aviso para que generes otros.
@@ -109,7 +117,7 @@ Si el token falla («Token de recuperación inválido o expirado») está caduca
 
 ## Lo que todavía no puedes hacer desde la web
 
-- Ver tus sesiones abiertas o cambiar tu nombre visible: existen en la plataforma, pero no tienen pantalla.
+- Cambiar tu nombre visible: existe en la plataforma, pero no tiene pantalla.
 - El registro está abierto a cualquiera.
 
 Siguiente: [Primeros pasos](getting-started.md) · [Bots](bots.md).

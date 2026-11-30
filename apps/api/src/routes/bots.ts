@@ -30,6 +30,7 @@ import { findVersionArtifact } from "../../../bot-manager/src/launch-verify.js";
 import type { Auth } from "../services/bots.js";
 import { battleEligibilityOf } from "../services/version-eligibility.js";
 import { audit } from "../audit.js";
+import { assertCatalogSelectable } from "../services/moderation.js";
 
 /**
  * VISIBILIDAD-3 (#244, P3-2) · el código (source, files, diff) depende de quién
@@ -348,6 +349,8 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
     if (typeof chassis !== "string" || !Array.isArray(modules)) {
       throw badRequest("chassis y modules obligatorios");
     }
+    // V1 MOD-WEB · un catálogo retirado no admite loadouts NUEVOS (409 catalog_retired); lo anclado sigue igual.
+    await assertCatalogSelectable(db, req.body?.catalogVersion);
     // El validador de E3 corre SIEMPRE en servidor (DoD T7.3/T7.4).
     const result = await validateLoadoutServerSide(db, req.body);
     if (result.violations.length > 0) {
@@ -672,19 +675,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
     res.json(versionToJson(updated));
   });
 
-  defineOperation(router, "suspendBotVersion", async (req, res) => {
-    // x-min-role: moderator (del contrato); no requiere ser dueño.
-    const bot = await db("bots")
-      .where({ id: req.params.botId })
-      .first()
-      .catch(() => null);
-    if (!bot) throw notFound();
-    const v = await getVersionOr404(db, bot.id as string, pathParam(req, "version"));
-    const { reason } = req.body ?? {};
-    if (typeof reason !== "string" || !reason || reason.length > 256) throw badRequest("reason obligatorio (máx. 256)");
-    const updated = await applyTransition(db, req.auth, v, "suspend", { suspend_reason: reason }, req.correlationId);
-    res.json(versionToJson(updated));
-  });
+  // V1 MOD-WEB · `suspendBotVersion` y `reinstateBotVersion` viven en routes/moderation.ts (reautenticación y frase).
 
   defineOperation(router, "retireBotVersion", async (req, res) => {
     const bot = await getVisibleBot(db, req.auth, pathParam(req, "botId"));

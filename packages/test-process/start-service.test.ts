@@ -1,17 +1,17 @@
 /**
- * Calibración del apoyo `support/spawn-main.ts` con un hijo FALSO que reproduce a voluntad las dos
+ * Calibración del apoyo compartido `start-service.ts` (antes `apps/bot-manager/tests/support/spawn-main.ts`) con un hijo FALSO que reproduce a voluntad las dos
  * carreras que hicieron flaky a `docker-proxy.test.ts` (y, en cadena, a `no-orphans.test.ts`):
  *
  *  - la línea de log de un request llega a la tubería DESPUÉS de que el cliente ya tiene la respuesta;
  *  - el puerto «libre» elegido por `freePort()` lo ocupa otro proceso antes de que el servicio lo abra.
  *
- * Sin el arreglo, estos casos se ponen rojos siempre (no «a veces»). Mutantes: scripts/mutants-spawn-main.sh.
+ * Sin el arreglo, estos casos se ponen rojos siempre (no «a veces»). Mutantes: scripts/mutants-start-service.sh.
  */
 import { afterAll, describe, expect, it } from "vitest";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
-import { killAllServices } from "../../../packages/test-process/index.js";
-import { startMain } from "./support/spawn-main.js";
+import { killAllServices } from "./index.js";
+import { startMain, startOrExit } from "./start-service.js";
 
 /** Hijo falso: escucha en $PORT, anuncia «escuchando» y registra cada request con 400 ms de retraso. */
 const FAKE_SERVER = `
@@ -111,6 +111,101 @@ describe("spawn-main · carreras del harness del docker-proxy", () => {
 
   it("FALLO: si el hijo no llega a anunciar, startMain lo mata y espera su salida (sin huérfanos)", async () => {
     const err = await startMain(() => ({}), {
+      command: process.execPath,
+      args: ["-e", 'console.log("pid=" + process.pid); setInterval(() => {}, 1000)'],
+      untilLog: /nunca/,
+      timeoutMs: 600,
+      pickPort: async () => 1,
+    }).catch((e: Error) => e);
+    expect(String(err)).toMatch(/timeout esperando/);
+    const pid = Number(/pid=(\d+)/.exec(String(err))?.[1]);
+    expect(pid).toBeGreaterThan(0);
+    expect(alive(pid)).toBe(false);
+  }, 30_000);
+});
+
+/** Hijo falso que anuncia la escucha CON su puerto (como replay-service: «escuchando en :PORT»). */
+const FAKE_PORTED = `
+const http = require("node:http");
+const srv = http.createServer((_q, res) => res.end("ok"));
+srv.on("error", (e) => { console.error(JSON.stringify({ level: "error", msg: "no se pudo escuchar", reason: e.message })); process.exit(1); });
+srv.listen(Number(process.env.PORT), () => console.log("servicio escuchando en :" + process.env.PORT));
+`;
+const PORTED = {
+  command: process.execPath,
+  args: ["-e", FAKE_PORTED],
+  untilLog: (port: number) => new RegExp(`escuchando en :${port}\\b`),
+};
+
+describe("start-service · startOrExit (tests que también esperan que el servicio se niegue a arrancar)", () => {
+  afterAll(() => killAllServices());
+
+  it("OR-EXIT PUERTO: el primer puerto ya está ocupado ⇒ relanza y devuelve code null con el hijo escuchando", async () => {
+    const busy = await occupy();
+    try {
+      const free = await occupy();
+      await free.close();
+      const picks = [busy.port, free.port];
+      const r = await startOrExit((port) => ({ PORT: String(port) }), {
+        ...PORTED,
+        pickPort: async () => picks.shift()!,
+      });
+      try {
+        expect(r.code).toBeNull();
+        expect(r.attempts).toBe(2);
+        expect(r.port).toBe(free.port);
+        expect((await fetch(`http://127.0.0.1:${r.port}/`)).status).toBe(200);
+      } finally {
+        r.p.child.kill("SIGKILL");
+        await r.p.exited;
+      }
+    } finally {
+      await busy.close();
+    }
+  }, 30_000);
+
+  it("OR-EXIT SALIDA: otra muerte prematura se devuelve con su código y la salida COMPLETA, sin reintentar", async () => {
+    let picks = 0;
+    const r = await startOrExit(() => ({}), {
+      command: process.execPath,
+      // La línea final sale justo antes de morir: sólo está completa tras `close`, no tras `exit`.
+      args: ["-e", 'process.stderr.write("x".repeat(65536) + "\\nDIAGNOSTICO-FINAL\\n"); process.exit(3)'],
+      untilLog: /escuchando/,
+      pickPort: async () => ++picks,
+    });
+    expect(r.code).toBe(3);
+    expect(picks).toBe(1);
+    expect(r.p.output()).toContain("DIAGNOSTICO-FINAL");
+  }, 30_000);
+
+  it("OR-EXIT ÚLTIMO: EADDRINUSE en el último intento se DEVUELVE (code 1), no se lanza ni se oculta", async () => {
+    const busy = await occupy();
+    try {
+      const r = await startOrExit((port) => ({ PORT: String(port) }), {
+        ...PORTED,
+        pickPort: async () => busy.port,
+        maxAttempts: 1,
+      });
+      expect(r.code).toBe(1);
+      expect(r.p.output()).toMatch(/no se pudo escuchar[\s\S]*listen EADDRINUSE/);
+    } finally {
+      await busy.close();
+    }
+  }, 30_000);
+
+  it("OR-EXIT IDENTIDAD: una línea de escucha con OTRO puerto no cuenta como arrancado", async () => {
+    const err = await startOrExit(() => ({}), {
+      command: process.execPath,
+      args: ["-e", 'console.log("servicio escuchando en :1"); setInterval(() => {}, 1000)'],
+      untilLog: (port: number) => new RegExp(`escuchando en :${port}\\b`),
+      timeoutMs: 800,
+      pickPort: async () => 12,
+    }).catch((e: Error) => e);
+    expect(String(err)).toMatch(/timeout esperando/);
+  }, 30_000);
+
+  it("OR-EXIT CUELGUE: si no anuncia ni muere, RECHAZA y mata al hijo (un cuelgue nunca es «arrancado»)", async () => {
+    const err = await startOrExit(() => ({}), {
       command: process.execPath,
       args: ["-e", 'console.log("pid=" + process.pid); setInterval(() => {}, 1000)'],
       untilLog: /nunca/,

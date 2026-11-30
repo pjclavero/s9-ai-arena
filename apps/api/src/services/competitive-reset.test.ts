@@ -248,6 +248,7 @@ async function seed(db: Db): Promise<void> {
     bytes: 10,
   });
   await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
+  await db("service_heartbeats").insert({ service: "tournament-worker" });
   await db("streaming_sessions").insert([
     {
       state: "stopped",

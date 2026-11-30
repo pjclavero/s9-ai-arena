@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import type { Knex } from "knex";
 import type { ModuleDefinition } from "../../../../packages/module-catalog/types.js";
+import { CATALOG_VERSION } from "../../../../packages/module-catalog/loadCatalog.js";
 
 export class CatalogImmutableError extends Error {}
 
@@ -70,6 +71,19 @@ export async function importCatalogVersion(
   });
 }
 
+/**
+ * V1 MOD-WEB (REV362-2/7) · ÚNICA regla para «el catálogo vigente» de lo NUEVO que no fija uno propio (batalla de
+ * práctica, torneo creado sin `catalogVersion` al generar su calendario, ejecución sin catálogo congelado): el ÚLTIMO
+ * importado NO RETIRADO; si todos los importados están retirados, el de por defecto de la plataforma (`CATALOG_VERSION`,
+ * que no se puede retirar). `null` sólo si no hay ninguno importado. La usan la API y el worker: no duplicar.
+ */
+export async function latestActiveCatalogVersion(db: Knex): Promise<string | null> {
+  const latest = await db("catalog_versions").whereNull("retired_at").orderBy("imported_at", "desc").first();
+  if (latest) return latest.catalog_version as string;
+  const fallback = await db("catalog_versions").where({ catalog_version: CATALOG_VERSION }).first();
+  return (fallback?.catalog_version as string | undefined) ?? null;
+}
+
 /** Catálogo cargado desde la BD, con la forma que esperan validator/resolve de E3. */
 export async function getCatalog(db: Knex, catalogVersion: string): Promise<ModuleDefinition[]> {
   const rows = await db("module_definitions").where({ catalog_version: catalogVersion });
@@ -82,6 +96,9 @@ export async function listCatalogVersions(db: Knex) {
     catalogVersion: r.catalog_version,
     moduleCount: r.module_count,
     frozen: r.frozen,
+    // V1 MOD-WEB (034) · retirado = no admite loadouts ni torneos NUEVOS.
+    retired: r.retired_at != null,
+    retiredAt: r.retired_at ? (r.retired_at as Date).toISOString() : null,
     importedAt: (r.imported_at as Date).toISOString(),
   }));
 }

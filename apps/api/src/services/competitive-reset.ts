@@ -168,6 +168,11 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "simulaciones de limpieza manual (028): historial con ids de batalla, sin FK; caducan solas",
   },
   maintenance_state: { klass: "PRESERVE", reason: "modo mantenimiento (031/035)", volatile: true },
+  service_heartbeats: {
+    klass: "PRESERVE",
+    reason: "latido de los servicios sin HTTP (033, ADM-8): lo refresca el worker cada 30 s",
+    volatile: true,
+  },
   backup_executor_state: {
     klass: "PRESERVE",
     reason: "estado publicado por el ejecutor de copias (031)",

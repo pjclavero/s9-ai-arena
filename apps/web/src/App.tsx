@@ -46,6 +46,9 @@ import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPL
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
 import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
+import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
+import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
+import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -164,6 +167,9 @@ export type StaticPanelRoute =
   | "queue"
   | "adminReplays"
   | "backups"
+  | "status"
+  | "moderation"
+  | "content"
   | "maintenance"
   | "account"
   | "recoveryKit"
@@ -191,6 +197,11 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
   // ADM-6 · Administración → Backups (copias, ensayo, restauración viva y modo mantenimiento).
   { name: "backups", pattern: /^#\/backups(?:[/?].*)?$/ },
+  // ADM-8 · Administración → Estado y avisos (servicios, versión, cola, almacenamiento, backup y avisos).
+  { name: "status", pattern: /^#\/status\/?(?:\?.*)?$/ },
+  // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
+  { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
+  { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
@@ -264,7 +275,10 @@ export function App() {
   // de bots lo dice y ofrece reintentar (antes se quedaba en "Cargando…" eterno).
   const [catalogRes, reloadCatalog] = useResource<{ version: string; modules: ModuleDefinition[] }>(async () => {
     if (!me) return { version: "mvp@1", modules: [] };
-    const versions = await api<{ catalogVersion: string }[]>("GET", "/catalog/versions");
+    // V1 MOD-WEB · el editor usa la ÚLTIMA versión NO retirada (una retirada no admite loadouts nuevos: 409).
+    const all = await api<{ catalogVersion: string; retired?: boolean }[]>("GET", "/catalog/versions");
+    const active = all.filter((c) => !c.retired);
+    const versions = active.length > 0 ? active : all;
     if (versions.length === 0) return { version: "mvp@1", modules: [] };
     const v = versions[versions.length - 1].catalogVersion;
     return { version: v, modules: await api<ModuleDefinition[]>("GET", `/catalog/${encodeURIComponent(v)}/modules`) };
@@ -469,6 +483,12 @@ export function App() {
         return admin(<AdminReplaysPage me={me!} />);
       case "backups":
         return admin(<BackupsPage me={me!} />);
+      case "status":
+        return admin(<StatusPage me={me!} />);
+      case "moderation":
+        return admin(<ModerationPage me={me!} />);
+      case "content":
+        return admin(<ContentPage me={me!} />);
       case "maintenance":
         return admin(<MaintenancePage me={me!} />);
       case "account":

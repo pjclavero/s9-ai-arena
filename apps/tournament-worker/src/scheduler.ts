@@ -30,6 +30,7 @@ import {
   type TournamentFormat,
 } from "./formats.js";
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
+import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
   isTournamentModeAllowed,
@@ -118,7 +119,14 @@ async function resolveMapPool(db: Knex, t: TournamentRow): Promise<{ mapId: stri
   const pool = ids.length > 0 ? ids : ["mvp-arena-01"];
   const resolved: { mapId: string; version: number }[] = [];
   for (const mapId of pool) {
-    const mv = await db("map_versions").where({ map_id: mapId, state: "published" }).orderBy("version", "desc").first();
+    // V1 MOD-WEB (REV362-1) · la ÚLTIMA versión publicada NO RETIRADA: una versión retirada no entra en calendarios
+    // nuevos aunque sea la más reciente. Si TODAS están retiradas (torneo creado antes de retirarlas), se conserva la
+    // última publicada: el pool de un torneo ya creado no se altera (D-MOD-1).
+    const published = await db("map_versions")
+      .where({ map_id: mapId, state: "published" })
+      .orderBy("version", "desc")
+      .select("version", "retired_at");
+    const mv = published.find((r: { retired_at: Date | null }) => r.retired_at == null) ?? published[0];
     if (!mv) throw new Error(`generate_schedule: el mapa '${mapId}' del pool no está publicado (validación 19.1)`);
     resolved.push({ mapId, version: mv.version as number });
   }
@@ -276,9 +284,11 @@ export async function handleGenerateSchedule(job: JobRow, ctx: HandlerContext): 
   // a la versión vigente; los cambios de catálogo posteriores no afectan.
   let catalogVersion = t.catalog_version;
   if (!catalogVersion) {
-    const latest = await db("catalog_versions").orderBy("imported_at", "desc").first();
+    // V1 MOD-WEB (REV362-7) · el vigente NO RETIRADO (regla única de services/catalog.ts): un torneo creado desde la web
+    // (sin catalogVersion) no se congela con un catálogo retirado.
+    const latest = await latestActiveCatalogVersion(db);
     if (!latest) throw new Error("generate_schedule: no hay catálogo importado");
-    catalogVersion = latest.catalog_version as string;
+    catalogVersion = latest;
     await db("tournaments").where({ id: t.id }).update({ catalog_version: catalogVersion });
     t.catalog_version = catalogVersion;
   }

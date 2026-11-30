@@ -14,7 +14,7 @@
  * control positivo (la ingesta recibe la clave y medios) falla.
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import type { AddressInfo } from "node:net";
@@ -28,6 +28,7 @@ import {
   type RtmpMessage,
 } from "../../apps/streamer/src/rtmp/chunk.js";
 import { sealSecret } from "../../packages/stream-secrets/index.js";
+import { startStreamer } from "../../apps/streamer/tests/support/start-streamer.js";
 
 if (!process.env.EQ6C_DIR) throw new Error("EQ6C_DIR obligatorio");
 mkdirSync(process.env.EQ6C_DIR, { recursive: true, mode: 0o700 });
@@ -149,41 +150,34 @@ function scanProc(): { cmdline: number; environ: number; readable: number } {
 async function main() {
   await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
   const ingestUrl = `rtmp://127.0.0.1:${(srv.address() as AddressInfo).port}/live2`;
-  const port = 22000 + Math.floor(Math.random() * 20000);
-  let logs = "";
-  const proc: ChildProcess = spawn(process.execPath, ["--import", "tsx", "apps/streamer/src/main.ts"], {
-    env: {
-      PATH: process.env.PATH ?? "",
-      HOME: DIR,
-      STREAMER_CONTROL_PORT: String(port),
-      STREAMER_CONTROL_SECRET_FILE: ctlFile,
-      STREAM_SECRETS_PRIVATE_KEY_FILE: privFile,
-      STREAM_KEY_FILE: legacyFile,
-      RTMPS_URL: ingestUrl,
-      STREAMER_ALLOW_PLAIN_RTMP: "1",
-      STREAM_AUTOSTART: "1",
-      FFMPEG_BIN: ffmpegWrapper,
-      CHROMIUM_BIN: chromiumWrapper,
-      BROADCAST_URL: "http://127.0.0.1:1/broadcast",
-      STREAM_RETRY_DELAY_MS: "500",
-    },
-    stdio: ["ignore", "pipe", "pipe"],
+  // Puerto del SO + espera a la línea de escucha de ESTE hijo en SU puerto + relanzamiento sólo ante
+  // `listen EADDRINUSE` (apps/streamer/tests/support/start-streamer.ts). Antes: `22000 + random·20000`
+  // sin reservar y un sondeo de /healthz que, si nadie contestaba, seguía igualmente.
+  const s = await startStreamer({
+    PATH: process.env.PATH ?? "",
+    HOME: DIR,
+    STREAMER_CONTROL_SECRET_FILE: ctlFile,
+    STREAM_SECRETS_PRIVATE_KEY_FILE: privFile,
+    STREAM_KEY_FILE: legacyFile,
+    RTMPS_URL: ingestUrl,
+    STREAMER_ALLOW_PLAIN_RTMP: "1",
+    STREAM_AUTOSTART: "1",
+    FFMPEG_BIN: ffmpegWrapper,
+    CHROMIUM_BIN: chromiumWrapper,
+    BROADCAST_URL: "http://127.0.0.1:1/broadcast",
+    STREAM_RETRY_DELAY_MS: "500",
+    // Desde OLA2-MF el streamer lanza Xvfb A DEMANDA al arrancar una emisión; sin Xvfb en la máquina
+    // (los envoltorios de ffmpeg/chromium no usan display) el hijo moría con `spawn Xvfb ENOENT` y el
+    // arnés acababa en «fetch failed». Modo de display externo, como record-dir/secret-surfaces.
+    STREAMER_XVFB_ON_DEMAND: "0",
   });
-  proc.stdout!.on("data", (d) => (logs += d));
-  proc.stderr!.on("data", (d) => (logs += d));
-  const base = `http://127.0.0.1:${port}`;
+  const proc: ChildProcess = s.p.child;
+  const logs = () => s.p.output();
+  const base = s.base;
   const H = { "content-type": "application/json", "x-streamer-auth": ctl };
   const rows: [string, number | string][] = [];
   let fail = 0;
   try {
-    for (let i = 0; i < 100; i++) {
-      try {
-        await fetch(`${base}/healthz`);
-        break;
-      } catch {
-        await sleep(150);
-      }
-    }
     // Fase 1: clave HEREDADA por autostart.
     for (let i = 0; i < 80 && ing.media < 20; i++) await sleep(200);
     const p1 = scanProc();
@@ -254,12 +248,13 @@ async function main() {
     rows.push(["envoltorio ejecutado (control +)", dump.includes("ARGV:") ? "SÍ" : "NO"]);
     if (!dump.includes("ARGV:")) fail++;
     fail += count(dump);
-    rows.push(["logs stdout+stderr del streamer", count(logs)]);
-    fail += count(logs);
+    rows.push(["logs stdout+stderr del streamer", count(logs())]);
+    fail += count(logs());
   } finally {
     proc.kill("SIGTERM");
     await sleep(800);
     proc.kill("SIGKILL");
+    await s.stop();
     for (const s of socks) s.destroy();
     srv.close();
   }

@@ -51,6 +51,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
     const sub = adm.getByRole("navigation", { name: "Administración" });
     await expect(sub.getByRole("link")).toHaveText([
       "Usuarios y seguridad",
+      "Estado y avisos", // ADM-8
       "Sistema",
       "Auditoría",
       "Roles y permisos",
@@ -60,6 +61,8 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Batallas y cola", // ADM-4
       "Replays", // V1 REPLAYS PR-8 / ADM-5
       "Backups", // ADM-6
+      "Moderación", // V1 MOD-WEB
+      "Catálogo y mapas", // V1 MOD-WEB
       "Mantenimiento", // ADM-7
     ]);
     await sub.getByRole("link", { name: "Roles y permisos" }).click();

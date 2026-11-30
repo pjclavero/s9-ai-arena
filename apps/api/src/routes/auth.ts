@@ -33,7 +33,8 @@ import {
   type LoginGuardLike,
   type RateLimiterLike,
 } from "../middleware/shared-rate-limit.js";
-import { sessionToJson, userToJson } from "../serialize.js";
+import { userToJson } from "../serialize.js";
+import { sessionViewToJson } from "../auth/session-view.js";
 import { ROLE_RANK } from "../openapi.js";
 import { isUuid } from "../params.js";
 import { redeemRecoveryToken } from "../services/account-recovery.js";
@@ -238,7 +239,7 @@ function accountStateOf(user: Record<string, unknown>): string {
 }
 
 /** R2.4 · Cambiar el estado del 2FA revoca TODAS las demás sesiones del usuario. */
-async function revokeOtherSessions(db: Db, userId: string, keepSessionId: string): Promise<number> {
+export async function revokeOtherSessions(db: Db, userId: string, keepSessionId: string): Promise<number> {
   return db("sessions")
     .where({ user_id: userId })
     .whereNot({ id: keepSessionId })
@@ -466,13 +467,32 @@ export function authRoutes(deps: AuthDeps): Router {
   );
 
   // ------------------------------------------------------------- sessions
+  // V1 MOD-WEB + sesiones · SÓLO las del solicitante (el filtro por `user_id` del token es la barrera IDOR), con la IP
+  // truncada y el agente redactado (auth/session-view.ts) y la marca de la sesión actual. No-store: es dato personal.
   defineOperation(router, "listSessions", async (req, res) => {
     const sessions = await db("sessions")
       .where({ user_id: req.auth!.userId })
       .whereNull("revoked_at")
       .where("expires_at", ">", db.fn.now())
       .orderBy("created_at", "desc");
-    res.json(sessions.map(sessionToJson));
+    res.setHeader("Cache-Control", NO_STORE);
+    res.json(sessions.map((s: Record<string, unknown>) => sessionViewToJson(s, req.auth!.sessionId)));
+  });
+
+  // V1 MOD-WEB + sesiones · «Cerrar las demás sesiones»: revoca TODAS las del solicitante salvo la actual. Revocar la
+  // sesión invalida en el acto su refresh (refresh → 401) y su access token (authenticate.ts mira la sesión en BD en
+  // cada petición). Sólo las propias: el `user_id` sale del token, nunca del cliente.
+  defineOperation(router, "revokeOtherSessions", async (req, res) => {
+    const revoked = await revokeOtherSessions(db, req.auth!.userId, req.auth!.sessionId);
+    await audit(db, {
+      actorId: req.auth!.userId,
+      action: "auth.sessions.revoked_others",
+      target: `user:${req.auth!.userId}`,
+      detail: { revoked },
+      correlationId: req.correlationId,
+    });
+    res.setHeader("Cache-Control", NO_STORE);
+    res.json({ revoked });
   });
 
   defineOperation(router, "revokeSession", async (req, res) => {

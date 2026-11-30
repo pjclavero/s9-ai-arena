@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
-import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "./db/seeds/dev.js";
+import { seedDev, DEV_USERS, DEV_PASSWORD, DEFAULT_RULESET_ID } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { FakeBotManager, PIPELINE_STAGES } from "./services/bot-manager.js";
@@ -180,15 +180,17 @@ describe("T7.3 máquina de estados (cap. 17.1)", () => {
   it("suspensión por moderador con motivo, desde casi cualquier estado", async () => {
     const bot = await newBotWithLoadout("sm-bot-suspend", "public");
     const version = await newVersion(bot.id);
+    // V1 MOD-WEB (contrato 0.33.0) · suspender exige reautenticación y la frase literal del servidor.
+    const creds = { password: DEV_PASSWORD, confirmPhrase: `SUSPENDER ${bot.name} v${version}` };
     const noReason = await request(app)
       .post(`/bots/${bot.id}/versions/${version}/actions/suspend`)
       .set(auth(moderator))
-      .send({});
+      .send(creds);
     expect(noReason.status).toBe(400);
     const r = await request(app)
       .post(`/bots/${bot.id}/versions/${version}/actions/suspend`)
       .set(auth(moderator))
-      .send({ reason: "hallazgo de seguridad" });
+      .send({ ...creds, reason: "hallazgo de seguridad" });
     expect(r.status).toBe(200);
     expect(r.body.state).toBe("suspended");
     // suspended es terminal salvo intervención manual: submit ⇒ 409

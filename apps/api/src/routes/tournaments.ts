@@ -9,6 +9,7 @@ import type { Db } from "../db/connection.js";
 import { defineOperation, defineExtension } from "../registry.js";
 import { battleToJson, loadParticipants } from "./battles.js";
 import { audit } from "../audit.js";
+import { assertCatalogSelectable, assertMapPoolSelectable } from "../services/moderation.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
 import {
@@ -287,6 +288,9 @@ export function tournamentRoutes(
     if (enrollment !== undefined && !isEnrollmentMode(enrollment)) {
       throw badRequest(`enrollment debe ser uno de ${ENROLLMENT_MODES.join(", ")}`);
     }
+    // V1 MOD-WEB · un catálogo o un mapa RETIRADOS no se eligen para torneos NUEVOS (409 catalog_retired / map_retired).
+    await assertCatalogSelectable(db, catalogVersion);
+    await assertMapPoolSelectable(db, mapPool);
     // ADR-022 · COPIA INMUTABLE de las reglas del torneo (preset, personalizado o clásico).
     // El scheduler la copia en cada batalla: nada posterior la reinterpreta.
     const snapshot = await buildTournamentRules(db, {

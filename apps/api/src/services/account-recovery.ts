@@ -179,7 +179,7 @@ export async function requireActorStillAdmin(trx: Db, actorId: string | null): P
 }
 
 // ----------------------------------------------- confirmación explícita (P3-5)
-export type UserActionKind = "roles" | "block" | "unblock" | "recover" | "recover_2fa";
+export type UserActionKind = "roles" | "block" | "unblock" | "recover" | "recover_2fa" | "sessions";
 
 /**
  * Frase literal que el admin debe escribir para confirmar una acción sensible sobre una cuenta (igual que ADM-1, pero
@@ -198,6 +198,9 @@ export function userActionPhrase(kind: UserActionKind, email: string): string {
       return `RECUPERAR ${email}`;
     case "recover_2fa":
       return `RESTABLECER 2FA ${email}`;
+    // V1 MOD-WEB + sesiones · cerrar TODAS las sesiones de una cuenta desde la gestión de usuarios.
+    case "sessions":
+      return `CERRAR SESIONES ${email}`;
   }
 }
 

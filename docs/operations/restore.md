@@ -59,17 +59,20 @@ Cómo funciona por dentro:
   - **Directorio de trabajo.** Es `0700`/`0600` y se vacía al terminar cada orden, y también al arrancar si el ejecutor anterior murió.
   - **Volúmenes.** Copia los volúmenes de forma **aditiva** (`cp -a`, nunca borra) a `/restore-target/*`, el único montaje en escritura del servicio. Antes de copiar registra cada entrada que el snapshot va a **crear**.
   - **Verificación y salida.** Verifica las filas, las migraciones y los sha256, y sale del mantenimiento.
+    - No cuentan las tablas **volátiles**, que cambian legítimamente durante la restauración: la propia orden, la auditoría, el mantenimiento, el estado del ejecutor, las sesiones, los límites de uso, la cola, el estado del janitor y el **latido del worker** (`service_heartbeats`).
+    - El latido del worker **no se restaura**: es estado del proceso, no un dato. El worker sigue vivo y lo vuelve a escribir en cuanto la BD restaurada está confirmada.
   - **Fallo.** Si algo falla tras tocar la BD o los volúmenes, aplica la **copia previa** por el mismo camino.
     - Los volúmenes vuelven a quedar **idénticos** a la copia previa: retira sólo lo registrado, sin seguir enlaces ni salir de `/restore-target/*`, y verifica contra el manifiesto de la copia previa.
     - Sólo informa `rolledBack:true` si esa verificación pasa. Si no, deja el mantenimiento activo con el id de la copia previa en el resultado de la orden.
     - Desde la web se puede restaurar esa copia, o reintentar, **sin salir del mantenimiento**.
   - **Ejecutor muerto.** El renovador del lease comprueba antes de cada renovación que el ejecutor sigue vivo. Si muere (SIGKILL, OOM…), el lease caduca: la web puede salir del mantenimiento o reintentar.
 - **Modo mantenimiento** (`maintenance_state`):
-  - la API rechaza las escrituras con 503 `maintenance`;
+  - la API rechaza las escrituras con 503 `maintenance`, salvo iniciar, renovar y cerrar sesión, **revocar sesiones** (`DELETE /auth/sessions/{id}`, `POST /auth/sessions/revoke-others`, `POST /admin/users/{id}/sessions/revoke`), el propio interruptor y las órdenes de «Backups»;
   - el claim del worker y el de las batallas llevan `NOT EXISTS (… maintenance_state WHERE active)` en la misma sentencia;
   - el janitor de replays no hace pasadas.
 
   Se sale desde la web, salvo mientras un ejecutor **vivo** restaura. Si el ejecutor murió, su lease caduca y salir marca la orden como fallida.
+- **Sesiones tras restaurar.** La restauración devuelve `sessions` al estado de la copia: una sesión revocada DURANTE la restauración (o después de la copia) puede volver a estar viva al terminar. Si se revocó alguna sesión comprometida, revócala otra vez (o cierra todas las de la cuenta) en cuanto termine.
 - **Qué no hace la web.** No restaura los **secretos** ni monta un **host nuevo**. Eso es lo que describe el resto de esta página.
 
 ### Último recurso por consola
