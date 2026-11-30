@@ -67,6 +67,8 @@ export async function claimBuildJob(db: Knex, opts: ClaimBuildOptions): Promise<
           status = 'queued'
           OR (status = 'running' AND locked_at < :staleBefore)
         )
+        -- V1 ADM-6 (REV359-F3) · en modo mantenimiento no se reclama ningún build (en la MISMA sentencia).
+        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active)
       ORDER BY created_at, id
       LIMIT 1
       FOR UPDATE SKIP LOCKED

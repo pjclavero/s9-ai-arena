@@ -1,0 +1,492 @@
+/**
+ * V1 ADM-6 · Administración → Backups. UN admin hace TODO desde aquí, sin consola (D-2, D-OP-44):
+ *
+ *  - Ver: servicio de copias (latido), salud del repositorio, última copia, próxima programada y snapshots con su
+ *    última verificación y ensayo.
+ *  - Copia ahora, verificación (restic check con lectura parcial) y ENSAYO de restauración aislado (lo seguro).
+ *  - RESTAURACIÓN VIVA de un snapshot de la lista: `ConfirmDestructive` con la frase que fija el SERVIDOR
+ *    (`restorePhrase`), contraseña y TOTP. Antes el servicio hace y verifica una copia previa; si algo falla, vuelve a
+ *    ella. Durante la operación la plataforma está en modo mantenimiento.
+ *  - Modo mantenimiento: entrar y SALIR desde aquí (con reautenticación). Nunca queda bloqueado: si el servicio de
+ *    copias murió a mitad, salir marca la orden como fallida y desbloquea.
+ *
+ * La UI no decide nada de seguridad: la API vuelve a comprobarlo todo y nunca devuelve credenciales.
+ */
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { api, type Me } from "../../api.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
+import { Button, EmptyState, ErrorState, Field, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
+
+export interface BackupOperation {
+  id: string;
+  kind: "backup.run" | "backup.verify" | "restore.rehearsal" | "restore.live";
+  status: string;
+  params: Record<string, unknown>;
+  result: Record<string, unknown> | null;
+  leaseLive: boolean;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+export interface BackupSnapshot {
+  id: string;
+  shortId: string;
+  time: string | null;
+  tags: string[];
+  sizeBytes: number | null;
+  files: number | null;
+  restorable: boolean;
+  verifiedAt: string | null;
+  rehearsedAt: string | null;
+  restorePhrase: string | null;
+}
+export interface MaintenanceView {
+  active: boolean;
+  reason: "manual" | "restore" | null;
+  operationId: string | null;
+  message: string | null;
+  since: string | null;
+}
+export interface BackupsOverview {
+  executor: { alive: boolean; heartbeatAt: string | null };
+  schedule: { cron: string | null; timezone: string; nextRunAt: string | null; retention: string | null };
+  repository: { ok: boolean | null; checkedAt: string | null; error: string | null };
+  lastBackup: {
+    exitCode: number | null;
+    outcome: string | null;
+    finishedAt: string | null;
+    lastSuccessAt: string | null;
+    durationSeconds: number | null;
+  };
+  snapshots: BackupSnapshot[];
+  activeOperation: BackupOperation | null;
+  operations: BackupOperation[];
+  maintenance: MaintenanceView;
+}
+
+export const KIND_LABEL: Record<BackupOperation["kind"], string> = {
+  "backup.run": "Copia",
+  "backup.verify": "Verificación",
+  "restore.rehearsal": "Ensayo de restauración",
+  "restore.live": "Restauración viva",
+};
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+const size = (b: number | null) =>
+  b === null ? "—" : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MiB` : `${Math.round(b / 1024)} KiB`;
+
+/** Mensaje claro de un fallo (reautenticación, código reutilizado, operación en marcha, servicio caído…). */
+export function backupActionMessage(err: unknown): string {
+  const e = err as { status?: number; message?: string; body?: { error?: unknown; message?: unknown } };
+  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;
+  if (e?.status === 401) return "Contraseña o código de verificación incorrectos: no se ha hecho nada.";
+  if (e?.status === 429) return "Demasiados intentos: espera unos minutos antes de volver a intentarlo.";
+  const code = typeof e?.body?.error === "string" ? e.body.error : "";
+  if (code === "backup_busy") return "Ya hay una operación de copias en marcha: espera a que termine.";
+  if (code === "executor_unavailable")
+    return "El servicio de copias no responde: no se puede encargar nada ahora. Revisa «Sistema».";
+  if (code === "restore_in_progress")
+    return "Hay una restauración en curso: el modo mantenimiento se cerrará solo al terminar.";
+  if (code === "unknown_snapshot") return "Ese snapshot ya no está en la lista: recarga la página.";
+  const d = describeApiError(err);
+  return `${d.title}: ${d.detail}`;
+}
+
+/** Resumen legible del resultado de una orden (lo que devolvió el servicio de copias, ya saneado por la API). */
+export function resultSummary(op: BackupOperation): string {
+  const r = op.result ?? {};
+  if (op.status === "pending") return "En cola";
+  if (op.status === "running") {
+    const phases = Array.isArray(r.phases) ? (r.phases as { phase: string; status: string }[]) : [];
+    return phases.length ? `En curso: ${phases.map((p) => `${p.phase} ${p.status}`).join(" → ")}` : "En curso";
+  }
+  if (op.status === "cancelled") return "Cancelada";
+  const err = typeof r.error === "string" ? r.error : null;
+  if (op.kind === "backup.run")
+    return op.status === "done"
+      ? `Snapshot ${String(r.shortId ?? "")} (${String(r.outcome ?? "")})`
+      : `Fallida: ${err ?? "—"}`;
+  if (op.kind === "backup.verify")
+    return `restic check ${String(r.check ?? "—")} (lectura ${String(r.readDataPercent ?? "—")} %), manifest ${String(r.manifest ?? "—")}${err ? `: ${err}` : ""}`;
+  if (op.kind === "restore.rehearsal") {
+    if (op.status !== "done") return `Ensayo fallido: ${err ?? "—"}`;
+    const rp = (r.replays ?? {}) as Record<string, number>;
+    const mig = (r.migrations ?? {}) as Record<string, unknown>;
+    return `Ensayo correcto (aislado): versión de datos ${mig.compatible ? "compatible" : "NO compatible"}, replays ${rp.verified ?? 0}/${rp.files ?? 0} verificados`;
+  }
+  if (op.status === "done") return `Restaurado. Copia previa: ${String(r.precopySnapshotId ?? "").slice(0, 8)}`;
+  if (r.rolledBack === true)
+    return `Fallida y DEVUELTA a la copia previa ${String(r.precopySnapshotId ?? "").slice(0, 8)}: ${err ?? ""}`;
+  if (r.touched === false) return `Rechazada sin tocar nada: ${err ?? ""}`;
+  return `Fallida: ${err ?? ""}${r.precopySnapshotId ? ` — copia previa ${String(r.precopySnapshotId).slice(0, 8)}` : ""}`;
+}
+
+/** Formulario corto de reautenticación (entrar/salir del mantenimiento: sin frase del servidor). */
+function ReauthForm(props: {
+  label: string;
+  needsTotp: boolean;
+  busy: boolean;
+  onSubmit: (c: { password: string; totp?: string }) => void;
+  onCancel: () => void;
+}) {
+  const [password, setPassword] = useState("");
+  const [totp, setTotp] = useState("");
+  const ready = password.length > 0 && (!props.needsTotp || totp.trim().length > 0);
+  return (
+    <form
+      data-testid="maintenance-reauth"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        if (ready) props.onSubmit({ password, ...(props.needsTotp ? { totp: totp.trim() } : {}) });
+      }}
+    >
+      <Field label="Contraseña">
+        {(c) => (
+          <input
+            {...c}
+            type="password"
+            data-testid="maintenance-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+        )}
+      </Field>
+      {props.needsTotp && (
+        <Field label="Código de verificación (o de recuperación)">
+          {(c) => (
+            <input
+              {...c}
+              data-testid="maintenance-totp"
+              value={totp}
+              onChange={(e) => setTotp(e.target.value)}
+              autoComplete="one-time-code"
+            />
+          )}
+        </Field>
+      )}
+      <Button type="submit" disabled={!ready || props.busy} data-testid="maintenance-submit">
+        {props.label}
+      </Button>{" "}
+      <button type="button" className="link" onClick={props.onCancel}>
+        Cancelar
+      </button>
+    </form>
+  );
+}
+
+export function BackupsPage(props: { me: Me }) {
+  const [data, setData] = useState<BackupsOverview | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmError, setConfirmError] = useState<unknown>(null);
+  const [restoreOf, setRestoreOf] = useState<BackupSnapshot | null>(null);
+  const [maintForm, setMaintForm] = useState<null | "enter" | "exit">(null);
+  const [busy, setBusy] = useState(false);
+  const [readPct, setReadPct] = useState("5");
+
+  const reload = useCallback(async () => {
+    try {
+      setData(await api<BackupsOverview>("GET", "/admin/backups"));
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+  // Mientras hay algo en marcha (o mantenimiento), se refresca solo.
+  const live = !!data?.activeOperation || !!data?.maintenance.active;
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => void reload(), 5000);
+    return () => clearInterval(t);
+  }, [live, reload]);
+
+  async function order(path: string, body: unknown, ok: string) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await api("POST", path, body);
+      setNotice(ok);
+      await reload();
+    } catch (e) {
+      setActionError(backupActionMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRestore(c: ConfirmCredentials) {
+    const s = restoreOf;
+    if (!s) return;
+    setBusy(true);
+    setActionError(null);
+    setConfirmError(null);
+    try {
+      await api(
+        "POST",
+        "/admin/backups/restore",
+        { snapshotId: s.id, confirmPhrase: c.phrase, password: c.password, ...(c.totp ? { totp: c.totp } : {}) },
+        { reauth: true },
+      );
+      setRestoreOf(null);
+      setNotice(
+        `Restauración del snapshot ${s.shortId} encargada: la plataforma entra en modo mantenimiento; primero se hace y verifica una copia previa. Al terminar puede que tengas que volver a iniciar sesión (las sesiones son las del snapshot).`,
+      );
+      await reload();
+    } catch (e) {
+      if (isTotpReusedError(e)) setConfirmError(e);
+      else setActionError(backupActionMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onMaintenance(c: { password: string; totp?: string }) {
+    const enter = maintForm === "enter";
+    setBusy(true);
+    setActionError(null);
+    try {
+      const r = await api<{ released: { status: string } | null }>(
+        "PUT",
+        "/admin/maintenance",
+        { active: enter, ...c },
+        { reauth: true },
+      );
+      setMaintForm(null);
+      setNotice(
+        enter
+          ? "Modo mantenimiento activo: las escrituras están bloqueadas y no empieza ninguna batalla."
+          : r.released?.status === "failed"
+            ? "Fuera del modo mantenimiento. La restauración que había quedado a medias se ha marcado como fallida: revisa su resultado (copia previa) abajo."
+            : "Fuera del modo mantenimiento.",
+      );
+      await reload();
+    } catch (e) {
+      setActionError(backupActionMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!data && !loadError) return <LoadingState label="las copias de seguridad" />;
+  if (!data) return <ErrorState label="las copias de seguridad" error={loadError} onRetry={() => void reload()} />;
+
+  const m = data.maintenance;
+  const canOrder = data.executor.alive && !data.activeOperation && !busy;
+  return (
+    <Panel data-testid="backups-panel">
+      <h2>Copias de seguridad</h2>
+      {notice && (
+        <p role="status" data-testid="backups-notice">
+          {notice}
+        </p>
+      )}
+      {actionError && (
+        <div role="alert" className="error" data-testid="backups-error">
+          {actionError}
+        </div>
+      )}
+
+      <section data-testid="backups-status">
+        <h3>Estado</h3>
+        <ul>
+          <li>
+            Servicio de copias:{" "}
+            <StatusBadge variant={data.executor.alive ? "ok" : "error"} data-testid="executor-status">
+              {data.executor.alive ? "en marcha" : "sin respuesta"}
+            </StatusBadge>{" "}
+            (último latido {when(data.executor.heartbeatAt)})
+          </li>
+          <li data-testid="repo-status">
+            Repositorio:{" "}
+            {data.repository.ok === null
+              ? "sin comprobar"
+              : data.repository.ok
+                ? "accesible"
+                : `con errores (${data.repository.error ?? "—"})`}{" "}
+            — {when(data.repository.checkedAt)}
+          </li>
+          <li data-testid="last-backup">
+            Última copia: {data.lastBackup.outcome ?? "—"} el {when(data.lastBackup.finishedAt)}
+            {data.lastBackup.durationSeconds !== null ? ` en ${data.lastBackup.durationSeconds} s` : ""}; último éxito{" "}
+            {when(data.lastBackup.lastSuccessAt)}
+          </li>
+          <li data-testid="next-backup">
+            Próxima copia programada: {when(data.schedule.nextRunAt)} ({data.schedule.cron ?? "—"},{" "}
+            {data.schedule.timezone})
+          </li>
+          {data.schedule.retention && <li>Retención: {data.schedule.retention}</li>}
+        </ul>
+      </section>
+
+      <section data-testid="maintenance-section">
+        <h3>Modo mantenimiento</h3>
+        {m.active ? (
+          <p className="warn" data-testid="maintenance-on">
+            ACTIVO desde {when(m.since)} ({m.reason === "restore" ? "restauración en curso" : "manual"}): las escrituras
+            están bloqueadas y no empieza ninguna batalla.
+          </p>
+        ) : (
+          <p data-testid="maintenance-off">Inactivo.</p>
+        )}
+        {maintForm ? (
+          <ReauthForm
+            label={maintForm === "enter" ? "Activar mantenimiento" : "Salir del mantenimiento"}
+            needsTotp={props.me.twoFactorEnabled}
+            busy={busy}
+            onSubmit={(c) => void onMaintenance(c)}
+            onCancel={() => setMaintForm(null)}
+          />
+        ) : m.active ? (
+          <Button onClick={() => setMaintForm("exit")} data-testid="maintenance-exit">
+            Salir del mantenimiento
+          </Button>
+        ) : (
+          <Button onClick={() => setMaintForm("enter")} data-testid="maintenance-enter">
+            Activar mantenimiento
+          </Button>
+        )}
+      </section>
+
+      <section data-testid="backups-actions">
+        <h3>Operaciones</h3>
+        {data.activeOperation && (
+          <p role="status" data-testid="active-operation">
+            {KIND_LABEL[data.activeOperation.kind]}: {resultSummary(data.activeOperation)}
+          </p>
+        )}
+        <Button
+          disabled={!canOrder}
+          onClick={() => void order("/admin/backups/run", {}, "Copia encargada.")}
+          data-testid="backup-run"
+        >
+          Hacer una copia ahora
+        </Button>{" "}
+        <label>
+          Lectura de datos{" "}
+          <select value={readPct} onChange={(e) => setReadPct(e.target.value)} data-testid="verify-percent">
+            <option value="0">0 % (sólo estructura)</option>
+            <option value="5">5 %</option>
+            <option value="25">25 %</option>
+            <option value="100">100 %</option>
+          </select>
+        </label>{" "}
+        <Button
+          disabled={!canOrder}
+          onClick={() =>
+            void order("/admin/backups/verify", { readDataPercent: Number(readPct) }, "Verificación encargada.")
+          }
+          data-testid="backup-verify"
+        >
+          Verificar el repositorio
+        </Button>
+      </section>
+
+      {restoreOf && restoreOf.restorePhrase && (
+        <ConfirmDestructive
+          key={restoreOf.id}
+          title={`Restaurar el snapshot ${restoreOf.shortId} sobre los datos VIVOS`}
+          impact={{
+            summary: `Sustituye la base de datos y los ficheros de datos por los del ${when(restoreOf.time)}. Antes se hace y se verifica una copia previa automática; si algo falla, se vuelve a ella. Mientras dura, la plataforma está en modo mantenimiento (sin escrituras ni batallas). Las cuentas y sesiones pasan a ser las del snapshot. Haz antes un ensayo si no lo has hecho.`,
+            counts: {},
+          }}
+          phrase={restoreOf.restorePhrase}
+          needsTotp={props.me.twoFactorEnabled}
+          busy={busy}
+          error={confirmError}
+          onConfirm={onRestore}
+          onCancel={() => {
+            setRestoreOf(null);
+            setConfirmError(null);
+          }}
+        />
+      )}
+
+      <h3>Snapshots</h3>
+      {data.snapshots.length === 0 ? (
+        <EmptyState message="Todavía no hay copias: haz una copia ahora o espera a la programada." />
+      ) : (
+        <table data-testid="snapshots-table">
+          <thead>
+            <tr>
+              <th>Snapshot</th>
+              <th>Fecha</th>
+              <th>Tipo</th>
+              <th>Tamaño</th>
+              <th>Verificado</th>
+              <th>Ensayado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.snapshots.map((s) => (
+              <tr key={s.id} data-testid={`snapshot-${s.shortId}`}>
+                <td>
+                  <code>{s.shortId}</code>
+                </td>
+                <td>{when(s.time)}</td>
+                <td>{s.restorable ? "datos" : "secretos"}</td>
+                <td>{size(s.sizeBytes)}</td>
+                <td>{when(s.verifiedAt)}</td>
+                <td>{when(s.rehearsedAt)}</td>
+                <td>
+                  {s.restorable && (
+                    <>
+                      <Button
+                        disabled={!canOrder}
+                        onClick={() =>
+                          void order(
+                            "/admin/backups/verify",
+                            { snapshotId: s.id, readDataPercent: Number(readPct) },
+                            `Verificación de ${s.shortId} encargada.`,
+                          )
+                        }
+                        data-testid={`verify-${s.shortId}`}
+                      >
+                        Verificar
+                      </Button>{" "}
+                      <Button
+                        disabled={!canOrder}
+                        onClick={() =>
+                          void order(
+                            "/admin/backups/rehearsal",
+                            { snapshotId: s.id },
+                            `Ensayo de ${s.shortId} encargado (aislado: no toca los datos vivos).`,
+                          )
+                        }
+                        data-testid={`rehearse-${s.shortId}`}
+                      >
+                        Ensayar restauración
+                      </Button>{" "}
+                      <Button disabled={!canOrder} onClick={() => setRestoreOf(s)} data-testid={`restore-${s.shortId}`}>
+                        Restaurar…
+                      </Button>
+                    </>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+
+      <h3>Historial</h3>
+      {data.operations.length === 0 ? (
+        <EmptyState message="Sin operaciones: aquí aparecerán las copias, verificaciones, ensayos y restauraciones." />
+      ) : (
+        <ul data-testid="operations-list">
+          {data.operations.map((o) => (
+            <li key={o.id} data-testid={`op-${o.id}`}>
+              {when(o.createdAt)} · {KIND_LABEL[o.kind]} · <strong>{o.status}</strong> · {resultSummary(o)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}

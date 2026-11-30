@@ -137,6 +137,21 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // ADM-6 · Administración → Backups (copias, verificación, ensayo, restauración viva y modo mantenimiento).
+  {
+    href: "#/backups",
+    label: "Backups",
+    testId: "backups-link",
+    operations: [
+      "getAdminBackups",
+      "runAdminBackup",
+      "verifyAdminBackup",
+      "rehearseAdminRestore",
+      "restoreAdminBackup",
+      "setMaintenanceMode",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

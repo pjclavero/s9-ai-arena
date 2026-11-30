@@ -423,28 +423,31 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     expect(o.services.find((s) => s.id === "backup")?.state).toBe("ok");
   });
 
-  it("ADM8_BACKUP_TABLA: la sonda por defecto lee el estado del ejecutor de ADM-6 si su tabla existe", async () => {
-    app = createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0 } });
-    expect((await service("backup")).reason).toBe("not_observable");
-    await h.db.raw(
-      `CREATE TABLE backup_executor_state (executor text, heartbeat_at timestamptz, last_run jsonb NOT NULL DEFAULT '{}')`,
-    );
+  it("ADM8_BACKUP_TABLA: la sonda por defecto lee el estado que publica el ejecutor de ADM-6 (031)", async () => {
+    app = createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0, replaysDir: REPLAYS_DIR } });
+    const reset = () =>
+      h.db("backup_executor_state").update({ executor: null, heartbeat_at: null, last_run: JSON.stringify({}) });
+    const lastRun = (r: Record<string, unknown>) =>
+      h.db("backup_executor_state").update({ executor: "backup", heartbeat_at: new Date(), last_run: JSON.stringify(r) });
     try {
-      await h.db("backup_executor_state").insert({
-        executor: "backup",
-        heartbeat_at: new Date(),
-        last_run: JSON.stringify({
-          exitCode: 1,
-          outcome: "failure",
-          finishedAt: new Date().toISOString(),
-          lastSuccessAt: null,
-        }),
-      });
-      const o = await overview();
+      // Sin ninguna copia registrada (ejecutor recién instalado): no consta ninguna copia correcta.
+      await reset();
+      let o = await overview();
+      expect(o.services.find((s) => s.id === "backup")).toMatchObject({ state: "down", reason: "stale" });
+      expect(o.alerts.find((a) => a.id === "backup_stale")?.href).toBe("#/backups");
+      // Última copia en fallo total.
+      await lastRun({ exitCode: 1, outcome: "failure", finishedAt: new Date().toISOString(), lastSuccessAt: null });
+      o = await overview();
       expect(o.services.find((s) => s.id === "backup")).toMatchObject({ state: "down", reason: "last_failed" });
       expect(o.alerts.map((a) => a.id)).toEqual(expect.arrayContaining(["backup_failed", "backup_stale"]));
+      // Copia reciente correcta con el ejecutor latiendo: correcto y sin avisos de copias.
+      const ok = new Date(Date.now() - 3600_000).toISOString();
+      await lastRun({ exitCode: 0, outcome: "success", finishedAt: ok, lastSuccessAt: ok });
+      o = await overview();
+      expect(o.services.find((s) => s.id === "backup")).toMatchObject({ state: "ok", reason: null });
+      expect(o.alerts.filter((a) => a.id.startsWith("backup_"))).toEqual([]);
     } finally {
-      await h.db.raw(`DROP TABLE backup_executor_state`);
+      await reset();
     }
   });
 });

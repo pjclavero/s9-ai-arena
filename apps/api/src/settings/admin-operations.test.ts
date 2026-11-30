@@ -16,7 +16,7 @@ import { generateTotpSecret } from "../auth/totp.js";
 import { SharedRateLimiter } from "../middleware/shared-rate-limit.js";
 import { insertOperationInState } from "../testing/admin-ops.js";
 import { freshTotp } from "../testing/totp-codes.js";
-import { OPERATION_KINDS, buildOperationKinds, sha256 } from "./admin-operations.js";
+import { DEDICATED_OPERATION_KINDS, OPERATION_KINDS, buildOperationKinds, sha256 } from "./admin-operations.js";
 import {
   claimOperation,
   completeOperation,
@@ -980,7 +980,8 @@ describe("ADM-1 · registro de tipos y su CHECK", () => {
     );
     expect(r.rows).toHaveLength(1);
     const inDb = [...String(r.rows[0].def).matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
-    expect(inDb).toEqual(Object.keys(OPERATION_KINDS).sort());
+    // V1 ADM-6 · más los tipos de rutas propias (copias), que no se crean por el marco genérico.
+    expect(inDb).toEqual([...Object.keys(OPERATION_KINDS), ...DEDICATED_OPERATION_KINDS].sort());
     // y cada tipo del registro se puede insertar de verdad
     for (const kind of Object.keys(OPERATION_KINDS)) {
       await insertOperationInState(h.db, "done", { kind });

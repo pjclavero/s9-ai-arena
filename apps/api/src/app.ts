@@ -35,6 +35,8 @@ import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
 import type { ReplayAdminDeps } from "./replay-admin.js";
 import { adminBattlesRoutes } from "./routes/admin-battles.js";
+import { adminBackupsRoutes } from "./routes/admin-backups.js";
+import { maintenanceGate } from "./middleware/maintenance.js";
 import { adminOverviewRoutes } from "./routes/admin-overview.js";
 import type { AdminOverviewDeps } from "./services/admin-overview.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
@@ -205,6 +207,8 @@ export function createApp(cfg: AppConfig): express.Express {
 
   app.use(securityHeaders(cfg.corsOrigin ?? process.env.CORS_ORIGIN ?? "http://localhost:5173"));
   app.use(authenticate(cfg.db));
+  // V1 ADM-6 · modo mantenimiento: con él activo, toda escritura (salvo sesión, el interruptor y «Backups») da 503.
+  app.use(maintenanceGate(cfg.db));
 
   // R2.5 (ERR-SEC-14): guard y limitadores por defecto sobre api_usage — el estado
   // de bloqueo/contadores sobrevive a reinicios y se comparte entre réplicas.
@@ -307,6 +311,8 @@ export function createApp(cfg: AppConfig): express.Express {
   );
   // ADM-4 · batallas y cola: ver, cancelar, reencolar/descartar `needs_review` y desatascar torneos (sólo admin).
   app.use(adminBattlesRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
+  // ADM-6 · copias, ensayo de restauración, restauración viva y modo mantenimiento (sólo admin; aviso público).
+  app.use(adminBackupsRoutes(cfg.db, { actionLimiter: adminUsersLimiter, streamer }));
   // V1 ADM-8 · Estado del sistema (sólo lectura): el mismo cliente del streamer que Administración → Streaming.
   app.use(adminOverviewRoutes(cfg.db, { ...(cfg.overview ?? {}), streamer }));
   app.use(

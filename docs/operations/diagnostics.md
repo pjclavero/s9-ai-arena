@@ -83,16 +83,17 @@ Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Ac
 | Limpieza de replays | Su estado en la BD (`replay_janitor_state`) y sus ajustes. | apagado en Ajustes, su configuración no se puede leer |
 | Almacenamiento de replays | La medida de la pantalla **Replays**: suma de la BD frente a la cuota y `statfs` del volumen, montado en sólo lectura en la API, frente a la reserva. Si no se puede medir, sale degradado (nunca un error de la pantalla). | por debajo o cerca de la reserva, el volumen no está disponible para la API, no responde a tiempo |
 | Streamer | La misma API de control que **Streaming**; si el perfil de streaming no está activo, sale como *no configurado*. | no se puede contactar, error HTTP |
-| Copias de seguridad | El estado que publica su ejecutor en la BD, cuando está integrado. | la última copia falló o fue parcial, sin señal reciente, el ejecutor no late, no observable |
+| Copias de seguridad | El estado que publica el ejecutor de copias (ADM-6) en la BD (`backup_executor_state`): última copia, desenlace y latido del ejecutor. Es lo mismo que enseña la pantalla **Backups**. | la última copia falló o fue parcial, sin señal reciente, el ejecutor no late, no observable |
 
 ## Lo que el panel no puede ver
 
 - **La propia API caída:** si la API no responde, tampoco carga la pantalla. Para eso está la alerta `ApiDown` de
   Prometheus ([alertas](#alertas-de-prometheus)) y, sin observabilidad, la [consola](#último-recurso-consola).
-- **Copias de seguridad sin el ejecutor web:** mientras el ejecutor de copias desde la web no esté integrado, el backup
-  sólo publica sus métricas para Prometheus (`s9_backup_*`) y su healthcheck vive dentro de su contenedor. El panel lo
+- **Copias de seguridad en una base de datos sin la migración 031:** sin la tabla del ejecutor de copias, el backup sólo
+  publica sus métricas para Prometheus (`s9_backup_*`) y su healthcheck vive dentro de su contenedor. El panel lo
   muestra como *desconocido (no observable)* y no lo cuenta como fallo; se vigila con las alertas `Backup*` y con
-  [backup.md](backup.md#estados-del-healthcheck).
+  [backup.md](backup.md#estados-del-healthcheck). Con la 031 aplicada y un ejecutor que todavía no ha publicado ninguna
+  copia, el panel avisa de que no consta ninguna copia correcta.
 - **El disco del host:** el panel mide el volumen de **replays**, no el resto del disco del host (base de datos, imágenes,
   logs). Eso lo vigila la alerta `DiskAlmostFull`.
 - **Redis:** la API no tiene cliente de Redis. Pierde avisos rápidos, pero no trabajo: la cola real es la tabla `jobs`.

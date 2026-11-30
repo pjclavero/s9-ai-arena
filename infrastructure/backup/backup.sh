@@ -587,6 +587,24 @@ fi
 
 [ "$errors" = 0 ] || { write_metrics 1 0 0; exit 1; }
 
+# V1 ADM-6 · UNA copia a la vez: el cron y las órdenes de la web (admin-executor.sh) comparten este cerrojo. El
+# ejecutor lo toma él mismo antes de llamar a este script (para que su copia previa y la restauración vayan bajo el
+# MISMO cerrojo) y lo indica con S9_BACKUP_LOCK_HELD=1; el cron espera aquí a que termine lo que esté en marcha.
+BACKUP_LOCK_FILE="${BACKUP_LOCK_FILE:-$METRICS_DIR/.s9-backup.lock}"
+if [ "${S9_BACKUP_LOCK_HELD:-0}" != 1 ]; then
+  if ! command -v flock >/dev/null 2>&1; then
+    log error "falta 'flock' en la imagen: no se puede garantizar una sola copia a la vez; no se copia nada"
+    exit 1
+  fi
+  mkdir -p "$(dirname "$BACKUP_LOCK_FILE")" 2>/dev/null || true
+  exec 9>"$BACKUP_LOCK_FILE"
+  if ! flock -w "${BACKUP_LOCK_WAIT:-7200}" 9; then
+    log error "otra copia o restauración sigue en marcha tras ${BACKUP_LOCK_WAIT:-7200}s: esta ejecución se descarta"
+    write_metrics 1 0 0
+    exit 1
+  fi
+fi
+
 start=$(date +%s)
 mkdir -p "$WORK_DIR"
 trap 'rm -rf "$WORK_DIR"' EXIT

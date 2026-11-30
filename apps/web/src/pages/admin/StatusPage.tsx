@@ -123,7 +123,7 @@ export function reasonText(reason: string | null): string {
     not_ok: "no se declara sano",
     disabled: "apagado en Ajustes",
     settings_unreadable: "su configuración no se puede leer",
-    not_observable: "no observable desde la web en esta versión (sin el ejecutor de copias)",
+    not_observable: "no observable desde la web (la base de datos no tiene la tabla del ejecutor de copias)",
     last_failed: "la última copia falló",
     partial: "la última copia fue parcial",
     executor_stale: "el ejecutor de copias no late",

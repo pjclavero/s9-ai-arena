@@ -539,7 +539,11 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     for (const v of esperadas) expect(todo, v).toContain(v);
     expect(envFalta.length).toBe(esperadas.length);
     const otros = b.filter((x: any) => x.code !== CODIGOS.ENV_FALTA);
-    expect(codigos(otros).sort()).toEqual([CODIGOS.HEALTHCHECK_DIVERGENTE, CODIGOS.IMAGEN_DIVERGENTE].sort());
+    // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
+    // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
+    expect(codigos(otros).sort()).toEqual(
+      [CODIGOS.HEALTHCHECK_DIVERGENTE, CODIGOS.IMAGEN_DIVERGENTE, ...Array(5).fill(CODIGOS.MONTAJE_FALTA)].sort(),
+    );
   });
 
   it("postgres diverge en la referencia de imagen: canonizar lo RECREARÍA", () => {

@@ -1795,6 +1795,69 @@ const m030_replay_admin_actions: Migration = {
   },
 };
 
+// V1 ADM-6 · Copias de seguridad y restauración desde la web (D-2, D-OP-44: UN admin, sin consola).
+//  - `maintenance_state` (UNA fila): modo mantenimiento. Lo pide la API (a mano desde «Backups» o al confirmar una
+//    restauración viva) y lo respeta todo el stack: la API rechaza las escrituras (503 `maintenance`), el worker no
+//    reclama trabajos ni batallas (en el MISMO UPDATE del claim) y el janitor de replays no hace pasadas.
+//    `operation_id` = la restauración que lo activó (sin FK: la restauración reescribe `admin_operations`).
+//  - `backup_executor_state` (UNA fila): lo que publica el ejecutor del servicio `backup` (latido, horario, salud del
+//    repositorio, última copia y lista de snapshots, SIN secretos ni rutas). La API sólo lo LEE: nunca recibe las
+//    credenciales de restic; las órdenes viajan por `admin_operations`.
+//  - `admin_operations.kind` admite los tipos del ejecutor de copias: `backup.run`, `backup.verify`,
+//    `restore.rehearsal` (ensayo aislado) y `restore.live` (restauración viva).
+// NUMERACIÓN: va justo detrás de la 030 (#357, replays PR-7/PR-8), sin huecos. No toca tablas de ninguna migración
+// de NAMED_ROLLBACK_ALLOWED (sólo el CHECK de `admin_operations`, de la 023): no necesita NAMED_ROLLBACK_DEPENDENTS.
+// Tablas NUEVAS e independientes y el CHECK de `kind`: entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-031.test.ts`.
+export const BACKUP_OPERATION_KINDS = ["backup.run", "backup.verify", "restore.rehearsal", "restore.live"] as const;
+const m031_backup_admin: Migration = {
+  name: "031_backup_admin",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE maintenance_state (
+        id           boolean PRIMARY KEY DEFAULT true CHECK (id),
+        active       boolean NOT NULL DEFAULT false,
+        reason       text CHECK (reason IN ('manual','restore')),
+        operation_id uuid,
+        message      text CHECK (message IS NULL OR length(message) <= 300),
+        started_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+        started_at   timestamptz,
+        updated_at   timestamptz NOT NULL DEFAULT now(),
+        CHECK (active = (reason IS NOT NULL)),
+        CHECK (active = (started_at IS NOT NULL)),
+        CHECK (operation_id IS NULL OR reason = 'restore')
+      );
+      INSERT INTO maintenance_state (id) VALUES (true);
+      CREATE TABLE backup_executor_state (
+        id           boolean PRIMARY KEY DEFAULT true CHECK (id),
+        executor     text CHECK (executor IS NULL OR length(executor) <= 200),
+        heartbeat_at timestamptz,
+        schedule     text CHECK (schedule IS NULL OR length(schedule) <= 100),
+        retention    text CHECK (retention IS NULL OR length(retention) <= 200),
+        repo         jsonb NOT NULL DEFAULT '{}'::jsonb,
+        last_run     jsonb NOT NULL DEFAULT '{}'::jsonb,
+        snapshots    jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(snapshots) = 'array'),
+        snapshots_at timestamptz,
+        updated_at   timestamptz NOT NULL DEFAULT now()
+      );
+      INSERT INTO backup_executor_state (id) VALUES (true);
+      ALTER TABLE admin_operations DROP CONSTRAINT admin_operations_kind_check;
+      ALTER TABLE admin_operations ADD CONSTRAINT admin_operations_kind_check
+        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','restore.live'));
+    `);
+  },
+  // Vuelta atrás: se pierden el estado del ejecutor y el del modo mantenimiento (se SALE de él) y el historial de
+  // órdenes de copias en `admin_operations` (su rastro queda en audit_log, que es de sólo inserción).
+  async down(db) {
+    await db.raw(`
+      DELETE FROM admin_operations WHERE kind IN ('backup.run','backup.verify','restore.rehearsal','restore.live');
+      ALTER TABLE admin_operations DROP CONSTRAINT admin_operations_kind_check;
+      ALTER TABLE admin_operations ADD CONSTRAINT admin_operations_kind_check CHECK (kind IN ('system.noop'));
+      DROP TABLE IF EXISTS backup_executor_state;
+      DROP TABLE IF EXISTS maintenance_state;
+    `);
+  },
+};
+
 // V1 ADM-8 · Estado del sistema desde la web: LATIDO de los procesos sin HTTP que la API no puede observar.
 //  - `service_heartbeats`: una fila por servicio (hoy sólo `tournament-worker`), que el propio servicio refresca cada
 //    30 s (el mismo ritmo que su fichero /tmp/heartbeat del healthcheck del Compose). La API la LEE para el panel
@@ -1802,7 +1865,7 @@ const m030_replay_admin_actions: Migration = {
 //    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
 //  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
 //    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
-// NUMERACIÓN: va detrás de la 030 (#357); la 031 la reserva ADM-6 (#359) y la 032 es un hueco permanente (#356 no
+// NUMERACIÓN: va detrás de la 031 (ADM-6, #359); la 032 es un hueco permanente (#356 no
 // la necesitó); esta es la 033.
 // LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
 // todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
@@ -1856,6 +1919,7 @@ export const MIGRATIONS: Migration[] = [
   m028_replay_janitor,
   m029_battle_admin_cancel,
   m030_replay_admin_actions,
+  m031_backup_admin,
   m033_service_heartbeats,
 ];
 
@@ -1963,6 +2027,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "029_battle_admin_cancel",
   // V1 REPLAYS PR-7 · columnas propias y nullable de replay_artifacts (peticiones de restaurar/purgar).
   "030_replay_admin_actions",
+  // V1 ADM-6 · tablas propias (maintenance_state, backup_executor_state) y el CHECK de `admin_operations.kind`.
+  "031_backup_admin",
   // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
   "033_service_heartbeats",
 ]);

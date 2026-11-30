@@ -1,6 +1,6 @@
 /**
  * V1 ADM-8 · Migración 033_service_heartbeats contra PostgreSQL REAL, y el escritor del latido del worker:
- *  1. aplicada detrás de la 030 (031 y 032 reservadas), con su tabla;
+ *  1. aplicada detrás de la 031 (la 032 es un hueco permanente), con su tabla;
  *  2. CHECK cerrado del servicio y del formato del commit (sin hostname, pid ni texto libre);
  *  3. ROLLBACK POR NOMBRE y reaplicación;
  *  4. el latido del worker hace upsert de una sola fila con `now()` de la BD y NO lanza si la BD falla.
@@ -28,9 +28,9 @@ afterAll(async () => {
 });
 
 describe("migración 033_service_heartbeats", () => {
-  it("MIG033_APLICADA: aplicada detrás de la 030, con su tabla, y revertible por nombre", async () => {
+  it("MIG033_APLICADA: aplicada detrás de la 031, con su tabla, y revertible por nombre", async () => {
     const names = MIGRATIONS.map((m) => m.name);
-    expect(names[names.indexOf(NAME) - 1]).toBe("030_replay_admin_actions");
+    expect(names[names.indexOf(NAME) - 1]).toBe("031_backup_admin");
     const applied = (await h.db("knex_migrations").select("name")).map((r: { name: string }) => r.name);
     expect(applied).toContain(NAME);
     expect(await tables()).toContain("service_heartbeats");
