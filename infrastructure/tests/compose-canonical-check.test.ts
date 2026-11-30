@@ -525,15 +525,18 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
   it("backup diverge en imagen, hostname de restic y healthcheck", () => {
     const res = r();
     const b = res.hallazgos.filter((x: any) => x.service === "backup" && x.code !== CODIGOS.CONFIG_FILES_DIVERGENTE);
+    // V1 deploy-prep (AUD2-02): además de RESTIC_HOSTNAME, el backup canónico recibe RESTIC_CHECK_SUBSET_PARTS
+    // (lectura de datos de `restic check`), que el contenedor vivo aún no tiene: llega al recrear el servicio.
+    const envFalta = b.filter((x: any) => x.code === CODIGOS.ENV_FALTA).map((x: any) => String(x.detail));
+    const esperadas = ["RESTIC_HOSTNAME", "RESTIC_CHECK_SUBSET_PARTS"];
+    const todo = envFalta.join(" | ");
+    for (const v of esperadas) expect(todo, v).toContain(v);
+    expect(envFalta.length).toBe(esperadas.length);
+    const otros = b.filter((x: any) => x.code !== CODIGOS.ENV_FALTA);
     // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
     // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
-    expect(codigos(b).sort()).toEqual(
-      [
-        CODIGOS.ENV_FALTA,
-        CODIGOS.HEALTHCHECK_DIVERGENTE,
-        CODIGOS.IMAGEN_DIVERGENTE,
-        ...Array(5).fill(CODIGOS.MONTAJE_FALTA),
-      ].sort(),
+    expect(codigos(otros).sort()).toEqual(
+      [CODIGOS.HEALTHCHECK_DIVERGENTE, CODIGOS.IMAGEN_DIVERGENTE, ...Array(5).fill(CODIGOS.MONTAJE_FALTA)].sort(),
     );
   });
 

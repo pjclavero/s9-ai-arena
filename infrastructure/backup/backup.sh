@@ -127,6 +127,15 @@ SECRETS_DIR="${SECRETS_DIR:-/secrets}"
 METRICS_DIR="${METRICS_DIR:-/textfile}"
 WORK_DIR="${WORK_DIR:-/tmp/backup-work}"
 REPLAY_RETENTION_DAYS="${REPLAY_RETENTION_DAYS:-180}"
+# Verificación de integridad del repositorio (AUD2-02, rescatado de #321): `restic check` a secas sólo
+# comprueba la ESTRUCTURA (índices y snapshots); un pack corrupto pasa con rc=0. Cada ejecución lee además
+# los DATOS de 1/RESTIC_CHECK_SUBSET_PARTS del repositorio, con la franja rotando por día: con el valor
+# por defecto (7) se lee 1/7 al día y el repositorio entero en 7 ejecuciones correctas consecutivas.
+# RESTIC_CHECK_SUBSET_PARTS=1 lee el repositorio entero en cada ejecución (`--read-data`). No hay modo
+# «sólo estructura»: desactivar la lectura de datos no es configurable.
+RESTIC_CHECK_SUBSET_PARTS="${RESTIC_CHECK_SUBSET_PARTS:-7}"
+# Franja forzada 1..PARTS (pruebas y operación puntual); vacío = rotativa por día (día-época mod PARTS + 1).
+RESTIC_CHECK_SLOT="${RESTIC_CHECK_SLOT:-}"
 # RESTIC_HOSTNAME (fix/restic-stable-hostname): `restic forget` agrupa la
 # retención por host+paths, y ese "host" es, por defecto, el hostname del
 # SISTEMA (`--host`, o el propio `hostname` si no se pasa). Dentro de un
@@ -214,6 +223,9 @@ declare -A SRC_STATUS=()
 declare -A SRC_FILES=()
 FULL_FAILURE=0
 PARTIAL=0
+# AUD2-02 · resultado del `restic check` de ESTA ejecución: -1 = no se ejecutó, 0 = falló, 1 = correcto.
+CHECK_OK=-1
+CHECK_FRACTION=0
 
 # classify_source NOMBRE DIRECTORIO CRÍTICA(0/1)
 # Comprueba SOLO legibilidad/tamaño (no copia nada). Nunca aborta el script
@@ -358,6 +370,12 @@ write_metrics() { # $1 exit_code $2 duration_s $3 restic_snapshot_created(0/1)
     echo "# HELP s9_backup_restic_snapshot_created 1 si restic backup creó un snapshot en esta ejecución."
     echo "# TYPE s9_backup_restic_snapshot_created gauge"
     echo "s9_backup_restic_snapshot_created ${3:-0}"
+    echo "# HELP s9_backup_check_ok 1 si restic check (con lectura de datos) terminó bien; 0 si falló; -1 si no se ejecutó."
+    echo "# TYPE s9_backup_check_ok gauge"
+    echo "s9_backup_check_ok $CHECK_OK"
+    echo "# HELP s9_backup_check_read_data_fraction Fracción del repositorio cuyos DATOS leyó restic check en esta ejecución (0 = no se ejecutó)."
+    echo "# TYPE s9_backup_check_read_data_fraction gauge"
+    echo "s9_backup_check_read_data_fraction $CHECK_FRACTION"
     echo "# HELP s9_backup_source_files Ficheros detectados por fuente en la última ejecución."
     echo "# TYPE s9_backup_source_files gauge"
     echo "# HELP s9_backup_source_empty 1 si la fuente estaba vacía (o ausente de forma esperable) en la última ejecución."
@@ -378,8 +396,50 @@ write_metrics() { # $1 exit_code $2 duration_s $3 restic_snapshot_created(0/1)
   mv "$METRICS_DIR/s9_backup.prom.tmp" "$METRICS_DIR/s9_backup.prom"
 }
 
+# ── restic check con lectura de datos (AUD2-02) ───────────────────────────────
+# Franja de hoy: RESTIC_CHECK_SLOT si se fija; si no, día-época mod PARTS + 1 (rota cada día y recorre
+# las PARTS franjas en PARTS días consecutivos).
+check_slot() {
+  if [ -n "$RESTIC_CHECK_SLOT" ]; then
+    printf '%s' "$RESTIC_CHECK_SLOT"
+  else
+    printf '%s' "$(( ($(date +%s) / 86400) % RESTIC_CHECK_SUBSET_PARTS + 1 ))"
+  fi
+}
+# Argumento de lectura de datos de `restic check` (uno solo, sin espacios).
+check_read_arg() {
+  if [ "$RESTIC_CHECK_SUBSET_PARTS" = 1 ]; then
+    printf '%s' "--read-data"
+  else
+    printf '%s' "--read-data-subset=$(check_slot)/$RESTIC_CHECK_SUBSET_PARTS"
+  fi
+}
+run_restic_check() {
+  local arg rc
+  arg="$(check_read_arg)"
+  # LC_ALL=C: con una locale de coma decimal (es_ES) awk escribiría «0,1429» y la métrica no sería Prometheus válido.
+  CHECK_FRACTION="$(LC_ALL=C awk -v p="$RESTIC_CHECK_SUBSET_PARTS" 'BEGIN{printf "%.4f", 1/p}')"
+  restic check "$arg"
+  rc=$?
+  if [ "$rc" = 0 ]; then
+    CHECK_OK=1
+  else
+    CHECK_OK=0
+    log error "restic check $arg FALLÓ (rc=$rc): el repositorio puede estar corrupto"
+  fi
+  return "$rc"
+}
+
 # ── Validación de configuración (también en dry-run) ──────────────────────────
 errors=0
+# AUD2-02 · entero de 1 a 365 (1 = leer todo cada vez). Se valida antes de tocar nada.
+if ! [[ "$RESTIC_CHECK_SUBSET_PARTS" =~ ^[1-9][0-9]{0,2}$ ]] || [ "$RESTIC_CHECK_SUBSET_PARTS" -gt 365 ]; then
+  log error "RESTIC_CHECK_SUBSET_PARTS='${RESTIC_CHECK_SUBSET_PARTS:0:40}' inválido: debe ser un entero entre 1 y 365"
+  errors=1
+elif [ -n "$RESTIC_CHECK_SLOT" ] && { ! [[ "$RESTIC_CHECK_SLOT" =~ ^[1-9][0-9]{0,2}$ ]] || [ "$RESTIC_CHECK_SLOT" -gt "$RESTIC_CHECK_SUBSET_PARTS" ]; }; then
+  log error "RESTIC_CHECK_SLOT='${RESTIC_CHECK_SLOT:0:40}' inválido: debe ser un entero entre 1 y RESTIC_CHECK_SUBSET_PARTS ($RESTIC_CHECK_SUBSET_PARTS)"
+  errors=1
+fi
 if [ -z "$RESTIC_REPOSITORY" ]; then
   log error "RESTIC_REPOSITORY sin definir (infrastructure/.env): el operador debe designar el destino (NAS/ZFS)"
   errors=1
@@ -480,7 +540,7 @@ if [ "$DRY_RUN" = 1 ]; then
   echo "PLAN 2/5 · clasificar fuentes (ok/empty/error): maps, bot_sources, replays, assets, secrets"
   echo "PLAN 3/5 · construir staging/ (maps/, bot_sources/, assets/, replays/) + manifest.sha256 + manifest.json DENTRO del staging"
   echo "PLAN 4/5 · restic backup --host $RESTIC_HOSTNAME del staging completo <= $REPLAY_RETENTION_DAYS días de replays por replay_artifacts (oficiales y protegidos sin límite; nunca .partial/ ni .trash/) + restic backup de $SECRETS_DIR [fuente crítica, snapshot separado]"
-  echo "PLAN 5/5 · restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune --host $RESTIC_HOSTNAME --group-by host,tags && restic check"
+  echo "PLAN 5/5 · restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune --host $RESTIC_HOSTNAME --group-by host,tags && restic check --read-data-subset=<n>/$RESTIC_CHECK_SUBSET_PARTS (n rota cada día; 1 parte = --read-data)"
   if [[ "$RESTIC_REPOSITORY" == sftp:* ]]; then
     echo "SFTP · ssh $(command -v ssh >/dev/null 2>&1 && echo presente || echo AUSENTE), known_hosts verificado (StrictHostKeyChecking yes, nunca 'no')"
   fi
@@ -841,7 +901,7 @@ if [ "$status" = 0 ]; then
   # construcción, a diferencia de la ruta) hace que la retención dependa
   # SÓLO de RESTIC_HOSTNAME + el tag, nunca de rutas del contenedor.
   restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune --host "$RESTIC_HOSTNAME" --group-by host,tags || status=1
-  restic check || status=1
+  run_restic_check || status=1
 fi
 
 # Si restic falló pese a tener fuentes críticas ok, es FULL FAILURE (no hay
