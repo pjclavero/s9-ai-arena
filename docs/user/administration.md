@@ -234,7 +234,7 @@ Para **moderadores y administradores**. Lista los bots (todos, también los priv
   - no se puede elegir para batallas ni inscribir en torneos nuevos;
   - si tenía una **inscripción pendiente**, esa inscripción deja de competir: el cierre de inscripciones lo señala y el organizador puede **excluirla** (o su dueño inscribir otra versión). No se inventa ningún resultado;
   - si estaba en una **batalla ya agendada** que aún no ha empezado, la plataforma la descalifica administrativamente antes de lanzarla;
-  - una **batalla en curso no se toca**.
+  - una **batalla en curso no se toca**. «En curso» empieza cuando la plataforma **reclama** la batalla para ejecutarla y comprueba a sus participantes, no cuando arranca el motor: una suspensión confirmada después de ese momento ya no la detiene (juega esa batalla y queda fuera de las siguientes).
 - **Reactivar** una versión suspendida (motivo, contraseña y frase en la web): vuelve al estado que tenía al suspenderla. Si estaba validándose, queda **rechazada** para que su dueño la reenvíe (su validación se perdió mientras estaba suspendida). Lo que se excluyó mientras tanto sigue excluido.
 
 Auditoría: `bot.version.suspend` y `bot.version.reinstate`, con el motivo.
@@ -244,7 +244,7 @@ Auditoría: `bot.version.suspend` y `bot.version.reinstate`, con el motivo.
 Sólo **administrador**. Nada se borra.
 
 - **Catálogo**: las versiones del catálogo son **inmutables**. **Importar** crea una versión nueva a partir de un JSON (un array de módulos o `{ catalogVersion, modules }`); cada módulo se valida en el servidor contra el esquema del catálogo. Para **«editar»**, pulsa **«Derivar versión nueva»**: carga los módulos de una versión existente, los cambias y los importas con otro nombre. **Retirar** una versión hace que no admita loadouts ni torneos nuevos (409 `catalog_retired`); lo ya creado con ella sigue igual. La versión por defecto de la plataforma no se puede retirar. Reactivar la devuelve.
-- **Mapas**: publicar sigue en **Mapas** (dueño u organizador). Aquí se **retira** o reactiva una versión **publicada**: deja de elegirse para batallas y torneos nuevos (409 `map_retired`; «Nueva batalla» ya no la ofrece), pero las batallas agendadas, las que están en curso y sus replays la siguen usando. Un torneo ya creado conserva sus mapas.
+- **Mapas**: publicar sigue en **Mapas** (dueño u organizador). Aquí se **retira** o reactiva una versión **publicada**: deja de elegirse para batallas y torneos nuevos (409 `map_retired`; «Nueva batalla» ya no la ofrece), pero las batallas agendadas, las que están en curso y sus replays la siguen usando. Un torneo conserva su lista de mapas, pero su calendario usa la última versión publicada **no retirada** de cada mapa; sólo si todas están retiradas usa la última publicada.
 
 Cada acción pide motivo (salvo importar) y contraseña (y código 2FA), y queda en la auditoría: `admin.catalog.imported`, `admin.catalog.retired`, `admin.catalog.reinstated`, `map.retired` (con cuántas batallas usan esa versión) y `map.reinstated`.
 

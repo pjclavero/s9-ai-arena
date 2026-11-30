@@ -18,6 +18,8 @@ import { entryCompetitionIssues } from "./services/version-eligibility.js";
 import { checkBattleContent } from "./routes/catalog.js";
 import { resolveBattleMap } from "./services/battle-map-resolver.js";
 import { redactUserAgent, truncateIp } from "./auth/session-view.js";
+import { practiceCatalogVersion } from "./services/battle-rules.js";
+import { buildMaterializeContext } from "../../tournament-worker/src/scheduler.js";
 
 let h: TestDbHandle;
 let app: Express;
@@ -323,6 +325,36 @@ describe("V1 MOD-WEB · catálogo desde la web", () => {
     expect((await setStatus(modTok, "mvp@1", { status: "retired" })).status).toBe(403);
     expect((await h.db("catalog_versions").where({ catalog_version: "mvp@1" }).first()).retired_at).toBeNull();
   });
+
+  it("CAT_PRACTICA_NO_USA_RETIRADO: las batallas nuevas no se anclan a un catálogo retirado aunque sea el último importado (REV362-2)", async () => {
+    const r = await importCat(adminTok, { catalogVersion: "mod-cat-prac@1", modules: await someModules(40) });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await practiceCatalogVersion(h.db)).toBe("mod-cat-prac@1"); // línea base: es el último importado
+    expect((await setStatus(adminTok, "mod-cat-prac@1", { status: "retired" })).status).toBe(200);
+    try {
+      const used = await practiceCatalogVersion(h.db);
+      expect(used).not.toBe("mod-cat-prac@1");
+      expect((await h.db("catalog_versions").where({ catalog_version: used }).first()).retired_at).toBeNull();
+    } finally {
+      expect((await setStatus(adminTok, "mod-cat-prac@1", { status: "active" })).status).toBe(200);
+    }
+  });
+
+  it("CAT_PRACTICA_DEFECTO: si todos los importados están retirados, se cae al catálogo por defecto (REV362-2)", async () => {
+    // El defecto no se retira por la API: se fuerza en BD para probar la caída, y se deshace al final.
+    const before = await h.db("catalog_versions").select("catalog_version", "retired_at");
+    await h.db("catalog_versions").update({ retired_at: h.db.fn.now() });
+    try {
+      expect(await practiceCatalogVersion(h.db)).toBe("mvp@1");
+    } finally {
+      for (const c of before) {
+        await h
+          .db("catalog_versions")
+          .where({ catalog_version: c.catalog_version })
+          .update({ retired_at: c.retired_at });
+      }
+    }
+  });
 });
 
 // =============================================================================== mapas
@@ -393,6 +425,31 @@ describe("V1 MOD-WEB · retirar mapas", () => {
       .whereIn("action", ["map.retired", "map.reinstated"])
       .where({ target: `map:${MAP}@1` });
     expect(audits.map((a: { action: string }) => a.action).sort()).toEqual(["map.reinstated", "map.retired"]);
+  });
+
+  it("MAP_POOL_VERSION_ACTIVA: v1 activa y v2 retirada ⇒ el calendario de un torneo nuevo usa la v1; todas retiradas ⇒ la última (REV362-1)", async () => {
+    const v1 = await h.db("map_versions").where({ map_id: MAP, version: 1 }).first();
+    await h.db("map_versions").insert({
+      ...v1,
+      version: 2,
+      retired_at: null,
+      retired_reason: null,
+      content: JSON.stringify(v1.content),
+      supported_modes: JSON.stringify(v1.supported_modes),
+      generation: v1.generation ? JSON.stringify(v1.generation) : null,
+    });
+    try {
+      expect((await retire(adminTok, MAP, 2)).status).toBe(200);
+      const t = await openTournament({ mapPool: [MAP] });
+      expect(t.status, JSON.stringify(t.body)).toBe(201); // queda una versión activa: el torneo se crea
+      expect((await buildMaterializeContext(h.db as never, t.body.id)).mapPool).toEqual([{ mapId: MAP, version: 1 }]);
+      // D-MOD-1 · torneo YA creado y después se retiran todas: se conserva la última publicada (no se rompe).
+      expect((await retire(adminTok, MAP, 1)).status).toBe(200);
+      expect((await buildMaterializeContext(h.db as never, t.body.id)).mapPool).toEqual([{ mapId: MAP, version: 2 }]);
+    } finally {
+      await h.db("map_versions").where({ map_id: MAP, version: 1 }).update({ retired_at: null, retired_reason: null });
+      await h.db("map_versions").where({ map_id: MAP, version: 2 }).delete();
+    }
   });
 
   it("MAP_RETIRAR_GUARDAS: sin reautenticación 401; un organizer o moderador 403; un borrador 409", async () => {
@@ -622,6 +679,16 @@ describe("V1 · sesiones: lista redactada y revocación", () => {
           .send({}),
         request(app).post(`/admin/users/${u.id}/sessions`).set(as(adminTok)).send({}),
         request(app).put(`/admin/users/${u.id}/sessions/revoke`).set(as(adminTok)).send({}),
+        // REV362-6 · las escrituras de MODERACIÓN siguen bloqueadas (sólo se abrieron las de revocar sesiones).
+        request(app).post(`/bots/${u.id}/versions/1/actions/suspend`).set(as(adminTok)).send({}),
+        request(app).post(`/bots/${u.id}/versions/1/actions/reinstate`).set(as(adminTok)).send({}),
+        request(app).post("/catalog/versions").set(as(adminTok)).send({}),
+        request(app).put("/admin/catalog/mvp@1/status").set(as(adminTok)).send({}),
+        request(app).put(`/maps/${MVP_ARENA_02_ID}/versions/1/retirement`).set(as(adminTok)).send({}),
+        // Variantes que no deben colarse por la lista: barra final e id que no es uuid.
+        request(app).post("/auth/sessions/revoke-others/").set(as(tok)).send({}),
+        request(app).delete("/auth/sessions/no-es-uuid").set(as(tok)),
+        request(app).post(`/admin/users/${u.id}/sessions/revoke/`).set(as(adminTok)).send({}),
         request(app)
           .post("/auth/password")
           .set(as(tok))

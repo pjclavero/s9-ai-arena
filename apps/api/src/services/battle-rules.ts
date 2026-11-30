@@ -39,6 +39,7 @@ import {
 import { resolveVehicle } from "../../../../packages/module-catalog/resolve/index.js";
 import { findModule, type LoadoutInput, type ModuleDefinition } from "../../../../packages/module-catalog/types.js";
 import { loadoutCostCredits } from "../../../../packages/module-catalog/validator/index.js";
+import { CATALOG_VERSION } from "../../../../packages/module-catalog/loadCatalog.js";
 import engineDeps from "../../../arena-engine/src/engine-deps.json" with { type: "json" };
 
 export interface BattleRulesInput {
@@ -73,9 +74,13 @@ export class RulesRejected extends ApiError {
 }
 
 /** Catálogo con el que se valida Y se juega una batalla de práctica (el del worker). */
-async function practiceCatalogVersion(db: Db): Promise<string | null> {
-  const latest = await db("catalog_versions").orderBy("imported_at", "desc").first();
-  return (latest?.catalog_version as string | undefined) ?? null;
+// V1 MOD-WEB (REV362-2) · el último importado NO RETIRADO: un catálogo retirado no ancla batallas nuevas. Si todos los
+// importados estuvieran retirados, se cae al catálogo por defecto de la plataforma (que no se puede retirar).
+export async function practiceCatalogVersion(db: Db): Promise<string | null> {
+  const latest = await db("catalog_versions").whereNull("retired_at").orderBy("imported_at", "desc").first();
+  if (latest) return latest.catalog_version as string;
+  const fallback = await db("catalog_versions").where({ catalog_version: CATALOG_VERSION }).first();
+  return (fallback?.catalog_version as string | undefined) ?? null;
 }
 
 const hasLimits = (l: { botCredits: unknown; teamCredits: unknown; botMassKg: unknown; teamMassKg: unknown }) =>

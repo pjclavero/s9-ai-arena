@@ -308,7 +308,7 @@ paths:
       tags: [auth]
       operationId: listSessions
       summary: >-
-        Sesiones activas PROPIAS (nunca las de otra cuenta). 0.33.0: el agente sale REDACTADO (familia de cliente y
+        Sesiones activas PROPIAS (nunca las de otra cuenta). 0.37.0: el agente sale REDACTADO (familia de cliente y
         sistema, p. ej. «Firefox · Linux»), la IP TRUNCADA (IPv4 /24, IPv6 /48) y `current` marca la sesión del token
         con que se pregunta. `Cache-Control: no-store`.
       x-min-role: user
@@ -1147,7 +1147,7 @@ paths:
         cualquiera (salvo retired/suspended) → suspended. Motivo obligatorio. Queda en audit_log (con el motivo) y bloquea
         su ejecución (E6/T6.4): deja de ser elegible para batallas e inscripciones nuevas; sus inscripciones PENDIENTES no
         compiten (el cierre da 409 entries_not_eligible y el organizador puede excluirlas); una batalla ya agendada la
-        descalifica administrativamente antes de lanzarse; una batalla EN CURSO no se toca. 0.33.0: reautenticación fuerte
+        descalifica administrativamente antes de lanzarse; una batalla EN CURSO no se toca. 0.37.0: reautenticación fuerte
         (va primero: sin credenciales, 401) y frase literal `SUSPENDER <nombre del bot> v<versión>` (400 si no coincide).
       x-min-role: moderator
       x-reauth: true
@@ -1351,7 +1351,8 @@ paths:
         V1 MOD-WEB · Retira (`retired: true`) o reactiva una versión PUBLICADA de mapa. No hay borrado (TD-042) ni
         archivo: retirada, sigue `published` y la resuelven igual las batallas agendadas, en curso y sus replays, pero no
         se elige para batallas ni torneos NUEVOS (409 map_retired; sin versión explícita se toma la última publicada sin
-        retirar). Un torneo ya creado conserva su pool. Motivo obligatorio, reautenticación fuerte y auditoría (map.retired
+        retirar). El calendario de un torneo usa la última versión publicada NO retirada de cada mapa de su pool (si todas
+        están retiradas, la última publicada: un torneo ya creado no se rompe). Motivo obligatorio, reautenticación fuerte y auditoría (map.retired
         / map.reinstated, con el número de batallas que la usan). 409 illegal_transition si la versión no está publicada.
       x-min-role: admin
       x-reauth: true
@@ -1425,7 +1426,7 @@ paths:
       operationId: importCatalogVersion
       summary: >-
         Importar un catálogo (alta, o «edición» como versión NUEVA derivada de otra: las versiones son inmutables).
-        Idempotente; NUNCA sobrescribe una versión existente (409 immutable). 0.33.0: reautenticación fuerte (va primero)
+        Idempotente; NUNCA sobrescribe una versión existente (409 immutable). 0.37.0: reautenticación fuerte (va primero)
         y cada módulo se valida contra module.schema.json, sin repetidos y con 1-500 módulos (400).
       x-min-role: admin
       x-reauth: true
@@ -3939,9 +3940,9 @@ components:
         id: { type: string }
         createdAt: { type: string, format: date-time }
         lastSeenAt: { type: string, format: date-time }
-        userAgent: { type: string, description: '0.33.0 · REDACTADO: familia de cliente y sistema («Firefox · Linux»), nunca el texto original' }
-        ip: { type: string, nullable: true, description: '0.33.0 · truncada: IPv4 /24 (203.0.113.*), IPv6 /48 (2001:db8:1:*)' }
-        current: { type: boolean, description: '0.33.0 · la sesión del token con que se pregunta' }
+        userAgent: { type: string, description: '0.37.0 · REDACTADO: familia de cliente y sistema («Firefox · Linux»), nunca el texto original' }
+        ip: { type: string, nullable: true, description: '0.37.0 · truncada: IPv4 /24 (203.0.113.*), IPv6 /48 (2001:db8:1:*)' }
+        current: { type: boolean, description: '0.37.0 · la sesión del token con que se pregunta' }
 
     RegisterRequest:
       type: object

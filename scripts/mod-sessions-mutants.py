@@ -45,6 +45,8 @@ MOD = "apps/web/src/pages/admin/ModerationPage.tsx"
 CONT = "apps/web/src/pages/admin/ContentPage.tsx"
 LOGIN = "apps/web/src/pages/LoginPage.tsx"
 MAINT = "apps/api/src/middleware/maintenance.ts"
+SCHED = "apps/tournament-worker/src/scheduler.ts"
+BRULES = "apps/api/src/services/battle-rules.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -65,8 +67,8 @@ M = [
     ("N5 no se guarda el estado previo",
      [(RT, "{ suspend_reason: reason, suspended_from: v.state }", "{ suspend_reason: reason }")],
      T, "MOD_SUSPEND_NO_ELEGIBLE"),
-    ("N6 la inscripción pendiente de una suspendida sigue compitiendo",
-     [(ELIG, "new Set([\"published\", \"frozen\"]);", "new Set([\"published\", \"frozen\", \"suspended\"]);")],
+    ("N6 el predicado «compite» no mira el estado de la versión (REV362-6: mutación distinta de N4)",
+     [(ELIG, "    if (!isCompetitionState(stateOf.get(eligibilityKey(ref.botId, ref.version)))) issues.push(\"version_not_competing\");\n", "")],
      T, "MOD_SUSPEND_PENDIENTE_NO_COMPITE"),
     ("N7 suspender cancela las batallas en curso",
      [(RT, "      { reason },\n    );\n    res.json(versionToJson(updated));",
@@ -229,6 +231,19 @@ M = [
      [(MAINT, "  { method: \"DELETE\", path: /^\\/auth\\/sessions\\/[0-9a-f-]{36}$/i },",
        "  { method: \"DELETE\", path: /^\\/auth\\/sessions\\/.+$/i },\n  { method: \"PUT\", path: /^\\/auth\\/sessions\\// },")],
      T, "SES_MANT_OTRAS_503"),
+    # ------------------------------------------------------------ revisión #362 (REV362-1/2)
+    ("N54 el calendario elige la versión de mapa retirada (sin filtro)",
+     [(SCHED, "    const mv = published.find((r: { retired_at: Date | null }) => r.retired_at == null) ?? published[0];",
+       "    const mv = published[0];")],
+     T, "MAP_POOL_VERSION_ACTIVA"),
+    ("N55 las batallas nuevas se anclan a un catálogo retirado",
+     [(BRULES, "db(\"catalog_versions\").whereNull(\"retired_at\").orderBy(\"imported_at\", \"desc\")",
+       "db(\"catalog_versions\").orderBy(\"imported_at\", \"desc\")")],
+     T, "CAT_PRACTICA_NO_USA_RETIRADO"),
+    ("N56 sin caída al catálogo por defecto",
+     [(BRULES, "  const fallback = await db(\"catalog_versions\").where({ catalog_version: CATALOG_VERSION }).first();\n  return (fallback?.catalog_version as string | undefined) ?? null;",
+       "  return null;")],
+     T, "CAT_PRACTICA_DEFECTO"),
 ]
 
 

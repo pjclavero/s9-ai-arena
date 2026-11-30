@@ -67,7 +67,7 @@ export function moderationRoutes(db: Db, deps: ModerationDeps): Router {
   }
 
   // ------------------------------------------------------------ versiones de bot
-  // Antes vivía en routes/bots.ts sin reautenticación ni frase (sólo `reason`). CONTRATO 0.33.0: x-reauth + frase.
+  // Antes vivía en routes/bots.ts sin reautenticación ni frase (sólo `reason`). CONTRATO 0.37.0: x-reauth + frase.
   defineOperation(router, "suspendBotVersion", async (req, res) => {
     await reauth(req);
     const { bot, v } = await botVersion(req);
@@ -99,7 +99,7 @@ export function moderationRoutes(db: Db, deps: ModerationDeps): Router {
   });
 
   // ------------------------------------------------------------------ catálogo
-  // Antes en routes/catalog.ts sólo con el rol. CONTRATO 0.33.0: x-reauth (la web importa desde Administración).
+  // Antes en routes/catalog.ts sólo con el rol. CONTRATO 0.37.0: x-reauth (la web importa desde Administración).
   defineOperation(router, "importCatalogVersion", async (req, res) => {
     await reauth(req);
     const { catalogVersion, modules } = body(req);

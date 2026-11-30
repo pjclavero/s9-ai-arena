@@ -77,7 +77,7 @@ export function sessionViewToJson(s: Record<string, unknown>, currentSessionId: 
     id: s.id,
     createdAt: (s.created_at as Date).toISOString(),
     lastSeenAt: (s.last_seen_at as Date).toISOString(),
-    // CONTRATO 0.33.0 · `userAgent` deja de ser el texto crudo: es la familia redactada.
+    // CONTRATO 0.37.0 · `userAgent` deja de ser el texto crudo: es la familia redactada.
     userAgent: redactUserAgent(s.user_agent),
     ip: truncateIp(s.ip),
     current: !!currentSessionId && s.id === currentSessionId,
