@@ -405,7 +405,7 @@ describe("STREAMER · §17 · errores estables y §31 PERMISSION_DENIED / INVALI
 });
 
 describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
-  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028/029/030/031/033", () => {
+  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028/029/030/031/033/034", () => {
     // VISIBILIDAD (#244, P2-1): la 019 entra mientras ninguna migración posterior
     // reescriba `s9_bot_version_guard` (su down lo reescribe; ver migrations.ts).
     expect([...NAMED_ROLLBACK_ALLOWED]).toEqual([
@@ -434,6 +434,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "031_backup_admin",
       // V1 ADM-8 · service_heartbeats: tabla propia.
       "033_service_heartbeats",
+      // V1 MOD-WEB · columnas propias y nullable de moderación (migration-034.test.ts).
+      "034_moderation_content",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

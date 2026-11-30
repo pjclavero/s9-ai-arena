@@ -1,6 +1,7 @@
 /**
  * V1-B · Mi cuenta: cambio de contraseña (`POST /auth/password`).
  * ACC-2FA · y la verificación en dos pasos (`TwoFactorSection`).
+ * V1 MOD-WEB · y las sesiones activas, con cierre de una o de todas menos la actual (`SessionsSection`).
  *
  * Exige la contraseña actual (y el código TOTP si la cuenta tiene 2FA), aplica la política
  * (≥12 caracteres, distinta de la actual), y al terminar avisa de que se han cerrado las
@@ -11,6 +12,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api.js";
 import { describeApiError } from "../errors.js";
 import { TwoFactorSection } from "./TwoFactorSection.js";
+import { SessionsSection } from "./SessionsSection.js";
 
 export const NEW_PASSWORD_MIN = 12;
 
@@ -176,6 +178,8 @@ export function AccountPage() {
         </form>
       </div>
       <TwoFactorSection />
+      {/* V1 MOD-WEB + sesiones · sesiones activas propias (agente redactado, IP parcial) y su cierre. */}
+      <SessionsSection />
     </>
   );
 }

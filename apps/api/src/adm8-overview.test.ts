@@ -28,6 +28,7 @@ import {
   REPLAYS_QUOTA_MIN_FREE_BYTES,
 } from "../../../packages/system-settings/replay-settings.js";
 import { JANITOR_ENABLED } from "../../../packages/system-settings/replay-janitor-settings.js";
+import { MIGRATIONS } from "./db/migrations.js";
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const MiB = 1024 * 1024;
@@ -202,7 +203,9 @@ describe("ADM-8 · estado sano", () => {
       .migrations;
     expect(mig.pending).toEqual([]);
     expect(mig.applied).toBe(mig.expected);
-    expect(mig.latest).toBe("033_service_heartbeats");
+    // La ÚLTIMA migración del código (033 de ADM-8 hasta que entró la 034 de MOD-WEB): misma exigencia, sin fijar el nombre.
+    expect(mig.latest).toBe(MIGRATIONS[MIGRATIONS.length - 1].name);
+    expect(MIGRATIONS.map((m) => m.name)).toContain("033_service_heartbeats");
     expect((o.version as { worker: { commit: string } }).worker.commit).toBe("abc123def456");
   });
 });

@@ -13,7 +13,7 @@
  */
 import { useRef, useState, type FormEvent } from "react";
 import { api, setToken, type Me } from "../api.js";
-import { describeApiError } from "../errors.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../errors.js";
 
 export const DISPLAY_NAME_MAX = 48;
 export const PASSWORD_MIN = 12;
@@ -101,9 +101,12 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
       // «credenciales incorrectas»); el resto muestra el mensaje real del servidor.
       const d = describeApiError(err);
       setError(
-        d.kind === "timeout" || d.kind === "network" || d.kind === "server" || d.kind === "unavailable"
-          ? `${d.title}: ${d.detail}. Inténtalo de nuevo en un momento.`
-          : humanizeAuthError(e2.message),
+        // #351 (REV-5) · código TOTP válido pero ya usado: el mensaje propio (basta esperar al siguiente), no uno genérico.
+        isTotpReusedError(err)
+          ? TOTP_REUSED_MESSAGE
+          : d.kind === "timeout" || d.kind === "network" || d.kind === "server" || d.kind === "unavailable"
+            ? `${d.title}: ${d.detail}. Inténtalo de nuevo en un momento.`
+            : humanizeAuthError(e2.message),
       );
       if (/displayName/i.test(e2.message)) setInvalid("displayName");
     } finally {

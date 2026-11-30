@@ -14,7 +14,7 @@ import type { Db } from "../db/connection.js";
 import { ApiError } from "../errors.js";
 import { ROLE_RANK } from "../openapi.js";
 import { resolveBattleRuleset } from "./battle-ruleset-resolver.js";
-import { getCatalog } from "./catalog.js";
+import { getCatalog, latestActiveCatalogVersion } from "./catalog.js";
 import { loadRuleset, type Ruleset } from "../../../../packages/game-rules/index.js";
 import {
   BATTLE_RULES_SCHEMA,
@@ -73,9 +73,10 @@ export class RulesRejected extends ApiError {
 }
 
 /** Catálogo con el que se valida Y se juega una batalla de práctica (el del worker). */
-async function practiceCatalogVersion(db: Db): Promise<string | null> {
-  const latest = await db("catalog_versions").orderBy("imported_at", "desc").first();
-  return (latest?.catalog_version as string | undefined) ?? null;
+// V1 MOD-WEB (REV362-2) · el último importado NO RETIRADO: un catálogo retirado no ancla batallas nuevas. Si todos los
+// importados estuvieran retirados, se cae al catálogo por defecto de la plataforma (que no se puede retirar).
+export async function practiceCatalogVersion(db: Db): Promise<string | null> {
+  return latestActiveCatalogVersion(db);
 }
 
 const hasLimits = (l: { botCredits: unknown; teamCredits: unknown; botMassKg: unknown; teamMassKg: unknown }) =>

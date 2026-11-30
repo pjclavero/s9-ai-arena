@@ -18,6 +18,12 @@ export const MAINTENANCE_ALLOWED_WRITES: readonly { method: string; path: RegExp
   { method: "POST", path: /^\/auth\/login$/ },
   { method: "POST", path: /^\/auth\/refresh$/ },
   { method: "POST", path: /^\/auth\/logout$/ },
+  // V1 MOD-WEB · cerrar sesiones sólo QUITA acceso (como logout): también durante el mantenimiento o una restauración,
+  // para poder cortar una sesión comprometida. Decisión del coordinador (revocable por el operador). Ojo: si la
+  // restauración está en curso, al terminar pueden volver las sesiones del snapshot ⇒ revocar otra vez después.
+  { method: "POST", path: /^\/auth\/sessions\/revoke-others$/ },
+  { method: "DELETE", path: /^\/auth\/sessions\/[0-9a-f-]{36}$/i },
+  { method: "POST", path: /^\/admin\/users\/[0-9a-f-]{36}\/sessions\/revoke$/i },
   { method: "PUT", path: /^\/admin\/maintenance$/ },
   { method: "POST", path: /^\/admin\/backups\/(run|verify|rehearsal|restore)$/ },
 ]);

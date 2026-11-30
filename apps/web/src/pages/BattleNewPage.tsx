@@ -81,6 +81,8 @@ interface MapVersion {
   version: number;
   state: string;
   supportedModes?: string[];
+  /** V1 MOD-WEB · publicada pero retirada: no se ofrece. */
+  retired?: boolean;
   /** ADR-022 · por modo: ¿compatible? y si no, por qué (GET /maps). */
   modeCompatibility?: Record<string, { ok: boolean; declared: boolean; reasons: string[] }>;
 }
@@ -298,7 +300,8 @@ export function BattleNewPage(props: { me: Me }) {
         // Sólo interesan los bots que pueden jugar (para elegir versión) y los PROPIOS
         // (para explicar por qué no pueden). Un bot ajeno sin publicar no se lista.
         const relevant = allBots.filter((x) => x.latestPublishedVersion != null || x.ownerId === props.me.id);
-        setMaps((m.items ?? []).filter((x) => x.state === "published"));
+        // V1 MOD-WEB · una versión RETIRADA no se elige para batallas nuevas (la API respondería 409 map_retired).
+        setMaps((m.items ?? []).filter((x) => x.state === "published" && !x.retired));
         setBots(relevant);
         // V1 · los modos bloqueados temporalmente (CTF) no se ofrecen para crear.
         const off = new Set((r.disabledModes ?? []).map((d) => d.mode));

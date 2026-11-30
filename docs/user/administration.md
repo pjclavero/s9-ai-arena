@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)) y **Backups** (ver [Backups](#backups)). Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -218,15 +218,46 @@ Auditoría:
 
 Nunca aparecen credenciales.
 
-## Acciones de organizador y moderador
+## Cerrar las sesiones de una cuenta
+
+En **Usuarios**, **«Cerrar sesiones»** cierra TODAS las sesiones de la cuenta: tendrá que volver a iniciar sesión en cada dispositivo. Pide tu contraseña (y tu código 2FA si lo tienes) y la frase `CERRAR SESIONES <email>`. No bloquea la cuenta (para eso, **«Bloquear»**). Si la cuenta es la tuya, se conserva la sesión desde la que lo haces. Queda en la auditoría como `auth.sessions.revoked_by_admin` con el número de sesiones cerradas.
+
+Cerrar una sesión invalida **en el acto** su token de renovación y su token de acceso: la plataforma comprueba la sesión en cada petición, así que un token ya emitido deja de valer inmediatamente (aunque su caducidad nominal sea de 15 minutos).
+
+Cerrar sesiones funciona también con el **modo mantenimiento** activo (como «Salir»): las tres vías (cerrar una sesión propia, cerrar las demás y «Cerrar sesiones» de una cuenta) sólo quitan acceso. **Si lo haces durante una restauración en curso, vuelve a hacerlo cuando termine**: la restauración devuelve la base de datos al momento de la copia, y con ella pueden volver las sesiones que existían entonces.
+
+## Moderación de bots
+
+Para **moderadores y administradores**. Lista los bots (todos, también los privados), abre sus versiones y permite:
+
+- **Suspender** una versión: motivo obligatorio, contraseña (y código 2FA) y la frase literal `SUSPENDER <nombre del bot> v<versión>`, que exige el servidor. Una versión suspendida:
+  - no se puede elegir para batallas ni inscribir en torneos nuevos;
+  - si tenía una **inscripción pendiente**, esa inscripción deja de competir: el cierre de inscripciones lo señala y el organizador puede **excluirla** (o su dueño inscribir otra versión). No se inventa ningún resultado;
+  - si estaba en una **batalla ya agendada** que aún no ha empezado, la plataforma la descalifica administrativamente antes de lanzarla;
+  - una **batalla en curso no se toca**. «En curso» empieza cuando la plataforma **reclama** la batalla para ejecutarla y comprueba a sus participantes, no cuando arranca el motor: una suspensión confirmada después de ese momento ya no la detiene (juega esa batalla y queda fuera de las siguientes).
+- **Reactivar** una versión suspendida (motivo, contraseña y frase en la web): vuelve al estado que tenía al suspenderla. Si estaba validándose, queda **rechazada** para que su dueño la reenvíe (su validación se perdió mientras estaba suspendida). Lo que se excluyó mientras tanto sigue excluido.
+
+Auditoría: `bot.version.suspend` y `bot.version.reinstate`, con el motivo.
+
+## Catálogo y mapas
+
+Sólo **administrador**. Nada se borra.
+
+- **Catálogo**: las versiones del catálogo son **inmutables**. **Importar** crea una versión nueva a partir de un JSON (un array de módulos o `{ catalogVersion, modules }`); cada módulo se valida en el servidor contra el esquema del catálogo. Para **«editar»**, pulsa **«Derivar versión nueva»**: carga los módulos de una versión existente, los cambias y los importas con otro nombre. **Retirar** una versión hace que no admita loadouts ni torneos nuevos (409 `catalog_retired`); lo ya creado con ella sigue igual. La versión por defecto de la plataforma no se puede retirar. Reactivar la devuelve.
+- **Mapas**: publicar sigue en **Mapas** (dueño u organizador). Aquí se **retira** o reactiva una versión **publicada**: deja de elegirse para batallas y torneos nuevos (409 `map_retired`; «Nueva batalla» ya no la ofrece), pero las batallas agendadas, las que están en curso y sus replays la siguen usando. Un torneo conserva su lista de mapas, pero su calendario usa la última versión publicada **no retirada** de cada mapa; sólo si todas están retiradas usa la última publicada.
+
+Cada acción pide motivo (salvo importar) y contraseña (y código 2FA), y queda en la auditoría: `admin.catalog.imported`, `admin.catalog.retired`, `admin.catalog.reinstated`, `map.retired` (con cuántas batallas usan esa versión) y `map.reinstated`.
+
+**Por qué «retirar» y no «archivar» ni borrar los mapas** (la plataforma no borra mapas): retirar es reversible, no cambia el estado de la versión (sigue publicada) y por tanto no rompe nada que la use (batallas agendadas, en curso, replays, enlaces). «Archivar» habría sido además ocultarla de los listados, lo que rompería la consulta de las batallas y replays que la usan sin aportar nada a la competición nueva, que es lo único que hay que impedir.
+
+## Acciones de organizador
 
 No son pantallas de administración, pero exigen roles altos:
 
 - **Organizador**: crear torneos y cerrar inscripciones ([Torneos](tournaments.md)); generar mapas procedurales ([Mapas](maps.md)).
-- **Moderador**: suspender versiones de bots (hoy sin pantalla).
 
 ## Lo que no se hace desde la web
 
-Importar catálogos, suspender bots o activar la ejecución de batallas. Tampoco restaurar los secretos ni montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)). Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
+Activar la ejecución de batallas. Tampoco restaurar los secretos ni montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)). Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
 
 Siguiente: [Cuentas](accounts.md).

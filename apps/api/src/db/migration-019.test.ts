@@ -51,7 +51,10 @@ const withoutLater = (tn: string, rows: unknown) =>
     ? strip(rows as unknown[], "team_id")
     : tn === "tournaments"
       ? strip(rows as unknown[], "enrollment")
-      : rows;
+      : // V1 MOD-WEB · y `bot_versions.suspended_from` (034_moderation_content).
+        tn === "bot_versions"
+        ? strip(rows as unknown[], "suspended_from")
+        : rows;
 async function lastMigration(): Promise<string> {
   return (await h.db("knex_migrations").orderBy("id", "desc").first()).name;
 }

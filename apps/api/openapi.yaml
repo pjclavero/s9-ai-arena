@@ -200,7 +200,18 @@ info:
   # sistema»: servicios observables sin privilegios nuevos, versión y migraciones, cola, torneos atascados, uso de
   # replays frente a su cuota, último backup (si ADM-6 está integrado), admins sin 2FA y avisos accionables. Nunca
   # 500 por un servicio caído; sin URLs internas, rutas, hostnames ni mensajes crudos. Migración 033.
-  version: 0.36.0
+  # 0.37.0 · V1 MOD-WEB + sesiones (va tras la 0.36.0 de ADM-8) (D-OP-44; aditivo salvo lo marcado). Moderación desde la web, sin borrar nada:
+  # reinstateBotVersion (POST …/versions/{version}/actions/reinstate, moderator: vuelve al estado previo a la suspensión),
+  # setCatalogVersionStatus (PUT /admin/catalog/{catalogVersion}/status, admin: retirar/reactivar un catálogo),
+  # setMapVersionRetirement (PUT /maps/{mapId}/versions/{version}/retirement, admin: retirar/reactivar una versión
+  # publicada). Sesiones: revokeOtherSessions (POST /auth/sessions/revoke-others, user) y revokeUserSessions (POST
+  # /admin/users/{userId}/sessions/revoke, admin). CAMBIOS DE CONTRATO: suspendBotVersion exige reautenticación y la frase
+  # literal `SUSPENDER <nombre del bot> v<versión>`; importCatalogVersion exige reautenticación y valida cada módulo
+  # contra module.schema.json (400); listSessions devuelve `userAgent` REDACTADO (familia de cliente y sistema), `ip`
+  # truncada (/24 o /48) y `current`. CatalogVersion y MapVersion ganan `retired`/`retiredAt`; un catálogo o mapa
+  # retirado responde 409 catalog_retired / map_retired al elegirlo para loadouts, batallas o torneos NUEVOS.
+  # Migración 034.
+  version: 0.37.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -296,7 +307,10 @@ paths:
     get:
       tags: [auth]
       operationId: listSessions
-      summary: Sesiones activas propias
+      summary: >-
+        Sesiones activas PROPIAS (nunca las de otra cuenta). 0.37.0: el agente sale REDACTADO (familia de cliente y
+        sistema, p. ej. «Firefox · Linux»), la IP TRUNCADA (IPv4 /24, IPv6 /48) y `current` marca la sesión del token
+        con que se pregunta. `Cache-Control: no-store`.
       x-min-role: user
       responses:
         '200':
@@ -304,6 +318,25 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Session' } }
+  /auth/sessions/revoke-others:
+    post:
+      tags: [auth]
+      operationId: revokeOtherSessions
+      summary: >-
+        V1 · Cierra TODAS las sesiones propias salvo la actual. Revocar invalida en el acto el refresh token (refresh →
+        401) y el access token (la sesión se comprueba en BD en cada petición). Auditado (auth.sessions.revoked_others).
+      x-min-role: user
+      responses:
+        '200':
+          description: Sesiones cerradas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked]
+                properties: { revoked: { type: integer } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /auth/sessions/{sessionId}:
     delete:
       tags: [auth]
@@ -1110,8 +1143,14 @@ paths:
     post:
       tags: [admin]
       operationId: suspendBotVersion
-      summary: 'cualquiera → suspended. Motivo obligatorio. Queda en audit_log y bloquea su ejecución (E6/T6.4).'
+      summary: >-
+        cualquiera (salvo retired/suspended) → suspended. Motivo obligatorio. Queda en audit_log (con el motivo) y bloquea
+        su ejecución (E6/T6.4): deja de ser elegible para batallas e inscripciones nuevas; sus inscripciones PENDIENTES no
+        compiten (el cierre da 409 entries_not_eligible y el organizador puede excluirlas); una batalla ya agendada la
+        descalifica administrativamente antes de lanzarse; una batalla EN CURSO no se toca. 0.37.0: reautenticación fuerte
+        (va primero: sin credenciales, 401) y frase literal `SUSPENDER <nombre del bot> v<versión>` (400 si no coincide).
       x-min-role: moderator
+      x-reauth: true
       parameters: [{ $ref: '#/components/parameters/BotId' }, { $ref: '#/components/parameters/Version' }]
       requestBody:
         required: true
@@ -1119,10 +1158,52 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
-              properties: { reason: { type: string, maxLength: 256 } }
+              required: [reason, password, confirmPhrase]
+              properties:
+                reason: { type: string, maxLength: 256 }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+                confirmPhrase: { type: string }
       responses:
         '200': { description: Suspendida, content: { application/json: { schema: { $ref: '#/components/schemas/BotVersion' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IllegalTransition' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /bots/{botId}/versions/{version}/actions/reinstate:
+    post:
+      tags: [admin]
+      operationId: reinstateBotVersion
+      summary: >-
+        V1 MOD-WEB · suspended → el estado que tenía al suspenderla (una suspendida en `validating` vuelve a `rejected`:
+        su build se perdió; las suspendidas antes de la migración 034 lo infieren de la propia fila). Motivo obligatorio,
+        reautenticación fuerte y auditoría (bot.version.reinstate). No reabre nada por sí sola: si sus inscripciones se
+        excluyeron, siguen excluidas. 409 illegal_transition si no está suspendida.
+      x-min-role: moderator
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BotId' }, { $ref: '#/components/parameters/Version' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, password]
+              properties:
+                reason: { type: string, maxLength: 256 }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Reactivada, content: { application/json: { schema: { $ref: '#/components/schemas/BotVersion' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IllegalTransition' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /bots/{botId}/versions/{version}/actions/retire:
     post:
@@ -1262,6 +1343,52 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/IllegalTransition' }
 
+  /maps/{mapId}/versions/{version}/retirement:
+    put:
+      tags: [maps, admin]
+      operationId: setMapVersionRetirement
+      summary: >-
+        V1 MOD-WEB · Retira (`retired: true`) o reactiva una versión PUBLICADA de mapa. No hay borrado (TD-042) ni
+        archivo: retirada, sigue `published` y la resuelven igual las batallas agendadas, en curso y sus replays, pero no
+        se elige para batallas ni torneos NUEVOS (409 map_retired; sin versión explícita se toma la última publicada sin
+        retirar). El calendario de un torneo usa la última versión publicada NO retirada de cada mapa de su pool (si todas
+        están retiradas, la última publicada: un torneo ya creado no se rompe). Motivo obligatorio, reautenticación fuerte y auditoría (map.retired
+        / map.reinstated, con el número de batallas que la usan). 409 illegal_transition si la versión no está publicada.
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/MapId' }, { $ref: '#/components/parameters/Version' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [retired, reason, password]
+              properties:
+                retired: { type: boolean }
+                reason: { type: string, maxLength: 256 }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Estado resultante
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mapId: { type: string }
+                  version: { type: integer }
+                  retired: { type: boolean }
+                  retiredAt: { type: string, format: date-time, nullable: true }
+                  changed: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/IllegalTransition' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /maps/generate:
     post:
       tags: [maps]
@@ -1297,21 +1424,74 @@ paths:
     post:
       tags: [admin]
       operationId: importCatalogVersion
-      summary: 'Importar un catálogo desde los JSON versionados del repo. Idempotente; NUNCA sobrescribe una versión existente.'
+      summary: >-
+        Importar un catálogo (alta, o «edición» como versión NUEVA derivada de otra: las versiones son inmutables).
+        Idempotente; NUNCA sobrescribe una versión existente (409 immutable). 0.37.0: reautenticación fuerte (va primero)
+        y cada módulo se valida contra module.schema.json, sin repetidos y con 1-500 módulos (400).
       x-min-role: admin
+      x-reauth: true
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [catalogVersion, modules]
+              required: [catalogVersion, modules, password]
               properties:
-                catalogVersion: { type: string }
+                catalogVersion: { type: string, maxLength: 64 }
                 modules: { type: array, items: { type: object, additionalProperties: true } }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
       responses:
         '201': { description: Importado }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Immutable' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/catalog/{catalogVersion}/status:
+    put:
+      tags: [admin]
+      operationId: setCatalogVersionStatus
+      summary: >-
+        V1 MOD-WEB · Retira (`retired`) o reactiva (`active`) una versión de catálogo. Retirada: no admite loadouts ni
+        torneos NUEVOS (409 catalog_retired); lo ya anclado a ella se sigue evaluando contra ella (inmutable). El catálogo
+        por defecto de la plataforma no se puede retirar (409 catalog_default). Motivo obligatorio, reautenticación fuerte
+        y auditoría (admin.catalog.retired / admin.catalog.reinstated). Idempotente (`changed: false`).
+      x-min-role: admin
+      x-reauth: true
+      parameters:
+        - { name: catalogVersion, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason, password]
+              properties:
+                status: { type: string, enum: [active, retired] }
+                reason: { type: string, maxLength: 256 }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Estado resultante
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  catalogVersion: { type: string }
+                  retired: { type: boolean }
+                  retiredAt: { type: string, format: date-time, nullable: true }
+                  changed: { type: boolean }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /rulesets:
     get:
@@ -2869,6 +3049,45 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /admin/users/{userId}/sessions/revoke:
+    post:
+      tags: [admin]
+      operationId: revokeUserSessions
+      summary: >-
+        V1 · Cierra TODAS las sesiones de una cuenta (refresh y access token dejan de valer en el acto). Reautenticación
+        fuerte (va primero), frase literal `CERRAR SESIONES <email>` y auditoría (auth.sessions.revoked_by_admin, con el
+        recuento). Si la cuenta es la del propio admin se conserva la sesión con que lo pide. No bloquea la cuenta: puede
+        volver a iniciar sesión (para impedirlo, setUserStatus).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/UserId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, confirmPhrase]
+              properties:
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+                confirmPhrase: { type: string }
+      responses:
+        '200':
+          description: Sesiones cerradas
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  userId: { type: string }
+                  revoked: { type: integer }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /admin/users/{userId}/recovery-token:
     post:
       tags: [admin]
@@ -3721,7 +3940,9 @@ components:
         id: { type: string }
         createdAt: { type: string, format: date-time }
         lastSeenAt: { type: string, format: date-time }
-        userAgent: { type: string }
+        userAgent: { type: string, description: '0.37.0 · REDACTADO: familia de cliente y sistema («Firefox · Linux»), nunca el texto original' }
+        ip: { type: string, nullable: true, description: '0.37.0 · truncada: IPv4 /24 (203.0.113.*), IPv6 /48 (2001:db8:1:*)' }
+        current: { type: boolean, description: '0.37.0 · la sesión del token con que se pregunta' }
 
     RegisterRequest:
       type: object
@@ -4094,6 +4315,8 @@ components:
           properties:
             seed: { type: string }
             generator: { type: string }
+        retired: { type: boolean, description: 'V1 MOD-WEB · publicada pero no se elige para batallas ni torneos nuevos' }
+        retiredAt: { type: string, format: date-time }
     MapPage:
       type: object
       properties:
@@ -4106,6 +4329,8 @@ components:
         catalogVersion: { type: string }
         moduleCount: { type: integer }
         frozen: { type: boolean }
+        retired: { type: boolean, description: 'V1 MOD-WEB · no admite loadouts ni torneos nuevos' }
+        retiredAt: { type: string, format: date-time, nullable: true }
         importedAt: { type: string, format: date-time }
 
     TournamentInput:

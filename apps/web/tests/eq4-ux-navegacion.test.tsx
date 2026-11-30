@@ -103,7 +103,9 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
   it("rango = máximo de los roles (como authenticate.ts); roles desconocidos no suben", () => {
     expect(userRank({ roles: ["user", "admin"] })).toBe(roleRank("admin"));
     expect(userRank({ roles: ["superadmin"] })).toBe(0);
-    expect(visibleAdminSections({ roles: ["moderator"] })).toEqual([]);
+    // V1 MOD-WEB · el moderador ve SÓLO «Moderación» (suspender/reactivar versiones: x-min-role moderator).
+    expect(visibleAdminSections({ roles: ["moderator"] }).map((s) => s.href)).toEqual(["#/moderation"]);
+    expect(visibleAdminSections({ roles: ["organizer"] })).toEqual([]);
     expect(visibleAdminSections({ roles: ["user", "admin"] }).map((s) => s.href)).toEqual([
       "#/admin",
       "#/status", // ADM-8
@@ -116,6 +118,8 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/queue", // ADM-4
       "#/admin-replays", // V1 REPLAYS PR-8 / ADM-5
       "#/backups", // ADM-6
+      "#/moderation", // V1 MOD-WEB
+      "#/content", // V1 MOD-WEB
     ]);
   });
 
@@ -154,6 +158,8 @@ describe("EQ4 · barra principal agrupada", () => {
       "Batallas y cola", // ADM-4
       "Replays", // V1 REPLAYS PR-8 / ADM-5
       "Backups", // ADM-6
+      "Moderación", // V1 MOD-WEB
+      "Catálogo y mapas", // V1 MOD-WEB
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });
