@@ -426,7 +426,18 @@ describe("ADM-2 · el worker aplica los cambios en caliente", () => {
     expect((await patch(admin, "worker.bots.memory_mib", 512)).status).toBe(200); // 1 × 8 × 512 = 4096: cabe
     expect((await patch(admin, "worker.concurrency", 1)).status).toBe(200);
     await setRaw("worker.bots.cpus", 1); // (fuera del presupuesto de la API: se prueba la lectura del worker)
-    await until(() => limits.guardFactor() === 1.5 && limits.concurrency() === 1, 8_000, "el lector ve los cambios");
+    // Se espera a TODO lo que se va a afirmar, incluida la ÚLTIMA escritura (`worker.bots.cpus`, fuera de la API):
+    // esperar sólo a factor y concurrencia dejaba que un sondeo del lector (cada 50 ms) cayera entre el PATCH de
+    // concurrencia y `setRaw` ⇒ `cpus` 0,5 en vez de 1 (flaky de la CI de #362). Repro: scripts/repro-adm2-cpus.sh.
+    await until(
+      () =>
+        limits.guardFactor() === 1.5 &&
+        limits.concurrency() === 1 &&
+        limits.botLimits().memoryBytes === 512 * 1024 * 1024 &&
+        limits.botLimits().cpus === 1,
+      8_000,
+      "el lector ve los cambios",
+    );
     expect(limits.botLimits()).toMatchObject({ cpus: 1, memoryBytes: 512 * 1024 * 1024, pids: 64 });
     // El techo duro del entorno manda sobre lo guardado.
     const capped = workerLimitsFromReader(r, { startupConcurrency: 1, ceiling: 1 });

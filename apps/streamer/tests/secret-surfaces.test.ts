@@ -27,7 +27,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildFfmpegArgs } from "../src/ffmpeg.js";
 import { DEFAULT_CONFIG, type StreamerConfig } from "../src/config.js";
-import { killTree, spawnService } from "../../../packages/test-process/index.js";
+import { killTree } from "../../../packages/test-process/index.js";
+import { freePort, startOrExit } from "../../../packages/test-process/start-service.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, "..", "..", "..");
@@ -43,17 +44,6 @@ afterEach(async () => {
 
 function claveAleatoria(): string {
   return `s9test-${randomBytes(12).toString("hex")}`;
-}
-
-async function puertoLibre(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const s = createServer();
-    s.once("error", reject);
-    s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as { port: number }).port;
-      s.close(() => resolve(port));
-    });
-  });
 }
 
 /** Ingesta falsa: acepta TCP y guarda los bytes (no habla RTMP; aquí no hace falta). */
@@ -148,23 +138,30 @@ async function esperar(cond: () => boolean, ms = 15_000): Promise<boolean> {
   return cond();
 }
 
-async function arrancar(env: Record<string, string>) {
-  const port = await puertoLibre();
-  const proc = spawnService(process.execPath, [TSX, MAIN], {
-    cwd: REPO,
+/**
+ * Puerto del SO y espera a la línea de escucha de ESTE hijo en SU puerto; sólo una muerte por
+ * `listen EADDRINUSE` (TOCTOU del sondeo) se relanza, con tope (packages/test-process/start-service.ts).
+ */
+async function arrancar(env: Record<string, string>, o: { pickPort?: () => Promise<number> } = {}) {
+  const r = await startOrExit(
     // OLA2-MF · binarios FALSOS de chromium/ffmpeg y sin Xvfb en la máquina: esta
     // prueba no va del display, así que usa el modo de display externo (el Xvfb a
     // demanda lo prueban xvfb-on-demand.test.ts y la autoprueba de la imagen).
-    env: { ...process.env, STREAMER_CONTROL_PORT: String(port), STREAMER_XVFB_ON_DEMAND: "0", ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  }) as ChildProcessWithoutNullStreams;
+    (port) => ({ STREAMER_CONTROL_PORT: String(port), STREAMER_XVFB_ON_DEMAND: "0", ...env }),
+    {
+      command: TSX,
+      args: [MAIN],
+      cwd: REPO,
+      inheritEnv: true,
+      untilLog: (port) => new RegExp(`"msg":"API de control escuchando","port":${port}[,}]`),
+      timeoutMs: 30_000,
+      ...(o.pickPort ? { pickPort: o.pickPort } : {}),
+    },
+  );
+  const proc = r.p.child as ChildProcessWithoutNullStreams;
   vivos.push(proc);
-  let salida = "";
-  proc.stdout.on("data", (b: Buffer) => (salida += b.toString()));
-  proc.stderr.on("data", (b: Buffer) => (salida += b.toString()));
-  const ok = await esperar(() => salida.includes("API de control escuchando") || proc.exitCode !== null, 30_000);
-  expect(ok && proc.exitCode === null, `el streamer no arrancó:\n${salida.slice(0, 2000)}`).toBe(true);
-  return { proc, port, salida: () => salida };
+  expect(r.code === null, `el streamer no arrancó:\n${r.p.output().slice(0, 2000)}`).toBe(true);
+  return { proc, port: r.port, salida: r.p.output, intentos: r.attempts };
 }
 
 const cfg = (over: Partial<StreamerConfig> = {}): StreamerConfig => ({ ...DEFAULT_CONFIG, ...over });
@@ -219,6 +216,36 @@ describe("EQ5b §3 · la clave de emisión NO está en el argv de ffmpeg", () =>
       }
       expect(s.salida().includes(clave), "los logs contienen la clave").toBe(false);
       expect(existsSync(fichero)).toBe(true);
+    },
+  );
+});
+
+// Calibración del patrón de puerto (reproducción determinista del TOCTOU del sondeo): el primer
+// puerto elegido ya lo ocupa otro proceso. Con el `arrancar` anterior el streamer moría con
+// `listen EADDRINUSE` y el caso fallaba SIEMPRE («el streamer no arrancó»).
+describe("arranque del streamer REAL: puerto del SO", () => {
+  it(
+    "PUERTO: si el puerto elegido ya lo ocupa otro (EADDRINUSE), relanza y arranca en otro",
+    { timeout: 120_000 },
+    async () => {
+      const busy = createServer();
+      servidores.push(busy);
+      await new Promise<void>((r) => busy.listen(0, "0.0.0.0", () => r()));
+      const ocupado = (busy.address() as { port: number }).port;
+      let n = 0;
+      const { ffmpeg, chromium } = binariosFalsos();
+      const s = await arrancar(
+        {
+          STREAM_MODE: "record",
+          RECORD_DIR: mkdtempSync(join(tmpdir(), "eq5b-port-")),
+          FFMPEG_BIN: ffmpeg,
+          CHROMIUM_BIN: chromium,
+        },
+        { pickPort: () => (n++ === 0 ? Promise.resolve(ocupado) : freePort()) },
+      );
+      expect(s.intentos).toBe(2);
+      expect(s.port).not.toBe(ocupado);
+      expect((await fetch(`http://127.0.0.1:${s.port}/healthz`)).status).toBe(200);
     },
   );
 });
