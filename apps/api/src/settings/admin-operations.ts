@@ -21,7 +21,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { BACKUP_OPERATION_KINDS } from "../db/migrations.js";
+import { BACKUP_OPERATION_KINDS, RESET_OPERATION_KIND } from "../db/migrations.js";
 
 /** Caducidad del token de confirmación. */
 export const CONFIRM_TTL_MS = 120_000;
@@ -98,7 +98,12 @@ export const OPERATION_KINDS: Readonly<Record<string, OperationKindDef>> = build
  * a la vez, snapshot de la lista del servidor, y en `restore.live` reautenticación, frase y modo mantenimiento ligado
  * en la misma transacción). El CHECK de `kind` de la BD = OPERATION_KINDS ∪ estos.
  */
-export const DEDICATED_OPERATION_KINDS: readonly string[] = Object.freeze([...BACKUP_OPERATION_KINDS]);
+export const DEDICATED_OPERATION_KINDS: readonly string[] = Object.freeze([
+  ...BACKUP_OPERATION_KINDS,
+  // V1 ADM-7 · reset previo a V1 (irreversible): rutas propias `/admin/maintenance/reset*` con dry-run obligatorio,
+  // huella, modo mantenimiento, copia verificada y ejecución en la misma petición que la confirma.
+  RESET_OPERATION_KIND,
+]);
 
 function kindDef(kind: unknown): OperationKindDef {
   if (typeof kind !== "string" || !Object.prototype.hasOwnProperty.call(OPERATION_KINDS, kind)) {
@@ -195,6 +200,24 @@ export async function createOperation(
     return { dryRun: true, kind: def.kind, impactClass: cls, impact, confirmPhrase: phrase };
   }
 
+  return { dryRun: false, ...(await insertConfirmableOperation(db, ctx, def.kind, params, cls, impact, phrase)) };
+}
+
+/**
+ * Inserta una orden del marco con su confirmación en dos pasos (token de UN solo uso, frase del servidor y caducidad)
+ * y su auditoría. La usan `createOperation` (tipos del registro) y las rutas propias de los tipos DEDICADOS (V1 ADM-7,
+ * reset previo a V1), que calculan antes su impacto con sus propias precondiciones.
+ */
+export async function insertConfirmableOperation(
+  db: Db,
+  ctx: Ctx,
+  kind: string,
+  params: Record<string, unknown>,
+  cls: ImpactClass,
+  impact: Impact,
+  phrase: string,
+): Promise<{ operation: ReturnType<typeof operationView>; confirmToken: string | null }> {
+  const def = { kind };
   const needsConfirm = cls !== "none";
   // Toda orden con impacto (destructiva o irreversible) lleva token de UN solo uso: la confirma el mismo admin.
   const token = needsConfirm ? randomBytes(32).toString("base64url") : null;
@@ -249,7 +272,7 @@ export async function createOperation(
     }
     throw e;
   }
-  return { dryRun: false, operation: operationView(row), confirmToken: token };
+  return { operation: operationView(row), confirmToken: token };
 }
 
 export async function confirmOperation(
@@ -257,6 +280,7 @@ export async function confirmOperation(
   ctx: Ctx,
   id: string,
   body: unknown,
+  opts: { dedicatedKind?: string } = {},
 ): Promise<ReturnType<typeof operationView>> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw badRequest("el cuerpo debe ser un objeto JSON");
   const b = body as Record<string, unknown>;
@@ -269,6 +293,14 @@ export async function confirmOperation(
     const t = trx as unknown as Db;
     const row: OpRow | undefined = await t("admin_operations").where({ id }).forUpdate().first();
     if (!row) throw notFound();
+    // V1 ADM-7 · un tipo DEDICADO sólo se confirma por SU ruta (que lo ejecuta y comprueba sus precondiciones): por
+    // `POST /admin/operations/{id}/confirm` quedaría `pending` sin nadie que lo ejecute.
+    if (DEDICATED_OPERATION_KINDS.includes(row.kind) ? opts.dedicatedKind !== row.kind : opts.dedicatedKind) {
+      throw conflict(
+        "dedicated_operation",
+        "Esta orden se confirma desde su propia pantalla, no desde el marco genérico",
+      );
+    }
     if (row.status !== "awaiting_confirmation") {
       throw conflict("not_awaiting_confirmation", `La operación está en estado ${row.status}`, { status: row.status });
     }

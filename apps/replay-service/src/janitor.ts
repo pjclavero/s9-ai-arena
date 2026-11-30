@@ -63,7 +63,10 @@ async function maintenanceActive(conn: {
   query: (sql: string) => Promise<{ rows: { ok: boolean }[] }>;
 }): Promise<boolean> {
   try {
-    const r = await conn.query("SELECT EXISTS (SELECT 1 FROM maintenance_state WHERE active) AS ok");
+    // V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta (misma condición que el claim del worker).
+    const r = await conn.query(
+      "SELECT EXISTS (SELECT 1 FROM maintenance_state WHERE active AND (expires_at IS NULL OR expires_at > now())) AS ok",
+    );
     return r.rows[0]?.ok === true;
   } catch {
     return true;

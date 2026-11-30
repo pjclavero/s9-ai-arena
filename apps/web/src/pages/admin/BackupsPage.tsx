@@ -47,6 +47,8 @@ export interface MaintenanceView {
   operationId: string | null;
   message: string | null;
   since: string | null;
+  /** V1 ADM-7 · caducidad del mantenimiento manual (null = no caduca). */
+  expiresAt?: string | null;
 }
 export interface BackupsOverview {
   executor: { alive: boolean; heartbeatAt: string | null };
@@ -121,25 +123,88 @@ export function resultSummary(op: BackupOperation): string {
   return `Fallida: ${err ?? ""}${r.precopySnapshotId ? ` — copia previa ${String(r.precopySnapshotId).slice(0, 8)}` : ""}`;
 }
 
-/** Formulario corto de reautenticación (entrar/salir del mantenimiento: sin frase del servidor). */
-function ReauthForm(props: {
+/** V1 ADM-7 · Duraciones ofrecidas al entrar en mantenimiento (el servidor admite 5-480 min y caduca solo). */
+export const MAINTENANCE_DURATIONS: readonly { minutes: number; label: string }[] = [
+  { minutes: 15, label: "15 minutos" },
+  { minutes: 30, label: "30 minutos" },
+  { minutes: 60, label: "1 hora" },
+  { minutes: 120, label: "2 horas" },
+  { minutes: 240, label: "4 horas" },
+  { minutes: 480, label: "8 horas (máximo)" },
+];
+
+export interface MaintenanceCredentials {
+  password: string;
+  totp?: string;
+  /** Sólo al ENTRAR (ADM-7): motivo obligatorio y duración máxima. */
+  message?: string;
+  durationMinutes?: number;
+}
+
+/**
+ * Formulario corto de reautenticación (entrar/salir del mantenimiento: sin frase del servidor). Al ENTRAR
+ * (`askReason`) pide además el motivo y la duración máxima: el mantenimiento caduca solo (V1 ADM-7).
+ */
+export function ReauthForm(props: {
   label: string;
   needsTotp: boolean;
   busy: boolean;
-  onSubmit: (c: { password: string; totp?: string }) => void;
+  askReason?: boolean;
+  onSubmit: (c: MaintenanceCredentials) => void;
   onCancel: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
-  const ready = password.length > 0 && (!props.needsTotp || totp.trim().length > 0);
+  const [message, setMessage] = useState("");
+  const [minutes, setMinutes] = useState("60");
+  const ready =
+    password.length > 0 &&
+    (!props.needsTotp || totp.trim().length > 0) &&
+    (!props.askReason || message.trim().length > 0);
   return (
     <form
       data-testid="maintenance-reauth"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
-        if (ready) props.onSubmit({ password, ...(props.needsTotp ? { totp: totp.trim() } : {}) });
+        if (ready)
+          props.onSubmit({
+            password,
+            ...(props.needsTotp ? { totp: totp.trim() } : {}),
+            ...(props.askReason ? { message: message.trim(), durationMinutes: Number(minutes) } : {}),
+          });
       }}
     >
+      {props.askReason && (
+        <>
+          <Field label="Motivo (se muestra en el aviso público)">
+            {(c) => (
+              <input
+                {...c}
+                data-testid="maintenance-message"
+                maxLength={300}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+              />
+            )}
+          </Field>
+          <Field label="Duración máxima (caduca sola al cumplirse)">
+            {(c) => (
+              <select
+                {...c}
+                data-testid="maintenance-duration"
+                value={minutes}
+                onChange={(e) => setMinutes(e.target.value)}
+              >
+                {MAINTENANCE_DURATIONS.map((d) => (
+                  <option key={d.minutes} value={String(d.minutes)}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        </>
+      )}
       <Field label="Contraseña">
         {(c) => (
           <input
@@ -246,7 +311,7 @@ export function BackupsPage(props: { me: Me }) {
     }
   }
 
-  async function onMaintenance(c: { password: string; totp?: string }) {
+  async function onMaintenance(c: MaintenanceCredentials) {
     const enter = maintForm === "enter";
     setBusy(true);
     setActionError(null);
@@ -330,6 +395,8 @@ export function BackupsPage(props: { me: Me }) {
           <p className="warn" data-testid="maintenance-on">
             ACTIVO desde {when(m.since)} ({m.reason === "restore" ? "restauración en curso" : "manual"}): las escrituras
             están bloqueadas y no empieza ninguna batalla.
+            {m.expiresAt ? ` Caduca solo el ${when(m.expiresAt)}.` : ""}
+            {m.message ? ` Motivo: ${m.message}` : ""}
           </p>
         ) : (
           <p data-testid="maintenance-off">Inactivo.</p>
@@ -337,6 +404,7 @@ export function BackupsPage(props: { me: Me }) {
         {maintForm ? (
           <ReauthForm
             label={maintForm === "enter" ? "Activar mantenimiento" : "Salir del mantenimiento"}
+            askReason={maintForm === "enter"}
             needsTotp={props.me.twoFactorEnabled}
             busy={busy}
             onSubmit={(c) => void onMaintenance(c)}

@@ -10,6 +10,8 @@
  *   DATABASE_URL=postgres://... npx tsx apps/api/src/db/cli.ts demo-teams <email> [equipo...]
  *   ... cli.ts create-admin <email> <nombre> (--password-stdin | --password-file <ruta 0600>) [--allow-additional-admin]
  *   ... cli.ts reset-password <email> (--password-stdin | --password-file <ruta 0600>)
+ *   ... cli.ts reset-v1 dry-run                         (V1 ADM-7; último recurso: lo normal es «Mantenimiento» en la web)
+ *   S9_RESET_CONFIRM=<huella del plan> ... cli.ts reset-v1 apply
  *
  * `create-admin` (TD-023) crea el primer administrador SIN SQL. La contraseña
  * va por stdin o por un fichero 0600, nunca por argv; aplica la política de
@@ -19,6 +21,11 @@
  * `reset-password` (ADM-3, D-OP-8) es la vía de EMERGENCIA local cuando sólo hay un administrador (con varios se usa
  * la recuperación por token desde la web): fija la contraseña de una cuenta, cierra sus sesiones y anula sus tokens de
  * recuperación. Misma entrada segura (stdin o fichero 0600, nunca argv), política única y auditoría sin la contraseña.
+ *
+ * `reset-v1` (ADM-7) es el EQUIVALENTE de último recurso del reset previo a V1 de la web: las MISMAS precondiciones
+ * (modo mantenimiento manual activo, copia de ADM-6 de esta ventana verificada, nada en curso, una sola vez) y la
+ * misma librería; `apply` exige en el ENTORNO (nunca en argv) la huella del plan que imprimió `dry-run`.
+ * Ver docs/operations/v1-reset.md.
  *
  * `seed` incluye usuarios de desarrollo con contraseña conocida: SOLO para
  * desarrollo. `bootstrap` aplica únicamente el contenido base (ruleset,
@@ -49,6 +56,7 @@ import {
   readPasswordStdin,
 } from "./password-input.js";
 import { resetPasswordLocal, ResetPasswordCliError } from "../services/account-recovery.js";
+import { resetCli } from "../services/v1-reset.js";
 
 const cmd = process.argv[2];
 const db = createDb();
@@ -141,6 +149,10 @@ try {
         process.exitCode = 4;
       }
     }
+  } else if (cmd === "reset-v1") {
+    // V1 ADM-7 · códigos: 0 OK · 1 verificación/error antes del COMMIT · 2 uso, precondición o huella · 3 ya aplicado
+    // · 4 fallo tras el COMMIT (STOP: comprobar la marca y restaurar la copia).
+    process.exitCode = await resetCli(db, process.argv.slice(3), process.env, (l) => console.log(l));
   } else if (cmd === "demo-teams") {
     const email = process.argv[3];
     if (!email) {
@@ -153,7 +165,7 @@ try {
     }
   } else {
     console.error(
-      "Uso: cli.ts <migrate|rollback:1|rollback:name|rollback:all|seed|bootstrap|create-admin|reset-password|demo-teams>",
+      "Uso: cli.ts <migrate|rollback:1|rollback:name|rollback:all|seed|bootstrap|create-admin|reset-password|reset-v1|demo-teams>",
     );
     process.exitCode = 2;
   }

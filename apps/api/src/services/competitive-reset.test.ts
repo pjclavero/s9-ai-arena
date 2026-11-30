@@ -1,46 +1,35 @@
 /**
- * PRE_0_5_COMPETITIVE_RESET · scripts/ops/pre-0.5-competitive-reset.ts contra PostgreSQL REAL.
+ * PRE_0_5_COMPETITIVE_RESET · librería del reset (de #295, integrada por ADM-7 en services/competitive-reset.ts)
+ * contra PostgreSQL REAL.
  *
- * Fixture con filas en TODAS las tablas del esquema 022 (unión main + OLA 2 + #289/#290/#292):
- *  1. el dry-run no cambia nada (hash de TODA la BD calculado aquí, no por el script);
- *  2. guardas: batalla running, job activo, torneo running, emisión activa, achievements con
- *     filas, tabla sin clasificar, esquema inesperado, tipo de job desconocido, sin confirmación;
- *  3. MUTANTES del plan (olvidar una tabla derivada, borrar versiones, descongelar, tocar
- *     credenciales, retirar bots…): todos acaban en VERIFY_FAILED con ROLLBACK (BD intacta);
- *  4. --apply deja RESET a 0 y PRESERVE intacto (hash independiente), versiones frozen frozen;
+ * Fixture con filas en TODAS las tablas del esquema del código (001…035) salvo las REVIEW (achievements y
+ * replay_artifacts, que deben estar vacías):
+ *  1. el dry-run no cambia nada (hash de TODA la BD calculado aquí, no por la librería);
+ *  2. guardas: batalla running, job activo, torneo running, emisión activa, achievements o replays S9R/1 con filas,
+ *     tabla sin clasificar, FK desde una conservada, esquema inesperado, tipo de job desconocido, sin confirmación o
+ *     con la huella (del esquema o del PLAN) cambiada;
+ *  3. MUTANTES del plan (olvidar una tabla derivada, borrar versiones, descongelar, tocar credenciales, retirar
+ *     bots…): todos acaban en VERIFY_FAILED con ROLLBACK (BD intacta);
+ *  4. apply deja RESET a 0 y PRESERVE intacto (hash independiente), versiones frozen frozen;
  *  5. una segunda ejecución se rechaza (exit 3) sin tocar nada;
- *  6. archivos de replay: sólo por id del manifiesto aplicado, nunca enlaces ni ficheros ajenos.
- *
- * Mientras #290 no esté en main, MIGRATIONS acaba en 021: el test aplica aquí la DDL de
- * 022_entries_team copiada literalmente de #290 (y su fila en knex_migrations). Cuando la 022
- * esté en MIGRATIONS, se usa la real y este parche no se ejecuta.
+ *  6. fallos alrededor del COMMIT (resultado desconocido, verificación posterior) dan 4.
+ * Los ficheros de replay NO los toca la librería (ADM-7: nunca `rm` directo): ese bloque de #295 se retiró.
  */
 import { randomUUID } from "node:crypto";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
-import { createDb, type Db } from "./connection.js";
-import { MIGRATIONS, migrateToLatest } from "./migrations.js";
+import { createDb, type Db } from "../db/connection.js";
+import { MIGRATIONS, migrateToLatest } from "../db/migrations.js";
 import {
   AUDIT_ACTION,
-  AUDIT_TARGET,
   EXPECTED_MIGRATIONS,
-  MANIFEST_FORMAT,
-  RESET_NAME,
   INVENTORY,
   RESET_STEPS,
-  main,
-  replayFiles,
   runReset,
   type ResetReport,
-} from "../../../../scripts/ops/pre-0.5-competitive-reset.js";
+} from "./competitive-reset.js";
 
 let h: TestDbHandle;
-let work: string;
-let replaysDir: string;
 
 const id = () => randomUUID();
 const U1 = id();
@@ -64,26 +53,6 @@ const RESET_TABLES = Object.entries(INVENTORY)
 const PRESERVE_TABLES = Object.entries(INVENTORY)
   .filter(([, s]) => s.klass === "PRESERVE")
   .map(([t]) => t);
-
-async function ensure022(db: Db): Promise<void> {
-  if (MIGRATIONS.some((m) => m.name === "022_entries_team")) return;
-  // DDL literal de 022_entries_team (#290, feat/tournament-team-enrollment).
-  await db.raw(`
-    ALTER TABLE entries ADD COLUMN team_id uuid REFERENCES teams(id);
-    CREATE INDEX entries_tournament_team_idx ON entries (tournament_id, team_id) WHERE team_id IS NOT NULL;
-    CREATE TABLE team_entry_consents (
-      tournament_id uuid NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
-      bot_id        uuid NOT NULL REFERENCES bots(id) ON DELETE CASCADE,
-      team_id       uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
-      version       integer NOT NULL,
-      owner_id      uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at    timestamptz NOT NULL DEFAULT now(),
-      PRIMARY KEY (tournament_id, bot_id),
-      FOREIGN KEY (bot_id, version) REFERENCES bot_versions(bot_id, version) ON DELETE CASCADE
-    );
-  `);
-  await db("knex_migrations").insert({ name: "022_entries_team", batch: 2, migration_time: new Date() });
-}
 
 async function seed(db: Db): Promise<void> {
   await db("users").insert([
@@ -210,10 +179,10 @@ async function seed(db: Db): Promise<void> {
       match_id: M1,
       status: "finished",
       official: true,
-      replay_ref: join(replaysDir, `${BA1}.replay`),
+      replay_ref: `legacy/${BA1}.replay`,
       replay_hash: "rh",
     }),
-    battle(BA2, { status: "finished", replay_ref: join(replaysDir, `${BA2}.replay`) }),
+    battle(BA2, { status: "finished", replay_ref: `legacy/${BA2}.replay` }),
     battle(BA3, { status: "scheduled" }),
     battle(BA4, { status: "failed", failure_kind: "infrastructure" }),
   ]);
@@ -261,6 +230,23 @@ async function seed(db: Db): Promise<void> {
   await db("streaming_ingests").insert({ platform: "youtube", primary_ingest_url: "rtmps://a.example.test/live2" });
   await db("streaming_settings").where({ id: 1 }).update({ enabled: true, version: 3 });
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });
+  // 023-035 (V1): una fila en cada tabla nueva (las de una fila ya las crea su migración).
+  await db("tournament_invitations").insert({ tournament_id: T2, token_sha256: "ab".repeat(32), created_by: U1 });
+  await db("system_settings").insert({ key: "replays.janitor.enabled", value: JSON.stringify(false), updated_by: U1 });
+  const [op] = await db("admin_operations").insert({ kind: "system.noop", status: "pending" }).returning("id");
+  await db("admin_operations").where({ id: op.id }).update({ status: "cancelled", finished_at: db.fn.now() });
+  await db("admin_recovery_kits").insert({ user_id: U1, kit_hash: "$argon2id$v=19$m=1,t=1,p=1$x$y" });
+  await db("replay_janitor_state").insert({ owner: "replay-service:test:1" });
+  await db("replay_cleanup_plans").insert({
+    expires_at: new Date(Date.now() + 600e3),
+    policy: JSON.stringify({}),
+    policy_hash: "cd".repeat(32),
+    battle_ids: JSON.stringify([BA2]),
+    ids_sha256: "ef".repeat(32),
+    total: 1,
+    bytes: 10,
+  });
+  await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
   await db("streaming_sessions").insert([
     {
       state: "stopped",
@@ -307,7 +293,6 @@ async function freshDb(): Promise<{ db: Db; url: string; drop: () => Promise<voi
   u.pathname = `/${name}`;
   const db = createDb(u.toString());
   await migrateToLatest(db);
-  await ensure022(db);
   await seed(db);
   return {
     db,
@@ -323,28 +308,6 @@ async function marks(db: Db): Promise<number> {
   return (await db.raw(`SELECT count(*)::int AS n FROM audit_log WHERE action = ?`, [AUDIT_ACTION])).rows[0].n;
 }
 
-/** Ejecuta main() capturando stdout (para comprobar que SIEMPRE se imprime RESULT). */
-async function runMain(url: string, argv: string[], env: Record<string, string>, hooks?: Parameters<typeof main>[1]) {
-  const lines: string[] = [];
-  const spy = vi.spyOn(process.stdout, "write").mockImplementation((chunk: any) => {
-    lines.push(String(chunk));
-    return true;
-  });
-  const prev = { DATABASE_URL: process.env.DATABASE_URL, S9_RESET_CONFIRM: process.env.S9_RESET_CONFIRM };
-  process.env.DATABASE_URL = url;
-  for (const [k, v] of Object.entries(env)) process.env[k] = v;
-  try {
-    const code = await main(argv, hooks);
-    return { code, out: lines.join("") };
-  } finally {
-    spy.mockRestore();
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  }
-}
-
 async function fingerprint(): Promise<string> {
   const r = await runReset(h.db, { mode: "dry-run" });
   expect(r.status).toBe("DRY_RUN_OK");
@@ -353,10 +316,6 @@ async function fingerprint(): Promise<string> {
 
 beforeAll(async () => {
   h = await startTestDb();
-  work = mkdtempSync(join(tmpdir(), "s9-reset-"));
-  replaysDir = join(work, "replays");
-  mkdirSync(replaysDir);
-  await ensure022(h.db);
   await seed(h.db);
 }, 180_000);
 afterAll(async () => {
@@ -364,7 +323,7 @@ afterAll(async () => {
 });
 
 describe("pre-0.5 competitive reset · inventario", () => {
-  it("el inventario cubre exactamente las tablas del esquema 022 y el plan sólo toca RESET/PARTIAL", async () => {
+  it("[RESET_INVENTARIO] el inventario cubre exactamente las tablas del esquema del código y el plan sólo toca RESET/PARTIAL", async () => {
     const tables = (
       await h.db.raw(`SELECT relname AS t FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'`)
     ).rows
@@ -372,32 +331,65 @@ describe("pre-0.5 competitive reset · inventario", () => {
       .sort();
     expect(Object.keys(INVENTORY).sort()).toEqual(tables);
     expect(EXPECTED_MIGRATIONS).toEqual((await h.db("knex_migrations").orderBy("id")).map((r) => r.name));
+    expect(EXPECTED_MIGRATIONS).toEqual(MIGRATIONS.map((m) => m.name));
+    // ADM-7 · orden por FK del plan consolidado (apartado 3), con las invitaciones (026) antes que sus torneos.
+    expect(RESET_STEPS.map((x) => x.table)).toEqual([
+      "jobs",
+      "streaming_sessions",
+      "rating_events",
+      "battle_stats",
+      "participants",
+      "battles",
+      "matches",
+      "team_entry_consents",
+      "tournament_invitations",
+      "entries",
+      "tournaments",
+      "ratings",
+      "standings",
+    ]);
     for (const step of RESET_STEPS) expect(["RESET", "PARTIAL"]).toContain(INVENTORY[step.table].klass);
     // Las tablas derivadas del historial competitivo están TODAS en RESET.
     for (const t of ["battles", "participants", "battle_stats", "rating_events", "ratings", "standings", "matches"]) {
       expect(INVENTORY[t].klass).toBe("RESET");
     }
-    for (const t of ["users", "bots", "bot_versions", "bot_loadouts", "teams", "team_members", "maps", "audit_log"]) {
+    for (const t of [
+      "users",
+      "bots",
+      "bot_versions",
+      "bot_loadouts",
+      "teams",
+      "team_members",
+      "maps",
+      "audit_log",
+      "admin_operations",
+      "system_settings",
+      "install_state",
+      "maintenance_state",
+    ]) {
       expect(INVENTORY[t].klass).toBe("PRESERVE");
     }
   });
 
-  it("la fixture tiene filas en todas las tablas salvo achievements (REVIEW)", async () => {
+  it("la fixture tiene filas en todas las tablas salvo las REVIEW (achievements, replay_artifacts)", async () => {
     for (const t of Object.keys(INVENTORY)) {
       const [{ n }] = (await h.db.raw(`SELECT count(*)::int AS n FROM "${t}"`)).rows;
-      if (t === "achievements") expect(n).toBe(0);
+      if (INVENTORY[t].klass === "REVIEW_EMPTY") expect(n, t).toBe(0);
       else expect(n, t).toBeGreaterThan(0);
     }
   });
 });
 
 describe("pre-0.5 competitive reset · dry-run y guardas", () => {
-  it("el dry-run informa antes/después y no cambia NADA", async () => {
+  it("[RESET_DRYRUN] el dry-run informa antes/después, la huella del plan y no cambia NADA", async () => {
     const before = await dbHash();
     const r = await runReset(h.db, { mode: "dry-run" });
     expect(r.status).toBe("DRY_RUN_OK");
     expect(r.exitCode).toBe(0);
     expect(r.fingerprint).toMatch(/^s9fp-[0-9a-f]{32}$/);
+    expect(r.planFingerprint).toMatch(/^s9rp-[0-9a-f]{32}$/);
+    // Determinista: otro dry-run sobre los mismos datos da la MISMA huella del plan.
+    expect((await runReset(h.db, { mode: "dry-run" })).planFingerprint).toBe(r.planFingerprint);
     for (const t of RESET_TABLES) {
       expect(r.after![t].count, t).toBe(0);
       expect(r.before![t].count, t).toBeGreaterThan(0);
@@ -405,7 +397,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     expect(r.after!.jobs.count).toBe(2);
     expect(r.after!.streaming_sessions.count).toBe(1);
     expect(r.frozenVersions).toEqual({ before: 2, after: 2 });
-    expect(r.replayManifest!.battles).toBe(4);
+    expect(r.battles).toMatchObject({ total: 4, withReplayRef: 2 });
     expect(r.historical!["audit_log.target battle:<id> sin batalla"]).toBe(1);
     // P2-1 · lista de torneos que se borran, con entries y batallas.
     const listed = [...r.tournaments!].sort((a, b) => a.name.localeCompare(b.name));
@@ -417,21 +409,13 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     expect(await dbHash()).toEqual(before);
   });
 
-  it("P2-3 · el dry-run no consume identidad de audit_log ni escribe el manifiesto sin opción explícita", async () => {
+  it("P2-3 · el dry-run no consume identidad de audit_log", async () => {
     const before = await dbHash();
     const seqBefore = (await h.db.raw(`SELECT last_value, is_called FROM audit_log_id_seq`)).rows[0];
-    const p = join(work, "dry-sin-opcion.json");
-    const r = await runReset(h.db, { mode: "dry-run", manifestPath: p });
+    const r = await runReset(h.db, { mode: "dry-run" });
     expect(r.status).toBe("DRY_RUN_OK");
-    expect(r.replayManifest!.path).toBeNull();
-    expect(existsSync(p)).toBe(false);
     expect((await h.db.raw(`SELECT last_value, is_called FROM audit_log_id_seq`)).rows[0]).toEqual(seqBefore);
     expect(await dbHash()).toEqual(before);
-    // Con la opción explícita sí lo escribe, marcado como de dry-run (replay-files lo rechaza).
-    const p2 = join(work, "dry-con-opcion.json");
-    const r2 = await runReset(h.db, { mode: "dry-run", manifestPath: p2, writeDryRunManifest: true });
-    expect(r2.replayManifest!.path).toBe(p2);
-    expect(JSON.parse(readFileSync(p2, "utf8")).dryRun).toBe(true);
   });
 
   it("P2-1 · un torneo `running` SIN nada vivo (atascado) no aborta: se lista como atascado y se borra", async () => {
@@ -487,18 +471,55 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     expect(await h.db("jobs").where({ kind: "bot_build" }).count({ n: "*" })).toEqual([{ n: "2" }]);
   });
 
-  it("--apply sin confirmación, o con una huella equivocada, se rechaza sin tocar nada", async () => {
+  it("[RESET_CONFIRMACION] apply sin confirmación, o con la huella del esquema o del PLAN distinta, se rechaza sin tocar nada", async () => {
     const before = await dbHash();
-    const manifestPath = join(work, "nunca.json");
     for (const confirm of [undefined, "", "s9fp-00000000000000000000000000000000"]) {
-      const r = await runReset(h.db, { mode: "apply", confirm, manifestPath });
+      const r = await runReset(h.db, { mode: "apply", confirm });
       expect(r.status).toBe("CONFIRM_MISSING");
       expect(r.exitCode).toBe(2);
     }
-    const r = await runReset(h.db, { mode: "apply", confirm: await fingerprint(), manifestPath: null });
-    expect(r.status).toBe("GUARD_FAILED");
-    expect(existsSync(manifestPath)).toBe(false);
+    const plan = (await runReset(h.db, { mode: "dry-run" })).planFingerprint!;
+    // Una batalla nueva entre el dry-run y el apply cambia la huella del PLAN (no la del esquema).
+    const mv = await h.db("map_versions").first();
+    const [extra] = await h
+      .db("battles")
+      .insert({ mode: "deathmatch", ruleset_id: "r1", map_id: mv.map_id, map_version: mv.version, status: "finished" })
+      .returning("id");
+    try {
+      const mid = await dbHash();
+      const r = await runReset(h.db, { mode: "apply", confirm: await fingerprint(), confirmPlan: plan });
+      expect(r.status).toBe("CONFIRM_MISSING");
+      expect(r.guardFailures.join()).toMatch(/huella del plan cambió/);
+      expect(await dbHash()).toEqual(mid);
+    } finally {
+      await h.db("battles").where({ id: extra.id }).del();
+    }
     expect(await dbHash()).toEqual(before);
+  });
+
+  it("[RESET_COLA_EN_MANTENIMIENTO] allowQueuedJobs: los trabajos en cola no abortan (se borran); uno running sí", async () => {
+    await h.db.raw(`UPDATE jobs SET status = 'queued' WHERE kind = 'update_standings'`);
+    try {
+      const before = await dbHash();
+      expect((await runReset(h.db, { mode: "dry-run" })).status).toBe("GUARD_FAILED");
+      const ok = await runReset(h.db, { mode: "dry-run", allowQueuedJobs: true });
+      expect(ok.status, ok.guardFailures.join()).toBe("DRY_RUN_OK");
+      expect(ok.after!.jobs.count).toBe(2);
+      await h.db.raw(
+        `UPDATE jobs SET status = 'running', locked_by = 'w', locked_at = now() WHERE kind = 'update_standings'`,
+      );
+      const bad = await runReset(h.db, { mode: "dry-run", allowQueuedJobs: true });
+      expect(bad.status).toBe("GUARD_FAILED");
+      expect(bad.guardFailures.join()).toMatch(/job\(s\) activos \(running\)/);
+      await h.db.raw(
+        `UPDATE jobs SET status = 'queued', locked_by = NULL, locked_at = NULL WHERE kind = 'update_standings'`,
+      );
+      expect(await dbHash()).toEqual(before);
+    } finally {
+      await h.db.raw(
+        `UPDATE jobs SET status = 'done', locked_by = NULL, locked_at = NULL WHERE kind = 'update_standings'`,
+      );
+    }
   });
 
   const guardCases: { name: string; on: string; off: string; expect: RegExp }[] = [
@@ -545,6 +566,13 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
       expect: /achievements tiene 1/,
     },
     {
+      name: "replays S9R/1 en replay_artifacts",
+      on: `INSERT INTO replay_artifacts (battle_id, class, attempt, owner, recipe_path, recipe_sha256, recipe_bytes, chain_hash, ticks)
+           VALUES ('${BA2}', 'practice', 0, 'w', 'x.s9r', '${"a".repeat(64)}', 10, 'c', 1)`,
+      off: `DELETE FROM replay_artifacts`,
+      expect: /replay_artifacts tiene 1 replay/,
+    },
+    {
       name: "tabla sin clasificar",
       on: `CREATE TABLE battle_cache (battle_id uuid REFERENCES battles(id) ON DELETE CASCADE)`,
       off: `DROP TABLE battle_cache`,
@@ -564,18 +592,18 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     },
     {
       name: "migración extra (esquema inesperado)",
-      on: `INSERT INTO knex_migrations (name, batch, migration_time) VALUES ('023_algo', 3, now())`,
-      off: `DELETE FROM knex_migrations WHERE name = '023_algo'`,
-      expect: /esquema inesperado.*sobran \[023_algo\]/,
+      on: `INSERT INTO knex_migrations (name, batch, migration_time) VALUES ('099_algo', 3, now())`,
+      off: `DELETE FROM knex_migrations WHERE name = '099_algo'`,
+      expect: /esquema inesperado.*sobran \[099_algo\]/,
     },
   ];
   for (const c of guardCases) {
-    it(`guarda: ${c.name} → aborta (exit 2) sin tocar nada`, async () => {
+    it(`[RESET_GUARDAS] guarda: ${c.name} → aborta (exit 2) sin tocar nada`, async () => {
       await h.db.raw(c.on);
       try {
         const before = await dbHash();
         for (const mode of ["dry-run", "apply"] as const) {
-          const r = await runReset(h.db, { mode, confirm: "x", manifestPath: join(work, "g.json") });
+          const r = await runReset(h.db, { mode, confirm: "x" });
           expect(r.status, mode).toBe("GUARD_FAILED");
           expect(r.exitCode).toBe(2);
           expect(r.guardFailures.join("\n")).toMatch(c.expect);
@@ -587,10 +615,10 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     });
   }
 
-  it("guarda: esquema sin 022 (producción aún en 021) → aborta", async () => {
-    const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, 21) });
+  it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
+    const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[022_entries_team\]/);
+    expect(r.guardFailures.join()).toMatch(/sobran \[035_maintenance_reset\]/);
   });
 });
 
@@ -653,18 +681,27 @@ describe("pre-0.5 competitive reset · mutantes del plan (deben morir con ROLLBA
       expect: /teams: hash de filas cambió/,
     },
     {
+      name: "borra los ajustes del sistema (023)",
+      extraSql: [`DELETE FROM system_settings`],
+      expect: /system_settings/,
+    },
+    {
+      name: "borra el kit de recuperación del admin (027)",
+      extraSql: [`DELETE FROM admin_recovery_kits`],
+      expect: /admin_recovery_kits/,
+    },
+    {
       name: "toca la configuración",
       extraSql: [`UPDATE app_runtime_settings SET public_replays_enabled = false`],
       expect: /app_runtime_settings/,
     },
   ];
   for (const m of mutants) {
-    it(`mutante: ${m.name}`, async () => {
+    it(`[RESET_MUTANTES_PLAN] mutante: ${m.name}`, async () => {
       const before = await dbHash();
       const r: ResetReport = await runReset(h.db, {
         mode: "apply",
         confirm: await fingerprint(),
-        manifestPath: join(work, `mut-${randomUUID()}.json`),
         steps: m.steps,
         extraSql: m.extraSql,
       });
@@ -676,21 +713,21 @@ describe("pre-0.5 competitive reset · mutantes del plan (deben morir con ROLLBA
   }
 });
 
-describe("pre-0.5 competitive reset · apply, repetición y archivos", () => {
+describe("pre-0.5 competitive reset · apply y repetición", () => {
   let preserved: Record<string, string>;
-  let manifestPath: string;
   let applied: ResetReport;
 
-  it("--apply deja RESET a 0, PRESERVE intacto (hash del test) y frozen sigue frozen", async () => {
+  it("[RESET_APPLY] apply deja RESET a 0, PRESERVE intacto (hash del test) y frozen sigue frozen", async () => {
     const before = await dbHash();
-    preserved = Object.fromEntries(PRESERVE_TABLES.filter((t) => t !== "audit_log").map((t) => [t, before[t]]));
+    preserved = Object.fromEntries(
+      PRESERVE_TABLES.filter((t) => t !== "audit_log" && !INVENTORY[t].volatile).map((t) => [t, before[t]]),
+    );
     const frozen = await h
       .db("bot_versions")
       .where({ state: "frozen" })
       .orderBy(["bot_id", "version"])
       .select("bot_id", "version");
-    manifestPath = join(work, "manifest.json");
-    applied = await runReset(h.db, { mode: "apply", confirm: await fingerprint(), manifestPath });
+    applied = await runReset(h.db, { mode: "apply", confirm: await fingerprint() });
     expect(applied.status, JSON.stringify(applied.verifyFailures.concat(applied.postCommit?.failures ?? []))).toBe(
       "APPLIED",
     );
@@ -709,26 +746,22 @@ describe("pre-0.5 competitive reset · apply, repetición y archivos", () => {
     // audit_log: las 3 filas previas intactas + la marca.
     const audit = await h.db("audit_log").orderBy("id");
     expect(audit.map((a) => a.action)).toEqual(["battle.create", "tournament.create", "bot.publish", AUDIT_ACTION]);
-    expect(audit[3].detail.replayManifestSha256).toBe(applied.replayManifest!.sha256);
+    expect(audit[3].detail.planFingerprint).toBe(applied.planFingerprint);
+    expect(audit[3].detail.battles).toMatchObject({ total: 4, withReplayRef: 2 });
     // 0 huérfanos en cada FK declarada y lógica.
     expect(Object.values(applied.orphans!).filter((n) => n !== 0)).toEqual([]);
     expect(Object.keys(applied.orphans!).length).toBeGreaterThan(30);
     const nv = await h.db.raw(`SELECT count(*)::int AS n FROM pg_constraint WHERE NOT convalidated`);
     expect(nv.rows[0].n).toBe(0);
-    // Manifiesto: las 4 batallas, 0600.
-    const m = JSON.parse(readFileSync(manifestPath, "utf8"));
-    expect(m.dryRun).toBe(false);
-    expect(m.battles.map((b: { id: string }) => b.id).sort()).toEqual([BA1, BA2, BA3, BA4].sort());
   });
 
-  it("la segunda ejecución se rechaza (exit 3) y no toca nada, ni en dry-run ni en apply", async () => {
+  it("[RESET_UNA_VEZ] la segunda ejecución se rechaza (exit 3) y no toca nada, ni en dry-run ni en apply", async () => {
     const before = await dbHash();
     for (const mode of ["dry-run", "apply"] as const) {
-      const r = await runReset(h.db, { mode, confirm: applied.fingerprint, manifestPath: join(work, "otra.json") });
+      const r = await runReset(h.db, { mode, confirm: applied.fingerprint });
       expect(r.status).toBe("ALREADY_APPLIED");
       expect(r.exitCode).toBe(3);
     }
-    expect(existsSync(join(work, "otra.json"))).toBe(false);
     expect(await dbHash()).toEqual(before);
   });
 
@@ -741,143 +774,37 @@ describe("pre-0.5 competitive reset · apply, repetición y archivos", () => {
     await h.db("entries").where({ tournament_id: T }).del();
     await h.db("tournaments").where({ id: T }).del();
   });
-
-  it("archivos de replay: sólo por id del manifiesto aplicado; nada de enlaces ni ficheros ajenos", async () => {
-    writeFileSync(join(replaysDir, `${BA1}.replay`), "zstd");
-    writeFileSync(join(replaysDir, `${BA1}.replay.json`), "{}");
-    writeFileSync(join(replaysDir, `${BA2}.replay`), "zstd");
-    const ajeno = randomUUID();
-    writeFileSync(join(replaysDir, `${ajeno}.replay`), "no está en el manifiesto");
-    mkdirSync(join(replaysDir, "video"));
-    writeFileSync(join(replaysDir, "video", "clip.mp4"), "v");
-    const fuera = join(work, "fuera.txt");
-    writeFileSync(fuera, "objetivo de un enlace");
-    symlinkSync(fuera, join(replaysDir, `${BA3}.replay`));
-
-    // Un manifiesto alterado no vale (el sha256 está en la marca de audit_log).
-    const tampered = join(work, "tampered.json");
-    writeFileSync(tampered, readFileSync(manifestPath, "utf8").replace(BA4, randomUUID()));
-    const bad = await replayFiles(h.db, { manifestPath: tampered, replaysDir, apply: true });
-    expect(bad.status).toBe("REFUSED");
-    expect(existsSync(join(replaysDir, `${BA1}.replay`))).toBe(true);
-
-    const listed = await replayFiles(h.db, { manifestPath, replaysDir, apply: false });
-    expect(listed.status).toBe("LISTED");
-    expect(listed.candidates.map((c) => c.path).sort()).toEqual(
-      [`${BA1}.replay`, `${BA1}.replay.json`, `${BA2}.replay`].map((f) => join(replaysDir, f)).sort(),
-    );
-    expect(listed.review.join()).toMatch(new RegExp(BA3));
-    expect(existsSync(join(replaysDir, `${BA1}.replay`))).toBe(true);
-
-    const done = await replayFiles(h.db, { manifestPath, replaysDir, apply: true });
-    expect(done.deleted.length).toBe(3);
-    expect(existsSync(join(replaysDir, `${BA1}.replay`))).toBe(false);
-    expect(existsSync(join(replaysDir, `${BA1}.replay.json`))).toBe(false);
-    expect(existsSync(join(replaysDir, `${BA2}.replay`))).toBe(false);
-    expect(existsSync(join(replaysDir, `${ajeno}.replay`))).toBe(true);
-    expect(existsSync(join(replaysDir, "video", "clip.mp4"))).toBe(true);
-    expect(existsSync(fuera)).toBe(true);
-  });
-
-  it("CLI: dry-run → 3 (ya aplicado); replay-files sin argumentos → 2", async () => {
-    const prev = process.env.DATABASE_URL;
-    process.env.DATABASE_URL = h.url;
-    try {
-      expect(await main([])).toBe(3);
-      expect(await main(["replay-files"])).toBe(2);
-      expect(await main(["--apply", "--dry-run"])).toBe(2);
-    } finally {
-      if (prev === undefined) delete process.env.DATABASE_URL;
-      else process.env.DATABASE_URL = prev;
-    }
-  });
 });
 
-describe("pre-0.5 competitive reset · ronda 2: fallos tras el COMMIT y replay-files", () => {
-  const RESULT = (out: string) => {
-    const line = out.split("\n").find((l) => l.startsWith("RESULT "));
-    return line ? JSON.parse(line.slice("RESULT ".length)) : null;
-  };
-
-  it("P1-1 · --report inválido (existe o directorio inexistente) aborta con 2 ANTES de tocar nada; si falla tras el COMMIT, 4 con RESULT", async () => {
+describe("pre-0.5 competitive reset · ronda 2: fallos alrededor del COMMIT", () => {
+  it("[RESET_COMMIT] P1-1 · COMMIT que lanza tras confirmarse → COMMIT_UNKNOWN (4); la marca está", async () => {
     const f = await freshDb();
     try {
       const fp = (await runReset(f.db, { mode: "dry-run" })).fingerprint!;
-      const dir = mkdtempSync(join(work, "p11-"));
-      const existing = join(dir, "report.json");
-      writeFileSync(existing, "ya existe");
-      const env = { S9_RESET_CONFIRM: fp };
-
-      const a = await runMain(
-        f.url,
-        ["--apply", "--replay-manifest", join(dir, "m-a.json"), "--report", existing],
-        env,
-      );
-      expect(a.code).toBe(2);
-      expect(RESULT(a.out)).toMatchObject({ status: "GUARD_FAILED", exitCode: 2 });
-      expect(a.out).toMatch(/ya existe/);
-      expect(await marks(f.db)).toBe(0);
-
-      const b = await runMain(
-        f.url,
-        ["--apply", "--replay-manifest", join(dir, "m-b.json"), "--report", join(dir, "no-existe", "r.json")],
-        env,
-      );
-      expect(b.code).toBe(2);
-      expect(RESULT(b.out)).toMatchObject({ status: "GUARD_FAILED", exitCode: 2 });
-      expect(await marks(f.db)).toBe(0);
-
-      // El directorio del informe desaparece entre la validación y la escritura (tras el COMMIT).
-      const repDir = mkdtempSync(join(work, "p11-rep-"));
-      const c = await runMain(
-        f.url,
-        ["--apply", "--replay-manifest", join(dir, "m-c.json"), "--report", join(repDir, "r.json")],
-        env,
-        { beforeReportWrite: () => rmSync(repDir, { recursive: true, force: true }) },
-      );
-      expect(c.code).toBe(4);
-      expect(RESULT(c.out)).toMatchObject({ status: "POST_COMMIT_FAILED", exitCode: 4 });
-      expect(c.out).toMatch(/ERROR escribiendo --report/);
-      expect(await marks(f.db)).toBe(1); // aplicado de verdad: por eso 4 y no 1
-    } finally {
-      await f.drop();
-    }
-  });
-
-  it("P1-1 · COMMIT que lanza tras confirmarse → COMMIT_UNKNOWN (4) con RESULT; la marca está", async () => {
-    const f = await freshDb();
-    try {
-      const fp = (await runReset(f.db, { mode: "dry-run" })).fingerprint!;
-      const dir = mkdtempSync(join(work, "p11b-"));
-      const r = await runMain(
-        f.url,
-        ["--apply", "--replay-manifest", join(dir, "m.json")],
-        { S9_RESET_CONFIRM: fp },
-        {
-          reset: {
-            commit: async (trx) => {
-              await trx.commit();
-              throw new Error("conexión cortada tras enviar COMMIT");
-            },
+      const r = await runReset(f.db, {
+        mode: "apply",
+        confirm: fp,
+        testHooks: {
+          commit: async (trx) => {
+            await trx.commit();
+            throw new Error("conexión cortada tras enviar COMMIT");
           },
         },
-      );
-      expect(r.code).toBe(4);
-      expect(RESULT(r.out)).toMatchObject({ status: "COMMIT_UNKNOWN", exitCode: 4 });
+      });
+      expect(r).toMatchObject({ status: "COMMIT_UNKNOWN", exitCode: 4 });
       expect(await marks(f.db)).toBe(1);
     } finally {
       await f.drop();
     }
   });
 
-  it("P1-1/M5 · COMMIT que lanza sin confirmarse también es 4 (estado desconocido); y un fallo de la verificación posterior es 4", async () => {
+  it("[RESET_COMMIT] P1-1/M5 · COMMIT que lanza sin confirmarse también es 4 (estado desconocido); y un fallo de la verificación posterior es 4", async () => {
     const f = await freshDb();
     try {
       const fp = (await runReset(f.db, { mode: "dry-run" })).fingerprint!;
       const r1 = await runReset(f.db, {
         mode: "apply",
         confirm: fp,
-        manifestPath: join(mkdtempSync(join(work, "m5a-")), "m.json"),
         testHooks: {
           commit: async () => {
             throw new Error("socket cerrado");
@@ -891,7 +818,6 @@ describe("pre-0.5 competitive reset · ronda 2: fallos tras el COMMIT y replay-f
       const r2 = await runReset(f.db, {
         mode: "apply",
         confirm: fp,
-        manifestPath: join(mkdtempSync(join(work, "m5b-")), "m.json"),
         testHooks: {
           afterCommit: async () => {
             const mv = await f.db("map_versions").first();
@@ -909,39 +835,6 @@ describe("pre-0.5 competitive reset · ronda 2: fallos tras el COMMIT y replay-f
       expect(r2.exitCode).toBe(4);
       expect(r2.postCommit!.failures.join()).toMatch(/battles: 1 filas tras el COMMIT/);
       expect(await marks(f.db)).toBe(1);
-    } finally {
-      await f.drop();
-    }
-  });
-
-  it("M4 · replay-files rechaza ids que no son UUID aunque el sha256 del manifiesto coincida con la marca", async () => {
-    const f = await freshDb();
-    try {
-      const dir = mkdtempSync(join(work, "m4-"));
-      const rdir = join(dir, "replays");
-      mkdirSync(rdir);
-      const victim = join(dir, "victima.replay");
-      writeFileSync(victim, "fuera del directorio de replays");
-      const manifestPath = join(dir, "manifest.json");
-      const text =
-        JSON.stringify({
-          format: MANIFEST_FORMAT,
-          reset: RESET_NAME,
-          dryRun: false,
-          battles: [{ id: "../victima", replayRef: null, replayHash: null }],
-        }) + "\n";
-      writeFileSync(manifestPath, text);
-      const sha = createHash("sha256").update(text).digest("hex");
-      await f.db("audit_log").insert({
-        action: AUDIT_ACTION,
-        target: AUDIT_TARGET,
-        detail: JSON.stringify({ replayManifestSha256: sha }),
-      });
-      const r = await replayFiles(f.db, { manifestPath, replaysDir: rdir, apply: true });
-      expect(r.status).toBe("REFUSED");
-      expect(r.refusals.join()).toMatch(/no UUID/);
-      expect(r.deleted).toEqual([]);
-      expect(existsSync(victim)).toBe(true);
     } finally {
       await f.drop();
     }

@@ -43,6 +43,7 @@ import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administrac
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
+import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
@@ -161,6 +162,7 @@ export type StaticPanelRoute =
   | "settings"
   | "queue"
   | "backups"
+  | "maintenance"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -185,6 +187,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
   // ADM-6 · Administración → Backups (copias, ensayo, restauración viva y modo mantenimiento).
   { name: "backups", pattern: /^#\/backups(?:[/?].*)?$/ },
+  // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
+  { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -459,6 +463,8 @@ export function App() {
         return admin(<BattleQueuePage me={me!} />);
       case "backups":
         return admin(<BackupsPage me={me!} />);
+      case "maintenance":
+        return admin(<MaintenancePage me={me!} />);
       case "account":
         return <AccountPage />;
       case "recoveryKit":

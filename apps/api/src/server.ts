@@ -9,6 +9,7 @@ import { streamerClientFromEnv } from "./services/streamer-client.js";
 import { RuntimeSettingsStore } from "./runtime-settings.js";
 import { announceSetupIfOpen } from "./services/install-state.js";
 import { setupTokenSourceFromEnv } from "./services/setup-token.js";
+import { expireMaintenanceIfDue } from "./services/admin-backups.js";
 
 const db = createDb();
 const port = Number(process.env.PORT ?? 8080);
@@ -52,6 +53,12 @@ startRetentionScheduler(db, streamerClientFromEnv());
 // EQ5e (R3-B/R3-E) · para lo que emita sin sesión activa (start sin respuesta
 // aplicado tarde, carreras entre instancias); cada parada se audita.
 startOrphanReconciler(db, streamerClientFromEnv());
+
+// V1 ADM-7 · el modo mantenimiento manual CADUCA solo: aunque ya no bloquea al vencer (condición efectiva en el gate,
+// el worker y el janitor), aquí se materializa la salida y queda `maintenance.expired` en audit_log.
+setInterval(() => {
+  expireMaintenanceIfDue(db).catch(() => undefined);
+}, 30_000).unref();
 
 root.listen(port, () => {
   console.log(JSON.stringify({ level: "info", service: "api", msg: `API de plataforma escuchando en :${port}` }));

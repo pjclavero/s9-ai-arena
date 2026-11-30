@@ -3,13 +3,13 @@
  *  [MIG031_APLICADA]   aplicada, con una fila en maintenance_state (inactiva) y en backup_executor_state;
  *  [MIG031_TIPOS]      admin_operations.kind admite los cuatro tipos de copias y sigue cerrado;
  *  [MIG031_COHERENCIA] el mantenimiento activo exige motivo y fecha; una orden ligada sólo con motivo `restore`;
- *  [MIG031_VUELTA_ATRAS] rollback por nombre (sale del mantenimiento, borra las órdenes de copias) y se reaplica.
+ *  [MIG031_VUELTA_ATRAS] vuelta atrás en orden tras la 035 (sale del mantenimiento, borra las órdenes de copias) y se reaplica.
  * Mutantes en scripts/adm6-mutants.py.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { seedDev } from "./seeds/dev.js";
-import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
+import { MIGRATIONS, NAMED_ROLLBACK_ALLOWED, migrateToLatest, rollbackLast, rollbackNamed } from "./migrations.js";
 
 let h: TestDbHandle;
 const NAME = "031_backup_admin";
@@ -57,13 +57,18 @@ describe("migración 031_backup_admin", () => {
     expect((await h.db("maintenance_state").first()).active).toBe(true);
   });
 
-  it("[MIG031_VUELTA_ATRAS] rollback por nombre y reaplicación", async () => {
-    expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
-    await rollbackNamed(h.db, NAME);
+  // V1 ADM-7 · con la 035 (que reescribe el CHECK de `kind` y amplía maintenance_state) la 031 ya no se revierte por
+  // nombre: se revierte EN ORDEN (035 → 031) con rollback:1, con las mismas comprobaciones de su vuelta atrás.
+  it("[MIG031_VUELTA_ATRAS] vuelta atrás en orden (035 → 031) y reaplicación; por nombre se rechaza", async () => {
+    expect(NAMED_ROLLBACK_ALLOWED).not.toContain(NAME);
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/no se puede revertir por nombre/);
+    expect(MIGRATIONS.map((m) => m.name).slice(-2)).toEqual([NAME, "035_maintenance_reset"]);
+    await rollbackLast(h.db);
+    await rollbackLast(h.db);
     expect(await h.db.schema.hasTable("maintenance_state")).toBe(false);
     await expect(h.db("admin_operations").insert({ kind: "backup.run", status: "pending" })).rejects.toThrow();
     expect(await h.db("admin_operations").whereIn("kind", ["backup.run", "restore.live"])).toHaveLength(0);
-    await migrateNamed(h.db, NAME);
+    await migrateToLatest(h.db);
     expect((await h.db("maintenance_state").first()).active).toBe(false);
   });
 });

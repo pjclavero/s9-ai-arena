@@ -56,8 +56,10 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   //   requeueAdminJob, discardAdminJob, getTournamentStuckReport, unstickAdminTournament).
   // + 8 de copias y mantenimiento (ADM-6, contrato 0.33.0: getMaintenanceStatus, setMaintenanceMode, getAdminBackups,
   //   getAdminBackupOperation, runAdminBackup, verifyAdminBackup, rehearseAdminRestore, restoreAdminBackup).
-  it("el contrato tiene 149 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 8 ADM-6)", () => {
-    expect(loadContract().operations.length).toBe(149);
+  // + 4 de reset previo a V1 (ADM-7, contrato 0.34.0: getAdminResetStatus, previewAdminReset, confirmAdminReset,
+  //   cancelAdminReset).
+  it("el contrato tiene 153 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 8 ADM-6 + 4 ADM-7)", () => {
+    expect(loadContract().operations.length).toBe(153);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

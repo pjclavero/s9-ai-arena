@@ -1814,6 +1814,46 @@ const m031_backup_admin: Migration = {
   },
 };
 
+// V1 ADM-7 · Mantenimiento manual con caducidad y reset previo a V1 desde la web (D-OP-44: UN admin, sin consola).
+//  - `maintenance_state.expires_at`: el modo mantenimiento MANUAL que se activa desde la web lleva duración máxima y
+//    CADUCA SOLO. La caducidad es efectiva en el acto para todo el stack (el gate de la API, el claim del worker, el
+//    janitor y el aviso público leen `active AND (expires_at IS NULL OR expires_at > now())`); la API además
+//    materializa la salida (`maintenance.expired` en audit_log). NULL = sin caducidad: la restauración viva (motivo
+//    `restore`), el traspaso a manual tras ella y el bloqueo de seguridad de una restauración sin vuelta atrás (ADM-6)
+//    no caducan nunca. Sólo el motivo `manual` puede caducar, y nunca antes de empezar.
+//  - `admin_operations.kind` admite `maintenance.reset_v1`: el reset competitivo previo a V1 (librería de #295) como
+//    operación IRREVERSIBLE del marco ADM-1, con ruta propia (no la crea `POST /admin/operations`).
+// NUMERACIÓN: la 030 la reserva replays PR-7/PR-8 (#357/#358), la 032 ADM-2/ADM-4b, la 033 ADM-8 y la 034 MOD-WEB.
+// Reescribe el CHECK de `kind` de la 031: la 031 SALE de NAMED_ROLLBACK_ALLOWED (revertirla sola dejaría a esta sin el
+// CHECK que restaurar) y entra la 035 (columna propia y su CHECK, sin dependencias posteriores).
+// Probada en `migration-035.test.ts`.
+export const RESET_OPERATION_KIND = "maintenance.reset_v1";
+const m035_maintenance_reset: Migration = {
+  name: "035_maintenance_reset",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE maintenance_state ADD COLUMN expires_at timestamptz;
+      ALTER TABLE maintenance_state ADD CONSTRAINT maintenance_state_expiry_check
+        CHECK (expires_at IS NULL OR (reason = 'manual' AND started_at IS NOT NULL AND expires_at > started_at));
+      ALTER TABLE admin_operations DROP CONSTRAINT admin_operations_kind_check;
+      ALTER TABLE admin_operations ADD CONSTRAINT admin_operations_kind_check
+        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','restore.live','maintenance.reset_v1'));
+    `);
+  },
+  // Vuelta atrás: se pierde la caducidad (un mantenimiento manual en curso pasa a no caducar) y el historial de órdenes
+  // de reset en `admin_operations` (su rastro y la marca del reset quedan en audit_log, que es de sólo inserción).
+  async down(db) {
+    await db.raw(`
+      DELETE FROM admin_operations WHERE kind = 'maintenance.reset_v1';
+      ALTER TABLE admin_operations DROP CONSTRAINT admin_operations_kind_check;
+      ALTER TABLE admin_operations ADD CONSTRAINT admin_operations_kind_check
+        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','restore.live'));
+      ALTER TABLE maintenance_state DROP CONSTRAINT IF EXISTS maintenance_state_expiry_check;
+      ALTER TABLE maintenance_state DROP COLUMN IF EXISTS expires_at;
+    `);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -1845,6 +1885,7 @@ export const MIGRATIONS: Migration[] = [
   m028_replay_janitor,
   m029_battle_admin_cancel,
   m031_backup_admin,
+  m035_maintenance_reset,
 ];
 
 class ProgrammaticMigrationSource {
@@ -1933,8 +1974,11 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "028_replay_janitor",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
-  // V1 ADM-6 · tablas propias (maintenance_state, backup_executor_state) y el CHECK de `admin_operations.kind`.
-  "031_backup_admin",
+  // V1 ADM-6 · la 031 SALIÓ de esta lista con la 035 (ADM-7): la 035 reescribe el CHECK de `admin_operations.kind`
+  // y añade `maintenance_state.expires_at`; revertir la 031 sola borraría esa tabla y ese CHECK por debajo de la 035.
+  // Se revierte en orden (035 → 031) con `rollback:1`.
+  // V1 ADM-7 · columna propia (maintenance_state.expires_at) y el CHECK de `kind`, sin dependencias posteriores.
+  "035_maintenance_reset",
 ]);
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

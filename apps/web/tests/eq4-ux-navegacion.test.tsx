@@ -114,6 +114,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/recovery-kit", // V1 ADM-SETUP
       "#/queue", // ADM-4
       "#/backups", // ADM-6
+      "#/maintenance", // ADM-7
     ]);
   });
 
@@ -150,6 +151,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Kit de recuperación", // V1 ADM-SETUP
       "Batallas y cola", // ADM-4
       "Backups", // ADM-6
+      "Mantenimiento", // ADM-7
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });

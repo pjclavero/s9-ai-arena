@@ -264,7 +264,8 @@ export async function claimBattle(
         SELECT 1 FROM tournaments tc WHERE tc.id = battles.tournament_id AND tc.state = 'cancelled'
       )
       -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no empieza ninguna batalla (mismo UPDATE: sin ventana).
-      AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active)
+      -- V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta.
+      AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
     RETURNING *
     `,
     { owner, leaseMs, battleId },

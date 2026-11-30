@@ -1,104 +1,57 @@
 /**
- * PRE_0_5_COMPETITIVE_RESET · Reset de los datos COMPETITIVOS antes del motor 0.5.0.
+ * PRE_0_5_COMPETITIVE_RESET · Reset de los datos COMPETITIVOS antes de V1 (motor 0.5.0).
  *
- * Los replays y el historial competitivo anteriores a 0.5.0 no son compatibles con el
- * motor nuevo. Este script borra SÓLO lo competitivo (batallas, participantes, stats,
- * rating, clasificaciones, partidas, torneos, inscripciones, autorizaciones de equipo y
- * los trabajos de cola de todo ello) y conserva el resto (usuarios, bots, código,
- * versiones con su estado —las `frozen` siguen `frozen`—, loadouts, equipos, mapas,
+ * Origen: el script de #295 (`scripts/ops/pre-0.5-competitive-reset.ts`), integrado aquí por ADM-7 como LIBRERÍA de
+ * la API sin duplicarlo: lo usan la operación irreversible `maintenance.reset_v1` del marco `admin_operations`
+ * (services/v1-reset.ts, desde la web) y su equivalente de último recurso `cli.ts reset-v1`.
+ *
+ * Los replays y el historial competitivo anteriores a 0.5.0 no son compatibles con el motor nuevo. Se borra SÓLO lo
+ * competitivo (batallas, participantes, stats, rating, clasificaciones, partidas, torneos, inscripciones,
+ * autorizaciones de equipo, invitaciones a torneos y los trabajos de cola de todo ello) y se conserva el resto
+ * (usuarios, bots, código, versiones con su estado —las `frozen` siguen `frozen`—, loadouts, equipos, mapas,
  * rulesets, configuración, credenciales selladas, auditoría…).
  *
- * El inventario RESET / PARTIAL / PRESERVE / REVIEW está en `INVENTORY` y se CONTRASTA con
- * el catálogo real de PostgreSQL en cada ejecución: una tabla que no esté clasificada, o una
- * FK que haga que un borrado alcance una tabla conservada, abortan antes de tocar nada.
+ * El inventario RESET / PARTIAL / PRESERVE / REVIEW está en `INVENTORY` y se CONTRASTA con el catálogo real de
+ * PostgreSQL en cada ejecución: una tabla que no esté clasificada, o una FK que haga que un borrado alcance una tabla
+ * conservada, abortan antes de tocar nada. El esquema esperado es EXACTAMENTE el del código (`MIGRATIONS`).
  *
- * Uso (DATABASE_URL, o PGHOST + PGPASSWORD_FILE como el resto de servicios):
- *   npx tsx scripts/ops/pre-0.5-competitive-reset.ts [--dry-run]                  (por defecto)
- *   S9_RESET_CONFIRM=<huella> npx tsx scripts/ops/pre-0.5-competitive-reset.ts --apply \
- *       --replay-manifest /ruta/manifiesto.json [--report /ruta/informe.json]
- *   npx tsx scripts/ops/pre-0.5-competitive-reset.ts replay-files \
- *       --manifest /ruta/manifiesto.json --replays-dir /data/replays [--apply]
+ *  · `dry-run` ejecuta TODO (guardas, borrados, verificación) dentro de una transacción y hace ROLLBACK: devuelve los
+ *    conteos antes/después reales, la huella del esquema, la HUELLA DEL PLAN (esquema + recuentos + lista exacta de
+ *    batallas) y la lista de torneos que se borrarían. Sin efectos (no inserta la marca: no consume identidad de
+ *    audit_log). Toma bloqueos EXCLUSIVE sobre las tablas que se borran mientras dura.
+ *  · `apply` exige la huella del esquema (`confirm`) y, si se da, la del plan (`confirmPlan`) iguales a las que se
+ *    calculan DENTRO de la transacción, tras los bloqueos: si algo cambió desde el dry-run, se rechaza sin tocar nada.
+ *    Hace COMMIT sólo si la verificación dentro de la transacción pasa.
+ *  · Una sola ejecución: deja una marca en `audit_log` (sólo inserción); con ella presente, cualquier ejecución
+ *    posterior se rechaza (ALREADY_APPLIED).
+ *  · Los ARCHIVOS de replay NO se tocan (ADM-7: nunca `rm` directo; la papelera y el janitor de PR-6/PR-7 son la única
+ *    vía, y el formato antiguo `.replay` lo deja el janitor como `legacy` sin tocar: ver docs/operations/v1-reset.md).
  *
- *  · `--dry-run` ejecuta TODO (guardas, borrados, verificación) dentro de una transacción
- *    y hace ROLLBACK: enseña los conteos antes/después reales, la huella del esquema y la LISTA
- *    de torneos que se borrarían. Sin efectos: no inserta la marca (no consume identidad de
- *    audit_log) y no escribe el manifiesto salvo con `--write-dry-run-manifest`.
- *    ATENCIÓN: igual que el apply, toma bloqueos EXCLUSIVE sobre battles, tournaments, entries,
- *    jobs, streaming_sessions… mientras dura (las escrituras de la API y de los workers esperan).
- *    En producción SÓLO se ejecuta en la ventana de mantenimiento, con tournament-worker,
- *    bot-manager y bot-build-worker PARADOS.
- *  · `--apply` exige `S9_RESET_CONFIRM` = huella del esquema que imprime el dry-run (nunca
- *    por argv) y hace COMMIT sólo si la verificación dentro de la transacción pasa.
- *  · Una sola ejecución: deja una marca en `audit_log` (sólo inserción, la propia BD impide
- *    borrarla); con la marca presente, cualquier ejecución posterior se rechaza (exit 3).
- *  · Los ARCHIVOS de replay no se borran aquí: el apply escribe un manifiesto con los ids
- *    de las batallas borradas y `replay-files` borra, por id y de uno en uno, sólo
- *    `<dir>/<id>.replay` y `<dir>/<id>.replay.json` (paso separado y revisable).
- *
- * Códigos de salida: 0 OK · 1 verificación fallida o error ANTES del COMMIT (ROLLBACK: no se
- * tocó nada) · 2 guarda fallida, falta de confirmación o rutas de salida no válidas · 3 ya
- * aplicado · 4 fallo DESPUÉS del COMMIT o COMMIT de resultado desconocido (incluida la escritura
- * del --report): STOP, comprobar la marca en audit_log y restaurar. Siempre se imprime RESULT.
+ * Códigos (`exitCode`): 0 OK · 1 verificación fallida o error ANTES del COMMIT (ROLLBACK: no se tocó nada) · 2 guarda
+ * fallida o falta/discrepancia de confirmación · 3 ya aplicado · 4 fallo DESPUÉS del COMMIT o COMMIT de resultado
+ * desconocido: STOP, comprobar la marca en audit_log y restaurar.
  */
 import { createHash } from "node:crypto";
-import {
-  accessSync,
-  closeSync,
-  constants as fsConstants,
-  fsyncSync,
-  linkSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-  unlinkSync,
-  writeSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { Knex } from "knex";
-import { createDb } from "../../apps/api/src/db/connection.js";
+import { MIGRATIONS } from "../db/migrations.js";
 
 export const RESET_NAME = "pre-0.5.0-competitive-reset";
 export const AUDIT_ACTION = "ops.competitive_reset";
 export const AUDIT_TARGET = `reset:${RESET_NAME}`;
-export const SCRIPT_VERSION = "1";
-export const MANIFEST_FORMAT = "s9-pre05-replay-manifest/v1";
+/** 2 · ADM-7: inventario del esquema 035, huella del plan, ganchos de la operación web, sin ficheros. */
+export const SCRIPT_VERSION = "2";
 
-/** Esquema esperado: producción en 021 + 022_entries_team (#290). Ni una más ni una menos. */
-export const EXPECTED_MIGRATIONS: readonly string[] = Object.freeze([
-  "001_identity",
-  "002_content",
-  "003_bots",
-  "004_competition",
-  "005_results",
-  "006_operations",
-  "007_e9_queue",
-  "008_e9_competition",
-  "009_r24_refresh_families",
-  "010_r25_shared_limits",
-  "011_battle_cpu_ms",
-  "012_bot_versioning",
-  "013_battle_claim",
-  "014_battle_diagnostics",
-  "015_bot_retired",
-  "016_battle_rules",
-  "017_streaming_admin",
-  "018_battle_reverted",
-  "019_visibility_broadcast",
-  "020_streaming_ingests",
-  "021_runtime_settings",
-  "022_entries_team",
-]);
+/** Esquema esperado: EXACTAMENTE el del código desplegado (ni una migración más ni una menos). */
+export const EXPECTED_MIGRATIONS: readonly string[] = Object.freeze(MIGRATIONS.map((m) => m.name));
 
-/** Trabajos de la cola competitiva (apps/tournament-worker/src/queue.ts, JobKind). */
+/** Trabajos de la cola competitiva (apps/tournament-worker/src/queue.ts, JOB_KINDS). */
 export const COMPETITIVE_JOB_KINDS: readonly string[] = Object.freeze([
   "generate_schedule",
   "run_battle",
   "process_result",
   "update_standings",
   "tournament_dry_run",
+  "settle_tournament",
 ]);
 /** Trabajos NO competitivos que se conservan (compilación de bots, apps/bot-manager). */
 export const PRESERVED_JOB_KINDS: readonly string[] = Object.freeze(["bot_build"]);
@@ -119,8 +72,8 @@ export interface TableSpec {
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
 
 /**
- * Inventario sobre la UNIÓN de esquemas de main b585f1f + OLA 2 + #292 + #289 + #290
- * (sólo #290 añade migración: 022_entries_team).
+ * Inventario del esquema completo del código (001…035). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
+ * migraciones 023-035 (cada una con su motivo) y lo comprueba contra el catálogo real en cada ejecución.
  */
 export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   // ---------------------------------------------------------------- RESET
@@ -141,6 +94,10 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "autorización por (torneo, bot, versión): sin su torneo no autoriza nada (FK CASCADE)",
   },
+  tournament_invitations: {
+    klass: "RESET",
+    reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
+  },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -159,6 +116,12 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   achievements: {
     klass: "REVIEW_EMPTY",
     reason: "logros: sin escritores en el código; si hubiera filas no se sabe si derivan del historial → abortar",
+  },
+  replay_artifacts: {
+    klass: "REVIEW_EMPTY",
+    reason:
+      "replays S9R/1 (024): el reset previo a V1 se ejecuta ANTES del primer replay S9R/1; si hay alguno, su fichero lo " +
+      "gobiernan la papelera y el janitor (PR-6/PR-7) y borrar la fila dejaría un huérfano en disco → abortar",
   },
   // ---------------------------------------------------------------- PRESERVE
   users: { klass: "PRESERVE", reason: "usuarios" },
@@ -190,6 +153,26 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   streaming_credentials: { klass: "PRESERVE", reason: "sobres sellados de la clave de emisión" },
   streaming_ingests: { klass: "PRESERVE", reason: "ingestas configuradas" },
   app_runtime_settings: { klass: "PRESERVE", reason: "ajustes de runtime" },
+  // 023-035 (V1): configuración, marco de órdenes, instalación, janitor, mantenimiento y copias.
+  system_settings: { klass: "PRESERVE", reason: "ajustes del sistema (023)" },
+  admin_operations: {
+    klass: "PRESERVE",
+    reason: "órdenes administrativas (023); la propia orden del reset cambia de estado en la transacción",
+    volatile: true,
+  },
+  install_state: { klass: "PRESERVE", reason: "estado del primer arranque (027; la BD impide borrarla)" },
+  admin_recovery_kits: { klass: "PRESERVE", reason: "kits de recuperación de admin (027, sólo hash)" },
+  replay_janitor_state: { klass: "PRESERVE", reason: "latido y última pasada del janitor (028)", volatile: true },
+  replay_cleanup_plans: {
+    klass: "PRESERVE",
+    reason: "simulaciones de limpieza manual (028): historial con ids de batalla, sin FK; caducan solas",
+  },
+  maintenance_state: { klass: "PRESERVE", reason: "modo mantenimiento (031/035)", volatile: true },
+  backup_executor_state: {
+    klass: "PRESERVE",
+    reason: "estado publicado por el ejecutor de copias (031)",
+    volatile: true,
+  },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -212,6 +195,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "battles", sql: "DELETE FROM battles" },
   { table: "matches", sql: "DELETE FROM matches" },
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
+  { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
   { table: "entries", sql: "DELETE FROM entries" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
@@ -315,19 +299,39 @@ export interface ResetReport {
   frozenVersions?: { before: number; after: number };
   /** Torneos que se borran (P2-1): se listan SIEMPRE antes de borrar, también en dry-run. */
   tournaments?: TournamentListing[];
-  replayManifest?: { path: string | null; sha256: string; battles: number; withReplayRef: number };
+  /**
+   * HUELLA DEL PLAN (ADM-7): esquema + recuentos de todo lo que se borra + lista exacta de batallas. La calcula el
+   * dry-run y se vuelve a calcular en el apply tras los bloqueos: si cambió algo entre ambos, el apply se rechaza.
+   */
+  planFingerprint?: string;
+  /** Batallas que se borran (sin ficheros: los replays antiguos no se tocan aquí). */
+  battles?: { total: number; withReplayRef: number; idsSha256: string };
   postCommit?: { failures: string[]; changedVolatile: string[] };
   error?: string;
 }
 
 export interface ResetOptions {
   mode: "dry-run" | "apply";
-  /** Valor de S9_RESET_CONFIRM (sólo apply). */
+  /** Huella del ESQUEMA que imprimió el dry-run (sólo apply; obligatoria). */
   confirm?: string;
-  /** Ruta del manifiesto de replays (obligatoria en apply; en dry-run sólo con writeDryRunManifest). */
-  manifestPath?: string | null;
-  /** Dry-run: escribir el manifiesto (marcado dryRun:true) en manifestPath. Por defecto NO. */
-  writeDryRunManifest?: boolean;
+  /** Huella del PLAN que devolvió el dry-run (sólo apply; si se da, debe coincidir). La operación web la exige. */
+  confirmPlan?: string;
+  /**
+   * ADM-7 · Admite trabajos `queued` (se borran los competitivos; los `bot_build` se conservan). Sólo lo pide quien YA
+   * garantiza que nadie los reclama (modo mantenimiento: el claim del worker no toma nada); un `running` aborta siempre.
+   */
+  allowQueuedJobs?: boolean;
+  /** ADM-7 · tablas conservadas que también se bloquean en EXCLUSIVE (p. ej. `maintenance_state`: nadie sale a mitad). */
+  lockTables?: readonly string[];
+  /** ADM-7 · guardas adicionales dentro de la transacción, tras los bloqueos (lista de fallos; vacía = OK). */
+  extraGuards?: (trx: Knex.Transaction) => Promise<string[]>;
+  /** ADM-7 · autor de la marca de audit_log (null = consola) y detalle adicional SIN secretos. */
+  marker?: { actorId: string | null; detail?: Record<string, unknown> };
+  /**
+   * ADM-7 · última escritura DENTRO de la transacción del apply, tras la verificación y antes del COMMIT (p. ej. cerrar
+   * la orden `admin_operations` y su auditoría): si lanza, ROLLBACK y no se toca nada.
+   */
+  beforeCommit?: (trx: Knex.Transaction, report: ResetReport) => Promise<void>;
   /** SÓLO TESTS (mutantes): sustituye el plan de borrado. */
   steps?: readonly Step[];
   /** SÓLO TESTS (mutantes): sentencias extra tras el plan, antes de verificar. */
@@ -354,6 +358,8 @@ export interface TournamentListing {
   battles: number;
   liveBattles: number;
   activeJobs: number;
+  /** Trabajos `running` (los `queued` no los reclama nadie en mantenimiento). */
+  runningJobs: number;
   terminal: boolean;
   /** `running` nominal sin nada vivo: torneo atascado, se borra. */
   stuck: boolean;
@@ -552,7 +558,11 @@ export async function listTournaments(db: Knex | Knex.Transaction): Promise<Tour
             (SELECT count(*) FROM jobs j WHERE j.status IN ('queued','running') AND (
                  j.payload->>'tournamentId' = t.id::text
               OR j.payload->>'battleId' IN (SELECT b.id::text FROM battles b WHERE b.tournament_id = t.id)
-              OR j.payload->>'matchId' IN (SELECT m.id::text FROM matches m WHERE m.tournament_id = t.id)))::int AS active_jobs
+              OR j.payload->>'matchId' IN (SELECT m.id::text FROM matches m WHERE m.tournament_id = t.id)))::int AS active_jobs,
+            (SELECT count(*) FROM jobs j WHERE j.status = 'running' AND (
+                 j.payload->>'tournamentId' = t.id::text
+              OR j.payload->>'battleId' IN (SELECT b.id::text FROM battles b WHERE b.tournament_id = t.id)
+              OR j.payload->>'matchId' IN (SELECT m.id::text FROM matches m WHERE m.tournament_id = t.id)))::int AS running_jobs
        FROM tournaments t ORDER BY t.created_at, t.id`,
   );
   return r.map((x) => {
@@ -565,6 +575,7 @@ export async function listTournaments(db: Knex | Knex.Transaction): Promise<Tour
       battles: x.battles,
       liveBattles: x.live_battles,
       activeJobs: x.active_jobs,
+      runningJobs: x.running_jobs,
       terminal,
       stuck: x.state === "running" && x.live_battles === 0 && x.active_jobs === 0,
     };
@@ -572,7 +583,11 @@ export async function listTournaments(db: Knex | Knex.Transaction): Promise<Tour
 }
 
 /** Guardas de esquema y de actividad. Devuelve la lista de fallos (vacía = OK). */
-async function guards(trx: Knex.Transaction, expected: readonly string[]): Promise<string[]> {
+async function guards(
+  trx: Knex.Transaction,
+  expected: readonly string[],
+  opts: { allowQueuedJobs?: boolean } = {},
+): Promise<string[]> {
   const fails: string[] = [];
   const applied = (await rows<{ name: string }>(trx, `SELECT name FROM knex_migrations ORDER BY id`)).map(
     (r) => r.name,
@@ -594,14 +609,20 @@ async function guards(trx: Knex.Transaction, expected: readonly string[]): Promi
   if (unknown.length) fails.push(`tablas/vistas SIN clasificar (fail-closed): ${unknown.join(", ")}`);
   if (missingT.length) fails.push(`tablas del inventario que no existen: ${missingT.join(", ")}`);
 
-  // Un borrado nunca puede alcanzar (CASCADE / SET NULL / bloqueo) una tabla que se conserva.
+  // Un borrado nunca puede alcanzar (CASCADE / SET NULL / bloqueo) una tabla que se conserva. Una tabla REVIEW_EMPTY
+  // hija de una RESET (replay_artifacts → battles) no se alcanza: tiene que estar VACÍA (guarda de abajo) o se aborta.
   const resetSet = new Set(
     Object.entries(INVENTORY)
       .filter(([, s]) => s.klass === "RESET")
       .map(([t]) => t),
   );
+  const reviewSet = new Set(
+    Object.entries(INVENTORY)
+      .filter(([, s]) => s.klass === "REVIEW_EMPTY")
+      .map(([t]) => t),
+  );
   for (const fk of await foreignKeys(trx)) {
-    if (resetSet.has(fk.parent) && !resetSet.has(fk.child)) {
+    if (resetSet.has(fk.parent) && !resetSet.has(fk.child) && !reviewSet.has(fk.child)) {
       fails.push(`FK ${fk.child}.${fk.conname} → ${fk.parent} (on delete '${fk.onDelete}') sale de una tabla NO-RESET`);
     }
   }
@@ -613,16 +634,21 @@ async function guards(trx: Knex.Transaction, expected: readonly string[]): Promi
   if (missingT.length === 0) {
     const running = await one(`SELECT count(*)::int AS n FROM battles WHERE status = 'running'`);
     if (running) fails.push(`${running} batalla(s) en 'running'`);
-    const activeJobs = await one(`SELECT count(*)::int AS n FROM jobs WHERE status IN ('queued','running')`);
-    if (activeJobs) fails.push(`${activeJobs} job(s) activos (queued/running)`);
+    const activeJobs = await one(
+      opts.allowQueuedJobs
+        ? `SELECT count(*)::int AS n FROM jobs WHERE status = 'running'`
+        : `SELECT count(*)::int AS n FROM jobs WHERE status IN ('queued','running')`,
+    );
+    if (activeJobs) fails.push(`${activeJobs} job(s) activos (${opts.allowQueuedJobs ? "running" : "queued/running"})`);
     // P2-1 · El estado NOMINAL `running` de torneos/partidas no es criterio: un torneo `running`
     // sin batallas en curso ni jobs activos está ATASCADO y se borra (se lista como tal). Sólo
     // aborta un torneo con actividad viva. (Las guardas globales de arriba ya abortan ante
     // cualquier batalla running o job activo; esta repite el motivo con el nombre del torneo.)
     for (const t of await listTournaments(trx)) {
-      if (t.liveBattles || t.activeJobs) {
+      const jobsLive = opts.allowQueuedJobs ? t.runningJobs : t.activeJobs;
+      if (t.liveBattles || jobsLive) {
         fails.push(
-          `torneo «${t.name}» (${t.id}, ${t.state}) con actividad viva: ${t.liveBattles} batalla(s) running, ${t.activeJobs} job(s) activos`,
+          `torneo «${t.name}» (${t.id}, ${t.state}) con actividad viva: ${t.liveBattles} batalla(s) running, ${jobsLive} job(s) activos`,
         );
       }
     }
@@ -631,62 +657,17 @@ async function guards(trx: Knex.Transaction, expected: readonly string[]): Promi
     const ach = await one(`SELECT count(*)::int AS n FROM achievements`);
     if (ach)
       fails.push(`achievements tiene ${ach} fila(s): REVIEW obligatorio antes de decidir (no se borra a ciegas)`);
+    const s9r = await one(`SELECT count(*)::int AS n FROM replay_artifacts`);
+    if (s9r)
+      fails.push(
+        `replay_artifacts tiene ${s9r} replay(s) S9R/1: el reset previo a V1 va antes del primer replay S9R/1 (sus ficheros los gobiernan la papelera y el janitor; no se borran a ciegas)`,
+      );
     const known = [...COMPETITIVE_JOB_KINDS, ...PRESERVED_JOB_KINDS];
     const kinds = (await rows<{ kind: string }>(trx, `SELECT DISTINCT kind FROM jobs ORDER BY 1`)).map((r) => r.kind);
     const unknownKinds = kinds.filter((k) => !known.includes(k));
     if (unknownKinds.length) fails.push(`jobs de tipo desconocido (fail-closed): ${unknownKinds.join(", ")}`);
   }
   return fails;
-}
-
-function sha256File(path: string): string {
-  return createHash("sha256").update(readFileSync(path)).digest("hex");
-}
-
-/**
- * Escritura ATÓMICA y sin sobrescribir (P1-1): temporal en el mismo directorio (0600, fsync) y
- * `link` al nombre final, que falla con EEXIST si ya existe; nunca deja un fichero a medias.
- */
-function writeDurable(path: string, content: string): void {
-  const tmp = join(dirname(path), `.${path.split("/").pop()}.tmp-${process.pid}-${Date.now()}`);
-  const fd = openSync(tmp, "wx", 0o600);
-  try {
-    writeSync(fd, content);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  try {
-    linkSync(tmp, path);
-  } finally {
-    unlinkSync(tmp);
-  }
-  try {
-    const dfd = openSync(dirname(path), "r");
-    fsyncSync(dfd);
-    closeSync(dfd);
-  } catch {
-    /* fsync del directorio no disponible: el fichero ya está sincronizado */
-  }
-}
-
-/** Ruta de salida válida: no existe y su directorio existe y es escribible. null = OK. */
-export function outputPathProblem(path: string): string | null {
-  let exists = true;
-  try {
-    lstatSync(path); // también detecta enlaces simbólicos rotos
-  } catch {
-    exists = false;
-  }
-  if (exists) return `${path} ya existe (no se sobrescribe)`;
-  const dir = dirname(path);
-  try {
-    if (!statSync(dir).isDirectory()) return `${dir} no es un directorio`;
-    accessSync(dir, fsConstants.W_OK | fsConstants.X_OK);
-  } catch {
-    return `${dir} no existe o no es escribible`;
-  }
-  return null;
 }
 
 function diffStates(before: DbState, after: DbState, auditDelta: number): string[] {
@@ -712,6 +693,25 @@ function diffStates(before: DbState, after: DbState, auditDelta: number): string
   return fails;
 }
 
+/** Huella del PLAN: esquema + recuentos de lo que se borra (y su subconjunto en PARTIAL) + lista exacta de batallas. */
+export function planFingerprintOf(schemaFp: string, before: DbState, battleIds: readonly string[]): string {
+  const counts: Record<string, [number, number | null]> = {};
+  for (const [table, spec] of Object.entries(INVENTORY)) {
+    if (spec.klass === "PRESERVE") continue;
+    counts[table] = [before[table]?.count ?? -1, before[table]?.resetCount ?? null];
+  }
+  const ids = createHash("sha256")
+    .update([...battleIds].sort().join(","))
+    .digest("hex");
+  return (
+    "s9rp-" +
+    createHash("sha256")
+      .update(JSON.stringify({ v: SCRIPT_VERSION, schema: schemaFp, counts, ids }))
+      .digest("hex")
+      .slice(0, 32)
+  );
+}
+
 /** Ejecuta el reset (dry-run = todo dentro de la transacción y ROLLBACK). */
 export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetReport> {
   const log = opts.log ?? (() => {});
@@ -733,9 +733,12 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
       `SELECT c.relname AS t FROM pg_catalog.pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r'`,
     )
   ).rows.map((r: { t: string }) => r.t);
-  const lockable = Object.entries(INVENTORY)
-    .filter(([t, s]) => s.klass !== "PRESERVE" && existing.includes(t))
-    .map(([t]) => t);
+  const lockable = [
+    ...Object.entries(INVENTORY)
+      .filter(([t, s]) => s.klass !== "PRESERVE" && existing.includes(t))
+      .map(([t]) => t),
+    ...(opts.lockTables ?? []).filter((t) => existing.includes(t) && t in INVENTORY),
+  ];
 
   const trx = await db.transaction();
   let committing = false;
@@ -757,33 +760,27 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     }
 
     report.fingerprint = await schemaFingerprint(trx);
-    report.guardFailures = await guards(trx, expected);
+    report.guardFailures = await guards(trx, expected, { allowQueuedJobs: opts.allowQueuedJobs });
+    if (opts.extraGuards && !report.guardFailures.some((g) => g.startsWith("tablas del inventario"))) {
+      report.guardFailures.push(...(await opts.extraGuards(trx)));
+    }
     if (report.guardFailures.length) {
       report.status = "GUARD_FAILED";
       report.exitCode = 2;
       await trx.rollback();
       return report;
     }
-    if (opts.mode === "apply") {
-      if (!opts.confirm || opts.confirm !== report.fingerprint) {
-        report.status = "CONFIRM_MISSING";
-        report.exitCode = 2;
-        report.guardFailures.push(
-          "--apply exige S9_RESET_CONFIRM igual a la huella del esquema que imprime el --dry-run sobre ESTA BD",
-        );
-        await trx.rollback();
-        return report;
-      }
-      if (!opts.manifestPath) {
-        report.status = "GUARD_FAILED";
-        report.exitCode = 2;
-        report.guardFailures.push("--apply exige --replay-manifest <ruta> (lista de replays a borrar después)");
-        await trx.rollback();
-        return report;
-      }
+    if (opts.mode === "apply" && (!opts.confirm || opts.confirm !== report.fingerprint)) {
+      report.status = "CONFIRM_MISSING";
+      report.exitCode = 2;
+      report.guardFailures.push(
+        "apply exige la huella del esquema que devuelve el dry-run sobre ESTA BD (ha cambiado o falta)",
+      );
+      await trx.rollback();
+      return report;
     }
 
-    // P2-1 · lista de torneos que se borrarán (el CLI la imprime ANTES de la tabla de conteos).
+    // P2-1 · lista de torneos que se borrarán (se informa ANTES de la tabla de conteos).
     report.tournaments = await listTournaments(trx);
     for (const t of report.tournaments) {
       log(
@@ -799,21 +796,28 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     const orphansBefore = await logicalRefs(trx);
     const frozenBefore = await frozenCount(trx);
 
-    // Manifiesto de replays: ids de TODAS las batallas que se borran (con o sin replay_ref).
-    const battles = await rows<{ id: string; replay_ref: string | null; replay_hash: string | null }>(
+    // Batallas que se borran (con o sin replay_ref): sólo su recuento y el sha256 de la lista entran en la huella y
+    // en la marca; los ficheros de replay NO se tocan aquí.
+    const battles = await rows<{ id: string; replay_ref: string | null }>(
       trx,
-      `SELECT id::text AS id, replay_ref, replay_hash FROM battles ORDER BY id`,
+      `SELECT id::text AS id, replay_ref FROM battles ORDER BY id`,
     );
-    const manifest = {
-      format: MANIFEST_FORMAT,
-      reset: RESET_NAME,
-      dryRun: opts.mode !== "apply",
-      fingerprint: report.fingerprint,
-      createdAt: new Date().toISOString(),
-      battles: battles.map((b) => ({ id: b.id, replayRef: b.replay_ref, replayHash: b.replay_hash })),
+    const ids = battles.map((b) => b.id);
+    report.battles = {
+      total: battles.length,
+      withReplayRef: battles.filter((b) => b.replay_ref).length,
+      idsSha256: createHash("sha256").update(ids.join(",")).digest("hex"),
     };
-    const manifestText = JSON.stringify(manifest, null, 2) + "\n";
-    const manifestSha = createHash("sha256").update(manifestText).digest("hex");
+    report.planFingerprint = planFingerprintOf(report.fingerprint, report.before, ids);
+    if (opts.mode === "apply" && opts.confirmPlan !== undefined && opts.confirmPlan !== report.planFingerprint) {
+      report.status = "CONFIRM_MISSING";
+      report.exitCode = 2;
+      report.guardFailures.push(
+        "la huella del plan cambió desde el dry-run (hay filas nuevas o distintas): repite el dry-run y vuelve a confirmar",
+      );
+      await trx.rollback();
+      return report;
+    }
 
     await opts.testHooks?.afterLock?.();
 
@@ -829,16 +833,17 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     // no consumir identidad de audit_log (un INSERT deshecho deja hueco en la secuencia).
     if (opts.mode === "apply")
       await trx("audit_log").insert({
-        actor_id: null,
+        actor_id: opts.marker?.actorId ?? null,
         action: AUDIT_ACTION,
         target: AUDIT_TARGET,
         detail: JSON.stringify({
+          ...(opts.marker?.detail ?? {}),
           scriptVersion: SCRIPT_VERSION,
           fingerprint: report.fingerprint,
+          planFingerprint: report.planFingerprint,
           deleted: report.deleted,
           before: Object.fromEntries(Object.entries(report.before).map(([t, s]) => [t, s.count])),
-          replayManifestSha256: manifestSha,
-          battles: battles.length,
+          battles: report.battles,
         }),
       });
 
@@ -864,13 +869,6 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     if ((await schemaFingerprint(trx)) !== report.fingerprint) verify.push("el esquema cambió durante el reset");
     report.historical = await historicalRefs(trx);
     report.verifyFailures = verify;
-    const writeManifest = opts.mode === "apply" || opts.writeDryRunManifest === true;
-    report.replayManifest = {
-      path: writeManifest ? (opts.manifestPath ?? null) : null,
-      sha256: manifestSha,
-      battles: battles.length,
-      withReplayRef: battles.filter((b) => b.replay_ref).length,
-    };
 
     if (verify.length) {
       report.status = "VERIFY_FAILED";
@@ -879,14 +877,15 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
       return report;
     }
 
-    if (writeManifest && opts.manifestPath) writeDurable(opts.manifestPath, manifestText);
-
     if (opts.mode !== "apply") {
       await trx.rollback();
       report.status = "DRY_RUN_OK";
       report.exitCode = 0;
       return report;
     }
+
+    // Última escritura de quien llama (orden y auditoría), en la MISMA transacción: si lanza, ROLLBACK.
+    if (opts.beforeCommit) await opts.beforeCommit(trx, report);
 
     // A partir de aquí el estado puede haber cambiado: cualquier fallo es 4, nunca 1.
     committing = true;
@@ -954,253 +953,7 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
   return report;
 }
 
-// ============================================================================================= archivos
-
-export interface ReplayFilesReport {
-  status: "LISTED" | "DELETED" | "REFUSED" | "PARTIAL";
-  exitCode: number;
-  candidates: { battleId: string; path: string; bytes: number }[];
-  missing: string[];
-  review: string[];
-  deleted: string[];
-  refusals: string[];
-}
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/**
- * Paso SEPARADO: borra los archivos de replay de las batallas del manifiesto, por id, de uno
- * en uno y sólo `<dir>/<id>.replay` y `<dir>/<id>.replay.json`. Nunca recursivo, nunca glob,
- * nunca enlaces simbólicos. Exige que el reset esté aplicado con ESTE manifiesto (sha256 en la
- * marca de audit_log) y que ninguna de esas batallas exista ya en la BD.
- */
-export async function replayFiles(
-  db: Knex,
-  opts: { manifestPath: string; replaysDir: string; apply: boolean },
-): Promise<ReplayFilesReport> {
-  const rep: ReplayFilesReport = {
-    status: "REFUSED",
-    exitCode: 2,
-    candidates: [],
-    missing: [],
-    review: [],
-    deleted: [],
-    refusals: [],
-  };
-  const sha = sha256File(opts.manifestPath);
-  const manifest = JSON.parse(readFileSync(opts.manifestPath, "utf8"));
-  if (manifest.format !== MANIFEST_FORMAT || manifest.reset !== RESET_NAME) rep.refusals.push("formato de manifiesto");
-  if (manifest.dryRun !== false) rep.refusals.push("el manifiesto es de un dry-run");
-  const marks = (
-    await db.raw(`SELECT detail FROM audit_log WHERE action = ? AND target = ?`, [AUDIT_ACTION, AUDIT_TARGET])
-  ).rows as { detail: any }[];
-  if (marks.length !== 1) rep.refusals.push(`marca de reset en audit_log: ${marks.length} (esperada 1)`);
-  else if (marks[0].detail?.replayManifestSha256 !== sha)
-    rep.refusals.push("el sha256 del manifiesto no es el del reset");
-  const ids: string[] = (manifest.battles ?? []).map((b: { id: string }) => b.id);
-  // Un id que no es UUID (p. ej. «../x») se rechaza ANTES de usarlo en ninguna consulta ni ruta.
-  const badIds = ids.some((id) => !UUID.test(id));
-  if (badIds) rep.refusals.push("ids de batalla no UUID en el manifiesto");
-  if (ids.length && !badIds) {
-    const [{ n }] = (await db("battles").whereIn("id", ids).count({ n: "*" })) as { n: string | number }[];
-    if (Number(n) !== 0) rep.refusals.push(`${n} batalla(s) del manifiesto siguen en la BD`);
-  }
-  let dirReal: string;
-  try {
-    dirReal = realpathSync(opts.replaysDir);
-    if (!lstatSync(dirReal).isDirectory()) rep.refusals.push("--replays-dir no es un directorio");
-  } catch {
-    rep.refusals.push("--replays-dir no existe");
-    dirReal = "";
-  }
-  if (rep.refusals.length) return rep;
-
-  for (const b of manifest.battles as { id: string; replayRef: string | null }[]) {
-    const main = join(dirReal, `${b.id}.replay`);
-    if (b.replayRef && b.replayRef !== join(opts.replaysDir, `${b.id}.replay`) && b.replayRef !== main) {
-      rep.review.push(`${b.id}: replay_ref ${b.replayRef} no es <dir>/<id>.replay; no se toca`);
-      continue;
-    }
-    for (const p of [main, `${main}.json`]) {
-      let st;
-      try {
-        st = lstatSync(p);
-      } catch {
-        rep.missing.push(p);
-        continue;
-      }
-      if (!st.isFile() || st.isSymbolicLink() || dirname(p) !== dirReal) {
-        rep.review.push(`${p}: no es un archivo regular dentro de ${dirReal}; no se toca`);
-        continue;
-      }
-      rep.candidates.push({ battleId: b.id, path: p, bytes: st.size });
-    }
-  }
-  if (!opts.apply) {
-    rep.status = "LISTED";
-    rep.exitCode = 0;
-    return rep;
-  }
-  for (const c of rep.candidates) {
-    unlinkSync(c.path);
-    rep.deleted.push(c.path);
-  }
-  rep.status = rep.review.length ? "PARTIAL" : "DELETED";
-  rep.exitCode = 0;
-  return rep;
-}
-
-// ============================================================================================= CLI
-
-function arg(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
-}
-
-function printTable(rep: ResetReport, out: (s: string) => void): void {
-  if (!rep.before || !rep.after) return;
-  out("TABLA                      CLASE        ANTES   DESPUÉS  HASH");
-  for (const [t, spec] of Object.entries(INVENTORY)) {
-    const b = rep.before[t];
-    const a = rep.after[t];
-    const hash = spec.klass === "PRESERVE" || spec.klass === "PARTIAL" ? (a.hash === b.hash ? "igual" : "CAMBIA") : "-";
-    const extra = spec.klass === "PARTIAL" ? ` (reset ${b.resetCount}→${a.resetCount})` : "";
-    out(
-      `${t.padEnd(26)} ${spec.klass.padEnd(12)} ${String(b.count).padStart(7)} ${String(a.count).padStart(8)}  ${hash}${extra}`,
-    );
-  }
-}
-
-export interface MainHooks {
-  /** SÓLO TESTS: justo antes de escribir el --report (p. ej. hacer que falle). */
-  beforeReportWrite?: () => void;
-  reset?: ResetOptions["testHooks"];
-}
-
-export async function main(argv: string[], hooks?: MainHooks): Promise<number> {
-  const out = (s: string) => process.stdout.write(s + "\n");
-  const db = createDb();
-  try {
-    if (argv[0] === "replay-files") {
-      const manifestPath = arg(argv, "--manifest");
-      const replaysDir = arg(argv, "--replays-dir");
-      if (!manifestPath || !replaysDir) {
-        out("Uso: replay-files --manifest <ruta> --replays-dir <dir> [--apply]");
-        return 2;
-      }
-      const rep = await replayFiles(db, { manifestPath, replaysDir, apply: argv.includes("--apply") });
-      for (const r of rep.refusals) out(`RECHAZADO: ${r}`);
-      for (const r of rep.review) out(`REVIEW: ${r}`);
-      out(
-        `candidatos=${rep.candidates.length} bytes=${rep.candidates.reduce((s, c) => s + c.bytes, 0)} ausentes=${rep.missing.length} review=${rep.review.length} borrados=${rep.deleted.length}`,
-      );
-      out(`RESULT ${JSON.stringify({ status: rep.status, exitCode: rep.exitCode })}`);
-      return rep.exitCode;
-    }
-
-    const apply = argv.includes("--apply");
-    const result = (st: string, code: number, fp?: string) =>
-      out(`RESULT ${JSON.stringify({ status: st, exitCode: code, fingerprint: fp })}`);
-    if (apply && argv.includes("--dry-run")) {
-      out("--apply y --dry-run son incompatibles");
-      result("USAGE", 2);
-      return 2;
-    }
-    const manifestPath = arg(argv, "--replay-manifest") ?? null;
-    const reportPath = arg(argv, "--report") ?? null;
-    const writeDryRunManifest = argv.includes("--write-dry-run-manifest");
-    // P1-1 · Las rutas de salida se validan ANTES de abrir la transacción: un --report que ya
-    // existe o no se puede escribir aborta con 2 sin tocar nada (nunca después del COMMIT).
-    const outputs: string[] = [];
-    if (reportPath) outputs.push(reportPath);
-    if (manifestPath && (apply || writeDryRunManifest)) outputs.push(manifestPath);
-    if (reportPath && manifestPath && reportPath === manifestPath) {
-      out("GUARDA: --report y --replay-manifest no pueden ser la misma ruta");
-      result("GUARD_FAILED", 2);
-      return 2;
-    }
-    for (const o of outputs) {
-      const problem = outputPathProblem(o);
-      if (problem) {
-        out(`GUARDA: ruta de salida no válida: ${problem}`);
-        result("GUARD_FAILED", 2);
-        return 2;
-      }
-    }
-    if (manifestPath && !apply && !writeDryRunManifest) {
-      out("AVISO: en dry-run el manifiesto NO se escribe (usa --write-dry-run-manifest para escribirlo)");
-    }
-    const rep = await runReset(db, {
-      mode: apply ? "apply" : "dry-run",
-      confirm: process.env.S9_RESET_CONFIRM,
-      manifestPath,
-      writeDryRunManifest,
-      log: out,
-      testHooks: hooks?.reset,
-    });
-    out(`MODO ${rep.mode} · huella del esquema: ${rep.fingerprint ?? "(no calculada)"}`);
-    const pending = (rep.tournaments ?? []).filter((t) => !t.terminal);
-    if (rep.tournaments) {
-      out(
-        `torneos que se borran: ${rep.tournaments.length} (no terminales: ${pending.length}, atascados: ${pending.filter((t) => t.stuck).length})`,
-      );
-    }
-    if (pending.length) {
-      out("################################################################################");
-      out(`### ATENCIÓN: ${pending.length} torneo(s) NO terminal(es) se borran (ver líneas TORNEO ⚠ arriba)`);
-      out("################################################################################");
-    }
-    printTable(rep, out);
-    if (rep.frozenVersions) out(`versiones frozen: ${rep.frozenVersions.before} → ${rep.frozenVersions.after}`);
-    if (rep.orphans) {
-      const bad = Object.entries(rep.orphans).filter(([, n]) => n !== 0);
-      out(`huérfanos comprobados: ${Object.keys(rep.orphans).length} relaciones, con huérfanos: ${bad.length}`);
-      for (const [k, n] of bad) out(`  ${k}: ${n}`);
-    }
-    for (const [k, n] of Object.entries(rep.historical ?? {})) out(`histórico conservado (audit_log): ${k}: ${n}`);
-    if (rep.replayManifest) {
-      out(
-        `manifiesto de replays: ${rep.replayManifest.path ?? "(no escrito)"} sha256=${rep.replayManifest.sha256} batallas=${rep.replayManifest.battles} con replay_ref=${rep.replayManifest.withReplayRef}`,
-      );
-    }
-    for (const g of rep.guardFailures) out(`GUARDA: ${g}`);
-    for (const v of rep.verifyFailures) out(`VERIFICACIÓN: ${v}`);
-    for (const p of rep.postCommit?.failures ?? []) out(`POST-COMMIT: ${p}`);
-    for (const p of rep.postCommit?.changedVolatile ?? []) out(`AVISO (volátil): ${p}`);
-    if (rep.error) out(`ERROR: ${rep.error}`);
-    if (reportPath) {
-      // Tras un COMMIT (o un COMMIT de resultado desconocido) cualquier fallo aquí es 4: el reset
-      // está (o puede estar) aplicado y no se debe confundir con «ROLLBACK, no se tocó nada».
-      const afterCommit =
-        rep.mode === "apply" && ["APPLIED", "POST_COMMIT_FAILED", "COMMIT_UNKNOWN"].includes(rep.status);
-      try {
-        hooks?.beforeReportWrite?.();
-        writeDurable(reportPath, JSON.stringify(rep, null, 2) + "\n");
-      } catch (err) {
-        out(`ERROR escribiendo --report: ${(err as Error).message}`);
-        if (afterCommit) {
-          rep.status = rep.status === "COMMIT_UNKNOWN" ? "COMMIT_UNKNOWN" : "POST_COMMIT_FAILED";
-          rep.exitCode = 4;
-          out("POST-COMMIT: el reset está aplicado pero el informe no se pudo escribir: STOP");
-        } else if (rep.exitCode === 0) {
-          rep.status = "ERROR";
-          rep.exitCode = 1;
-        }
-      }
-    }
-    result(rep.status, rep.exitCode, rep.fingerprint);
-    return rep.exitCode;
-  } finally {
-    await db.destroy();
-  }
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  main(process.argv.slice(2)).then(
-    (code) => process.exit(code),
-    (err) => {
-      process.stderr.write(`ERROR: ${(err as Error).message}\n`);
-      process.exit(1);
-    },
-  );
+/** ¿Ya se aplicó el reset (marca en audit_log)? Para el estado de la web y del CLI. */
+export async function resetAlreadyApplied(db: Knex | Knex.Transaction): Promise<boolean> {
+  return alreadyApplied(db);
 }

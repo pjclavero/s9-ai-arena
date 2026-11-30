@@ -166,16 +166,43 @@ Con el modo mantenimiento activo, todos ven un aviso arriba («Plataforma en man
 
 | Acción | Qué hace |
 |---|---|
-| **Activar mantenimiento** | Contraseña (y 2FA). Útil antes de un cambio delicado. Para la emisión en curso. |
+| **Activar mantenimiento** | Contraseña (y 2FA), **motivo** obligatorio (se muestra en el aviso público) y **duración máxima** (de 15 minutos a 8 horas). **Caduca solo** al cumplirse: desde ese momento deja de bloquear aunque nadie lo cierre, y queda `maintenance.expired` en la auditoría. Volver a activarlo con uno manual en curso cambia el motivo y amplía la duración (`maintenance.extend`). Para la emisión en curso. |
 | **Salir del mantenimiento** | Contraseña (y 2FA). Si la restauración aún no había empezado, se cancela. Si está **en curso**, no se puede salir (409 `restore_in_progress`): termina sola y sale del mantenimiento. Si el servicio de copias **murió a mitad**, se puede salir igualmente: la orden queda fallida y su resultado dice qué copia previa usar. **Nunca queda bloqueado para siempre.** |
 
 Auditoría:
 
 - las órdenes: `admin.op.requested`, `admin.op.confirmed`, `admin.op.started`, `admin.op.succeeded` y `admin.op.failed`;
 - la restauración: `backup.restore.applied`, con la fase (`target` o `precopy`) y el snapshot;
-- el mantenimiento: `maintenance.enter`, `maintenance.exit` y `maintenance.handover`.
+- el mantenimiento: `maintenance.enter`, `maintenance.extend`, `maintenance.expired`, `maintenance.exit` y `maintenance.handover`.
 
 Nunca aparecen credenciales.
+
+Una restauración no caduca nunca: si había un mantenimiento manual, al terminar queda activo **sin caducidad** y se sale a mano.
+
+## Mantenimiento y reset previo a V1
+
+**Administración → Mantenimiento** (`#/maintenance`) reúne el modo mantenimiento (las mismas acciones que en «Backups», con su motivo y su caducidad) y el **reset previo a V1**.
+
+El reset borra el historial competitivo anterior a V1: batallas, participantes, Elo, clasificaciones, partidas, torneos, inscripciones, invitaciones y la cola de esos trabajos. **Conserva** las cuentas, los bots, sus versiones (las congeladas siguen congeladas), loadouts, equipos, mapas, la configuración y la auditoría entera. Es **irreversible** salvo restaurando la copia, y se hace **una sola vez**.
+
+Antes de poder simularlo, la pantalla comprueba:
+
+1. **Modo mantenimiento manual activo** y sin caducar.
+2. **Una copia hecha en esta misma ventana de mantenimiento**, completa, de menos de 6 horas y **verificada después** (verificación con su snapshot o ensayo aislado), desde «Backups».
+3. **Ninguna batalla ni trabajo en curso.** Lo que está en cola no arranca en mantenimiento; si es competitivo, se borra.
+
+Pasos:
+
+| Paso | Qué hace |
+|---|---|
+| **Simular el reset (dry-run)** | Obligatorio. Hace todo el reset y lo deshace: muestra los recuentos por tabla (antes y después) y la **huella del plan**, y prepara la confirmación (caduca en 2 minutos). No borra nada. |
+| **Confirmar** | La frase literal que fija el servidor (`RESETEAR <filas> FILAS <huella>`), contraseña y 2FA. Sólo la puede confirmar quien hizo la simulación. Si algo cambió desde la simulación (una batalla nueva, otra copia de datos), se rechaza **sin borrar nada**: repite la simulación. |
+
+Todo el borrado va en **una sola transacción**: si algo falla a mitad, no se borra nada. Al terminar, el modo mantenimiento **sigue activo**: valida (recuentos a cero, una batalla de prueba) y sal a mano.
+
+Los ficheros de replay **no se tocan** desde aquí.
+
+Auditoría: `admin.op.requested`, `admin.op.confirmed`, `admin.op.started`, `admin.op.done` o `admin.op.failed`, y la marca única `ops.competitive_reset`. Nunca aparecen la contraseña, el código 2FA ni el token de confirmación.
 
 ## Acciones de organizador y moderador
 

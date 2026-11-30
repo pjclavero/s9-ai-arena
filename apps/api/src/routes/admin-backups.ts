@@ -109,12 +109,16 @@ export function adminBackupsRoutes(db: Db, deps: AdminBackupsDeps): Router {
     await reauth(req);
     const b = body(req);
     for (const k of Object.keys(b)) {
-      if (!["active", "message", "password", "totp"].includes(k)) throw badRequest(`campo no admitido: ${k}`);
+      if (!["active", "message", "durationMinutes", "password", "totp"].includes(k)) {
+        throw badRequest(`campo no admitido: ${k}`);
+      }
     }
     if (typeof b.active !== "boolean") throw badRequest("active debe ser booleano");
     res.setHeader("Cache-Control", "no-store");
     res.json(
-      b.active ? await enterMaintenance(db, ctx(req), b.message, deps.streamer) : await exitMaintenance(db, ctx(req)),
+      b.active
+        ? await enterMaintenance(db, ctx(req), b.message, deps.streamer, b.durationMinutes)
+        : await exitMaintenance(db, ctx(req)),
     );
   });
 

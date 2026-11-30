@@ -10,6 +10,7 @@
  */
 import type { NextFunction, Request, Response } from "express";
 import type { Db } from "../db/connection.js";
+import { MAINTENANCE_EFFECTIVE_SQL } from "../services/admin-backups.js";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -20,6 +21,12 @@ export const MAINTENANCE_ALLOWED_WRITES: readonly { method: string; path: RegExp
   { method: "POST", path: /^\/auth\/logout$/ },
   { method: "PUT", path: /^\/admin\/maintenance$/ },
   { method: "POST", path: /^\/admin\/backups\/(run|verify|rehearsal|restore)$/ },
+  // V1 ADM-7 · el reset previo a V1 EXIGE el modo mantenimiento: su dry-run, confirmación y cancelación pasan.
+  { method: "POST", path: /^\/admin\/maintenance\/reset$/ },
+  {
+    method: "POST",
+    path: /^\/admin\/maintenance\/reset\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(confirm|cancel)$/,
+  },
 ]);
 
 export function isAllowedDuringMaintenance(method: string, path: string): boolean {
@@ -29,8 +36,9 @@ export function isAllowedDuringMaintenance(method: string, path: string): boolea
 export function maintenanceGate(db: Db) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (SAFE_METHODS.has(req.method) || isAllowedDuringMaintenance(req.method, req.path)) return next();
+    // V1 ADM-7 · `active` es el mantenimiento EFECTIVO: un manual caducado ya no bloquea (caduca solo).
     db("maintenance_state")
-      .first("active", "reason", "started_at", "message")
+      .first(db.raw(`(${MAINTENANCE_EFFECTIVE_SQL}) AS active`), "reason", "started_at", "message")
       .then(
         (
           m: { active: boolean; reason: string | null; started_at: Date | null; message: string | null } | undefined,

@@ -81,18 +81,21 @@ M = [
      T, "ADM6_API_CRON"),
     # --- stack
     ("M13 el worker reclama trabajos en mantenimiento",
-     [(Q, "        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active)\n      ORDER BY created_at, id", "      ORDER BY created_at, id")],
+     # V1 ADM-7 · la condición incluye la caducidad del mantenimiento manual (035).
+     [(Q, "        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n      ORDER BY created_at, id", "      ORDER BY created_at, id")],
      WT, "ADM6_WORKER_NO_RECLAMA"),
     ("M14 una batalla empieza en mantenimiento",
-     [(RUNNER, "      AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active)\n    RETURNING *", "    RETURNING *")],
+     [(RUNNER, "      AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n    RETURNING *", "    RETURNING *")],
      WT, "ADM6_WORKER_NO_EMPIEZA"),
     ("M15 el janitor pasa en mantenimiento",
      [(JAN, "      if (got.rows[0]?.ok && (await maintenanceActive(conn!))) {", "      if (false) {")],
      WT, "ADM6_JANITOR_PAUSA"),
     # --- migración
-    ("M16 la 031 no admite restore.live",
-     [(MIGS, "        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','restore.live'));",
-       "        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal'));")],
+    # V1 ADM-7 · la 035 reescribe el CHECK de `kind` de la 031: el CHECK VIGENTE es el de la 035 (el de la 031 sólo
+    # existe entre ambas), así que el mutante quita restore.live del de la 035.
+    ("M16 el esquema vigente no admite restore.live",
+     [(MIGS, "        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','restore.live','maintenance.reset_v1'));",
+       "        CHECK (kind IN ('system.noop','backup.run','backup.verify','restore.rehearsal','maintenance.reset_v1'));")],
      MT, "MIG031_TIPOS"),
     ("M17 la 031 deja ligar una orden a un mantenimiento manual",
      [(MIGS, "        CHECK (active = (started_at IS NOT NULL)),\n        CHECK (operation_id IS NULL OR reason = 'restore')",
