@@ -175,6 +175,10 @@ async function streamer(o: { trustCa: boolean }): Promise<Streamer> {
     STREAM_RETRY_DELAY_MS: "500",
     STREAM_MAX_RETRIES: "3",
     BROADCAST_URL: "http://127.0.0.1:1/broadcast",
+    // Desde OLA2-MF el streamer lanza Xvfb A DEMANDA al arrancar una emisión; sin Xvfb en la máquina
+    // (los envoltorios de ffmpeg/chromium no usan display) el hijo moría con `spawn Xvfb ENOENT` y el
+    // arnés acababa en «fetch failed». Modo de display externo, como record-dir/secret-surfaces.
+    STREAMER_XVFB_ON_DEMAND: "0",
   };
   if (o.trustCa) env.NODE_EXTRA_CA_CERTS = tlsCrt;
   const s = await startStreamer(env);

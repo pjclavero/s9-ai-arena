@@ -166,6 +166,10 @@ async function main() {
     CHROMIUM_BIN: chromiumWrapper,
     BROADCAST_URL: "http://127.0.0.1:1/broadcast",
     STREAM_RETRY_DELAY_MS: "500",
+    // Desde OLA2-MF el streamer lanza Xvfb A DEMANDA al arrancar una emisión; sin Xvfb en la máquina
+    // (los envoltorios de ffmpeg/chromium no usan display) el hijo moría con `spawn Xvfb ENOENT` y el
+    // arnés acababa en «fetch failed». Modo de display externo, como record-dir/secret-surfaces.
+    STREAMER_XVFB_ON_DEMAND: "0",
   });
   const proc: ChildProcess = s.p.child;
   const logs = () => s.p.output();

@@ -31,6 +31,10 @@ if (process.env.S9_REPRO_RANDOM) {
 for (const p of (process.env.S9_REPRO_OCCUPY ?? "").split(",").filter(Boolean)) await hold(Number(p), "sorteo");
 
 if (process.env.S9_REPRO_THIEF !== "0") {
+  // `S9_REPRO_STEAL_NTH=n`: se roba el n-ésimo cierre de sondeo (por defecto el 1.º), para que el
+  // robo caiga en un arranque que DEBE escuchar y no en uno que se niega a arrancar.
+  const nth = Number(process.env.S9_REPRO_STEAL_NTH ?? "1");
+  let closes = 0;
   let stolen = false;
   const origListen = net.Server.prototype.listen;
   net.Server.prototype.listen = function (...args) {
@@ -42,6 +46,7 @@ if (process.env.S9_REPRO_THIEF !== "0") {
   net.Server.prototype.close = function (cb) {
     const a = this.address();
     if (stolen || !this.__reproEphemeral || !a || typeof a !== "object") return origClose.call(this, cb);
+    if (++closes < nth) return origClose.call(this, cb);
     stolen = true;
     return origClose.call(this, (err) => {
       void hold(a.port, "robado tras el sondeo").then(() => cb?.(err));
