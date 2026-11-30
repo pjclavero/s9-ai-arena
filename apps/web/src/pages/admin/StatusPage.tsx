@@ -38,7 +38,13 @@ export interface AdminOverview {
   version: {
     api: { commit: string | null; builtAt: string | null };
     worker: { commit: string | null; startedAt: string | null };
-    migrations: { applied: number; expected: number; latest: string | null; pending: string[]; unknown: string[] } | null;
+    migrations: {
+      applied: number;
+      expected: number;
+      latest: string | null;
+      pending: string[];
+      unknown: string[];
+    } | null;
   };
   queue: {
     needsReview: number;
@@ -67,7 +73,12 @@ export interface AdminOverview {
     outcome: string | null;
     executorAlive: boolean | null;
   };
-  janitor: { enabled: boolean; lastFinishedAt: string | null; heartbeatAt: string | null; settingsReadable: boolean } | null;
+  janitor: {
+    enabled: boolean;
+    lastFinishedAt: string | null;
+    heartbeatAt: string | null;
+    settingsReadable: boolean;
+  } | null;
   streamer: { reachable: boolean; state: string | null };
   admins: { active: number; withoutTwoFactor: number } | null;
 }
@@ -167,7 +178,9 @@ export function StatusPage(_props: { me: Me }) {
     );
   }
 
-  const overallText = { ok: "Todo correcto", degraded: "Requiere atención", down: "Hay servicios caídos" }[data.overall];
+  const overallText = { ok: "Todo correcto", degraded: "Requiere atención", down: "Hay servicios caídos" }[
+    data.overall
+  ];
   const q = data.queue;
   const st = data.storage;
   const mig = data.version.migrations;
@@ -194,7 +207,10 @@ export function StatusPage(_props: { me: Me }) {
           <ul data-testid="status-alerts">
             {data.alerts.map((a) => (
               <li key={a.id} data-testid={`alert-${a.id}`} className={a.severity === "critical" ? "error" : "warn"}>
-                <strong>{a.severity === "critical" ? "Crítico" : "Aviso"}: {a.title}.</strong> {a.message}{" "}
+                <strong>
+                  {a.severity === "critical" ? "Crítico" : "Aviso"}: {a.title}.
+                </strong>{" "}
+                {a.message}{" "}
                 <a href={a.href} data-testid={`alert-${a.id}-link`}>
                   {a.action}
                 </a>
@@ -257,7 +273,9 @@ export function StatusPage(_props: { me: Me }) {
             </li>
             <li>
               En cola: {q.queued} · en curso: {q.running}
-              {q.oldestReadySeconds !== null ? ` · el más antiguo listo espera ${Math.round(q.oldestReadySeconds / 60)} min` : ""}
+              {q.oldestReadySeconds !== null
+                ? ` · el más antiguo listo espera ${Math.round(q.oldestReadySeconds / 60)} min`
+                : ""}
             </li>
             <li>
               Batallas atascadas: {q.stuckBattles} (con el lease vencido: {q.leaseExpiredBattles})
@@ -301,8 +319,8 @@ export function StatusPage(_props: { me: Me }) {
               {data.janitor ? ` · limpieza automática ${data.janitor.enabled ? "encendida" : "apagada"}` : ""}
             </li>
             <li className="muted">
-              Espacio físico del disco: no se mide desde este panel; lo muestra la pantalla de almacenamiento de
-              replays cuando está disponible.
+              Espacio físico del disco: no se mide desde este panel; lo muestra la pantalla de almacenamiento de replays
+              cuando está disponible.
             </li>
           </ul>
         ) : (
@@ -333,7 +351,8 @@ export function StatusPage(_props: { me: Me }) {
         <h3>Administradores</h3>
         {data.admins ? (
           <p data-testid="status-admins">
-            Administradores activos: {data.admins.active}; sin verificación en dos pasos: {data.admins.withoutTwoFactor}.
+            Administradores activos: {data.admins.active}; sin verificación en dos pasos: {data.admins.withoutTwoFactor}
+            .
           </p>
         ) : (
           <p className="warn">No se puede consultar ahora mismo.</p>

@@ -200,6 +200,8 @@ describe("ADM-8 · alerta de API caída", () => {
     expect(rule.expr).toMatch(/up\{job="api"\} == 0 and on\(\) \(max_over_time\(up\{job="api"\}\[1h\]\) == 1\)/);
     const tests = readFileSync(obs("prometheus", "alerts-platform.test.yml"), "utf8");
     expect(tests).toContain("alertname: ApiDown");
-    expect(readFileSync(join(here, "..", "..", ".github", "workflows", "ci.yml"), "utf8")).toContain("alerts-platform.test.yml");
+    expect(readFileSync(join(here, "..", "..", ".github", "workflows", "ci.yml"), "utf8")).toContain(
+      "alerts-platform.test.yml",
+    );
   });
 });

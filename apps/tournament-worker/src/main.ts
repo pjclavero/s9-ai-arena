@@ -50,7 +50,6 @@ function publicarIdentidadDeBuild(): void {
   writeFileSync(VERSION_PATH, JSON.stringify(versionPayload(process.env, "tournament-worker")));
 }
 
-
 function log(msg: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ level: "info", service: "tournament-worker", msg, ...extra }));
 }

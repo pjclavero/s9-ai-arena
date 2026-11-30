@@ -24,7 +24,11 @@
 import type { Db } from "../db/connection.js";
 import { MIGRATIONS } from "../db/migrations.js";
 import { readBuildInfo } from "../../../../packages/build-info/index.js";
-import { effectiveValue, SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../../packages/system-settings/registry.js";
+import {
+  effectiveValue,
+  SYSTEM_SETTINGS_REGISTRY,
+  type SettingsRegistry,
+} from "../../../../packages/system-settings/registry.js";
 import { REPLAYS_QUOTA_MAX_BYTES } from "../../../../packages/system-settings/replay-settings.js";
 import { getJanitorStatus } from "../replay-cleanup.js";
 import type { StreamerClient } from "./streamer-client.js";
@@ -185,8 +189,7 @@ export async function readBackupSnapshot(db: Db): Promise<BackupSnapshot | null>
   const reg = (await db.raw(`SELECT to_regclass('public.backup_executor_state') AS t`)) as { rows: { t: unknown }[] };
   if (!reg.rows[0]?.t) return null;
   const row = (await db("backup_executor_state").orderBy("heartbeat_at", "desc").first("heartbeat_at", "last_run")) as
-    | { heartbeat_at: Date | null; last_run: Record<string, unknown> | null }
-    | undefined;
+    { heartbeat_at: Date | null; last_run: Record<string, unknown> | null } | undefined;
   if (!row) return { executorHeartbeatAt: null, exitCode: null, outcome: null, finishedAt: null, lastSuccessAt: null };
   const lr = (row.last_run ?? {}) as Record<string, unknown>;
   return {
@@ -267,8 +270,7 @@ async function tournamentsBlock(db: Db) {
       LIMIT 21`,
   )) as { rows: { id: string; name: string; stuck_battles: number; ready_matches: number }[] };
   const running = (await db("tournaments").where({ state: "running" }).count<{ c: string }[]>({ c: "*" }).first()) as
-    | { c: string }
-    | undefined;
+    { c: string } | undefined;
   return {
     running: n(running?.c),
     stuck: rows.rows.slice(0, 20).map((t) => ({
@@ -291,8 +293,7 @@ async function storageBlock(db: Db, registry: SettingsRegistry, env: NodeJS.Proc
   )) as { rows: Record<string, unknown>[] };
   const def = registry.get(REPLAYS_QUOTA_MAX_BYTES);
   const row = (await db("system_settings").where({ key: REPLAYS_QUOTA_MAX_BYTES }).first("value")) as
-    | { value: unknown }
-    | undefined;
+    { value: unknown } | undefined;
   const quota = def ? Number(effectiveValue(def, row?.value, env).value) : null;
   const used = n(agg.rows[0]?.used);
   const ratio = quota && quota > 0 ? used / quota : null;
@@ -301,11 +302,13 @@ async function storageBlock(db: Db, registry: SettingsRegistry, env: NodeJS.Proc
       usedBytes: used,
       quotaBytes: quota,
       ratio: ratio === null ? null : Math.round(ratio * 1000) / 1000,
-      state: (ratio === null ? "unknown" : ratio > QUOTA_CRIT_RATIO ? "critical" : ratio > QUOTA_WARN_RATIO ? "warning" : "ok") as
-        | "ok"
-        | "warning"
-        | "critical"
-        | "unknown",
+      state: (ratio === null
+        ? "unknown"
+        : ratio > QUOTA_CRIT_RATIO
+          ? "critical"
+          : ratio > QUOTA_WARN_RATIO
+            ? "warning"
+            : "ok") as "ok" | "warning" | "critical" | "unknown",
     },
     trash: { count: n(agg.rows[0]?.trash_count), bytes: n(agg.rows[0]?.trash_bytes) },
     // PUNTO DE INTEGRACIÓN con ADM-5 (#357): el espacio FÍSICO libre del volumen lo mide `GET /admin/replays/usage`
@@ -328,8 +331,7 @@ async function workerBeat(db: Db) {
   const reg = (await db.raw(`SELECT to_regclass('public.service_heartbeats') AS t`)) as { rows: { t: unknown }[] };
   if (!reg.rows[0]?.t) return { table: false as const, beatAt: null, startedAt: null, commit: null };
   const row = (await db("service_heartbeats").where({ service: "tournament-worker" }).first()) as
-    | { beat_at: Date; started_at: Date; build_commit: string | null }
-    | undefined;
+    { beat_at: Date; started_at: Date; build_commit: string | null } | undefined;
   return {
     table: true as const,
     beatAt: iso(row?.beat_at),
@@ -416,7 +418,13 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       id: "worker",
       label: "Worker de torneos",
       state: !beat.value.table ? "unknown" : stale ? "down" : "ok",
-      reason: !beat.value.table ? "heartbeat_table_missing" : beat.value.beatAt === null ? "never_seen" : stale ? "stale" : null,
+      reason: !beat.value.table
+        ? "heartbeat_table_missing"
+        : beat.value.beatAt === null
+          ? "never_seen"
+          : stale
+            ? "stale"
+            : null,
       lastSeenAt: beat.value.beatAt,
     });
     if (beat.value.table && stale) {
@@ -435,7 +443,13 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       });
     }
   } else {
-    services.push({ id: "worker", label: "Worker de torneos", state: "unknown", reason: beat.reason, lastSeenAt: null });
+    services.push({
+      id: "worker",
+      label: "Worker de torneos",
+      state: "unknown",
+      reason: beat.reason,
+      lastSeenAt: null,
+    });
   }
 
   // replay-service
@@ -448,12 +462,22 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       lastSeenAt: replay.value.state === "ok" ? now.toISOString() : null,
     });
   } else {
-    services.push({ id: "replay-service", label: "Servicio de replays", state: "down", reason: replay.reason, lastSeenAt: null });
+    services.push({
+      id: "replay-service",
+      label: "Servicio de replays",
+      state: "down",
+      reason: replay.reason,
+      lastSeenAt: null,
+    });
   }
 
   // Janitor de replays (estado en BD; el `owner` lleva hostname y pid y NO se publica)
-  let janitorView: { enabled: boolean; lastFinishedAt: string | null; heartbeatAt: string | null; settingsReadable: boolean } | null =
-    null;
+  let janitorView: {
+    enabled: boolean;
+    lastFinishedAt: string | null;
+    heartbeatAt: string | null;
+    settingsReadable: boolean;
+  } | null = null;
   if (janitor.ok) {
     const last = janitor.value.instances[0] ?? null;
     janitorView = {
@@ -471,7 +495,13 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       lastSeenAt: last?.heartbeatAt ?? null,
     });
   } else {
-    services.push({ id: "replay-janitor", label: "Limpieza de replays (janitor)", state: "unknown", reason: janitor.reason, lastSeenAt: null });
+    services.push({
+      id: "replay-janitor",
+      label: "Limpieza de replays (janitor)",
+      state: "unknown",
+      reason: janitor.reason,
+      lastSeenAt: null,
+    });
   }
 
   // Streamer (opcional: perfil streaming)
@@ -482,7 +512,11 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     streamerView = { reachable: true, state: safeWord(streamerSt.value.body.state) };
     services.push({ id: "streamer", label: "Streamer", state: "ok", reason: null, lastSeenAt: now.toISOString() });
   } else {
-    const reason = streamerSt.ok ? `http_${streamerSt.value.status}` : streamerSt.reason === "timeout" ? "timeout" : "unreachable";
+    const reason = streamerSt.ok
+      ? `http_${streamerSt.value.status}`
+      : streamerSt.reason === "timeout"
+        ? "timeout"
+        : "unreachable";
     services.push({ id: "streamer", label: "Streamer", state: "down", reason, lastSeenAt: null });
   }
 
@@ -494,7 +528,14 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     lastExitCode: number | null;
     outcome: string | null;
     executorAlive: boolean | null;
-  } = { observable: false, lastSuccessAt: null, lastFinishedAt: null, lastExitCode: null, outcome: null, executorAlive: null };
+  } = {
+    observable: false,
+    lastSuccessAt: null,
+    lastFinishedAt: null,
+    lastExitCode: null,
+    outcome: null,
+    executorAlive: null,
+  };
   if (backup.ok && backup.value) {
     // Normalizado aquí también (la sonda es inyectable): fechas ISO válidas, código entero, desenlace acotado.
     const raw = backup.value;
@@ -522,7 +563,15 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       id: "backup",
       label: "Copias de seguridad",
       state: failed || stale ? "down" : b.exitCode === 2 || !executorAlive ? "degraded" : "ok",
-      reason: failed ? "last_failed" : stale ? "stale" : b.exitCode === 2 ? "partial" : !executorAlive ? "executor_stale" : null,
+      reason: failed
+        ? "last_failed"
+        : stale
+          ? "stale"
+          : b.exitCode === 2
+            ? "partial"
+            : !executorAlive
+              ? "executor_stale"
+              : null,
       lastSeenAt: b.lastSuccessAt,
     });
     if (failed) {
@@ -590,7 +639,8 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       id: "tournaments_stuck",
       severity: "warning",
       title: `${tours.value.stuck.length}${tours.value.stuckTruncated ? "+" : ""} torneo(s) atascado(s)`,
-      message: "Torneos en curso con batallas que nada ejecutará o enfrentamientos listos para cerrar. Diagnostícalos y desatáscalos.",
+      message:
+        "Torneos en curso con batallas que nada ejecutará o enfrentamientos listos para cerrar. Diagnostícalos y desatáscalos.",
       href: "#/queue",
       action: "Ir a Batallas y cola",
     });

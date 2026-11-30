@@ -86,7 +86,13 @@ async function battle(status = "scheduled", extra: Record<string, unknown> = {})
 async function tournament(state = "running"): Promise<string> {
   const [t] = await h
     .db("tournaments")
-    .insert({ name: `T-${randomUUID().slice(0, 8)}`, format: "round_robin", mode: "deathmatch", ruleset_id: DEFAULT_RULESET_ID, state })
+    .insert({
+      name: `T-${randomUUID().slice(0, 8)}`,
+      format: "round_robin",
+      mode: "deathmatch",
+      ruleset_id: DEFAULT_RULESET_ID,
+      state,
+    })
     .returning("id");
   return t.id as string;
 }
@@ -168,10 +174,17 @@ describe("ADM-8 · estado sano", () => {
     expect(o.alerts).toEqual([]);
     expect(o.overall).toBe("ok");
     const byId = Object.fromEntries(o.services.map((s) => [s.id, s.state]));
-    expect(byId).toMatchObject({ database: "ok", queue: "ok", worker: "ok", "replay-service": "ok", streamer: "not_configured" });
+    expect(byId).toMatchObject({
+      database: "ok",
+      queue: "ok",
+      worker: "ok",
+      "replay-service": "ok",
+      streamer: "not_configured",
+    });
     // Backup no observable sin ADM-6: desconocido, pero no degrada por sí solo.
     expect(o.services.find((s) => s.id === "backup")).toMatchObject({ state: "unknown", reason: "not_observable" });
-    const mig = (o.version as { migrations: { applied: number; expected: number; pending: string[]; latest: string } }).migrations;
+    const mig = (o.version as { migrations: { applied: number; expected: number; pending: string[]; latest: string } })
+      .migrations;
     expect(mig.pending).toEqual([]);
     expect(mig.applied).toBe(mig.expected);
     expect(mig.latest).toBe("033_service_heartbeats");
@@ -185,7 +198,14 @@ describe("ADM-8 · sin fugas", () => {
   beforeAll(async () => {
     srv = createServer((_req, res) => {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ status: "ok", service: "replay-service", dir: "/data/replays-RUTA-INTERNA", janitor: "scheduled" }));
+      res.end(
+        JSON.stringify({
+          status: "ok",
+          service: "replay-service",
+          dir: "/data/replays-RUTA-INTERNA",
+          janitor: "scheduled",
+        }),
+      );
     });
     await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
     port = (srv.address() as { port: number }).port;
@@ -269,9 +289,12 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     expect(o.alerts.map((x) => x.id)).toEqual(expect.arrayContaining(["battles_stuck", "tournaments_stuck"]));
     const st = (o.tournaments as { stuck: { id: string; stuckBattles: number }[] }).stuck;
     expect(st).toEqual([expect.objectContaining({ id: tid, stuckBattles: 1 })]);
-    await h
-      .db("jobs")
-      .insert({ kind: "run_battle", payload: JSON.stringify({ battleId: bid }), status: "queued", dedupe_key: `run_battle:${bid}` });
+    await h.db("jobs").insert({
+      kind: "run_battle",
+      payload: JSON.stringify({ battleId: bid }),
+      status: "queued",
+      dedupe_key: `run_battle:${bid}`,
+    });
     o = await overview();
     expect(o.alerts.map((x) => x.id)).not.toContain("battles_stuck");
     expect(o.alerts.map((x) => x.id)).not.toContain("tournaments_stuck");
@@ -282,7 +305,10 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     let o = await overview();
     expect((o.queue as { leaseExpiredBattles: number }).leaseExpiredBattles).toBe(1);
     expect(o.alerts.map((x) => x.id)).toContain("battles_stuck");
-    await h.db("battles").where({ id: bid }).update({ lease_expires_at: new Date(Date.now() + 60_000) });
+    await h
+      .db("battles")
+      .where({ id: bid })
+      .update({ lease_expires_at: new Date(Date.now() + 60_000) });
     o = await overview();
     expect(o.alerts.map((x) => x.id)).not.toContain("battles_stuck");
   });
@@ -306,7 +332,10 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     await artifact(b, 0.85 * Q);
     let o = await overview();
     expect(o.alerts.find((a) => a.id === "replay_quota")).toMatchObject({ severity: "warning", href: "#/settings" });
-    await h.db("replay_artifacts").where({ battle_id: b }).update({ recipe_bytes: Math.round(0.95 * Q) });
+    await h
+      .db("replay_artifacts")
+      .where({ battle_id: b })
+      .update({ recipe_bytes: Math.round(0.95 * Q) });
     o = await overview();
     expect(o.alerts.find((a) => a.id === "replay_quota")?.severity).toBe("critical");
     await setSetting(REPLAYS_QUOTA_MAX_BYTES, 10 * Q);
@@ -322,7 +351,10 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     expect(await alertIds()).not.toContain("janitor_off_trash_full");
     // Apagado otra vez pero con la papelera casi vacía: tampoco.
     await setSetting(JANITOR_ENABLED, false);
-    await h.db("replay_artifacts").where({ battle_id: b }).update({ recipe_bytes: Math.round(0.01 * Q) });
+    await h
+      .db("replay_artifacts")
+      .where({ battle_id: b })
+      .update({ recipe_bytes: Math.round(0.01 * Q) });
     expect(await alertIds()).not.toContain("janitor_off_trash_full");
   });
 
@@ -379,7 +411,12 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
       await h.db("backup_executor_state").insert({
         executor: "backup",
         heartbeat_at: new Date(),
-        last_run: JSON.stringify({ exitCode: 1, outcome: "failure", finishedAt: new Date().toISOString(), lastSuccessAt: null }),
+        last_run: JSON.stringify({
+          exitCode: 1,
+          outcome: "failure",
+          finishedAt: new Date().toISOString(),
+          lastSuccessAt: null,
+        }),
       });
       const o = await overview();
       expect(o.services.find((s) => s.id === "backup")).toMatchObject({ state: "down", reason: "last_failed" });
