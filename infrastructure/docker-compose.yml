@@ -997,6 +997,16 @@ services:
       # volumen aparte, `docker system df -v` lo muestra por separado y se
       # puede vigilar/purgar sin tocar el resto del contenedor.
       - backup_work:/tmp/backup-work
+      # V1 ADM-6 · restauración VIVA desde la web (D-2). Los MISMOS volúmenes de datos, en ESCRITURA y en otra ruta,
+      # sólo para admin-executor.sh (backup.sh sigue leyendo /data/* en sólo lectura). La copia es ADITIVA: nunca
+      # borra ficheros. Es el único privilegio nuevo del servicio y lo exige la decisión D-2.
+      - arena_maps:/restore-target/maps
+      - arena_bot_sources:/restore-target/bot-sources
+      - arena_replays:/restore-target/replays
+      - arena_assets:/restore-target/assets
+      # Temporales del ejecutor (ensayo, copia previa y destino de una restauración), FUERA de /tmp/backup-work:
+      # backup.sh borra el suyo al terminar y la copia previa se hace en mitad de una restauración.
+      - backup_admin_work:/tmp/backup-admin
     depends_on:
       postgres:
         condition: service_healthy
@@ -1316,6 +1326,8 @@ volumes:
   # documentado en infrastructure/backup/backup.sh; separa ese crecimiento
   # de la capa de escritura del contenedor).
   backup_work:
+  # V1 ADM-6 · temporales del ejecutor de órdenes de «Backups».
+  backup_admin_work:
 
 secrets:
   # Secretos por archivo (nunca variables en claro). Se generan con

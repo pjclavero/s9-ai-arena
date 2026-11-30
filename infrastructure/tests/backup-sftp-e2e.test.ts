@@ -323,6 +323,8 @@ async function buildMutant(tag: string, patch: (original: string) => string) {
   // mutación de seguridad que este test quiere ejercer.
   copyFileSync(join(REPO_ROOT, "infrastructure", "backup", "healthcheck.sh"), join(backupDir, "healthcheck.sh"));
   copyFileSync(join(REPO_ROOT, "infrastructure", "backup", "evidence.sh"), join(backupDir, "evidence.sh"));
+  // V1 ADM-6 · y el ejecutor de «Backups» (COPY del Dockerfile).
+  copyFileSync(join(REPO_ROOT, "infrastructure", "backup", "admin-executor.sh"), join(backupDir, "admin-executor.sh"));
   writeFileSync(join(libDir, "setup-ssh.sh"), patch(readFileSync(LIB_SETUP_SSH_PATH, "utf8")));
   // V1 REPLAYS PR-6 (RR-01): backup.sh consulta SIEMPRE la selección de replays con lib/replay-selection.sql; el
   // mutante necesita el MISMO lib/ que la imagen real o su backup daría PARTIAL por un fichero ausente (utillaje).

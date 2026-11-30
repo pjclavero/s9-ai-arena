@@ -41,7 +41,9 @@ FROM alpine:3.20
 # Antes de dar por buena una versión nueva en producción: reconstruir esta
 # imagen, ejecutar la suite de infrastructure/tests y el simulacro de
 # docs/recuperacion.md contra el repositorio real.
-RUN apk add --no-cache bash restic postgresql16-client coreutils findutils openssh-client
+# V1 ADM-6 · jq (resultados JSON acotados del ejecutor de órdenes de la web) y util-linux-misc (flock: un solo
+# trabajo de copias a la vez entre el cron y la web).
+RUN apk add --no-cache bash restic postgresql16-client coreutils findutils openssh-client jq util-linux-misc
 
 # fix/restore-sftp-bootstrap: setup_ssh vive en lib/ para que backup.sh y
 # restore.sh compartan exactamente el mismo bootstrap SSH (ver ese fichero).
@@ -56,8 +58,11 @@ COPY infrastructure/backup/entrypoint.sh /entrypoint.sh
 # (recolector de evidencia de solo lectura sobre el repositorio restic).
 COPY infrastructure/backup/healthcheck.sh /usr/local/bin/healthcheck.sh
 COPY infrastructure/backup/evidence.sh /usr/local/bin/evidence.sh
+# V1 ADM-6 · ejecutor de las órdenes de «Backups» (copia, verificación, ensayo y restauración viva).
+COPY infrastructure/backup/admin-executor.sh /usr/local/bin/admin-executor.sh
 RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restore.sh \
-             /usr/local/bin/healthcheck.sh /usr/local/bin/evidence.sh /entrypoint.sh
+             /usr/local/bin/healthcheck.sh /usr/local/bin/evidence.sh \
+             /usr/local/bin/admin-executor.sh /entrypoint.sh
 
 # B7 · Siembra del directorio de datos con uid 1000 (el `node` de las imágenes
 # node-service, dueño real del volumen). Este contenedor monta `arena_replays`
