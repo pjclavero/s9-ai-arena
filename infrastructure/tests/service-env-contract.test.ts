@@ -160,6 +160,8 @@ const INTERNAS_POR_SERVICIO: Record<string, Record<string, string>> = {
   api: {
     ARTIFACT_SIGNING_KEY_FILE: "sólo si falta ARTIFACT_VERIFY_KEY_FILE (que sí se declara): la API no firma",
     ARENA_NETWORK: "createBattleLaunchHost (bot-launch.ts) está en el grafo pero la API no lanza bots",
+    S9_RESET_CONFIRM:
+      "ADM-7 · sólo `cli.ts reset-v1 apply` (último recurso): huella del plan que pone el operador al lanzarlo a mano; el servicio no la lee",
   },
   "tournament-worker": {
     ARTIFACT_SIGNING_KEY_FILE: "sólo si falta ARTIFACT_VERIFY_KEY_FILE (que sí se declara): el worker no firma",
