@@ -58,6 +58,8 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Ajustes", // ADM-1
       "Kit de recuperación", // V1 ADM-SETUP
       "Batallas y cola", // ADM-4
+      "Moderación", // V1 MOD-WEB
+      "Catálogo y mapas", // V1 MOD-WEB
     ]);
     await sub.getByRole("link", { name: "Roles y permisos" }).click();
     await expect(adm.getByRole("heading", { name: "Roles y permisos" })).toBeVisible();

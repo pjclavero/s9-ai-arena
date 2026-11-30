@@ -140,7 +140,7 @@ Sólo **administrador**. Nada se borra.
 
 Cada acción pide motivo (salvo importar) y contraseña (y código 2FA), y queda en la auditoría: `admin.catalog.imported`, `admin.catalog.retired`, `admin.catalog.reinstated`, `map.retired` (con cuántas batallas usan esa versión) y `map.reinstated`.
 
-**Por qué «retirar» y no «archivar» ni borrar los mapas** (TD-042: no hay borrado): retirar es reversible, no cambia el estado de la versión (sigue publicada) y por tanto no rompe nada que la use (batallas agendadas, en curso, replays, enlaces). «Archivar» habría sido además ocultarla de los listados, lo que rompería la consulta de las batallas y replays que la usan sin aportar nada a la competición nueva, que es lo único que hay que impedir.
+**Por qué «retirar» y no «archivar» ni borrar los mapas** (la plataforma no borra mapas): retirar es reversible, no cambia el estado de la versión (sigue publicada) y por tanto no rompe nada que la use (batallas agendadas, en curso, replays, enlaces). «Archivar» habría sido además ocultarla de los listados, lo que rompería la consulta de las batallas y replays que la usan sin aportar nada a la competición nueva, que es lo único que hay que impedir.
 
 ## Acciones de organizador
 
