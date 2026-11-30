@@ -24,7 +24,7 @@ import {
   type JobKind,
   type JobRow,
 } from "./queue.js";
-import { InfrastructureFailure, SportingFailure, classifyDbError } from "./errors.js";
+import { InfrastructureFailure, SportingFailure, classifyDbError, type RetryOverrides } from "./errors.js";
 import type { RedisSignal } from "./redis-signal.js";
 
 export interface HandlerContext {
@@ -39,8 +39,17 @@ export interface WorkerConfig {
   handlers: Partial<Record<JobKind, JobHandler>>;
   workerId?: string;
   kinds?: JobKind[];
-  /** Huecos de ejecución simultánea (9.4). Por defecto 1 (`DEFAULT_CONCURRENCY`). */
-  concurrency?: number;
+  /**
+   * Huecos de ejecución simultánea (9.4). Por defecto 1 (`DEFAULT_CONCURRENCY`). V1 ADM-2 · también una FUNCIÓN, que
+   * el bucle relee en caliente (`worker.concurrency` de `system_settings` vía `WorkerLimits`): subirla abre huecos
+   * en la siguiente reconciliación (≤ `reconcileMs`); bajarla NO corta nada: el hueco sobrante termina su trabajo en
+   * curso y sale antes de reclamar otro.
+   */
+  concurrency?: number | (() => number);
+  /** V1 ADM-2 · cada cuánto se reconcilia el número de huecos con `concurrency()`. Def. 1000 ms. */
+  reconcileMs?: number;
+  /** V1 ADM-2 · topes de fallos por clase en caliente (`worker.retry.*`), leídos en cada fallo. */
+  retryOverrides?: () => RetryOverrides;
   lockTimeoutMs?: number;
   pollMs?: number;
   /** Aviso opcional por Redis; sin él, el worker hace polling de la BD. */
@@ -128,7 +137,11 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export class TournamentWorker {
   readonly workerId: string;
   private running = false;
-  private loops: Promise<void>[] = [];
+  /** V1 ADM-2 · huecos VIVOS por índice (0..n-1). Un hueco con índice ≥ concurrencia vigente sale entre trabajos. */
+  private slots = new Map<number, Promise<void>>();
+  private reconcileTimer: ReturnType<typeof setInterval> | null = null;
+  /** V1 ADM-2 · trabajos en curso ahora mismo (observable: tests y métricas). */
+  inFlight = 0;
   /** true = el canal de aviso está caído y el bucle va por polling de la BD. */
   private signalDegradado = false;
   private ultimoReintentoSignal = 0;
@@ -193,7 +206,17 @@ export class TournamentWorker {
       },
     });
     if (!job) return false;
+    this.inFlight++;
+    try {
+      await this.process(job, now);
+    } finally {
+      this.inFlight--;
+    }
+    return true;
+  }
 
+  private async process(job: JobRow, now?: Date): Promise<void> {
+    const { db } = this.config;
     const ctx: HandlerContext = { db, workerId: this.workerId };
     const handler = this.config.handlers[job.kind];
     // V1 ADM-4 · todo final se escribe con el testigo de ESTA entrega: si un admin canceló o descartó el trabajo
@@ -209,7 +232,10 @@ export class TournamentWorker {
         // El trabajo está COMPLETO: no hay nada que reintentar.
         await completeJob(db, job.id, { sportingFailure: err.code, fence });
       } else if (err instanceof InfrastructureFailure) {
-        const { parked } = await failJobInfrastructure(db, job, err.code, err.message, { now });
+        const { parked } = await failJobInfrastructure(db, job, err.code, err.message, {
+          now,
+          retryOverrides: this.retryOverrides(),
+        });
         if (parked) await this.config.onExhausted?.(job, ctx);
       } else if (classifyDbError(err)) {
         // F3 · la BD/DNS no respondió (`db_unavailable`) o una consulta fue cancelada
@@ -219,7 +245,7 @@ export class TournamentWorker {
           job,
           classifyDbError(err) as "db_unavailable" | "db_query_timeout",
           err instanceof Error ? err.message : String(err),
-          { now },
+          { now, retryOverrides: this.retryOverrides() },
         );
         if (parked) await this.config.onExhausted?.(job, ctx);
       } else {
@@ -227,7 +253,6 @@ export class TournamentWorker {
         if (parked) await this.config.onExhausted?.(job, ctx);
       }
     }
-    return true;
   }
 
   /** Vacía la cola: procesa hasta que no quede trabajo elegible (para tests y dry-runs). */
@@ -237,16 +262,64 @@ export class TournamentWorker {
     return n;
   }
 
+  /** Topes de reintento vigentes; un fallo al leerlos no impide cerrar el trabajo (valen los de código). */
+  private retryOverrides(): RetryOverrides | undefined {
+    try {
+      return this.config.retryOverrides?.();
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * V1 ADM-2 · concurrencia VIGENTE: la fija el número o la función de la config, acotada a [1, MAX]. Si la función
+   * falla (no debería: el lector es síncrono y fail-closed), se mantiene un hueco, nunca cero ni más de la cuenta.
+   */
+  targetConcurrency(): number {
+    const c = this.config.concurrency;
+    let n: number;
+    try {
+      n = typeof c === "function" ? c() : (c ?? DEFAULT_CONCURRENCY);
+    } catch {
+      n = 1;
+    }
+    if (!Number.isInteger(n) || n < 1) return 1;
+    return Math.min(n, MAX_CONFIGURED_CONCURRENCY);
+  }
+
+  /** Huecos vivos ahora mismo (incluidos los que están terminando su trabajo tras una bajada). */
+  get activeSlots(): number {
+    return this.slots.size;
+  }
+
   start(): void {
     if (this.running) return;
     this.running = true;
-    const slots = this.config.concurrency ?? DEFAULT_CONCURRENCY;
-    for (let i = 0; i < slots; i++) this.loops.push(this.loop());
+    this.reconcile();
+    // Subir la concurrencia no puede esperar a que un hueco OCUPADO (una batalla de minutos) termine: un temporizador
+    // propio abre los huecos nuevos. Bajarla la aplica cada hueco al acabar su trabajo (ver loop()).
+    this.reconcileTimer = setInterval(() => this.reconcile(), this.config.reconcileMs ?? 1000);
+    this.reconcileTimer.unref?.();
   }
 
-  private async loop(): Promise<void> {
+  /** Abre los huecos que faltan hasta la concurrencia vigente. Nunca cierra uno: cada hueco sale por sí mismo. */
+  private reconcile(): void {
+    if (!this.running) return;
+    const target = this.targetConcurrency();
+    for (let i = 0; i < target; i++) {
+      if (this.slots.has(i)) continue;
+      const p = this.loop(i).finally(() => {
+        if (this.slots.get(i) === p) this.slots.delete(i);
+      });
+      this.slots.set(i, p);
+    }
+  }
+
+  private async loop(index: number): Promise<void> {
     const pollMs = this.config.pollMs ?? 1000;
-    while (this.running) {
+    // El índice se compara con la concurrencia vigente ANTES de cada reclamación: un hueco sobrante termina el
+    // trabajo que tenía (la batalla en curso no se toca) y sale aquí, sin reclamar otro.
+    while (this.running && index < this.targetConcurrency()) {
       let hadWork = false;
       try {
         hadWork = await this.runOnce();
@@ -361,7 +434,9 @@ export class TournamentWorker {
 
   async stop(): Promise<void> {
     this.running = false;
-    await Promise.allSettled(this.loops);
-    this.loops = [];
+    if (this.reconcileTimer) clearInterval(this.reconcileTimer);
+    this.reconcileTimer = null;
+    await Promise.allSettled([...this.slots.values()]);
+    this.slots.clear();
   }
 }

@@ -176,7 +176,12 @@ info:
   # cancelAdminBattle, requeueAdminJob, discardAdminJob, getTournamentStuckReport y unstickAdminTournament (escrituras
   # con reautenticación fuerte, frase literal del servidor y audit_log). `Battle.failureKind` admite `cancelled`.
   # Migración 029.
-  version: 0.32.0
+  # 0.33.0 · ADM-2 + ADM-4b (aditivo, admin; MODELO DE UN ADMINISTRADOR). ADM-2: claves `worker.*` en
+  # system_settings (concurrencia, tope de tiempo por batalla, CPU/memoria de bots, reintentos), en caliente; las
+  # críticas son `sensitive` (password/totp en updateSystemSettings, 401 sin ellos) y concurrencia × 8 × memoria de bot
+  # ≤ 4096 MiB (400). ADM-4b: retryAdminTournamentSchedule y cancelAdminTournament para un torneo `closed` sin
+  # calendario (reautenticación fuerte, frase literal y audit_log); TournamentStuckReport.schedule. Sin migración.
+  version: 0.33.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -3095,6 +3100,62 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /admin/tournaments/{tournamentId}/schedule/retry:
+    post:
+      tags: [admin]
+      operationId: retryAdminTournamentSchedule
+      summary: >-
+        ADM-4b · Reintenta la generación del calendario de un torneo `closed` SIN calendario cuyo `generate_schedule`
+        está en `needs_review` o descartado: vuelve a `queued` con intentos nuevos (máx. 5 reintentos manuales). NUNCA
+        duplica: la generación es una única transacción del worker con el torneo bloqueado. Generación en cola o en
+        marcha ⇒ 409 `schedule_in_progress`; calendario parcial anterior ⇒ 409 `schedule_partial`; torneo no `closed` ⇒
+        409 `tournament_not_closed`; modo excluido ⇒ 409 `tournament_mode_not_allowed`. Reautenticación fuerte (401) y
+        frase `REINTENTAR CALENDARIO <8 primeros del id>` (400). Auditado (`admin.tournament.schedule_retried`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminConfirmedAction' }
+      responses:
+        '200': { description: Calendario reencolado, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentScheduleRetryResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/cancel:
+    post:
+      tags: [admin]
+      operationId: cancelAdminTournament
+      summary: >-
+        ADM-4b · Cancela un torneo `closed` cuya generación de calendario está atascada (`needs_review`, descartada o
+        sin trabajo), con la semántica de #288/#289: sólo el estado pasa a `cancelled` (terminal); inscripciones,
+        enfrentamientos y batallas que hubiera se conservan y no se inventa ningún resultado. Su `generate_schedule` en
+        revisión pasa a `failed`. Generación en cola o en marcha ⇒ 409 `schedule_in_progress`; torneo no `closed` ⇒ 409
+        `tournament_not_closed`. Reautenticación fuerte (401) y frase `CANCELAR TORNEO <8 primeros del id>` (400).
+        Auditado (`tournament.cancelled`, `via: admin_queue`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBattleCancelRequest' }
+      responses:
+        '200': { description: Torneo cancelado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminTournamentCancelResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   # --------------------------------------------------------------- SYSTEM (R8)
   /system/status:
     get:
@@ -4677,7 +4738,45 @@ components:
         needsReviewJobs: { type: array, items: { type: object, properties: { id: { type: string }, kind: { type: string }, lastErrorCode: { type: string, nullable: true } } } }
         canUnstick: { type: boolean }
         confirmPhrase: { type: string }
+        schedule:
+          nullable: true
+          description: 'ADM-4b · sólo con el torneo `closed`: estado de la generación del calendario y acciones posibles.'
+          type: object
+          properties:
+            job:
+              nullable: true
+              type: object
+              properties:
+                id: { type: string }
+                status: { type: string }
+                attempts: { type: integer }
+                maxAttempts: { type: integer }
+                lastErrorCode: { type: string, nullable: true }
+                lastError: { type: string, nullable: true }
+                adminRequeues: { type: integer }
+            matches: { type: integer }
+            battles: { type: integer }
+            stuck: { type: boolean }
+            actions: { type: object, properties: { retry: { type: boolean }, cancel: { type: boolean } } }
+            retryBlockedBy: { type: string, nullable: true }
+            confirmPhrases: { type: object, properties: { retry: { type: string }, cancel: { type: string } } }
+            impact: { type: string }
         impact: { type: string }
+    TournamentScheduleRetryResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        jobId: { type: string }
+        status: { type: string, enum: [queued] }
+        maxAttempts: { type: integer }
+        adminRequeues: { type: integer }
+    AdminTournamentCancelResult:
+      type: object
+      properties:
+        tournamentId: { type: string }
+        state: { type: string, enum: [cancelled] }
+        partialMatches: { type: integer }
+        partialBattles: { type: integer }
     TournamentUnstickResult:
       type: object
       properties:
