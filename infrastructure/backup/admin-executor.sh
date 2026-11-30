@@ -78,7 +78,10 @@ KINDS_SQL="'backup.run','backup.verify','restore.rehearsal','restore.live'"
 # Tablas cuyo recuento puede cambiar legítimamente durante una restauración (la propia orden, la auditoría reescrita,
 # el mantenimiento, el latido, inicios de sesión permitidos en mantenimiento, límites de uso y la cola): no cuentan
 # en la verificación posterior.
-VOLATILE_TABLES=" audit_log admin_operations maintenance_state backup_executor_state api_usage sessions session_refresh_tokens jobs replay_janitor_state knex_migrations_lock "
+# R361 (ADM-8) · `service_heartbeats` (033): el worker sigue vivo durante la restauración y escribe su latido en cuanto
+# la BD restaurada está confirmada. Un snapshot sin latido (0 filas) frente a la BD viva (1 fila) hacía fallar SIEMPRE
+# la verificación y volvía atrás. Es estado de proceso, no un dato: no se restaura ni cuenta.
+VOLATILE_TABLES=" audit_log admin_operations maintenance_state backup_executor_state api_usage sessions session_refresh_tokens jobs replay_janitor_state knex_migrations_lock service_heartbeats "
 
 log() { printf '{"ts":"%s","level":"%s","service":"backup-admin","msg":"%s"}\n' "$(date -u +%FT%TZ)" "$1" "$(printf '%s' "$2" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 

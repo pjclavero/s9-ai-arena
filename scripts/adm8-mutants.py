@@ -40,6 +40,8 @@ RT361 = "apps/replay-service/tests/r361-leaks.test.ts"
 HEALTH = "apps/replay-service/src/health.ts"
 JAN = "apps/replay-service/src/janitor.ts"
 OWN = "apps/replay-service/src/janitor-owner.ts"
+EXE = "infrastructure/backup/admin-executor.sh"
+EXT = "infrastructure/tests/admin-executor.test.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -163,6 +165,10 @@ M = [
      [(SVC, "          \"Al llenarla dejan de grabarse batallas: libera espacio (limpieza de replays) o amplía la cuota.\",\n        href: \"#/admin-replays\",",
        "          \"Al llenarla dejan de grabarse batallas: libera espacio (limpieza de replays) o amplía la cuota.\",\n        href: \"#/settings\",")],
      T, "ADM8_AVISO_CUOTA"),
+    # R361 · el latido del worker es volátil en la verificación posterior de la restauración (ADM-6)
+    ("N37 el ejecutor de copias cuenta el latido del worker al verificar la restauración",
+     [(EXE, " replay_janitor_state knex_migrations_lock service_heartbeats \"", " replay_janitor_state knex_migrations_lock \"")],
+     EXT, "ADM6_EXEC_LATIDO_VOLATIL"),
     ("N30 «nunca visto» vuelve a ser crítico",
      [(SVC, "        severity: beat.value.beatAt === null ? \"warning\" : \"critical\",", "        severity: \"critical\",")],
      T, "ADM8_AVISO_WORKER"),
