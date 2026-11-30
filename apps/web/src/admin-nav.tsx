@@ -49,6 +49,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     operations: ["setUserRoles", "listSecurityFindings", "listAuditLog", "listCatalogVersions", "revokeUserSessions"],
     minRole: "admin",
   },
+  // ADM-8 · Administración → Estado y avisos: la vía HABITUAL para ver la salud y lo que hay que resolver.
+  {
+    href: "#/status",
+    label: "Estado y avisos",
+    testId: "status-link",
+    operations: ["getAdminOverview"],
+    minRole: "admin",
+  },
   { href: "#/system", label: "Sistema", testId: "system-link", operations: ["getSystemStatus"], minRole: "admin" },
   { href: "#/audit", label: "Auditoría", testId: "audit-link", operations: ["listAuditLog"], minRole: "admin" },
   { href: "#/roles", label: "Roles y permisos", testId: "roles-link", operations: ["getRbacMatrix"], minRole: "admin" },

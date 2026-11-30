@@ -20,6 +20,8 @@
  *  [ADM6_EXEC_CERROJO]                 con otra copia en marcha (cerrojo del cron) no se ejecuta nada a la vez.
  *  [ADM6_EXEC_LEASE_HUERFANO]          si el ejecutor muere, el lease caduca y la web sale (REV359-F1).
  *  [ADM6_EXEC_SIN_CREDENCIALES]        ninguna credencial en argv, salidas, resultados, auditoría ni estado.
+ *  [ADM6_EXEC_LATIDO_VOLATIL]         R361 · con el worker vivo (latido tras el COMMIT), restaurar un snapshot SIN latido
+ *                                     termina en `done`: el latido es volátil y no cuenta en la verificación.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
@@ -57,6 +59,8 @@ const VOLATILE = new Set([
   "jobs",
   "replay_janitor_state",
   "knex_migrations_lock",
+  // R361 (ADM-8) · latido del worker: estado de proceso (el ejecutor tampoco lo cuenta).
+  "service_heartbeats",
 ]);
 
 let h: TestDbHandle;
@@ -520,6 +524,26 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
       .whereRaw("detail->>'operationId' = ?", [operation.id]);
     expect(exits).toHaveLength(1);
     expect(workLeft()).toEqual([]);
+  });
+
+  it("[ADM6_EXEC_LATIDO_VOLATIL] con el worker latiendo tras el COMMIT, restaurar un snapshot SIN latido termina en done", async () => {
+    // S1 se tomó sin worker: su volcado tiene 0 filas en service_heartbeats.
+    await h.db("service_heartbeats").delete();
+    const operation = await liveRestore(S1);
+    // El worker sigue vivo durante la restauración: en cuanto la BD restaurada se confirma, escribe su latido
+    // (y la BD viva pasa a tener 1 fila) ANTES de la verificación posterior.
+    const r = runExecWith(
+      `eval "orig_$(declare -f apply_db)"\n` +
+        `apply_db() { orig_apply_db "$@" || return $?; pq -f - <<<"INSERT INTO service_heartbeats (service) VALUES ('tournament-worker') ON CONFLICT (service) DO UPDATE SET beat_at = now();" >/dev/null; }`,
+    );
+    const row = await opRow(operation.id);
+    expect(row.status, `${JSON.stringify(row.result)}\n${r.stderr.slice(-2000)}`).toBe("done");
+    expect(row.result.rolledBack).toBe(false);
+    expect(row.result.verify.mismatches).toBe(0);
+    // El latido del worker sigue ahí (no se restauró ni se borró) y el mantenimiento terminó.
+    expect(await h.db("service_heartbeats").where({ service: "tournament-worker" }).first()).toBeTruthy();
+    expect((await maintenance()).active).toBe(false);
+    await h.db("service_heartbeats").delete();
   });
 
   it("[ADM6_EXEC_MANTENIMIENTO_AJENO] sin el mantenimiento ligado a la orden no se toca nada", async () => {

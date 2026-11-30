@@ -1858,8 +1858,38 @@ const m031_backup_admin: Migration = {
   },
 };
 
-// V1 MOD-WEB + sesiones · 034_moderation_content (número RESERVADO por el coordinador: va detrás de la 031 de ADM-6;
-// la 032 queda como hueco permanente y la 033 es de #361). Sólo columnas NUEVAS y nullable; ninguna fila cambia:
+// V1 ADM-8 · Estado del sistema desde la web: LATIDO de los procesos sin HTTP que la API no puede observar.
+//  - `service_heartbeats`: una fila por servicio (hoy sólo `tournament-worker`), que el propio servicio refresca cada
+//    30 s (el mismo ritmo que su fichero /tmp/heartbeat del healthcheck del Compose). La API la LEE para el panel
+//    «Estado del sistema» y su aviso «worker sin latido»; sin ella el latido sólo existía dentro del contenedor y la
+//    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
+//  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
+//    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
+// NUMERACIÓN: va detrás de la 031 (ADM-6, #359); la 032 es un hueco permanente (#356 no
+// la necesitó); esta es la 033.
+// LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
+// todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
+// Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.
+const m033_service_heartbeats: Migration = {
+  name: "033_service_heartbeats",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE service_heartbeats (
+        service     text PRIMARY KEY CHECK (service IN ('tournament-worker')),
+        beat_at     timestamptz NOT NULL DEFAULT now(),
+        started_at  timestamptz NOT NULL DEFAULT now(),
+        build_commit text CHECK (build_commit IS NULL OR build_commit ~ '^[0-9a-zA-Z._-]{1,64}$')
+      );
+    `);
+  },
+  // Vuelta atrás: se pierde sólo el último latido (el worker lo vuelve a escribir si la tabla existe).
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS service_heartbeats;`);
+  },
+};
+
+// V1 MOD-WEB + sesiones · 034_moderation_content (número RESERVADO por el coordinador: va detrás de la 033 de ADM-8,
+// #361; la 032 es un hueco permanente). Sólo columnas NUEVAS y nullable; ninguna fila cambia:
 //  - `bot_versions.suspended_from`: estado que tenía la versión al suspenderla. Reactivar la devuelve a ese estado
 //    (nunca a uno que no tuvo). Las suspensiones anteriores a la 034 quedan con NULL y se infieren (ver moderation.ts).
 //    El guardián `s9_bot_version_guard` NO se reescribe (no protege columnas de moderación): la 019 sigue en
@@ -1926,6 +1956,7 @@ export const MIGRATIONS: Migration[] = [
   m029_battle_admin_cancel,
   m030_replay_admin_actions,
   m031_backup_admin,
+  m033_service_heartbeats,
   m034_moderation_content,
 ];
 
@@ -2035,6 +2066,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "030_replay_admin_actions",
   // V1 ADM-6 · tablas propias (maintenance_state, backup_executor_state) y el CHECK de `admin_operations.kind`.
   "031_backup_admin",
+  // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
+  "033_service_heartbeats",
   // V1 MOD-WEB · columnas propias y nullable (suspended_from, retired_at, retired_reason), sin dependencias posteriores.
   "034_moderation_content",
 ]);

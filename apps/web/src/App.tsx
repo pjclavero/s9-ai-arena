@@ -45,6 +45,7 @@ import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · 
 import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
+import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
@@ -165,6 +166,7 @@ export type StaticPanelRoute =
   | "queue"
   | "adminReplays"
   | "backups"
+  | "status"
   | "moderation"
   | "content"
   | "account"
@@ -193,6 +195,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
   // ADM-6 · Administración → Backups (copias, ensayo, restauración viva y modo mantenimiento).
   { name: "backups", pattern: /^#\/backups(?:[/?].*)?$/ },
+  // ADM-8 · Administración → Estado y avisos (servicios, versión, cola, almacenamiento, backup y avisos).
+  { name: "status", pattern: /^#\/status\/?(?:\?.*)?$/ },
   // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
   { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
@@ -475,6 +479,8 @@ export function App() {
         return admin(<AdminReplaysPage me={me!} />);
       case "backups":
         return admin(<BackupsPage me={me!} />);
+      case "status":
+        return admin(<StatusPage me={me!} />);
       case "moderation":
         return admin(<ModerationPage me={me!} />);
       case "content":

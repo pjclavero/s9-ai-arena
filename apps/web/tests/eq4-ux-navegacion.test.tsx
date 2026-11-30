@@ -108,6 +108,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
     expect(visibleAdminSections({ roles: ["organizer"] })).toEqual([]);
     expect(visibleAdminSections({ roles: ["user", "admin"] }).map((s) => s.href)).toEqual([
       "#/admin",
+      "#/status", // ADM-8
       "#/system",
       "#/audit",
       "#/roles",
@@ -147,6 +148,7 @@ describe("EQ4 · barra principal agrupada", () => {
     const links = within(sub).getAllByRole("link");
     expect(links.map((a) => a.textContent)).toEqual([
       "Usuarios y seguridad",
+      "Estado y avisos", // ADM-8
       "Sistema",
       "Auditoría",
       "Roles y permisos",

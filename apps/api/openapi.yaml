@@ -196,7 +196,11 @@ info:
   # copia previa automática verificada, modo mantenimiento y vuelta atrás) y setMaintenanceMode. getMaintenanceStatus
   # (público). Con el modo mantenimiento activo TODA escritura salvo sesión, el interruptor y «Backups» responde
   # 503 `maintenance`. La API no recibe credenciales de restic: encola en admin_operations. Migración 031.
-  # 0.37.0 · V1 MOD-WEB + sesiones (va tras la 0.35.0 de ADM-6 y la 0.36.0 de #361) (D-OP-44; aditivo salvo lo marcado). Moderación desde la web, sin borrar nada:
+  # 0.36.0 · ADM-8 (aditivo, admin, SÓLO LECTURA): getAdminOverview (GET /admin/overview), el panel «Estado del
+  # sistema»: servicios observables sin privilegios nuevos, versión y migraciones, cola, torneos atascados, uso de
+  # replays frente a su cuota, último backup (si ADM-6 está integrado), admins sin 2FA y avisos accionables. Nunca
+  # 500 por un servicio caído; sin URLs internas, rutas, hostnames ni mensajes crudos. Migración 033.
+  # 0.37.0 · V1 MOD-WEB + sesiones (va tras la 0.36.0 de ADM-8) (D-OP-44; aditivo salvo lo marcado). Moderación desde la web, sin borrar nada:
   # reinstateBotVersion (POST …/versions/{version}/actions/reinstate, moderator: vuelve al estado previo a la suspensión),
   # setCatalogVersionStatus (PUT /admin/catalog/{catalogVersion}/status, admin: retirar/reactivar un catálogo),
   # setMapVersionRetirement (PUT /maps/{mapId}/versions/{version}/retirement, admin: retirar/reactivar una versión
@@ -3745,6 +3749,27 @@ paths:
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # --------------------------------------------------------------- SYSTEM (R8)
+  /admin/overview:
+    get:
+      tags: [system]
+      operationId: getAdminOverview
+      summary: >-
+        ADM-8 · Estado del sistema para el único administrador (SÓLO LECTURA): salud de los servicios que la API puede
+        observar sin privilegios nuevos (BD, cola, worker por latido, replay-service, janitor, streamer y backup),
+        versión desplegada y migraciones aplicadas, cola (`needs_review`, batallas atascadas), torneos atascados, uso de
+        replays frente a su cuota, último backup y administradores sin 2FA, más AVISOS accionables con la pantalla que
+        los resuelve. Un servicio que no responde sale como `down`/`unknown`: la operación responde 200 igual. Sin
+        URLs internas, rutas de disco, nombres de host ni mensajes de error crudos (sólo códigos fijos).
+      x-min-role: admin
+      responses:
+        '200':
+          description: Estado agregado y avisos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /system/status:
     get:
       tags: [system]
@@ -5746,6 +5771,135 @@ components:
         bitrate: { type: object }
         changeClasses: { type: object }
 
+    AdminOverviewService:
+      type: object
+      required: [id, label, state, reason, lastSeenAt]
+      properties:
+        id: { type: string, enum: [database, queue, worker, replay-service, replay-janitor, storage, streamer, backup] }
+        label: { type: string }
+        state: { type: string, enum: [ok, degraded, down, unknown, not_configured] }
+        reason:
+          type: [string, 'null']
+          description: >-
+            Código fijo (p. ej. timeout, unreachable, http_503, stale, never_seen, not_observable, disabled,
+            settings_unreadable, last_failed, partial, executor_stale, not_consumed, database_down). Nunca un mensaje crudo.
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+    AdminOverviewAlert:
+      type: object
+      required: [id, severity, title, message, href, action]
+      properties:
+        id:
+          type: string
+          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, disk_low, worker_no_heartbeat, janitor_off_trash_full, admin_no_2fa]
+        severity: { type: string, enum: [critical, warning] }
+        title: { type: string }
+        message: { type: string }
+        href: { type: string, description: 'Ruta de la web que lo resuelve (p. ej. #/queue).' }
+        action: { type: string }
+    AdminOverview:
+      type: object
+      description: 'ADM-8 · Estado del sistema. Sólo estados enumerados, recuentos, fechas, ids/nombres de torneos y commits de build.'
+      required: [generatedAt, overall, services, alerts, version, backup, streamer]
+      properties:
+        generatedAt: { type: string, format: date-time }
+        overall: { type: string, enum: [ok, degraded, down] }
+        services: { type: array, items: { $ref: '#/components/schemas/AdminOverviewService' } }
+        alerts: { type: array, items: { $ref: '#/components/schemas/AdminOverviewAlert' } }
+        version:
+          type: object
+          properties:
+            api:
+              type: object
+              properties:
+                commit: { type: [string, 'null'] }
+                builtAt: { type: [string, 'null'], format: date-time }
+            worker:
+              type: object
+              properties:
+                commit: { type: [string, 'null'] }
+                startedAt: { type: [string, 'null'], format: date-time }
+            migrations:
+              type: [object, 'null']
+              properties:
+                applied: { type: integer }
+                expected: { type: integer }
+                latest: { type: [string, 'null'] }
+                pending: { type: array, items: { type: string } }
+                unknown: { type: array, items: { type: string } }
+        queue:
+          type: [object, 'null']
+          properties:
+            needsReview: { type: integer }
+            needsReviewNew24h: { type: integer }
+            queued: { type: integer }
+            running: { type: integer }
+            oldestReadySeconds: { type: [integer, 'null'] }
+            stuckBattles: { type: integer }
+            leaseExpiredBattles: { type: integer }
+        tournaments:
+          type: [object, 'null']
+          properties:
+            running: { type: integer }
+            stuck:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  stuckBattles: { type: integer }
+                  matchesReadyToClose: { type: integer }
+            stuckTruncated: { type: boolean }
+        storage:
+          type: [object, 'null']
+          properties:
+            replays:
+              type: object
+              properties:
+                usedBytes: { type: integer }
+                quotaBytes: { type: [integer, 'null'] }
+                ratio: { type: [number, 'null'] }
+                state: { type: string, enum: [ok, warning, critical, unknown] }
+            trash:
+              type: object
+              properties:
+                count: { type: integer }
+                bytes: { type: integer }
+            physical:
+              type: object
+              description: 'Espacio físico del volumen de replays frente a la reserva mínima, con la misma medida que getReplayStorageUsage (ADM-5). Sin la ruta del volumen.'
+              properties:
+                state: { type: string, enum: [ok, warning, critical, unknown] }
+                totalBytes: { type: [integer, 'null'] }
+                availableBytes: { type: [integer, 'null'] }
+                minFreeBytes: { type: [integer, 'null'] }
+                reason: { type: [string, 'null'], description: 'volume_unavailable si el volumen no está montado o statfs falla.' }
+        backup:
+          type: object
+          properties:
+            observable: { type: boolean, description: 'false sin el ejecutor de ADM-6: el backup sólo publica métricas para Prometheus.' }
+            lastSuccessAt: { type: [string, 'null'], format: date-time }
+            lastFinishedAt: { type: [string, 'null'], format: date-time }
+            lastExitCode: { type: [integer, 'null'] }
+            outcome: { type: [string, 'null'] }
+            executorAlive: { type: [boolean, 'null'] }
+        janitor:
+          type: [object, 'null']
+          properties:
+            enabled: { type: boolean }
+            lastFinishedAt: { type: [string, 'null'], format: date-time }
+            heartbeatAt: { type: [string, 'null'], format: date-time }
+            settingsReadable: { type: boolean }
+        streamer:
+          type: object
+          properties:
+            reachable: { type: boolean }
+            state: { type: [string, 'null'] }
+        admins:
+          type: [object, 'null']
+          properties:
+            active: { type: integer }
+            withoutTwoFactor: { type: integer }
     SystemStatus:
       type: object
       description: 'Estado agregado de operación. Solo booleanos/conteos; nunca valores secretos.'

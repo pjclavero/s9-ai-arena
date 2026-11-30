@@ -51,6 +51,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
     const sub = adm.getByRole("navigation", { name: "Administración" });
     await expect(sub.getByRole("link")).toHaveText([
       "Usuarios y seguridad",
+      "Estado y avisos", // ADM-8
       "Sistema",
       "Auditoría",
       "Roles y permisos",

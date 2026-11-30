@@ -59,6 +59,8 @@ Cómo funciona por dentro:
   - **Directorio de trabajo.** Es `0700`/`0600` y se vacía al terminar cada orden, y también al arrancar si el ejecutor anterior murió.
   - **Volúmenes.** Copia los volúmenes de forma **aditiva** (`cp -a`, nunca borra) a `/restore-target/*`, el único montaje en escritura del servicio. Antes de copiar registra cada entrada que el snapshot va a **crear**.
   - **Verificación y salida.** Verifica las filas, las migraciones y los sha256, y sale del mantenimiento.
+    - No cuentan las tablas **volátiles**, que cambian legítimamente durante la restauración: la propia orden, la auditoría, el mantenimiento, el estado del ejecutor, las sesiones, los límites de uso, la cola, el estado del janitor y el **latido del worker** (`service_heartbeats`).
+    - El latido del worker **no se restaura**: es estado del proceso, no un dato. El worker sigue vivo y lo vuelve a escribir en cuanto la BD restaurada está confirmada.
   - **Fallo.** Si algo falla tras tocar la BD o los volúmenes, aplica la **copia previa** por el mismo camino.
     - Los volúmenes vuelven a quedar **idénticos** a la copia previa: retira sólo lo registrado, sin seguir enlaces ni salir de `/restore-target/*`, y verifica contra el manifiesto de la copia previa.
     - Sólo informa `rolledBack:true` si esa verificación pasa. Si no, deja el mantenimiento activo con el id de la copia previa en el resultado de la orden.

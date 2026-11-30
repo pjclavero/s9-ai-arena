@@ -10,6 +10,7 @@
  * reconciliación, gobernado por `replays.janitor.*`/`replays.retention.*` de `system_settings`. Nace APAGADO
  * (`replays.janitor.enabled = false`): así sólo limpia parciales e incompletos.
  */
+import { healthzBody } from "./health.js";
 import express from "express";
 import { requireWritableDataDir } from "./data-dir.js";
 import { mountVersionEndpoint } from "../../../packages/build-info/index.js";
@@ -41,9 +42,8 @@ try {
 }
 
 const app = express();
-app.get("/healthz", (_req, res) =>
-  res.json({ status: "ok", service: "replay-service", dir, janitor: janitor ? "scheduled" : "unavailable" }),
-);
+// R361 · sin `dir` (ruta interna del volumen): ver health.ts.
+app.get("/healthz", (_req, res) => res.json(healthzBody(janitor !== null)));
 // V1 REPLAYS PR-8 (PR6-04) · métricas del janitor para Prometheus (job `replay-service`, red interna; sin puerto
 // publicado). Sin rutas ni secretos: sólo contadores y el resumen de la última pasada.
 app.get("/metrics", (_req, res) => {
