@@ -17,6 +17,9 @@ import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
 import { SlidingWindowLimiter } from "./middleware/rate-limit.js";
 import { AUDIT_ACTION } from "./services/competitive-reset.js";
+import { confirmReset, previewReset, resetStatus } from "./services/v1-reset.js";
+import { isMaintenanceActive } from "./services/admin-backups.js";
+import { createBots, insertScheduledBattle } from "../../tournament-worker/src/testing/fixtures.js";
 
 let h: TestDbHandle;
 let app: Express;
@@ -132,6 +135,42 @@ function confirmBody(p: request.Response, o: Record<string, unknown> = {}) {
 }
 
 const countOf = async (t: string) => Number((await h.db.raw(`SELECT count(*)::int AS n FROM "${t}"`)).rows[0].n);
+/** Hash por FILA de una tabla (independiente de la librería): recuento + md5 ordenado de cada fila. */
+const hashOf = async (t: string) =>
+  (
+    await h.db.raw(
+      `SELECT count(*)::int AS n, md5(coalesce(string_agg(md5(x::text), ',' ORDER BY md5(x::text)), '')) AS h FROM "${t}" x`,
+    )
+  ).rows[0] as { n: number; h: string };
+const competitive = async () => ({
+  battles: await countOf("battles"),
+  tournaments: await countOf("tournaments"),
+  jobs: await countOf("jobs"),
+  marks: (await h.db("audit_log").where({ action: AUDIT_ACTION })).length,
+});
+const confirmUrl = (p: request.Response) => `/admin/maintenance/reset/${p.body.operation.id}/confirm`;
+/** Deja una orden en `done` por transiciones legales (como la escribe un ejecutor). */
+async function doneOp(kind: string, params: object, result: object): Promise<string> {
+  const [r] = await h
+    .db("admin_operations")
+    .insert({ kind, status: "pending", params: JSON.stringify(params) })
+    .returning("id");
+  await h
+    .db("admin_operations")
+    .where({ id: r.id })
+    .update({
+      status: "running",
+      lease_owner: "test",
+      lease_expires_at: h.db.raw("now() + interval '5 minutes'"),
+      attempts: 1,
+      started_at: h.db.fn.now(),
+    });
+  await h
+    .db("admin_operations")
+    .where({ id: r.id })
+    .update({ status: "done", result: JSON.stringify(result), finished_at: h.db.fn.now(), lease_expires_at: null });
+  return r.id as string;
+}
 
 beforeAll(async () => {
   h = await startTestDb();
@@ -250,6 +289,22 @@ describe("ADM-7 · modo mantenimiento manual desde la web", () => {
     const last = await h.db("audit_log").where({ target: "maintenance" }).orderBy("id", "desc").first();
     expect(last.action).toBe("maintenance.expired");
     expect(last.actor_id).toBeNull();
+  });
+});
+
+describe("ADM-7 · caducidad en los escritores de fondo de la API", () => {
+  it("[ADM7_MANT_FONDO_API] isMaintenanceActive (reconciliador y retención) usa el mantenimiento EFECTIVO", async () => {
+    await setMaint(true);
+    expect(await isMaintenanceActive(h.db)).toBe(true);
+    await h
+      .db("maintenance_state")
+      .update({
+        started_at: h.db.raw("now() - interval '2 minutes'"),
+        expires_at: h.db.raw("now() - interval '1 second'"),
+      });
+    // Vencido y sin materializar: la fila sigue `active`, pero ya no pausa las tareas de fondo.
+    expect((await h.db("maintenance_state").first()).active).toBe(true);
+    expect(await isMaintenanceActive(h.db)).toBe(false);
   });
 });
 
@@ -447,6 +502,155 @@ describe("ADM-7 · reset previo a V1: confirmación y ejecución", () => {
     );
   });
 
+  it("[ADM7_RESET_PRECOND_EN_TRX] salir del mantenimiento (o que caduque) entre el dry-run y la confirmación ⇒ 409 y nada borrado", async () => {
+    for (const how of ["exit", "expired"] as const) {
+      await setMaint(true);
+      await backup();
+      const p = await preview();
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      if (how === "exit") await setMaint(false);
+      else
+        await h.db("maintenance_state").update({
+          started_at: h.db.raw("now() - interval '2 minutes'"),
+          expires_at: h.db.raw("now() - interval '1 second'"),
+        });
+      const before = await competitive();
+      const c = await request(app).post(confirmUrl(p)).set(auth(admin)).send(confirmBody(p));
+      expect(c.status, how).toBe(409);
+      expect(c.body.error).toBe("reset_rejected");
+      expect(c.body.guardFailures.join("\n")).toMatch(/precondición maintenance_required/);
+      expect(await competitive()).toEqual(before);
+      expect((await h.db("admin_operations").where({ id: p.body.operation.id }).first()).status).toBe("failed");
+    }
+  });
+
+  it("[ADM7_RESET_CERROJO_MANT] durante la transacción del apply nadie sale del mantenimiento (lock timeout)", async () => {
+    await setMaint(true);
+    await backup();
+    const pv = await previewReset(h.db, { actorId: adminId });
+    let exit = "no-intentado";
+    const before = await competitive();
+    const r = await confirmReset(
+      h.db,
+      { actorId: adminId },
+      pv.operation.id,
+      { confirmToken: pv.confirmToken, phrase: pv.confirmPhrase, fingerprint: pv.dryRun.planFingerprint },
+      {
+        testHooks: {
+          afterLock: async () => {
+            try {
+              await h.db.transaction(async (t) => {
+                await t.raw("SET LOCAL lock_timeout = '1500ms'");
+                await t("maintenance_state").update({
+                  active: false,
+                  reason: null,
+                  started_at: null,
+                  expires_at: null,
+                  message: null,
+                  started_by: null,
+                });
+              });
+              exit = "salió";
+            } catch (e) {
+              exit = /lock timeout|canceling statement due to lock/i.test((e as Error).message)
+                ? "bloqueado"
+                : (e as Error).message;
+            }
+            // El test no aplica el reset: aborta tras comprobar el cerrojo (ROLLBACK).
+            throw new Error("abortar tras comprobar el cerrojo");
+          },
+        },
+      },
+    ).catch((e: { status?: number }) => e);
+    expect(exit).toBe("bloqueado");
+    expect((r as { status?: number }).status).toBe(409);
+    expect((await h.db("maintenance_state").first()).active).toBe(true);
+    expect(await competitive()).toEqual(before);
+  });
+
+  it("[ADM7_RESET_TRABAJO_RUNNING] un trabajo en curso (un build reclamado) bloquea el dry-run y la confirmación (409)", async () => {
+    await setMaint(true);
+    await backup();
+    const [job] = await h
+      .db("jobs")
+      .insert({ kind: "bot_build", status: "queued", payload: JSON.stringify({ adm7: "running" }) })
+      .returning("id");
+    const claim = () =>
+      h.db("jobs").where({ id: job.id }).update({ status: "running", locked_by: "adm7-bm", locked_at: h.db.fn.now() });
+    try {
+      await claim();
+      const p0 = await preview();
+      expect(p0.status).toBe(409);
+      expect(p0.body.failures.map((f: { code: string }) => f.code)).toContain("jobs_running");
+      // Reclamado ENTRE el dry-run y la confirmación: la transacción del apply lo ve.
+      await h.db("jobs").where({ id: job.id }).update({ status: "queued", locked_by: null, locked_at: null });
+      const p = await preview();
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      await claim();
+      const before = await competitive();
+      const c = await request(app).post(confirmUrl(p)).set(auth(admin)).send(confirmBody(p));
+      expect(c.status).toBe(409);
+      expect(c.body.error).toBe("reset_rejected");
+      expect(await competitive()).toEqual(before);
+    } finally {
+      await h.db("jobs").where({ id: job.id }).update({ status: "done", locked_by: null, locked_at: null });
+    }
+  });
+
+  it("[ADM7_RESET_COPIA_DESFASADA] si algo competitivo cambió después de empezar la copia, la copia no sirve (409)", async () => {
+    await setMaint(true);
+    await backup();
+    // Una batalla que seguía en curso al empezar la copia y terminó después: la copia no tiene su resultado.
+    await h.db("battles").where({ id: BA1 }).update({ finished_at: h.db.fn.now() });
+    try {
+      const p = await preview();
+      expect(p.status).toBe(409);
+      expect(p.body.failures.map((f: { code: string }) => f.code)).toEqual(["backup_stale"]);
+      // Otra copia (empezada después del cambio) y su verificación: vuelve a valer.
+      await backup();
+      expect((await preview()).status).toBe(201);
+    } finally {
+      await h.db("battles").where({ id: BA1 }).update({ finished_at: null });
+    }
+  });
+
+  it("[ADM7_RESET_HUELLA_IDS] mismo recuento con OTRO torneo entre el dry-run y la confirmación ⇒ 409 y nada borrado", async () => {
+    const rs = await h.db("rulesets").first("id");
+    const torneo = async (name: string) => {
+      const id = randomUUID();
+      await h.db("tournaments").insert({
+        id,
+        name,
+        format: "league",
+        mode: "deathmatch",
+        ruleset_id: rs.id,
+        state: "finished",
+        created_by: adminId,
+      });
+      return id;
+    };
+    const tx = await torneo("Torneo X");
+    let ty: string | null = null;
+    try {
+      await setMaint(true);
+      await backup();
+      const p = await preview();
+      expect(p.status, JSON.stringify(p.body)).toBe(201);
+      await h.db("tournaments").where({ id: tx }).del();
+      ty = await torneo("Torneo Y, no visto en el dry-run");
+      const before = await competitive();
+      const c = await request(app).post(confirmUrl(p)).set(auth(admin)).send(confirmBody(p));
+      expect(c.status).toBe(409);
+      expect(c.body.status).toBe("CONFIRM_MISSING");
+      expect(await competitive()).toEqual(before);
+    } finally {
+      await h
+        .db("tournaments")
+        .whereIn("id", [tx, ty ?? tx])
+        .del();
+    }
+  });
+
   it("[ADM7_RESET_ATOMICO] un fallo a MITAD del borrado no deja nada borrado (una sola transacción)", async () => {
     await setMaint(true);
     await backup();
@@ -492,15 +696,30 @@ describe("ADM-7 · reset previo a V1: confirmación y ejecución", () => {
   });
 
   it("[ADM7_RESET_APPLY] con todo en regla borra lo competitivo en una transacción y conserva cuentas, bots, versiones y auditoría", async () => {
+    // R364-01 · datos REALES que conservar: bots con versiones (una `frozen`), loadouts, builds y artefactos, y
+    // batallas con participantes que se borran.
+    const bots = await createBots(h.db, 3, "adm7");
+    await h.db("bot_versions").where({ bot_id: bots[0]!.botId, version: bots[0]!.version }).update({ state: "frozen" });
+    const b1 = await insertScheduledBattle(h.db, bots[0]!, bots[1]!);
+    const b2 = await insertScheduledBattle(h.db, bots[1]!, bots[2]!);
+    await h.db("battles").whereIn("id", [b1, b2]).update({ status: "finished" });
+    expect(await countOf("participants")).toBeGreaterThanOrEqual(4);
     await setMaint(true);
     await backup();
-    const keep = {
-      users: await countOf("users"),
-      user_roles: await countOf("user_roles"),
-      bots: await countOf("bots"),
-      bot_versions: await countOf("bot_versions"),
-      maps: await countOf("maps"),
-    };
+    const KEEP = [
+      "users",
+      "user_roles",
+      "bots",
+      "bot_versions",
+      "bot_loadouts",
+      "builds",
+      "artifacts",
+      "maps",
+      "rulesets",
+    ];
+    const keep: Record<string, { n: number; h: string }> = {};
+    for (const t of KEEP) keep[t] = await hashOf(t);
+    expect(keep.bot_versions!.n).toBeGreaterThanOrEqual(3);
     const auditBefore = await h.db("audit_log").orderBy("id").select("id", "action", "target");
     const p = await preview();
     expect(p.status).toBe(201);
@@ -515,7 +734,9 @@ describe("ADM-7 · reset previo a V1: confirmación y ejecución", () => {
       expect(await countOf(t), t).toBe(0);
     }
     expect(await h.db("jobs").whereNot({ kind: "bot_build" })).toHaveLength(0);
-    for (const [t, n] of Object.entries(keep)) expect(await countOf(t), t).toBe(n);
+    // Conservado FILA A FILA (hash independiente de la librería), y la `frozen` sigue `frozen`.
+    for (const t of KEEP) expect(await hashOf(t), t).toEqual(keep[t]);
+    expect((await h.db("bot_versions").where({ state: "frozen" })).length).toBe(1);
     // audit_log conservado entero (mismas filas previas) + la marca con su autor y la orden.
     const auditAfter = await h.db("audit_log").orderBy("id").select("id", "action", "target");
     expect(auditAfter.slice(0, auditBefore.length)).toEqual(auditBefore);
@@ -528,6 +749,29 @@ describe("ADM-7 · reset previo a V1: confirmación y ejecución", () => {
     const again = await preview();
     expect(again.status).toBe(409);
     expect(again.body.failures.map((f: { code: string }) => f.code)).toContain("already_applied");
+  });
+
+  it("[ADM7_RESET_ANULADO_POR_RESTAURACION] restaurar una copia ANTERIOR a la marca vuelve a permitir el reset; una posterior no", async () => {
+    await setMaint(true);
+    const mark = await h.db("audit_log").where({ action: AUDIT_ACTION }).first();
+    expect(mark).toBeTruthy();
+    const preMarkSnap = SNAP; // la copia exigida por el reset aplicado (empezó antes de la marca)
+    // Restaurar una copia POSTERIOR a la marca (p. ej. una copia previa de otra restauración): sigue aplicado.
+    await backup();
+    const postMarkSnap = SNAP;
+    await doneOp("restore.live", { snapshotId: postMarkSnap }, { snapshotId: postMarkSnap });
+    expect((await resetStatus(h.db)).preconditions.alreadyApplied).toBe(true);
+    const still = await preview();
+    expect(still.status).toBe(409);
+    expect(still.body.failures.map((f: { code: string }) => f.code)).toContain("already_applied");
+    // Restaurar la copia de ANTES del reset (la vuelta atrás documentada): la marca deja de contar.
+    await doneOp("restore.live", { snapshotId: preMarkSnap }, { snapshotId: preMarkSnap });
+    expect((await resetStatus(h.db)).preconditions.alreadyApplied).toBe(false);
+    await backup();
+    const again = await preview();
+    expect(again.status, JSON.stringify(again.body)).toBe(201);
+    // La marca sigue en audit_log (sólo inserción): la regla la interpreta, no la borra.
+    expect(await h.db("audit_log").where({ action: AUDIT_ACTION })).toHaveLength(1);
   });
 
   it("[ADM7_AUDIT_SIN_SECRETOS] la auditoría y las órdenes no contienen contraseña, TOTP ni token de confirmación", async () => {

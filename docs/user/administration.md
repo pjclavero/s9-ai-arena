@@ -224,12 +224,12 @@ Una restauración no caduca nunca: si había un mantenimiento manual, al termina
 
 **Administración → Mantenimiento** (`#/maintenance`) reúne el modo mantenimiento (las mismas acciones que en «Backups», con su motivo y su caducidad) y el **reset previo a V1**.
 
-El reset borra el historial competitivo anterior a V1: batallas, participantes, Elo, clasificaciones, partidas, torneos, inscripciones, invitaciones y la cola de esos trabajos. **Conserva** las cuentas, los bots, sus versiones (las congeladas siguen congeladas), loadouts, equipos, mapas, la configuración y la auditoría entera. Es **irreversible** salvo restaurando la copia, y se hace **una sola vez**.
+El reset borra el historial competitivo anterior a V1: batallas, participantes, Elo, clasificaciones, partidas, torneos, inscripciones, invitaciones y la cola de esos trabajos. **Conserva** las cuentas, los bots, sus versiones (las congeladas siguen congeladas), loadouts, equipos, mapas, la configuración y la auditoría entera. Es **irreversible** salvo restaurando la copia, y se hace **una sola vez**: si después restauras la copia de **antes** del reset (desde «Backups»), el reset vuelve a estar disponible. Restaurar una copia de **después** del reset no lo reabre.
 
 Antes de poder simularlo, la pantalla comprueba:
 
 1. **Modo mantenimiento manual activo** y sin caducar.
-2. **Una copia hecha en esta misma ventana de mantenimiento**, completa, de menos de 6 horas y **verificada después** (verificación con su snapshot o ensayo aislado), desde «Backups».
+2. **Una copia hecha en esta misma ventana de mantenimiento**, completa, de menos de 6 horas y **verificada después** (verificación con su snapshot o ensayo aislado), desde «Backups». Si una batalla que seguía en curso terminó después de empezar la copia, la copia no la contiene y no vale: espera a que termine todo y haz otra.
 3. **Ninguna batalla ni trabajo en curso.** Lo que está en cola no arranca en mantenimiento; si es competitivo, se borra.
 
 Pasos:
@@ -237,7 +237,7 @@ Pasos:
 | Paso | Qué hace |
 |---|---|
 | **Simular el reset (dry-run)** | Obligatorio. Hace todo el reset y lo deshace: muestra los recuentos por tabla (antes y después) y la **huella del plan**, y prepara la confirmación (caduca en 2 minutos). No borra nada. |
-| **Confirmar** | La frase literal que fija el servidor (`RESETEAR <filas> FILAS <huella>`), contraseña y 2FA. Sólo la puede confirmar quien hizo la simulación. Si algo cambió desde la simulación (una batalla nueva, otra copia de datos), se rechaza **sin borrar nada**: repite la simulación. |
+| **Confirmar** | La frase literal que fija el servidor (`RESETEAR <filas> FILAS <huella>`), contraseña y 2FA. Sólo la puede confirmar quien hizo la simulación. Si algo cambió desde la simulación (una batalla, un torneo, una partida o una inscripción distinta, aunque el recuento sea el mismo), se rechaza **sin borrar nada**: repite la simulación. |
 
 Todo el borrado va en **una sola transacción**: si algo falla a mitad, no se borra nada. Al terminar, el modo mantenimiento **sigue activo**: valida (recuentos a cero, una batalla de prueba) y sal a mano.
 

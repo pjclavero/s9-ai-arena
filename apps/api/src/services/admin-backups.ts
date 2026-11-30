@@ -290,7 +290,10 @@ export async function getMaintenance(db: Db) {
  */
 export async function isMaintenanceActive(db: Db): Promise<boolean> {
   try {
-    const r = (await db("maintenance_state").first("active")) as { active: boolean } | undefined;
+    // V1 ADM-7 (R364-04) · mantenimiento EFECTIVO: un manual caducado ya no pausa estas tareas, aunque la salida
+    // aún no se haya materializado (misma condición que el gate, el claim del worker y el janitor).
+    const r = (await db("maintenance_state").first(db.raw(`(${MAINTENANCE_EFFECTIVE_SQL}) AS active`))) as
+      { active: boolean } | undefined;
     return r?.active === true;
   } catch {
     return true;

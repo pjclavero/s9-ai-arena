@@ -539,10 +539,30 @@ async function unvalidatedConstraints(db: Knex | Knex.Transaction): Promise<stri
   ).map((r) => r.c);
 }
 
+/**
+ * ¿Hay una marca VIGENTE? R364-02 (decisión del coordinador, opción (a), revocable por el operador): una marca deja de
+ * contar si DESPUÉS de ella se completó (`done`) una restauración viva (`restore.live`) de un snapshot ANTERIOR a la
+ * marca: los datos competitivos vuelven a ser los de antes del reset y la restauración conserva la auditoría
+ * posterior (la marca sobrevive), así que sin esta regla el reset quedaría bloqueado para siempre. Restaurar un
+ * snapshot POSTERIOR a la marca (p. ej. la copia previa automática de otra restauración) no anula nada.
+ * La fecha del snapshot sale de la copia de ADM-6 que lo creó (`backup.run`) o, si vino del cron, de la lista que
+ * publica el ejecutor. Sin fecha conocida, no anula (falla en cerrado: el reset sigue contando como aplicado).
+ */
+export const ANNULLED_BY_RESTORE_SQL = `
+  EXISTS (
+    SELECT 1 FROM admin_operations r
+     WHERE r.kind = 'restore.live' AND r.status = 'done' AND r.finished_at > m.at
+       AND COALESCE(
+             (SELECT min(b.started_at) FROM admin_operations b
+               WHERE b.kind = 'backup.run' AND b.status = 'done' AND b.result->>'snapshotId' = r.params->>'snapshotId'),
+             (SELECT (s->>'time')::timestamptz FROM backup_executor_state e, jsonb_array_elements(e.snapshots) s
+               WHERE s->>'id' = r.params->>'snapshotId' AND s->>'time' IS NOT NULL LIMIT 1)
+           ) < m.at)`;
+
 async function alreadyApplied(db: Knex | Knex.Transaction): Promise<boolean> {
   const [{ n }] = await rows<{ n: number }>(
     db,
-    `SELECT count(*)::int AS n FROM audit_log WHERE action = ? AND target = ?`,
+    `SELECT count(*)::int AS n FROM audit_log m WHERE m.action = ? AND m.target = ? AND NOT ${ANNULLED_BY_RESTORE_SQL}`,
     [AUDIT_ACTION, AUDIT_TARGET],
   );
   return n > 0;
@@ -698,8 +718,16 @@ function diffStates(before: DbState, after: DbState, auditDelta: number): string
   return fails;
 }
 
-/** Huella del PLAN: esquema + recuentos de lo que se borra (y su subconjunto en PARTIAL) + lista exacta de batallas. */
-export function planFingerprintOf(schemaFp: string, before: DbState, battleIds: readonly string[]): string {
+/**
+ * Huella del PLAN: esquema + recuentos de lo que se borra (y su subconjunto en PARTIAL) + lista exacta de batallas y
+ * (R364-06) de torneos, partidas e inscripciones: con el mismo recuento, otro torneo da otra huella.
+ */
+export function planFingerprintOf(
+  schemaFp: string,
+  before: DbState,
+  battleIds: readonly string[],
+  otherIds: Readonly<Record<string, readonly string[]>> = {},
+): string {
   const counts: Record<string, [number, number | null]> = {};
   for (const [table, spec] of Object.entries(INVENTORY)) {
     if (spec.klass === "PRESERVE") continue;
@@ -708,10 +736,20 @@ export function planFingerprintOf(schemaFp: string, before: DbState, battleIds: 
   const ids = createHash("sha256")
     .update([...battleIds].sort().join(","))
     .digest("hex");
+  const others = Object.fromEntries(
+    Object.keys(otherIds)
+      .sort()
+      .map((k) => [
+        k,
+        createHash("sha256")
+          .update([...otherIds[k]!].sort().join(","))
+          .digest("hex"),
+      ]),
+  );
   return (
     "s9rp-" +
     createHash("sha256")
-      .update(JSON.stringify({ v: SCRIPT_VERSION, schema: schemaFp, counts, ids }))
+      .update(JSON.stringify({ v: SCRIPT_VERSION, schema: schemaFp, counts, ids, others }))
       .digest("hex")
       .slice(0, 32)
   );
@@ -813,7 +851,12 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
       withReplayRef: battles.filter((b) => b.replay_ref).length,
       idsSha256: createHash("sha256").update(ids.join(",")).digest("hex"),
     };
-    report.planFingerprint = planFingerprintOf(report.fingerprint, report.before, ids);
+    const idList = async (sql: string) => (await rows<{ id: string }>(trx, sql)).map((r) => r.id);
+    report.planFingerprint = planFingerprintOf(report.fingerprint, report.before, ids, {
+      tournaments: await idList(`SELECT id::text AS id FROM tournaments`),
+      matches: await idList(`SELECT id::text AS id FROM matches`),
+      entries: await idList(`SELECT id::text AS id FROM entries`),
+    });
     if (opts.mode === "apply" && opts.confirmPlan !== undefined && opts.confirmPlan !== report.planFingerprint) {
       report.status = "CONFIRM_MISSING";
       report.exitCode = 2;

@@ -139,6 +139,29 @@ export async function resetPreconditions(t: Db | Knex.Transaction): Promise<Rese
     });
   }
   const backup = m?.effective && m.reason === "manual" ? await verifiedBackup(t, m.started_at) : null;
+  // R364-05 · la copia exigida debe CONTENER lo que se borra: si algo competitivo cambió después de empezar la copia
+  // (una batalla que estaba en curso y terminó, o un trabajo que avanzó), la copia no lo tiene y no sirve para
+  // deshacer el reset. Se exige otra copia (y su verificación).
+  if (backup) {
+    const [{ n: changed }] = (
+      await t.raw(
+        `SELECT (
+           (SELECT count(*) FROM battles
+             WHERE (started_at IS NOT NULL AND started_at > ?) OR (finished_at IS NOT NULL AND finished_at > ?))
+         + (SELECT count(*) FROM jobs WHERE kind <> 'bot_build' AND updated_at > ?)
+         )::int AS n`,
+        [backup.startedAt, backup.startedAt, backup.startedAt],
+      )
+    ).rows as { n: number }[];
+    if (changed) {
+      failures.push({
+        code: "backup_stale",
+        message:
+          `La copia ${backup.shortId} no contiene ${changed} cambio(s) del historial competitivo posteriores a su ` +
+          `inicio (una batalla o un trabajo que seguía en curso): haz y verifica otra copia ahora`,
+      });
+    }
+  }
   if (m?.effective && m.reason === "manual" && !backup) {
     failures.push({
       code: "verified_backup_required",

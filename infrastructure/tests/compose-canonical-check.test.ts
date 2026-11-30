@@ -538,8 +538,6 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);
     expect(envFalta.length).toBe(esperadas.length);
-    // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
-    // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
     const otros = b.filter((x: any) => x.code !== CODIGOS.ENV_FALTA);
     // V1 ADM-6 · y los cinco montajes nuevos del ejecutor de «Backups» (cuatro destinos de restauración en escritura
     // y sus temporales), que el contenedor vivo no lleva hasta desplegar.
