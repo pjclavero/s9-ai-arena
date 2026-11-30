@@ -224,6 +224,8 @@ En **Usuarios**, **«Cerrar sesiones»** cierra TODAS las sesiones de la cuenta:
 
 Cerrar una sesión invalida **en el acto** su token de renovación y su token de acceso: la plataforma comprueba la sesión en cada petición, así que un token ya emitido deja de valer inmediatamente (aunque su caducidad nominal sea de 15 minutos).
 
+Cerrar sesiones funciona también con el **modo mantenimiento** activo (como «Salir»): las tres vías (cerrar una sesión propia, cerrar las demás y «Cerrar sesiones» de una cuenta) sólo quitan acceso. **Si lo haces durante una restauración en curso, vuelve a hacerlo cuando termine**: la restauración devuelve la base de datos al momento de la copia, y con ella pueden volver las sesiones que existían entonces.
+
 ## Moderación de bots
 
 Para **moderadores y administradores**. Lista los bots (todos, también los privados), abre sus versiones y permite:

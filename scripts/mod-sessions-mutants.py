@@ -44,6 +44,7 @@ USERS = "apps/web/src/pages/admin/UsersPage.tsx"
 MOD = "apps/web/src/pages/admin/ModerationPage.tsx"
 CONT = "apps/web/src/pages/admin/ContentPage.tsx"
 LOGIN = "apps/web/src/pages/LoginPage.tsx"
+MAINT = "apps/api/src/middleware/maintenance.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -214,6 +215,20 @@ M = [
     ("N49 el login no distingue un código TOTP ya usado",
      [(LOGIN, "        isTotpReusedError(err)\n          ? TOTP_REUSED_MESSAGE", "        false\n          ? TOTP_REUSED_MESSAGE")],
      WT, "WEB_LOGIN_TOTP_REUSADO"),
+    # ------------------------------------------- revocar sesiones durante el mantenimiento (ADM-6)
+    ("N50 «cerrar las demás» bloqueada en mantenimiento",
+     [(MAINT, "  { method: \"POST\", path: /^\\/auth\\/sessions\\/revoke-others$/ },\n", "")],
+     T, "SES_MANT_REVOCAR_OTRAS"),
+    ("N51 cerrar UNA sesión bloqueada en mantenimiento",
+     [(MAINT, "  { method: \"DELETE\", path: /^\\/auth\\/sessions\\/[0-9a-f-]{36}$/i },\n", "")],
+     T, "SES_MANT_REVOCAR_UNA"),
+    ("N52 el admin no puede cerrar sesiones en mantenimiento",
+     [(MAINT, "  { method: \"POST\", path: /^\\/admin\\/users\\/[0-9a-f-]{36}\\/sessions\\/revoke$/i },\n", "")],
+     T, "SES_MANT_ADMIN_REVOCAR"),
+    ("N53 la lista de mantenimiento deja pasar cualquier escritura de sesiones",
+     [(MAINT, "  { method: \"DELETE\", path: /^\\/auth\\/sessions\\/[0-9a-f-]{36}$/i },",
+       "  { method: \"DELETE\", path: /^\\/auth\\/sessions\\/.+$/i },\n  { method: \"PUT\", path: /^\\/auth\\/sessions\\// },")],
+     T, "SES_MANT_OTRAS_503"),
 ]
 
 

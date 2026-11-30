@@ -65,11 +65,12 @@ Cómo funciona por dentro:
     - Desde la web se puede restaurar esa copia, o reintentar, **sin salir del mantenimiento**.
   - **Ejecutor muerto.** El renovador del lease comprueba antes de cada renovación que el ejecutor sigue vivo. Si muere (SIGKILL, OOM…), el lease caduca: la web puede salir del mantenimiento o reintentar.
 - **Modo mantenimiento** (`maintenance_state`):
-  - la API rechaza las escrituras con 503 `maintenance`;
+  - la API rechaza las escrituras con 503 `maintenance`, salvo iniciar, renovar y cerrar sesión, **revocar sesiones** (`DELETE /auth/sessions/{id}`, `POST /auth/sessions/revoke-others`, `POST /admin/users/{id}/sessions/revoke`), el propio interruptor y las órdenes de «Backups»;
   - el claim del worker y el de las batallas llevan `NOT EXISTS (… maintenance_state WHERE active)` en la misma sentencia;
   - el janitor de replays no hace pasadas.
 
   Se sale desde la web, salvo mientras un ejecutor **vivo** restaura. Si el ejecutor murió, su lease caduca y salir marca la orden como fallida.
+- **Sesiones tras restaurar.** La restauración devuelve `sessions` al estado de la copia: una sesión revocada DURANTE la restauración (o después de la copia) puede volver a estar viva al terminar. Si se revocó alguna sesión comprometida, revócala otra vez (o cierra todas las de la cuenta) en cuanto termine.
 - **Qué no hace la web.** No restaura los **secretos** ni monta un **host nuevo**. Eso es lo que describe el resto de esta página.
 
 ### Último recurso por consola

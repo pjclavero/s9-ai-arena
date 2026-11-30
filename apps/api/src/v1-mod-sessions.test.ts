@@ -554,4 +554,85 @@ describe("V1 · sesiones: lista redactada y revocación", () => {
     // La cuenta NO queda bloqueada: puede volver a entrar.
     expect((await login(u.email)).status).toBe(200);
   });
+
+  // ------------------------------------------------ durante el modo mantenimiento (ADM-6)
+  // Decisión del coordinador: cerrar sesiones sólo QUITA acceso (como logout) ⇒ se permite con el mantenimiento activo.
+  async function withMaintenance(fn: () => Promise<void>) {
+    await h.db("maintenance_state").update({ active: true, reason: "manual", started_at: h.db.fn.now() });
+    try {
+      await fn();
+    } finally {
+      await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+    }
+  }
+
+  it("SES_MANT_REVOCAR_OTRAS: con mantenimiento, «cerrar las demás» responde 200 y la otra sesión deja de valer", async () => {
+    const u = await mkUser("mant-otras");
+    const s1 = await login(u.email);
+    const s2 = await login(u.email);
+    await withMaintenance(async () => {
+      const r = await request(app).post("/auth/sessions/revoke-others").set(as(s1.body.accessToken)).send({});
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.revoked).toBe(1);
+      expect((await refresh(s2.body.refreshToken)).status).toBe(401);
+      expect((await me(s2.body.accessToken)).status).toBe(401);
+    });
+  });
+
+  it("SES_MANT_REVOCAR_UNA: con mantenimiento, cerrar UNA sesión propia responde 204 y deja de valer", async () => {
+    const u = await mkUser("mant-una");
+    const s1 = await login(u.email);
+    const s2 = await login(u.email);
+    const list = await request(app).get("/auth/sessions").set(as(s1.body.accessToken));
+    const target = list.body.find((s: { current: boolean }) => !s.current);
+    await withMaintenance(async () => {
+      const r = await request(app).delete(`/auth/sessions/${target.id}`).set(as(s1.body.accessToken));
+      expect(r.status, JSON.stringify(r.body)).toBe(204);
+      expect((await refresh(s2.body.refreshToken)).status).toBe(401);
+      expect((await me(s2.body.accessToken)).status).toBe(401);
+    });
+  });
+
+  it("SES_MANT_ADMIN_REVOCAR: con mantenimiento, el admin cierra las sesiones de otra cuenta (200) y dejan de valer", async () => {
+    const u = await mkUser("mant-adm");
+    const s1 = await login(u.email);
+    await withMaintenance(async () => {
+      const r = await request(app)
+        .post(`/admin/users/${u.id}/sessions/revoke`)
+        .set(as(adminTok))
+        .send({ password: DEV_PASSWORD, confirmPhrase: `CERRAR SESIONES ${u.email}` });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body.revoked).toBe(1);
+      expect((await refresh(s1.body.refreshToken)).status).toBe(401);
+      expect((await me(s1.body.accessToken)).status).toBe(401);
+    });
+  });
+
+  it("SES_MANT_OTRAS_503: con mantenimiento, cualquier otra escritura de sesiones o de la cuenta sigue en 503", async () => {
+    const u = await mkUser("mant-neg");
+    const s1 = await login(u.email);
+    const tok = s1.body.accessToken as string;
+    await withMaintenance(async () => {
+      const calls = [
+        request(app).put("/auth/sessions/revoke-others").set(as(tok)).send({}),
+        request(app).delete("/auth/sessions/revoke-others").set(as(tok)),
+        request(app)
+          .post(`/auth/sessions/${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`)
+          .set(as(tok))
+          .send({}),
+        request(app).post(`/admin/users/${u.id}/sessions`).set(as(adminTok)).send({}),
+        request(app).put(`/admin/users/${u.id}/sessions/revoke`).set(as(adminTok)).send({}),
+        request(app)
+          .post("/auth/password")
+          .set(as(tok))
+          .send({ currentPassword: DEV_PASSWORD, newPassword: "otra-contraseña-larga-1" }),
+      ];
+      for (const r of await Promise.all(calls)) {
+        expect(r.status, `${r.req.method} ${r.req.path}`).toBe(503);
+        expect(r.body.error).toBe("maintenance");
+      }
+    });
+    // Nada cambió: la sesión sigue viva.
+    expect((await me(tok)).status).toBe(200);
+  });
 });
