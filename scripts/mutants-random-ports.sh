@@ -3,7 +3,7 @@
 # patrón antiguo (un solo intento / puerto sorteado sin reservar) y debe morir por SU test nombrado.
 #  - ficheros vitest: por el caso «PUERTO: …» del propio fichero (primer puerto ocupado a voluntad);
 #  - arneses tsx (eq6b/eq6c): bajo el entorno hostil de scripts/repro/port-race.setup.mjs, el arnés
-#    debe dejar de terminar con FALLOS=0.
+#    debe dejar de coincidir con su línea base sin hostilidad (ver harness_sig).
 # Línea base en verde y árbol limpio al final. IMPORTANTE: commitea antes (revierte con `git checkout`).
 # Uso: scripts/mutants-random-ports.sh [vitest|harness]   (por defecto, ambos)
 set -u
@@ -13,10 +13,14 @@ SETUP=scripts/repro/port-race.setup.mjs
 TMPD=${TMPD:-.local/repro-tmp}
 mkdir -p "$TMPD" && chmod 700 "$TMPD"
 VT() { nice -n 19 node node_modules/vitest/vitest.mjs run --maxWorkers=1 "$1" -t PUERTO 2>&1; }
-HN() {
+HN() { # arnés bajo el entorno hostil
   local d; d=$(mktemp -d "$TMPD/h.XXXXXX")
   EQ6B_DIR="$d" EQ6C_DIR="$d" S9_REPRO_RANDOM=0.75 S9_REPRO_OCCUPY=35000,36000,37000 \
     nice -n 19 node --import tsx --import "./$SETUP" "$1" 2>&1
+}
+HNC() { # arnés sin hostilidad (línea base)
+  local d; d=$(mktemp -d "$TMPD/h.XXXXXX")
+  EQ6B_DIR="$d" EQ6C_DIR="$d" nice -n 19 node --import tsx "$1" 2>&1
 }
 
 FILES=(apps/replay-service/tests/service-bootstrap.test.ts apps/streamer/tests/record-dir.test.ts
@@ -49,20 +53,35 @@ mut_vitest() { # nombre fichero test-esperado old new
   if [ "$rc" -ne 0 ] && echo "$out" | grep -q "FAIL .*$expect"; then echo "MUTANTE $name: MUERTO por «$expect» (rc=$rc)"
   else echo "MUTANTE $name: SUPERVIVIENTE (rc=$rc, esperaba «$expect»)"; fail=1; fi
 }
+# Arneses: sus controles positivos están en rojo por causa ajena a los puertos (FLK-P08, igual en
+# c419ea88), así que no se exige FALLOS=0. Firma = llegó a la tabla con /control/start 200 + FALLOS=n.
+# BASE: bajo el entorno hostil, la firma es la de su línea base SIN hostilidad. MUTANTE: firma distinta
+# y con huella de que no mide a su streamer.
+HUELLA_ARNES='EADDRINUSE|ECONNREFUSED|ECONNRESET|other side closed|no arrancó'
+harness_sig() {
+  echo "$1" | grep -Eq '/control/start( status)? \| 200' || { echo NO-ARRANCA; return; }
+  echo "$1" | grep -E '^FALLOS=' | tail -1
+}
+SIG_B=""
 base_harness() {
-  local out rc; out=$(HN "$1"); rc=$?
-  if [ "$rc" -ne 0 ] || ! echo "$out" | grep -q "^FALLOS=0" || ! echo "$out" | grep -q "\[repro-puertos\] ocupado"; then
-    echo "BASE $1 (entorno hostil): NO verde (rc=$rc)"; echo "$out" | tail -15; fail=1; return 1
+  local out rc sig
+  out=$(S9_REPRO_THIEF=0 HNC "$1"); rc=$?; SIG_B=$(harness_sig "$out")
+  [ "$SIG_B" = NO-ARRANCA ] && { echo "BASE $1: la línea base sin hostilidad no arranca (rc=$rc)"; fail=1; return 1; }
+  out=$(HN "$1"); rc=$?; sig=$(harness_sig "$out")
+  if [ "$sig" != "$SIG_B" ] || ! echo "$out" | grep -q "\[repro-puertos\] ocupado"; then
+    echo "BASE $1 (entorno hostil): $sig ≠ línea base $SIG_B (rc=$rc)"; echo "$out" | tail -8; fail=1; return 1
   fi
-  echo "BASE $1 (entorno hostil) rc=$rc FALLOS=0"
+  echo "BASE $1 (entorno hostil) = línea base $SIG_B"
 }
 mut_harness() { # nombre fichero old new
-  local name=$1 f=$2 out rc
+  local name=$1 f=$2 out rc sig
   apply "$f" "$3" "$4" || { echo "MUTANTE $name: no se pudo aplicar"; fail=1; git checkout -q -- "$f"; return; }
   out=$(HN "$f"); rc=$?
   git checkout -q -- "$f"
-  if [ "$rc" -ne 0 ] && ! echo "$out" | grep -q "^FALLOS=0"; then echo "MUTANTE $name: MUERTO (rc=$rc, arnés en rojo)"
-  else echo "MUTANTE $name: SUPERVIVIENTE (rc=$rc)"; fail=1; fi
+  sig=$(harness_sig "$out")
+  if [ "$sig" != "$SIG_B" ] && echo "$out" | grep -Eq "$HUELLA_ARNES"; then
+    echo "MUTANTE $name: MUERTO ($sig ≠ línea base $SIG_B; huella: $(echo "$out" | grep -Em1 -o ".{0,30}($HUELLA_ARNES).{0,30}"))"
+  else echo "MUTANTE $name: SUPERVIVIENTE ($sig, rc=$rc)"; fail=1; fi
 }
 
 if [ "$ONLY" != harness ]; then
