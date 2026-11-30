@@ -149,6 +149,27 @@ tests:
           - exp_labels: { severity: critical, job: tournament-worker }
             exp_annotations:
               summary: "El tournament-worker dejó de exportar métricas (caído o reiniciándose)"
+  # R361 · SIGUE disparando pasada la hora de caída (con la guarda [1h] se resolvía sola a los 60 min).
+  - interval: 1m
+    input_series:
+      # 10 min sano y después 2 h caído (sin s9_worker_up: el proceso no exporta nada).
+      - series: 'up{job="tournament-worker"}'
+        values: "1x10 0x120"
+      - series: 's9_worker_up{job="tournament-worker"}'
+        values: "1x10 _x120"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: WorkerMetricsDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: tournament-worker }
+            exp_annotations:
+              summary: "El tournament-worker dejó de exportar métricas (caído o reiniciándose)"
+      - eval_time: 125m
+        alertname: WorkerMetricsDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: tournament-worker }
+            exp_annotations:
+              summary: "El tournament-worker dejó de exportar métricas (caído o reiniciándose)"
   # Capability apagada: el target está down desde siempre y nunca exportó s9_worker_up ⇒ NO dispara.
   - interval: 15s
     input_series:

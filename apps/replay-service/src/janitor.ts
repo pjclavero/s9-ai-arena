@@ -32,7 +32,7 @@
  * Un fichero que no se puede comprobar se deja y se cuenta en `unsafe`.
  */
 import type { Knex } from "knex";
-import { hostname } from "node:os";
+import { newJanitorOwner } from "./janitor-owner.js";
 import { S9rReader } from "./s9r/reader.js";
 import { IncompleteReplayError, CorruptReplayError, UnsupportedFormatError } from "./s9r/errors.js";
 import {
@@ -228,7 +228,8 @@ export class ReplayJanitor {
   readonly totals: JanitorTotals = emptyTotals();
 
   constructor(private readonly o: JanitorOptions) {
-    this.owner = o.owner ?? `replay-service:${hostname()}:${process.pid}`;
+    // R361 · identificador opaco (sin hostname ni pid): ver janitor-owner.ts.
+    this.owner = o.owner ?? newJanitorOwner();
     this.now = o.now ?? (() => new Date());
     this.timers = o.timers ?? realTimers;
     this.pollMs = o.pollMs ?? 30_000;

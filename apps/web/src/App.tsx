@@ -45,6 +45,7 @@ import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · 
 import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
+import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -163,6 +164,7 @@ export type StaticPanelRoute =
   | "queue"
   | "adminReplays"
   | "backups"
+  | "status"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -189,6 +191,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
   // ADM-6 · Administración → Backups (copias, ensayo, restauración viva y modo mantenimiento).
   { name: "backups", pattern: /^#\/backups(?:[/?].*)?$/ },
+  // ADM-8 · Administración → Estado y avisos (servicios, versión, cola, almacenamiento, backup y avisos).
+  { name: "status", pattern: /^#\/status\/?(?:\?.*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -465,6 +469,8 @@ export function App() {
         return admin(<AdminReplaysPage me={me!} />);
       case "backups":
         return admin(<BackupsPage me={me!} />);
+      case "status":
+        return admin(<StatusPage me={me!} />);
       case "account":
         return <AccountPage />;
       case "recoveryKit":

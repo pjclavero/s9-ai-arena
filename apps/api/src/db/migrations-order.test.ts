@@ -26,7 +26,10 @@ describe("MIGRATIONS: numeración y orden", () => {
   // de `018_battle_reverted` (#229) ya no queda ninguno: la numeración vuelve a ser consecutiva.
   // V1 · con la 025 (ADM-3, #347) integrada, la 026 (torneos por invitación) va detrás: sin huecos.
   // V1 REPLAYS PR-6 · la 028 va justo detrás de la 027 (#352); V1 ADM-4 · la 029 justo detrás de la 028; V1 REPLAYS PR-7 · la 030 justo detrás de la 029; V1 ADM-6 · la 031 justo detrás de la 030 (#357): sin huecos.
-  const RESERVED_GAPS = new Set<number>();
+  // V1 ADM-8 · la 033 (service_heartbeats) va detrás de la 031 (ADM-6, #359). La 032 es un hueco PERMANENTE: estaba
+  // reservada para ADM-2/ADM-4b (#356), que entró sin migración. No se reutiliza ni se renumera nada (la historia de la
+  // BD ya conoce 031 y 033 en este orden): ninguna migración llevará el 032.
+  const RESERVED_GAPS = new Set<number>([32]);
 
   it("prefijos únicos, consecutivos desde 001 (salvo huecos reservados) y en orden de aplicación", () => {
     const prefixes = names.map((n) => Number(n.slice(0, 3)));

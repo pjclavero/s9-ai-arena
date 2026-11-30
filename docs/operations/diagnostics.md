@@ -2,30 +2,152 @@
 
 ## Resumen
 
-Cómo averiguar, sólo con lecturas, qué está corriendo, en qué versión, si responde y por qué
-falla. Para síntomas concretos y su remedio, ver [troubleshooting.md](troubleshooting.md).
+Cómo averiguar qué está corriendo, en qué versión, si responde y qué hay que resolver.
+
+- **La vía habitual es la web:** **Administración → Estado y avisos** (sólo admin). Reúne en una pantalla la salud de los
+  servicios, la versión y las migraciones, la cola, los torneos atascados, el almacenamiento de replays, la última copia
+  de seguridad y los avisos que hay que atender, cada uno con un enlace a la pantalla que lo resuelve.
+- **La consola es el último recurso:** sólo cuando la propia web o la API no responden (ver
+  [Último recurso: consola](#último-recurso-consola)). Todo lo de esta página es de **solo lectura**.
+
+Para síntomas concretos y su remedio, ver [troubleshooting.md](troubleshooting.md).
 
 ## Índice
 
-- [Primer vistazo](#primer-vistazo)
-- [Salud por servicio](#salud-por-servicio)
-- [Qué versión corre](#qué-versión-corre)
-- [Logs](#logs)
-- [Base de datos y cola](#base-de-datos-y-cola)
-- [Estado desde la web](#estado-desde-la-web)
-- [Proxy de Docker: qué se está ejecutando de verdad](#proxy-de-docker-qué-se-está-ejecutando-de-verdad)
-- [Deriva entre lo declarado y lo que corre](#deriva-entre-lo-declarado-y-lo-que-corre)
+- [Vía habitual: Estado y avisos](#vía-habitual-estado-y-avisos)
+- [Avisos y dónde se resuelven](#avisos-y-dónde-se-resuelven)
+- [Estado de cada servicio](#estado-de-cada-servicio)
+- [Lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver)
+- [Alertas de Prometheus](#alertas-de-prometheus)
+- [Otras pantallas útiles](#otras-pantallas-útiles)
+- [Último recurso: consola](#último-recurso-consola)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
 - [Verificación](#verificación)
 
-Todos los comandos de esta página son de **solo lectura**.
+## Vía habitual: Estado y avisos
+
+**Administración → Estado y avisos** (`#/status`) llama a `GET /api/v1/admin/overview`. Es de solo lectura: no
+reinicia nada ni cambia ningún dato. La pantalla muestra:
+
+| Bloque | Qué enseña |
+|---|---|
+| Avisos | Lo que hay que resolver ahora, de más grave a menos, con el enlace a la pantalla que lo arregla. |
+| Servicios | BD, cola de trabajos, worker de torneos, servicio de replays, limpieza de replays (janitor), streamer y copias. Cada uno sale como *correcto*, *degradado*, *caído*, *desconocido* o *no configurado*, con un motivo legible. |
+| Versión | Commit de build de la API y del worker ([ADR-016](../adr/ADR-016-identidad-de-build.md)), y migraciones aplicadas frente a las que espera esta versión (pendientes o desconocidas, si las hay). |
+| Cola y torneos | Trabajos en `needs_review` (y cuántos nuevos en 24 h), en cola y en curso, el más antiguo que espera, batallas atascadas y con el lease vencido, y los torneos en curso atascados. |
+| Almacenamiento | Espacio que ocupan los replays frente a su cuota lógica, lo que hay en la papelera y el espacio libre del disco de replays frente a la reserva mínima. Es la misma medida que la pantalla **Replays**. |
+| Copias de seguridad | Última copia correcta, última ejecución y si el ejecutor late (ver [lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver)). |
+| Administradores | Administradores activos y cuántos no tienen verificación en dos pasos. |
+
+Si un servicio no responde, el panel lo muestra como caído o desconocido y **sigue enseñando el resto**: cada
+comprobación tiene un plazo propio y ninguna tumba la pantalla. Con la base de datos caída, el panel lo dice y el resto
+queda como desconocido.
+
+El panel no carga la base de datos:
+
+- todas sus consultas van en una sola conexión, de sólo lectura;
+- PostgreSQL impone los plazos (`statement_timeout` de 1,5 s y `lock_timeout` de 0,5 s): una tabla bloqueada no retiene
+  conexiones de la API, y ese bloque sale como «no responde a tiempo»;
+- varios paneles abiertos a la vez comparten un único cálculo, y el resultado se reutiliza durante 5 s.
+
+El panel no publica secretos, URLs internas, rutas de disco ni nombres de máquina: sólo estados, recuentos, fechas,
+identificadores y nombres de torneos y commits de build. Los fallos se describen con códigos fijos.
+
+## Avisos y dónde se resuelven
+
+| Aviso | Cuándo aparece | Se resuelve en |
+|---|---|---|
+| La base de datos no responde (crítico) | La API no puede consultar PostgreSQL. | Consola: [último recurso](#último-recurso-consola). |
+| El worker de torneos no late (crítico; aviso si nunca ha latido) | El último latido del worker en la BD tiene más de 120 s. Si no hay ningún latido registrado (p. ej. un despliegue a medias), es un aviso. | **Batallas y cola** para ver lo pendiente; si no vuelve solo, la consola. |
+| La última copia falló (crítico) | El último backup terminó en fallo total (exit 1). | **Backups**. |
+| No hay una copia reciente (crítico) | No hay ninguna copia correcta en las últimas 26 h. | **Backups**. |
+| Los replays se acercan a su cuota (aviso a partir del 80 %, crítico a partir del 90 %) | El uso lógico supera ese porcentaje de `replays.quota.max_bytes`. | **Replays** (limpieza o cuota). |
+| El disco de replays se acerca a la reserva mínima (aviso por debajo de 1,5 × la reserva, crítico por debajo de la reserva) | El espacio disponible del volumen de replays baja de `replays.quota.min_free_bytes` × 1,5, o de la reserva. Por debajo de la reserva no arranca ninguna batalla. | **Replays** (liberar espacio). |
+| Papelera llena con la limpieza apagada | El janitor está apagado y la papelera ocupa al menos el 10 % de la cuota. | **Replays** (simulación y encendido del janitor). |
+| Trabajos esperando revisión | Hay trabajos en `needs_review`: el worker agotó sus intentos y no los volverá a tomar solo. | **Batallas y cola** (reencolar o descartar). |
+| Batallas atascadas | Hay batallas programadas o en curso que nada va a ejecutar: no tienen trabajo en cola o tienen el lease vencido. | **Batallas y cola** (cancelar, o desatascar su torneo). |
+| Torneos atascados | Hay torneos en curso con batallas atascadas o con enfrentamientos listos para cerrar. | **Batallas y cola** (diagnóstico y desatasco del torneo). |
+| Administrador sin 2FA | El único administrador, u otro administrador activo, no tiene verificación en dos pasos. | **Mi cuenta** (verificación en dos pasos). |
+
+Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Actualizar**.
+
+## Estado de cada servicio
+
+| Servicio | Cómo lo observa la API | Motivos que puede mostrar |
+|---|---|---|
+| Base de datos | `SELECT 1` con plazo. | no responde a tiempo, la consulta falló |
+| Cola de trabajos | Tabla `jobs`, que es la autoridad: Redis sólo avisa ([queue.md](../technical/queue.md)). | hay trabajos listos que nadie toma desde hace más de 10 min |
+| Worker de torneos | Latido en la tabla `service_heartbeats` (migración 033), escrito cada 30 s junto al fichero del healthcheck. | sin señal reciente, no hay ningún latido registrado, falta la migración 033 |
+| Servicio de replays | Su `/healthz` por la red interna que la API ya usa; sólo se lee si se declara sano. | no se puede contactar, error HTTP, no se declara sano, sin base de datos para la limpieza |
+| Limpieza de replays | Su estado en la BD (`replay_janitor_state`) y sus ajustes. | apagado en Ajustes, su configuración no se puede leer |
+| Almacenamiento de replays | La medida de la pantalla **Replays**: suma de la BD frente a la cuota y `statfs` del volumen, montado en sólo lectura en la API, frente a la reserva. Si no se puede medir, sale degradado (nunca un error de la pantalla). | por debajo o cerca de la reserva, el volumen no está disponible para la API, no responde a tiempo |
+| Streamer | La misma API de control que **Streaming**; si el perfil de streaming no está activo, sale como *no configurado*. | no se puede contactar, error HTTP |
+| Copias de seguridad | El estado que publica el ejecutor de copias (ADM-6) en la BD (`backup_executor_state`): última copia, desenlace y latido del ejecutor. Es lo mismo que enseña la pantalla **Backups**. | la última copia falló o fue parcial, sin señal reciente, el ejecutor no late, no observable |
+
+## Lo que el panel no puede ver
+
+- **La propia API caída:** si la API no responde, tampoco carga la pantalla. Para eso está la alerta `ApiDown` de
+  Prometheus ([alertas](#alertas-de-prometheus)) y, sin observabilidad, la [consola](#último-recurso-consola).
+- **Copias de seguridad en una base de datos sin la migración 031:** sin la tabla del ejecutor de copias, el backup sólo
+  publica sus métricas para Prometheus (`s9_backup_*`) y su healthcheck vive dentro de su contenedor. El panel lo
+  muestra como *desconocido (no observable)* y no lo cuenta como fallo; se vigila con las alertas `Backup*` y con
+  [backup.md](backup.md#estados-del-healthcheck). Con la 031 aplicada y un ejecutor que todavía no ha publicado ninguna
+  copia, el panel avisa de que no consta ninguna copia correcta.
+- **El disco del host:** el panel mide el volumen de **replays**, no el resto del disco del host (base de datos, imágenes,
+  logs). Eso lo vigila la alerta `DiskAlmostFull`.
+- **Redis:** la API no tiene cliente de Redis. Pierde avisos rápidos, pero no trabajo: la cola real es la tabla `jobs`.
+
+## Alertas de Prometheus
+
+Con el perfil `observability` activo, Prometheus evalúa `infrastructure/observability/prometheus/alerts.yml` y avisa a
+Alertmanager. Las alertas críticas cubren lo mismo que el panel y lo que el panel no puede ver:
+
+- `ApiDown`;
+- `PostgresDown`;
+- `DiskAlmostFull`;
+- `BackupFailed` y `BackupTooOld`;
+- `WorkerMetricsDown` y `WorkerBattlesLeaseExpired`;
+- `ReplayQuotaCritical`, `ReplayStorageAbort` y `ReplayPreflightRejected`;
+- `StreamerDown`, `StreamerNoProgress` y `StreamerRenderNotReady`;
+- `EngineDown` y `EngineTickStalled`.
+
+Avisos de menor gravedad:
+
+- `WorkerJobsNeedReview` (aumento de `needs_review`);
+- `QueueBacklog`;
+- `BackupPartialSuccess`;
+- `ReplayQuotaNearFull`.
+
+Todas las de métricas propias llevan una guarda de presencia: con las métricas apagadas no saltan por falta de datos.
+La de `ApiDown` mira los últimos 7 días, así que la alerta no se da por resuelta sola mientras la API sigue caída.
+Se prueban con `promtool` en la CI (`alerts-*.test.yml`).
+
+El único canal de notificación es el que ya trae el perfil `observability`: Alertmanager envía las alertas al webhook
+`ALERT_WEBHOOK_URL` del `.env` ([observability.md](observability.md)). Sin ese perfil o sin webhook, **el panel es el
+canal**: los avisos se ven en Administración → Estado y avisos. El panel no envía correos ni notificaciones.
+
+## Otras pantallas útiles
+
+- **Sistema** (`#/system`): recuentos de batallas, builds y versiones por estado, el estado de las puertas del runner, del
+  espectador y de los replays públicos, y la política de seguridad fija del runtime.
+- **Batallas y cola** (`#/queue`): la cola y sus trabajos `needs_review`, con cancelar, reencolar, descartar y desatascar
+  torneos ([administración](../user/administration.md#batallas-y-cola)).
+- **Streaming** (`#/streaming`): estado del streamer, prueba de configuración sin emisión pública y auditoría.
+- **Replays** (`#/admin-replays`): uso, cuota y reserva, limpieza y janitor.
+- **Ajustes** (`#/settings`): el resto de claves del sistema.
+- **Auditoría** (`#/audit`): quién hizo qué.
+
+## Último recurso: consola
+
+Sólo cuando la web o la API no responden. Todos los comandos son de **solo lectura**. Para lo poco que exige consola
+por diseño, ver [break-glass.md](break-glass.md).
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
 ```
 
-## Primer vistazo
+### Primer vistazo
 
 ```bash
 docker compose ls                                     # proyecto infrastructure, running(12), CONFIG FILES
@@ -37,7 +159,7 @@ df -h /var/lib/docker; docker system df
 Si `CONFIG FILES` muestra más de una ruta, hay contenedores lanzados desde otro árbol: ver
 [upgrades.md](upgrades.md#un-solo-compose-canónico).
 
-## Salud por servicio
+### Salud por servicio
 
 | Comprobación | Comando | Esperado |
 |---|---|---|
@@ -53,10 +175,10 @@ Si `CONFIG FILES` muestra más de una ruta, hay contenedores lanzados desde otro
 Rutas que **no** sirven como diagnóstico: `/api/healthz` (devuelve la web), `/replays/healthz`
 (404), `/api/v1/` (404 JSON), `smoke.sh` ([TD-020](../roadmap/technical-debt.md#td-020)).
 
-## Qué versión corre
+### Qué versión corre
 
-La referencia declarada y la imagen real se comparan con `docker inspect`, nunca con
-`docker ps` (trunca y muestra la etiqueta, no el contenido):
+En la web, el bloque **Versión** del panel. Desde la consola, la referencia declarada y la imagen real se comparan con
+`docker inspect`, nunca con `docker ps` (trunca y muestra la etiqueta, no el contenido):
 
 ```bash
 for c in $(docker ps --filter label=com.docker.compose.project=infrastructure --format '{{.Names}}'); do
@@ -75,7 +197,7 @@ Verificación completa de una imagen antes de desplegarla:
 `node infrastructure/scripts/verify-image-provenance.mjs --image <ref> --commit <sha> --service <svc>`
 (ver [upgrades.md](upgrades.md)).
 
-## Logs
+### Logs
 
 Los servicios propios escriben JSON (`LOG_FORMAT=json`) por stdout, con `correlation_id` propagado
 desde el gateway.
@@ -88,31 +210,20 @@ $DC logs --since 26h backup | grep -E 'SUCCESS|FAILURE'
 
 No hay agregación desplegada (Loki/Grafana están en el perfil `observability`, no activo).
 
-## Base de datos y cola
+### Base de datos y cola
 
-La vía habitual para ver y resolver la cola es la web: **Administración → Batallas y cola** (batallas y trabajos
-filtrables por estado, `needs_review`, tipo de fallo y torneo; cancelar, reencolar, descartar y desatascar torneos;
-ver [administración](../user/administration.md#batallas-y-cola)). Las consultas siguientes son sólo de diagnóstico
-de último recurso, de **solo lectura**, para cuando la API no responde; nunca escribas en `battles` ni en `jobs` a mano.
+Lo normal es verlo y resolverlo en **Estado y avisos** y **Batallas y cola**. Estas consultas son sólo para cuando la API
+no responde; son de **solo lectura**. Nunca escribas en `battles` ni en `jobs` a mano.
 
 ```bash
 $DC exec postgres psql -U arena -d arena -tAc "SELECT status, count(*) FROM battles GROUP BY 1;"
 $DC exec postgres psql -U arena -d arena -tAc "SELECT status, count(*) FROM jobs GROUP BY 1;"
+$DC exec postgres psql -U arena -d arena -tAc "SELECT service, beat_at FROM service_heartbeats;"
 $DC exec postgres psql -U arena -d arena -tAc "SELECT state, count(*) FROM pg_stat_activity WHERE datname='arena' GROUP BY 1;"
 $DC exec queue redis-cli dbsize
 ```
 
-La autoridad sobre el trabajo pendiente es la tabla `jobs` de PostgreSQL; Redis sólo avisa
-([../technical/queue.md](../technical/queue.md)).
-
-## Estado desde la web
-
-La página **Sistema** del panel (rol admin) usa `GET /api/v1/system/status`: conteos de batallas,
-builds y versiones, y el estado de las puertas (`realBattleRuns`, espectador y replays públicos).
-Su campo `commit` lee `GIT_COMMIT`/`COMMIT_SHA` (que el compose no define → `unknown`) y no la
-identidad ADR-016 ([TD-020](../roadmap/technical-debt.md#td-020)).
-
-## Proxy de Docker: qué se está ejecutando de verdad
+### Proxy de Docker: qué se está ejecutando de verdad
 
 Sólo lectura. Responde a «¿el proxy ejecuta el artefacto de root o algo del árbol?» (TD-062):
 
@@ -132,20 +243,27 @@ Síntomas típicos:
 - `rc 2` con «esta copia o lo que instala NO es sólo de root»: se está ejecutando el script del árbol
   (`/opt/...`). Usa `/usr/local/sbin/s9-docker-proxy-preflight` o el clon de root.
 
-## Deriva entre lo declarado y lo que corre
+### Deriva entre lo declarado y lo que corre
 
 [runtime-drift-scanner.md](runtime-drift-scanner.md): `runtime-drift-scan.mjs --collect` recoge
 hechos del host en solo lectura y los compara con el objetivo declarado.
 
 ## Errores / limitaciones
 
+- El panel ve lo que la API puede observar sin privilegios nuevos (ni socket de Docker ni `docker exec`). Lo demás sale
+  como *desconocido* o se cubre con las alertas: ver [lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver).
+- **API, worker y migración 033 se despliegan juntos.** El latido del worker en la BD exige la 033 y un worker que la
+  incluya. Con una API nueva y un worker antiguo, el worker sale como degradado («no hay ningún latido registrado»)
+  aunque funcione. Se comprueba con el healthcheck desde la consola.
+- **Una fila por servicio:** con varias réplicas del worker, el latido dice que *alguna* réplica latió, no que todas
+  vivan. V1 ejecuta un único worker.
 - Sin observabilidad desplegada no hay métricas históricas ni alertas
-  ([TD-007](../roadmap/technical-debt.md#td-007)).
-- La administración operativa sólo es posible por SSH ([TD-023](../roadmap/technical-debt.md#td-023)).
+  ([TD-007](../roadmap/technical-debt.md#td-007)): el panel muestra el estado del momento, no la historia.
 
 ## Documentación relacionada
 
 [troubleshooting.md](troubleshooting.md) · [docker.md](docker.md) · [readiness.md](readiness.md) ·
+[observability.md](observability.md) · [backup.md](backup.md) · [break-glass.md](break-glass.md) ·
 [runtime-drift-scanner.md](runtime-drift-scanner.md) · [../technical/services.md](../technical/services.md) ·
 [../technical/gateway.md](../technical/gateway.md) · [../technical/workers.md](../technical/workers.md).
 
@@ -153,9 +271,14 @@ hechos del host en solo lectura y los compara con el objetivo declarado.
 
 | Afirmación | Estado | Evidencia |
 |---|---|---|
+| Panel «Estado y avisos»: `GET /admin/overview`, sólo admin, solo lectura | CODE_VERIFIED + TEST | `apps/api/src/routes/admin-overview.ts`, `apps/api/src/services/admin-overview.ts`; `apps/api/src/adm8-overview.test.ts` (ADM8_NO_ADMIN_403) |
+| Cada aviso aparece con su condición y desaparece al resolverse | TEST | `adm8-overview.test.ts` (ADM8_AVISO_*) |
+| Sin secretos, URLs internas, rutas ni hostnames en la respuesta | TEST | `adm8-overview.test.ts` (ADM8_SIN_FUGAS) |
+| Un servicio caído o la BD caída no dan 500 | TEST | `adm8-overview.test.ts` (ADM8_DEGRADADO_*) |
+| Latido del worker en `service_heartbeats` (033) | CODE_VERIFIED + TEST | `apps/tournament-worker/src/service-heartbeat.ts`, `main.ts`; `apps/api/src/db/migration-033.test.ts` |
+| Alerta `ApiDown` con guarda de presencia | TEST (promtool) | `alerts.yml`; `alerts-platform.test.yml` |
 | Healthchecks y puertos | CODE_VERIFIED | compose `healthcheck:`; `apps/*/src` `PORT` |
 | `/api/v1/healthz` JSON, `/api/healthz` HTML, `/replays/healthz` 404 | RUNTIME_VERIFIED | entorno aislado; auditoría 2026-10-15 en producción |
 | `/version` montado por `packages/build-info` en el envolvente de la API | CODE_VERIFIED | `apps/api/src/server.ts:50` |
-| `/system/status.commit` lee `GIT_COMMIT`/`COMMIT_SHA` | CODE_VERIFIED | `apps/api/src/routes/system.ts:50-51` |
 | `check-running-image-id.mjs` y `verify-image-provenance.mjs` existen con esas opciones | CODE_VERIFIED | `infrastructure/scripts/*.mjs` (cabeceras de uso) |
 | 9/12 sin identidad en la instalación de referencia | RUNTIME_VERIFIED (auditoría, sólo lectura) | `docker inspect` en producción, 2026-10-15 |
