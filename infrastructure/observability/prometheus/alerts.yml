@@ -217,8 +217,10 @@ groups:
           summary: "Hay {{ $value }} batallas running con el lease vencido sin recuperar"
 
       # El worker exportaba métricas y dejó de hacerlo: reinicios/OOM o proceso muerto.
+      # R361 · guarda de 7 días (igual que ApiDown): con [1h] la alerta se daba por RESUELTA sola tras 60 min de caída,
+      # porque `s9_worker_up` deja de existir con el worker muerto. Caso promtool a 75 min en alerts-worker.test.yml.
       - alert: WorkerMetricsDown
-        expr: up{job="tournament-worker"} == 0 and on() (max_over_time(s9_worker_up[1h]) == 1)
+        expr: up{job="tournament-worker"} == 0 and on() (max_over_time(s9_worker_up[7d]) == 1)
         for: 3m
         labels: { severity: critical }
         annotations:

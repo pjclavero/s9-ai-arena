@@ -204,4 +204,12 @@ describe("ADM-8 · alerta de API caída", () => {
       "alerts-platform.test.yml",
     );
   });
+
+  it("R361 · WorkerMetricsDown usa la misma guarda de 7 días (no se resuelve sola a la hora) y tiene caso a 75 min", () => {
+    const rule = alerts.groups.flatMap((g: any) => g.rules).find((r: any) => r.alert === "WorkerMetricsDown");
+    expect(rule).toBeDefined();
+    expect(rule.expr).toMatch(/max_over_time\(s9_worker_up\[7d\]\) == 1/);
+    const tests = readFileSync(obs("prometheus", "alerts-worker.test.yml"), "utf8");
+    expect(tests).toMatch(/eval_time: 75m\n\s+alertname: WorkerMetricsDown/);
+  });
 });
