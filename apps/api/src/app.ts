@@ -33,6 +33,7 @@ import { adminOperationsRoutes } from "./routes/admin-operations.js";
 import { adminUsersRoutes } from "./routes/admin-users.js";
 import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
+import type { ReplayAdminDeps } from "./replay-admin.js";
 import { adminBattlesRoutes } from "./routes/admin-battles.js";
 import { adminOverviewRoutes } from "./routes/admin-overview.js";
 import type { AdminOverviewDeps } from "./services/admin-overview.js";
@@ -136,7 +137,8 @@ export interface AppConfig {
   /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
   invitationLimiter?: RateLimiterLike;
   /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
-  replayCleanup?: CleanupDeps;
+  /** V1 REPLAYS PR-6/7/8 · reloj, clave del token, registro y raíz del volumen (sólo tests los sustituyen). */
+  replayCleanup?: CleanupDeps & ReplayAdminDeps;
   /** V1 ADM-8 · Estado del sistema: sondas inyectables en tests (replay-service, backup, reloj, plazo). */
   overview?: Omit<AdminOverviewDeps, "streamer">;
   streamingPublicKey?: () => { pem: string; kid: string } | null;

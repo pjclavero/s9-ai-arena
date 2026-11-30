@@ -54,9 +54,13 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   //   regenerateRecoveryCodes).
   // + 8 de batallas y cola (ADM-4, contrato 0.32.0: listAdminBattles, listAdminJobs, getAdminJob, cancelAdminBattle,
   //   requeueAdminJob, discardAdminJob, getTournamentStuckReport, unstickAdminTournament).
-  // + 1 de estado del sistema (ADM-8, contrato 0.33.0: getAdminOverview).
-  it("el contrato tiene 142 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 1 ADM-8)", () => {
-    expect(loadContract().operations.length).toBe(142);
+  // + 2 de torneo cerrado sin calendario (ADM-4b, contrato 0.33.0: retryAdminTournamentSchedule, cancelAdminTournament).
+  // + 8 de replays (V1 REPLAYS PR-7 + PR-8/ADM-5, contrato 0.34.0: exportReplay, listAdminReplays,
+  //   getReplayStorageUsage, deleteAdminReplay, restoreAdminReplay, purgeAdminReplay, protectAdminReplay,
+  //   unprotectAdminReplay).
+  // + 1 de estado del sistema (ADM-8, contrato 0.36.0: getAdminOverview).
+  it("el contrato tiene 152 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 1 ADM-8)", () => {
+    expect(loadContract().operations.length).toBe(152);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

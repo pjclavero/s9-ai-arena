@@ -498,6 +498,12 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       "STREAMER_BROADCAST_BASE_URL",
       // V1 ADM-SETUP · token del asistente de primer arranque (llega con la recreación de la API).
       "SETUP_TOKEN_FILE",
+      // V1 ADM-2 (H-REV356-3) · la API evalúa los presupuestos de bots con la concurrencia EFECTIVA del worker: recibe
+      // sus mismas variables (llegan con la recreación de la API).
+      "TOURNAMENT_WORKER_CONCURRENCY",
+      "TOURNAMENT_WORKER_CONCURRENCY_MAX",
+      // V1 REPLAYS PR-8 · raíz del volumen de replays (sólo lectura) para `statfs` (llega con la recreación de la API).
+      "REPLAYS_DIR",
     ];
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);

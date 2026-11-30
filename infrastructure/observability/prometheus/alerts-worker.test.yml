@@ -324,3 +324,116 @@ tests:
       - eval_time: 10m
         alertname: ReplayFreeSpaceLow
         exp_alerts: []
+
+  # ── V1 REPLAYS PR-8 · janitor del replay-service ─────────────────────────
+  # ReplayJanitorStale: encendido, frecuencia 60 s y la última pasada se quedó en t=0.
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_enabled{job="replay-service"}'
+        values: "1x80"
+      - series: 's9_replay_janitor_interval_seconds{job="replay-service"}'
+        values: "60x80"
+      - series: 's9_replay_janitor_last_run_timestamp_seconds{job="replay-service"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ReplayJanitorStale
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ReplayJanitorStale
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "El janitor de replays está encendido pero lleva más de dos ciclos sin pasar"
+  # Pasando al día (la marca avanza con el reloj) o APAGADO: no dispara.
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_enabled{job="replay-service"}'
+        values: "1x80"
+      - series: 's9_replay_janitor_interval_seconds{job="replay-service"}'
+        values: "60x80"
+      - series: 's9_replay_janitor_last_run_timestamp_seconds{job="replay-service"}'
+        values: "0+15x80"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ReplayJanitorStale
+        exp_alerts: []
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_enabled{job="replay-service"}'
+        values: "0x80"
+      - series: 's9_replay_janitor_interval_seconds{job="replay-service"}'
+        values: "60x80"
+      - series: 's9_replay_janitor_last_run_timestamp_seconds{job="replay-service"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ReplayJanitorStale
+        exp_alerts: []
+  # ReplayJanitorBlocked
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_blocked_total{job="replay-service"}'
+        values: "0 0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ReplayJanitorBlocked
+        exp_alerts:
+          - exp_labels: { severity: warning, job: replay-service }
+            exp_annotations:
+              summary: "Una pasada del janitor de replays se abortó por superar el tope por pasada (revisar con una simulación)"
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_blocked_total{job="replay-service"}'
+        values: "0x80"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ReplayJanitorBlocked
+        exp_alerts: []
+  # ReplayJanitorSettingsUnreadable: 3 pasadas ilegibles ⇒ crítico; 1 sola ⇒ no.
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_settings_unreadable_total{job="replay-service"}'
+        values: "0 0 1 1 2 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ReplayJanitorSettingsUnreadable
+        exp_alerts:
+          - exp_labels: { severity: critical, job: replay-service }
+            exp_annotations:
+              summary: "El janitor de replays lleva 3 o más pasadas con la configuración ilegible (no limpia nada)"
+  - interval: 15s
+    input_series:
+      - series: 's9_replay_janitor_settings_unreadable_total{job="replay-service"}'
+        values: "0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ReplayJanitorSettingsUnreadable
+        exp_alerts: []
+  # ReplayOrphans: sostenido 1 h ⇒ aviso; los incompletos (a cuarentena) no cuentan.
+  - interval: 1m
+    input_series:
+      - series: 's9_replay_orphans{job="replay-service",kind="orphan_files"}'
+        values: "2x90"
+      - series: 's9_replay_orphans{job="replay-service",kind="missing_files"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ReplayOrphans
+        exp_alerts: []
+      - eval_time: 75m
+        alertname: ReplayOrphans
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "La reconciliación del janitor encuentra replays sin fila o filas sin fichero"
+  - interval: 1m
+    input_series:
+      - series: 's9_replay_orphans{job="replay-service",kind="incomplete"}'
+        values: "3x90"
+      - series: 's9_replay_orphans{job="replay-service",kind="orphan_files"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: ReplayOrphans
+        exp_alerts: []

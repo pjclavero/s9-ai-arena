@@ -4,6 +4,7 @@
  * revalidación de cada elemento, política cambiada, tope por pasada, overrides, validación cruzada de las claves
  * del janitor y estado del janitor. Cada test nombra su mutante (scripts/replay-pr6-mutants.mjs).
  */
+import { opaqueOwner } from "../../replay-service/src/janitor-owner.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
@@ -348,7 +349,10 @@ describe("PR-6 · claves del janitor y estado", () => {
     expect(r.status).toBe(200);
     expect(r.body.enabled).toBe(true);
     expect(r.body.intervalMinutes).toBe(60);
-    expect(r.body.instances.find((i: { owner: string }) => i.owner === "replay-service:test")).toMatchObject({
+    // R361 · el `owner` se publica opaco (una fila antigua sin ese formato sale como su hash).
+    expect(
+      r.body.instances.find((i: { owner: string }) => i.owner === opaqueOwner("replay-service:test")),
+    ).toMatchObject({
       lastOutcome: "ok",
     });
     expect(r.body.lastRuns[0]).toMatchObject({ outcome: "ok" });

@@ -71,13 +71,26 @@ export interface StuckReport {
   canUnstick: boolean;
   confirmPhrase: string;
   impact: string;
+  /** V1 ADM-4b · sólo con el torneo `closed`: generación del calendario y acciones que el SERVIDOR permite. */
+  schedule?: null | {
+    job: null | { id: string; status: string; attempts: number; maxAttempts: number; lastError: string | null };
+    matches: number;
+    battles: number;
+    stuck: boolean;
+    actions: { retry: boolean; cancel: boolean };
+    retryBlockedBy: string | null;
+    confirmPhrases: { retry: string; cancel: string };
+    impact: string;
+  };
 }
 
 type Action =
   | { kind: "cancel"; battleId: string; phrase: string }
   | { kind: "requeue"; jobId: string; phrase: string }
   | { kind: "discard"; jobId: string; phrase: string }
-  | { kind: "unstick"; tournamentId: string; phrase: string; impact: string };
+  | { kind: "unstick"; tournamentId: string; phrase: string; impact: string }
+  | { kind: "scheduleRetry"; tournamentId: string; phrase: string }
+  | { kind: "tournamentCancel"; tournamentId: string; phrase: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const short = (id: string) => id.slice(0, 8);
@@ -108,6 +121,10 @@ function actionTitle(a: Action): string {
       return `Descartar el trabajo ${short(a.jobId)}`;
     case "unstick":
       return `Desatascar el torneo ${short(a.tournamentId)}`;
+    case "scheduleRetry":
+      return `Reintentar el calendario del torneo ${short(a.tournamentId)}`;
+    case "tournamentCancel":
+      return `Cancelar el torneo ${short(a.tournamentId)}`;
   }
 }
 function actionImpact(a: Action): string {
@@ -120,6 +137,10 @@ function actionImpact(a: Action): string {
       return "El trabajo queda descartado (terminal). Si su batalla seguía abierta, termina cancelada sin resultado.";
     case "unstick":
       return a.impact;
+    case "scheduleRetry":
+      return "La generación del calendario vuelve a la cola con intentos nuevos (como mucho 5 reintentos). Se genera entera o nada: nunca se duplican enfrentamientos ni batallas.";
+    case "tournamentCancel":
+      return "El torneo queda cancelado (terminal). Se conservan las inscripciones y no se inventa ningún resultado ni se toca el Elo.";
   }
 }
 
@@ -239,6 +260,14 @@ export function BattleQueuePage(props: { me: Me }) {
       } else if (a.kind === "discard") {
         await api("POST", `/admin/jobs/${a.jobId}/discard`, body, { reauth: true });
         setNotice(`Trabajo ${short(a.jobId)} descartado.`);
+      } else if (a.kind === "scheduleRetry") {
+        await api("POST", `/admin/tournaments/${a.tournamentId}/schedule/retry`, body, { reauth: true });
+        setNotice(`Calendario del torneo ${short(a.tournamentId)} reencolado: el worker lo generará en breve.`);
+        setReport(null);
+      } else if (a.kind === "tournamentCancel") {
+        await api("POST", `/admin/tournaments/${a.tournamentId}/cancel`, body, { reauth: true });
+        setNotice(`Torneo ${short(a.tournamentId)} cancelado.`);
+        setReport(null);
       } else {
         const r = await api<{ changed: boolean; closedBattles: string[] }>(
           "POST",
@@ -507,6 +536,19 @@ export function BattleQueuePage(props: { me: Me }) {
                   <Button variant="link" data-testid={`detail-${j.id}`} onClick={() => void openDetail(j.id)}>
                     Detalle
                   </Button>
+                  {/* V1 ADM-4b · un calendario que no se generó: el diagnóstico ofrece reintentarlo o cancelar. */}
+                  {j.kind === "generate_schedule" && j.tournamentId && j.status !== "done" && (
+                    <>
+                      {" "}
+                      <Button
+                        variant="link"
+                        data-testid={`schedule-${j.id}`}
+                        onClick={() => void diagnoseTournament(j.tournamentId!)}
+                      >
+                        Torneo sin calendario
+                      </Button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}
@@ -557,8 +599,9 @@ export function BattleQueuePage(props: { me: Me }) {
 
       <h3>Desatascar un torneo</h3>
       <p>
-        Para un torneo en juego que no avanza porque alguna batalla quedó pendiente de revisión o fallida. Primero se
-        diagnostica; nada cambia hasta que confirmas.
+        Para un torneo en juego que no avanza porque alguna batalla quedó pendiente de revisión o fallida, o para un
+        torneo cerrado cuyo calendario no llegó a generarse (reintentarlo o cancelarlo). Primero se diagnostica; nada
+        cambia hasta que confirmas.
       </p>
       <form onSubmit={diagnose} data-testid="stuck-form">
         <label>
@@ -592,7 +635,57 @@ export function BattleQueuePage(props: { me: Me }) {
             <li>Trabajos pendientes de revisión: {report.needsReviewJobs.length}</li>
           </ul>
           <p data-testid="stuck-impact">{report.impact}</p>
-          {report.canUnstick ? (
+          {report.schedule ? (
+            <div data-testid="schedule-report">
+              <p>
+                Calendario:{" "}
+                {report.schedule.job
+                  ? `${report.schedule.job.status} · ${report.schedule.job.attempts}/${report.schedule.job.maxAttempts}`
+                  : "sin trabajo"}
+                {report.schedule.job?.lastError && (
+                  <>
+                    <br />
+                    <small>{report.schedule.job.lastError}</small>
+                  </>
+                )}
+              </p>
+              {report.schedule.actions.retry && (
+                <Button
+                  data-testid="schedule-retry"
+                  onClick={() =>
+                    setAction({
+                      kind: "scheduleRetry",
+                      tournamentId: report.tournament.id,
+                      phrase: report.schedule!.confirmPhrases.retry,
+                    })
+                  }
+                >
+                  Reintentar calendario
+                </Button>
+              )}{" "}
+              {report.schedule.actions.cancel && (
+                <Button
+                  data-testid="schedule-cancel"
+                  onClick={() =>
+                    setAction({
+                      kind: "tournamentCancel",
+                      tournamentId: report.tournament.id,
+                      phrase: report.schedule!.confirmPhrases.cancel,
+                    })
+                  }
+                >
+                  Cancelar torneo
+                </Button>
+              )}
+              {report.schedule.stuck && !report.schedule.actions.retry && report.schedule.retryBlockedBy && (
+                <p data-testid="schedule-retry-blocked">
+                  <small>
+                    No se puede reintentar ({report.schedule.retryBlockedBy}): sólo queda cancelar el torneo.
+                  </small>
+                </p>
+              )}
+            </div>
+          ) : report.canUnstick ? (
             <Button
               data-testid="stuck-unstick"
               onClick={() =>

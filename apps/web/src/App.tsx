@@ -42,6 +42,7 @@ import { BattleNewPage } from "./pages/BattleNewPage.js";
 import { StreamingPage } from "./pages/StreamingPage.js"; // EQ5b · Administración → Streaming
 import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Administración → Ajustes del sistema
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
+import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
@@ -159,6 +160,7 @@ export type StaticPanelRoute =
   | "streaming"
   | "settings"
   | "queue"
+  | "adminReplays"
   | "status"
   | "account"
   | "recoveryKit"
@@ -182,6 +184,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "settings", pattern: /^#\/settings(?:[/?].*)?$/ },
   // ADM-4 · Administración → Batallas y cola.
   { name: "queue", pattern: /^#\/queue(?:[/?].*)?$/ },
+  // V1 REPLAYS PR-8 / ADM-5 · Administración → Replays y almacenamiento.
+  { name: "adminReplays", pattern: /^#\/admin-replays(?:[/?].*)?$/ },
   // ADM-8 · Administración → Estado y avisos (servicios, versión, cola, almacenamiento, backup y avisos).
   { name: "status", pattern: /^#\/status\/?(?:\?.*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
@@ -455,6 +459,8 @@ export function App() {
         return admin(<SettingsPage me={me!} />);
       case "queue":
         return admin(<BattleQueuePage me={me!} />);
+      case "adminReplays":
+        return admin(<AdminReplaysPage me={me!} />);
       case "status":
         return admin(<StatusPage me={me!} />);
       case "account":

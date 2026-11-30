@@ -116,6 +116,27 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // V1 REPLAYS PR-8 / ADM-5 · Administración → Replays y almacenamiento (espacio, retención con vista previa, limpieza
+  // manual, janitor y acciones por replay).
+  {
+    href: "#/admin-replays",
+    label: "Replays",
+    testId: "admin-replays-link",
+    operations: [
+      "getReplayStorageUsage",
+      "getReplayJanitorStatus",
+      "replayCleanup",
+      "listAdminReplays",
+      "deleteAdminReplay",
+      "restoreAdminReplay",
+      "purgeAdminReplay",
+      "protectAdminReplay",
+      "unprotectAdminReplay",
+      "listSystemSettings",
+      "updateSystemSettings",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

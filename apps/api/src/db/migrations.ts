@@ -1752,6 +1752,49 @@ const m029_battle_admin_cancel: Migration = {
   },
 };
 
+// V1 REPLAYS · PR-7 · 030_replay_admin_actions: restaurar y purgar desde la web (D-OP-31, D-OP-44).
+//  - `restore_requested_at/_by`: un admin pidió RESTAURAR un replay de la papelera cuyos ficheros ya están en
+//    `.trash/` (la API no toca ficheros, supuesto S-1): el janitor los devuelve a la raíz y lo publica de nuevo. Si los
+//    ficheros siguen en la raíz (papelera sólo lógica), la API lo restaura en el acto y no usa estas columnas.
+//  - `purge_requested_at/_by`: un admin pidió PURGAR (irreversible, con reautenticación y frase) un replay de la
+//    papelera sin esperar a `retention.trash_days`; lo ejecuta el janitor encendido en su siguiente pasada.
+//  Ambas sólo en `trashed` y nunca a la vez (CHECK). Sin rutas ni secretos.
+// NUMERACIÓN: va justo detrás de la 029 (#354); la 031 y la 032 las reservan otros carriles. Columnas propias y
+// nullable de replay_artifacts, sin dependencias posteriores: entra en NAMED_ROLLBACK_ALLOWED.
+// Probada en `migration-030.test.ts`.
+const m030_replay_admin_actions: Migration = {
+  name: "030_replay_admin_actions",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE replay_artifacts
+        ADD COLUMN restore_requested_at timestamptz,
+        ADD COLUMN restore_requested_by uuid REFERENCES users(id) ON DELETE SET NULL,
+        ADD COLUMN purge_requested_at   timestamptz,
+        ADD COLUMN purge_requested_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+        ADD CONSTRAINT replay_artifacts_requests_trashed_chk
+          CHECK ((restore_requested_at IS NULL AND purge_requested_at IS NULL) OR state = 'trashed'),
+        ADD CONSTRAINT replay_artifacts_requests_exclusive_chk
+          CHECK (restore_requested_at IS NULL OR purge_requested_at IS NULL);
+      CREATE INDEX replay_artifacts_requests_idx ON replay_artifacts (state)
+        WHERE restore_requested_at IS NOT NULL OR purge_requested_at IS NOT NULL;
+    `);
+  },
+  // Vuelta atrás: se pierden las peticiones pendientes (su rastro queda en audit_log); los replays siguen en la
+  // papelera y el plazo normal (`trash_days`) los purga o un admin los restaura con la versión anterior.
+  async down(db) {
+    await db.raw(`
+      DROP INDEX IF EXISTS replay_artifacts_requests_idx;
+      ALTER TABLE replay_artifacts
+        DROP CONSTRAINT IF EXISTS replay_artifacts_requests_exclusive_chk,
+        DROP CONSTRAINT IF EXISTS replay_artifacts_requests_trashed_chk,
+        DROP COLUMN IF EXISTS purge_requested_by,
+        DROP COLUMN IF EXISTS purge_requested_at,
+        DROP COLUMN IF EXISTS restore_requested_by,
+        DROP COLUMN IF EXISTS restore_requested_at;
+    `);
+  },
+};
+
 // V1 ADM-8 · Estado del sistema desde la web: LATIDO de los procesos sin HTTP que la API no puede observar.
 //  - `service_heartbeats`: una fila por servicio (hoy sólo `tournament-worker`), que el propio servicio refresca cada
 //    30 s (el mismo ritmo que su fichero /tmp/heartbeat del healthcheck del Compose). La API la LEE para el panel
@@ -1759,7 +1802,7 @@ const m029_battle_admin_cancel: Migration = {
 //    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
 //  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
 //    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
-// NUMERACIÓN: la 030, 031 y 032 las reservan PR abiertos (#357 PR-7, #359 ADM-6, #356 ADM-2/4b); esta es la 033.
+// NUMERACIÓN: va detrás de la 030 (#357); la 031 la reserva ADM-6 (#359) y la 032 sigue reservada; esta es la 033.
 // LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
 // todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
 // Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.
@@ -1811,6 +1854,7 @@ export const MIGRATIONS: Migration[] = [
   m027_web_setup_recovery_kit,
   m028_replay_janitor,
   m029_battle_admin_cancel,
+  m030_replay_admin_actions,
   m033_service_heartbeats,
 ];
 
@@ -1916,6 +1960,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "028_replay_janitor",
   // V1 ADM-4 · sólo su CHECK de `battles.failure_kind` y su índice de `jobs`, sin dependencias posteriores.
   "029_battle_admin_cancel",
+  // V1 REPLAYS PR-7 · columnas propias y nullable de replay_artifacts (peticiones de restaurar/purgar).
+  "030_replay_admin_actions",
   // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
   "033_service_heartbeats",
 ]);
@@ -1930,8 +1976,9 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
 export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // La 020 añade `streaming_credentials.sealed_backup` (tabla de la 017).
   "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
-  // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024).
-  "024_replay_artifacts": Object.freeze(["028_replay_janitor"]),
+  // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024); la 030 (V1 REPLAYS PR-7)
+  // añade las peticiones de restaurar/purgar y sus CHECK a la misma tabla.
+  "024_replay_artifacts": Object.freeze(["028_replay_janitor", "030_replay_admin_actions"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

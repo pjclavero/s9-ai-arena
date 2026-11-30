@@ -405,7 +405,7 @@ describe("STREAMER · §17 · errores estables y §31 PERMISSION_DENIED / INVALI
 });
 
 describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
-  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028/029/033", () => {
+  it("la lista es exactamente 016/017/018/019/020/021/022/024/026/027/028/029/030/033", () => {
     // VISIBILIDAD (#244, P2-1): la 019 entra mientras ninguna migración posterior
     // reescriba `s9_bot_version_guard` (su down lo reescribe; ver migrations.ts).
     expect([...NAMED_ROLLBACK_ALLOWED]).toEqual([
@@ -429,6 +429,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "028_replay_janitor",
       // V1 ADM-4 · sólo su CHECK de battles.failure_kind y su índice de jobs.
       "029_battle_admin_cancel",
+      // V1 REPLAYS PR-7 · columnas propias y nullable de replay_artifacts (restaurar/purgar).
+      "030_replay_admin_actions",
       // V1 ADM-8 · service_heartbeats: tabla propia.
       "033_service_heartbeats",
     ]);

@@ -36,6 +36,10 @@ HB = "apps/tournament-worker/src/service-heartbeat.ts"
 MAIN = "apps/tournament-worker/src/main.ts"
 PAGE = "apps/web/src/pages/admin/StatusPage.tsx"
 NAV = "apps/web/src/admin-nav.tsx"
+RT361 = "apps/replay-service/tests/r361-leaks.test.ts"
+HEALTH = "apps/replay-service/src/health.ts"
+JAN = "apps/replay-service/src/janitor.ts"
+OWN = "apps/replay-service/src/janitor-owner.ts"
 
 # (nombre, [(fichero, ancla, sustituto), ...], test, identificador del test que debe fallar)
 M = [
@@ -137,6 +141,16 @@ M = [
     ("N29 el latido sin statement_timeout",
      [(HB, "        await trx.raw(`SET LOCAL statement_timeout = ${HEARTBEAT_STATEMENT_TIMEOUT_MS}`);\n", "")],
      MT, "HB_TIMEOUT"),
+    # R361 · fugas internas del replay-service
+    ("N31 /healthz vuelve a publicar el directorio de datos",
+     [(HEALTH, "  return {\n    status: \"ok\" as const,", "  return {\n    dir: \"/data/replays\",\n    status: \"ok\" as const,")],
+     RT361, "R361_HEALTHZ_SIN_DIR"),
+    ("N32 el owner del janitor vuelve a llevar el pid",
+     [(JAN, "    this.owner = o.owner ?? newJanitorOwner();", "    this.owner = o.owner ?? `replay-service:${process.pid}`;")],
+     RT361, "R361_OWNER_OPACO"),
+    ("N33 las filas antiguas del janitor se publican tal cual",
+     [(OWN, "  return OPAQUE_OWNER_RE.test(stored) ? stored : opaqueOwner(stored);", "  return stored;")],
+     RT361, "R361_OWNER_OPACO"),
     ("N30 «nunca visto» vuelve a ser crítico",
      [(SVC, "        severity: beat.value.beatAt === null ? \"warning\" : \"critical\",", "        severity: \"critical\",")],
      T, "ADM8_AVISO_WORKER"),
