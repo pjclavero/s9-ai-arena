@@ -10,7 +10,7 @@
  * Salida: tabla «superficie | apariciones» y veredicto; rc ≠ 0 si algo falla.
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer as createTlsServer, type TLSSocket } from "node:tls";
 import type { AddressInfo } from "node:net";
@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { decodeAmf0Values, encodeAmf0Values } from "../../apps/streamer/src/rtmp/amf0.js";
 import { ChunkReader, encodeMessage, MSG_COMMAND_AMF0, type RtmpMessage } from "../../apps/streamer/src/rtmp/chunk.js";
 import { sealSecret } from "../../packages/stream-secrets/index.js";
+import { startStreamer } from "../../apps/streamer/tests/support/start-streamer.js";
 
 if (!process.env.EQ6B_DIR) throw new Error("EQ6B_DIR obligatorio");
 mkdirSync(process.env.EQ6B_DIR, { recursive: true, mode: 0o700 });
@@ -159,13 +160,14 @@ interface Streamer {
   base: string;
   logs: () => string;
 }
+// Puerto del SO + espera a la línea de escucha de ESTE hijo en SU puerto + relanzamiento sólo ante
+// `listen EADDRINUSE` (apps/streamer/tests/support/start-streamer.ts). Antes: `21000 + random·20000`
+// sin reservar y «arrancado» = cualquier respuesta en /healthz: con el puerto tomado el arnés medía
+// a OTRO proceso o daba un rojo ajeno a lo que audita.
 async function streamer(o: { trustCa: boolean }): Promise<Streamer> {
-  const port = 21000 + Math.floor(Math.random() * 20000);
-  let out = "";
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: DIR!,
-    STREAMER_CONTROL_PORT: String(port),
     STREAMER_CONTROL_SECRET_FILE: ctlFile,
     STREAM_SECRETS_PRIVATE_KEY_FILE: privFile,
     FFMPEG_BIN: ffmpegWrapper,
@@ -175,22 +177,8 @@ async function streamer(o: { trustCa: boolean }): Promise<Streamer> {
     BROADCAST_URL: "http://127.0.0.1:1/broadcast",
   };
   if (o.trustCa) env.NODE_EXTRA_CA_CERTS = tlsCrt;
-  const proc = spawn(process.execPath, ["--import", "tsx", "apps/streamer/src/main.ts"], {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  proc.stdout!.on("data", (d) => (out += d));
-  proc.stderr!.on("data", (d) => (out += d));
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 100; i++) {
-    try {
-      await fetch(`${base}/healthz`);
-      return { proc, base, logs: () => out };
-    } catch {
-      await new Promise((r) => setTimeout(r, 150));
-    }
-  }
-  throw new Error("el streamer no arrancó");
+  const s = await startStreamer(env);
+  return { proc: s.p.child, base: s.base, logs: s.p.output };
 }
 const H = { "content-type": "application/json", "x-streamer-auth": ctlSecret };
 const post = (s: Streamer, p: string, body: unknown) =>

@@ -180,7 +180,22 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
     tap,
     ffmpegBin: env.FFMPEG_BIN ?? "ffmpeg",
   });
+  // OBS-4 (#353) · sin este manejador, un puerto ocupado tumbaba el proceso con una excepción no
+  // capturada (traza, sin log estructurado). Ahora: línea de error accionable y salida 1, que en
+  // Docker es un reinicio VISIBLE. Sólo cubre el `listen`: se retira en cuanto escucha.
+  const onListenError = (e: NodeJS.ErrnoException) => {
+    logger("error", "API de control: no se pudo escuchar", {
+      port: config.controlPort,
+      code: e.code ?? null,
+      reason: e.message,
+    });
+    supervisor.stop();
+    tap?.stop();
+    process.exit(1);
+  };
+  server.once("error", onListenError);
   server.listen(config.controlPort, () => {
+    server.off("error", onListenError);
     logger("info", "API de control escuchando", {
       port: config.controlPort,
       mode: config.mode,

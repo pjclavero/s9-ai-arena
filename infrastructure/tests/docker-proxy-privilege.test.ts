@@ -25,6 +25,9 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createServer, type AddressInfo } from "node:net";
+import { killTree } from "../../packages/test-process/index.js";
+import { EADDRINUSE_RE, freePort, startMain } from "../../packages/test-process/start-service.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(here, "..", "..");
@@ -97,24 +100,76 @@ describe("B · bundle autocontenido del proxy", () => {
     });
   }
 
+  /**
+   * Arranca el bundle COPIADO (sin node_modules, cwd ajeno) en un puerto del SO y espera a SU línea
+   * de escucha completa en SU puerto. Antes: `20000 + random·20000` sin reservar (el tramo
+   * [32768, 40000) es de efímeros de Linux): con el puerto tomado el bundle salía con
+   * `listen EADDRINUSE` y el caso fallaba sin relación con lo que prueba. Sólo esa muerte se
+   * relanza, con tope (packages/test-process/start-service.ts).
+   */
+  async function startCopied(lock: string, pickPort?: () => Promise<number>) {
+    const dir = mkdtempSync(join(tmp, "lib-"));
+    const file = join(dir, "docker-proxy.mjs");
+    copyFileSync(bundle.out, file);
+    return startMain(
+      (port) => ({
+        DOCKER_PROXY_BIND: "127.0.0.1",
+        DOCKER_PROXY_PORT: String(port),
+        DOCKER_PROXY_IMAGE_ALLOWLIST: lock,
+        DOCKER_SOCKET: join(tmp, "no-socket"),
+      }),
+      {
+        command: process.execPath,
+        args: ["--no-addons", file],
+        cwd: dir,
+        untilLog: (port) => new RegExp(`proxy de Docker escuchando en 127\\.0\\.0\\.1:${port} [^\\n]*\\n`),
+        timeoutMs: 15_000,
+        ...(pickPort ? { pickPort } : {}),
+      },
+    );
+  }
+
   it("copiado fuera del repo (sin node_modules, cwd ajeno) ARRANCA y declara artifact=bundle", async () => {
     const lock = join(tmp, "lock-copy");
     copyFileSync(LOCK, lock);
-    const r = await runCopied(
-      {
-        DOCKER_PROXY_BIND: "127.0.0.1",
-        DOCKER_PROXY_PORT: String(20000 + Math.floor(Math.random() * 20000)),
-        DOCKER_PROXY_IMAGE_ALLOWLIST: lock,
-        DOCKER_SOCKET: join(tmp, "no-socket"),
-      },
-      /escuchando/,
-    );
+    const { p } = await startCopied(lock);
+    let r: { out: string };
+    try {
+      r = { out: p.output() };
+    } finally {
+      await killTree(p.child, "SIGKILL");
+      await p.exited;
+    }
     const line = r.out.split("\n").find((l) => l.includes("escuchando"));
     expect(line, r.out).toBeTruthy();
     const j = JSON.parse(line!);
     expect(j.artifact).toMatchObject({ kind: "bundle", commit: "0".repeat(40) });
     expect(j.imageAllowlist.path).toBe(lock);
     expect(j.imageAllowlist.images.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  // Calibración (reproducción determinista del flaky): el primer puerto elegido ya está ocupado.
+  // Con el patrón anterior (un puerto, un intento) el bundle moría con `listen EADDRINUSE`.
+  it("PUERTO: si el puerto elegido ya lo ocupa otro (EADDRINUSE), el bundle copiado se relanza y arranca en otro", async () => {
+    const lock = join(tmp, "lock-copy-port");
+    copyFileSync(LOCK, lock);
+    const busy = createServer();
+    await new Promise<void>((r) => busy.listen(0, "127.0.0.1", () => r()));
+    const ocupado = (busy.address() as AddressInfo).port;
+    let n = 0;
+    try {
+      const { p, port, attempts } = await startCopied(lock, () => (n++ === 0 ? Promise.resolve(ocupado) : freePort()));
+      try {
+        expect(attempts).toBe(2);
+        expect(port).not.toBe(ocupado);
+        expect(p.output()).toContain(`escuchando en 127.0.0.1:${port} `);
+      } finally {
+        await killTree(p.child, "SIGKILL");
+        await p.exited;
+      }
+    } finally {
+      await new Promise<void>((r) => busy.close(() => r()));
+    }
   }, 30_000);
 
   it("en el bundle la allowlist es OBLIGATORIA: sin DOCKER_PROXY_IMAGE_ALLOWLIST ⇒ exit 78 (no la deduce del árbol)", async () => {
@@ -297,31 +352,59 @@ describe("U · lo que ejecuta la unidad funciona DENTRO de su sandbox real (syst
     expect(r.rc, r.out).toBe(0);
   });
 
-  it("el bundle arranca con node --no-addons con el seccomp de la unidad (escucha y declara artifact=bundle)", () => {
+  /**
+   * El bundle dentro del sandbox real, en un puerto del SO. Antes: `20000 + random·20000` sin
+   * reservar. Sólo una salida con `listen EADDRINUSE` (otro proceso tomó el puerto) se relanza,
+   * con tope de 5; cualquier otra salida se devuelve tal cual para las aserciones.
+   */
+  async function runSandboxedBundle(pickPort: () => Promise<number> = freePort) {
     const dir = mkdtempSync(join(tmp, "sbx-"));
     copyFileSync(bundle.out, join(dir, "docker-proxy.mjs"));
     copyFileSync(LOCK, join(dir, "DIGESTS.lock"));
     spawnSync("chmod", ["-R", "a+rX", tmp]);
-    const port = String(20000 + Math.floor(Math.random() * 20000));
-    const r = run(
-      [process.execPath, "--no-addons", join(dir, "docker-proxy.mjs")],
-      [
-        "-p",
-        "RuntimeMaxSec=6",
-        "-E",
-        "DOCKER_PROXY_BIND=127.0.0.1",
-        "-E",
-        `DOCKER_PROXY_PORT=${port}`,
-        "-E",
-        `DOCKER_PROXY_IMAGE_ALLOWLIST=${join(dir, "DIGESTS.lock")}`,
-        "-E",
-        `DOCKER_SOCKET=${join(dir, "no-socket")}`,
-      ],
-    );
+    for (let attempt = 1; ; attempt++) {
+      const port = String(await pickPort());
+      const r = run(
+        [process.execPath, "--no-addons", join(dir, "docker-proxy.mjs")],
+        [
+          "-p",
+          "RuntimeMaxSec=6",
+          "-E",
+          "DOCKER_PROXY_BIND=127.0.0.1",
+          "-E",
+          `DOCKER_PROXY_PORT=${port}`,
+          "-E",
+          `DOCKER_PROXY_IMAGE_ALLOWLIST=${join(dir, "DIGESTS.lock")}`,
+          "-E",
+          `DOCKER_SOCKET=${join(dir, "no-socket")}`,
+        ],
+      );
+      if (!EADDRINUSE_RE.test(r.out) || attempt >= 5) return { ...r, port, attempts: attempt };
+    }
+  }
+
+  it("el bundle arranca con node --no-addons con el seccomp de la unidad (escucha y declara artifact=bundle)", async () => {
+    const r = await runSandboxedBundle();
     expect(r.out, r.out).toMatch(/proxy de Docker escuchando/);
     expect(r.out).toMatch(/"artifact":\{"kind":"bundle"/);
     expect(r.out).not.toMatch(/Bad system call|SIGSYS|EPERM/);
   }, 90_000);
+
+  // Calibración (reproducción determinista): el primer puerto elegido ya está ocupado.
+  it("PUERTO: en el sandbox, si el puerto elegido ya lo ocupa otro (EADDRINUSE), se relanza y escucha en otro", async () => {
+    const busy = createServer();
+    await new Promise<void>((r) => busy.listen(0, "127.0.0.1", () => r()));
+    const ocupado = (busy.address() as AddressInfo).port;
+    let n = 0;
+    try {
+      const r = await runSandboxedBundle(() => (n++ === 0 ? Promise.resolve(ocupado) : freePort()));
+      expect(r.attempts, r.out).toBe(2);
+      expect(r.port).not.toBe(String(ocupado));
+      expect(r.out, r.out).toContain(`escuchando en 127.0.0.1:${r.port} `);
+    } finally {
+      await new Promise<void>((r) => busy.close(() => r()));
+    }
+  }, 120_000);
 });
 
 // ── P/N · install + preflight con propietarios reales ──────────────────────
