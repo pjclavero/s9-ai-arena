@@ -108,12 +108,16 @@ describe("migración 024_replay_artifacts", () => {
     const before = (await tables())
       .filter((t) => !["replay_artifacts", "replay_janitor_state", "replay_cleanup_plans"].includes(t))
       .sort();
+    // Dependientes de la 024 (NAMED_ROLLBACK_DEPENDENTS), de la más nueva a la más antigua: la 030 (PR-7) y la 028.
+    await rollbackNamed(h.db, "030_replay_admin_actions");
     await rollbackNamed(h.db, "028_replay_janitor");
     await rollbackNamed(h.db, NAME);
     expect((await tables()).sort()).toEqual(before);
     await migrateNamed(h.db, NAME);
     await migrateNamed(h.db, "028_replay_janitor");
+    await migrateNamed(h.db, "030_replay_admin_actions");
     expect(await tables()).toContain("replay_artifacts");
+    expect(await h.db.schema.hasColumn("replay_artifacts", "purge_requested_at")).toBe(true);
     expect(await h.db.schema.hasColumn("replay_artifacts", "trash_moved_at")).toBe(true);
   });
 });

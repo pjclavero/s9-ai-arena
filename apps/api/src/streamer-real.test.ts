@@ -429,6 +429,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "028_replay_janitor",
       // V1 ADM-4 · sólo su CHECK de battles.failure_kind y su índice de jobs.
       "029_battle_admin_cancel",
+      // V1 REPLAYS PR-7 · columnas propias y nullable de replay_artifacts (restaurar/purgar).
+      "030_replay_admin_actions",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {
