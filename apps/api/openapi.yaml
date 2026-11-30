@@ -189,7 +189,18 @@ info:
   # unprotectAdminReplay. Borrar, purgar y desproteger exigen reautenticación fuerte (401, `totp_code_reused`);
   # borrar y purgar, además, la frase literal del servidor (400); desproteger un OFICIAL, la frase
   # `DESPROTEGER OFICIAL <8>` (D-7). Migración 030.
-  version: 0.34.0
+  # 0.35.0 · ADM-6 (aditivo; D-2, MODELO DE UN ADMINISTRADOR): copias y restauración desde la web. getAdminBackups
+  # (estado del ejecutor y del repositorio, última copia, próxima programada, snapshots y órdenes, sin secretos),
+  # getAdminBackupOperation, runAdminBackup, verifyAdminBackup y rehearseAdminRestore (no destructivas, una a la vez:
+  # 409 backup_busy), restoreAdminBackup (RESTAURACIÓN VIVA: reautenticación fuerte, frase `RESTAURAR <id corto>`,
+  # copia previa automática verificada, modo mantenimiento y vuelta atrás) y setMaintenanceMode. getMaintenanceStatus
+  # (público). Con el modo mantenimiento activo TODA escritura salvo sesión, el interruptor y «Backups» responde
+  # 503 `maintenance`. La API no recibe credenciales de restic: encola en admin_operations. Migración 031.
+  # 0.36.0 · ADM-8 (aditivo, admin, SÓLO LECTURA): getAdminOverview (GET /admin/overview), el panel «Estado del
+  # sistema»: servicios observables sin privilegios nuevos, versión y migraciones, cola, torneos atascados, uso de
+  # replays frente a su cuota, último backup (si ADM-6 está integrado), admins sin 2FA y avisos accionables. Nunca
+  # 500 por un servicio caído; sin URLs internas, rutas, hostnames ni mensajes crudos. Migración 033.
+  version: 0.36.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -3131,6 +3142,154 @@ paths:
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # ------------------------------------------------- ADMIN · BATALLAS Y COLA (ADM-4)
+  /maintenance:
+    get:
+      tags: [admin]
+      operationId: getMaintenanceStatus
+      summary: >-
+        ADM-6 · Aviso PÚBLICO del modo mantenimiento (la web lo muestra a todos). Sin quién lo activó ni qué orden.
+        Con `active: true` toda escritura de la API (salvo sesión, el interruptor y «Backups») responde 503 `maintenance`.
+      x-min-role: visitor
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/MaintenancePublic' } } } }
+
+  /admin/maintenance:
+    put:
+      tags: [admin]
+      operationId: setMaintenanceMode
+      summary: >-
+        ADM-6 · Entra (`active: true`) o sale (`active: false`) del modo mantenimiento. Reautenticación fuerte (401).
+        Al entrar se para la emisión en curso. Al salir: una restauración viva aún no tomada se cancela; una en curso con
+        el ejecutor vivo ⇒ 409 `restore_in_progress` (termina sola y sale del mantenimiento); con el ejecutor muerto
+        (lease caducado) se marca fallida y se sale. Nunca queda bloqueado para siempre. Auditado
+        (`maintenance.enter` / `maintenance.exit`).
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MaintenanceSet' }
+      responses:
+        '200': { description: Estado tras el cambio, content: { application/json: { schema: { $ref: '#/components/schemas/MaintenanceResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups:
+    get:
+      tags: [admin]
+      operationId: getAdminBackups
+      summary: >-
+        ADM-6 · Estado de las copias: ejecutor del servicio `backup` (latido), salud del repositorio, última copia
+        (resultado, duración, cobertura por fuente), próxima programada (cron en UTC), snapshots con su última
+        verificación y ensayo, órdenes recientes y modo mantenimiento. Lo publica el ejecutor; nunca credenciales,
+        rutas ni contenido del dump.
+      x-min-role: admin
+      responses:
+        '200': { description: Estado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackups' } } } }
+
+  /admin/backups/operations/{id}:
+    get:
+      tags: [admin]
+      operationId: getAdminBackupOperation
+      summary: ADM-6 · Una orden de copias (backup.run, backup.verify, restore.rehearsal, restore.live) con su resultado saneado.
+      x-min-role: admin
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200': { description: Orden, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/backups/run:
+    post:
+      tags: [admin]
+      operationId: runAdminBackup
+      summary: >-
+        ADM-6 · Copia completa AHORA (no destructiva, auditada). Una operación de copias a la vez (409 backup_busy); sin
+        latido reciente del ejecutor, 409 executor_unavailable. La ejecuta el servicio `backup` (mismo backup.sh que el
+        cron, serializado con él).
+      x-min-role: admin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false }
+      responses:
+        '202': { description: Encargada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/verify:
+    post:
+      tags: [admin]
+      operationId: verifyAdminBackup
+      summary: >-
+        ADM-6 · Verifica el repositorio: `restic check --read-data-subset=<readDataPercent>%` (por defecto 5; 0 = sólo
+        estructura) y, con `snapshotId` (de la lista), restaura ese snapshot en un directorio temporal y comprueba su
+        manifest. No destructiva; una a la vez.
+      x-min-role: admin
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupVerifyRequest' }
+      responses:
+        '202': { description: Encargada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/rehearsal:
+    post:
+      tags: [admin]
+      operationId: rehearseAdminRestore
+      summary: >-
+        ADM-6 · ENSAYO de restauración AISLADO (lo seguro por defecto): restaura el snapshot en un directorio temporal,
+        verifica el manifest, el dump (`pg_restore --list`), recuentos por tabla, migraciones frente a las de la BD viva
+        y el sha256 de cada replay frente a `replay_artifacts` del dump; después lo borra. NO toca la BD viva ni los
+        volúmenes.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupSnapshotRequest' }
+      responses:
+        '202': { description: Encargado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupOperation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/backups/restore:
+    post:
+      tags: [admin]
+      operationId: restoreAdminBackup
+      summary: >-
+        ADM-6 · RESTAURACIÓN VIVA (D-2; crítica e irreversible salvo por la copia previa). Reautenticación fuerte PRIMERO
+        (401) y frase literal `RESTAURAR <id corto del snapshot>` (400). Activa el modo mantenimiento ligado a la orden y
+        para la emisión. El ejecutor espera a que no haya batallas en juego, valida el snapshot, hace y VERIFICA una
+        copia previa automática (sin ella no toca nada), restaura la BD en una sola transacción y los volúmenes de datos,
+        verifica y sale del mantenimiento; si algo falla a mitad vuelve a la copia previa. Las sesiones vuelven a las del
+        snapshot. Auditado de punta a punta; la auditoría se reescribe tras restaurar.
+      x-min-role: admin
+      x-reauth: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AdminBackupRestoreRequest' }
+      responses:
+        '202': { description: Encargada (orden y estado del mantenimiento), content: { application/json: { schema: { $ref: '#/components/schemas/AdminBackupRestoreResult' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /admin/battles:
     get:
       tags: [admin]
@@ -3372,6 +3531,27 @@ paths:
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # --------------------------------------------------------------- SYSTEM (R8)
+  /admin/overview:
+    get:
+      tags: [system]
+      operationId: getAdminOverview
+      summary: >-
+        ADM-8 · Estado del sistema para el único administrador (SÓLO LECTURA): salud de los servicios que la API puede
+        observar sin privilegios nuevos (BD, cola, worker por latido, replay-service, janitor, streamer y backup),
+        versión desplegada y migraciones aplicadas, cola (`needs_review`, batallas atascadas), torneos atascados, uso de
+        replays frente a su cuota, último backup y administradores sin 2FA, más AVISOS accionables con la pantalla que
+        los resuelve. Un servicio que no responde sale como `down`/`unknown`: la operación responde 200 igual. Sin
+        URLs internas, rutas de disco, nombres de host ni mensajes de error crudos (sólo códigos fijos).
+      x-min-role: admin
+      responses:
+        '200':
+          description: Estado agregado y avisos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AdminOverview' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
   /system/status:
     get:
       tags: [system]
@@ -5196,6 +5376,105 @@ components:
               lastOutcome: { type: string, nullable: true, description: "ok | blocked | locked | settings_unreadable | error" }
               heartbeatAt: { type: string, format: date-time, nullable: true }
         lastRuns: { type: array, items: { type: object } }
+    MaintenancePublic:
+      type: object
+      properties:
+        active: { type: boolean }
+        reason: { type: string, enum: [manual, restore], nullable: true }
+        since: { type: string, format: date-time, nullable: true }
+        message: { type: string, nullable: true }
+    Maintenance:
+      type: object
+      properties:
+        active: { type: boolean }
+        reason: { type: string, enum: [manual, restore], nullable: true }
+        operationId: { type: string, format: uuid, nullable: true }
+        message: { type: string, nullable: true }
+        startedBy: { type: string, format: uuid, nullable: true }
+        since: { type: string, format: date-time, nullable: true }
+    MaintenanceSet:
+      type: object
+      additionalProperties: false
+      required: [active, password]
+      properties:
+        active: { type: boolean }
+        message: { type: string, maxLength: 300 }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    MaintenanceResult:
+      type: object
+      properties:
+        changed: { type: boolean }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+        released: { type: object, nullable: true }
+        streaming: { type: object, nullable: true }
+    AdminBackupOperation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [backup.run, backup.verify, restore.rehearsal, restore.live] }
+        status: { type: string, enum: [awaiting_confirmation, pending, running, done, failed, expired, cancelled] }
+        params: { type: object }
+        result: { nullable: true, description: 'Resultado del ejecutor, sin secretos; textos libres redactados.' }
+        requestedBy: { type: string, format: uuid, nullable: true }
+        attempts: { type: integer }
+        leaseLive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        startedAt: { type: string, format: date-time, nullable: true }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    AdminBackupSnapshot:
+      type: object
+      properties:
+        id: { type: string }
+        shortId: { type: string }
+        time: { type: string, format: date-time, nullable: true }
+        tags: { type: array, items: { type: string } }
+        host: { type: string, nullable: true }
+        sizeBytes: { type: number, nullable: true }
+        files: { type: number, nullable: true }
+        restorable: { type: boolean }
+        verifiedAt: { type: string, format: date-time, nullable: true }
+        rehearsedAt: { type: string, format: date-time, nullable: true }
+        restorePhrase: { type: string, nullable: true }
+    AdminBackups:
+      type: object
+      properties:
+        executor: { type: object, properties: { alive: { type: boolean }, heartbeatAt: { type: string, nullable: true } } }
+        schedule: { type: object }
+        repository: { type: object }
+        lastBackup: { type: object }
+        snapshots: { type: array, items: { $ref: '#/components/schemas/AdminBackupSnapshot' } }
+        snapshotsAt: { type: string, format: date-time, nullable: true }
+        activeOperation: { nullable: true, allOf: [{ $ref: '#/components/schemas/AdminBackupOperation' }] }
+        operations: { type: array, items: { $ref: '#/components/schemas/AdminBackupOperation' } }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+    AdminBackupVerifyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+        readDataPercent: { type: integer, minimum: 0, maximum: 100 }
+    AdminBackupSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [snapshotId]
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+    AdminBackupRestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [snapshotId, confirmPhrase, password]
+      properties:
+        snapshotId: { type: string, pattern: '^[0-9a-f]{8,64}$' }
+        confirmPhrase: { type: string, description: 'RESTAURAR <id corto del snapshot> (la fija el servidor).' }
+        password: { type: string, x-private: true }
+        totp: { type: string, x-private: true, description: 'Código TOTP o de recuperación si la cuenta tiene 2FA.' }
+    AdminBackupRestoreResult:
+      type: object
+      properties:
+        operation: { $ref: '#/components/schemas/AdminBackupOperation' }
+        maintenance: { $ref: '#/components/schemas/Maintenance' }
+        streaming: { type: object, nullable: true }
     AdminOperationConfirm:
       type: object
       additionalProperties: false
@@ -5268,6 +5547,135 @@ components:
         bitrate: { type: object }
         changeClasses: { type: object }
 
+    AdminOverviewService:
+      type: object
+      required: [id, label, state, reason, lastSeenAt]
+      properties:
+        id: { type: string, enum: [database, queue, worker, replay-service, replay-janitor, storage, streamer, backup] }
+        label: { type: string }
+        state: { type: string, enum: [ok, degraded, down, unknown, not_configured] }
+        reason:
+          type: [string, 'null']
+          description: >-
+            Código fijo (p. ej. timeout, unreachable, http_503, stale, never_seen, not_observable, disabled,
+            settings_unreadable, last_failed, partial, executor_stale, not_consumed, database_down). Nunca un mensaje crudo.
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+    AdminOverviewAlert:
+      type: object
+      required: [id, severity, title, message, href, action]
+      properties:
+        id:
+          type: string
+          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, disk_low, worker_no_heartbeat, janitor_off_trash_full, admin_no_2fa]
+        severity: { type: string, enum: [critical, warning] }
+        title: { type: string }
+        message: { type: string }
+        href: { type: string, description: 'Ruta de la web que lo resuelve (p. ej. #/queue).' }
+        action: { type: string }
+    AdminOverview:
+      type: object
+      description: 'ADM-8 · Estado del sistema. Sólo estados enumerados, recuentos, fechas, ids/nombres de torneos y commits de build.'
+      required: [generatedAt, overall, services, alerts, version, backup, streamer]
+      properties:
+        generatedAt: { type: string, format: date-time }
+        overall: { type: string, enum: [ok, degraded, down] }
+        services: { type: array, items: { $ref: '#/components/schemas/AdminOverviewService' } }
+        alerts: { type: array, items: { $ref: '#/components/schemas/AdminOverviewAlert' } }
+        version:
+          type: object
+          properties:
+            api:
+              type: object
+              properties:
+                commit: { type: [string, 'null'] }
+                builtAt: { type: [string, 'null'], format: date-time }
+            worker:
+              type: object
+              properties:
+                commit: { type: [string, 'null'] }
+                startedAt: { type: [string, 'null'], format: date-time }
+            migrations:
+              type: [object, 'null']
+              properties:
+                applied: { type: integer }
+                expected: { type: integer }
+                latest: { type: [string, 'null'] }
+                pending: { type: array, items: { type: string } }
+                unknown: { type: array, items: { type: string } }
+        queue:
+          type: [object, 'null']
+          properties:
+            needsReview: { type: integer }
+            needsReviewNew24h: { type: integer }
+            queued: { type: integer }
+            running: { type: integer }
+            oldestReadySeconds: { type: [integer, 'null'] }
+            stuckBattles: { type: integer }
+            leaseExpiredBattles: { type: integer }
+        tournaments:
+          type: [object, 'null']
+          properties:
+            running: { type: integer }
+            stuck:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  name: { type: string }
+                  stuckBattles: { type: integer }
+                  matchesReadyToClose: { type: integer }
+            stuckTruncated: { type: boolean }
+        storage:
+          type: [object, 'null']
+          properties:
+            replays:
+              type: object
+              properties:
+                usedBytes: { type: integer }
+                quotaBytes: { type: [integer, 'null'] }
+                ratio: { type: [number, 'null'] }
+                state: { type: string, enum: [ok, warning, critical, unknown] }
+            trash:
+              type: object
+              properties:
+                count: { type: integer }
+                bytes: { type: integer }
+            physical:
+              type: object
+              description: 'Espacio físico del volumen de replays frente a la reserva mínima, con la misma medida que getReplayStorageUsage (ADM-5). Sin la ruta del volumen.'
+              properties:
+                state: { type: string, enum: [ok, warning, critical, unknown] }
+                totalBytes: { type: [integer, 'null'] }
+                availableBytes: { type: [integer, 'null'] }
+                minFreeBytes: { type: [integer, 'null'] }
+                reason: { type: [string, 'null'], description: 'volume_unavailable si el volumen no está montado o statfs falla.' }
+        backup:
+          type: object
+          properties:
+            observable: { type: boolean, description: 'false sin el ejecutor de ADM-6: el backup sólo publica métricas para Prometheus.' }
+            lastSuccessAt: { type: [string, 'null'], format: date-time }
+            lastFinishedAt: { type: [string, 'null'], format: date-time }
+            lastExitCode: { type: [integer, 'null'] }
+            outcome: { type: [string, 'null'] }
+            executorAlive: { type: [boolean, 'null'] }
+        janitor:
+          type: [object, 'null']
+          properties:
+            enabled: { type: boolean }
+            lastFinishedAt: { type: [string, 'null'], format: date-time }
+            heartbeatAt: { type: [string, 'null'], format: date-time }
+            settingsReadable: { type: boolean }
+        streamer:
+          type: object
+          properties:
+            reachable: { type: boolean }
+            state: { type: [string, 'null'] }
+        admins:
+          type: [object, 'null']
+          properties:
+            active: { type: integer }
+            withoutTwoFactor: { type: integer }
     SystemStatus:
       type: object
       description: 'Estado agregado de operación. Solo booleanos/conteos; nunca valores secretos.'

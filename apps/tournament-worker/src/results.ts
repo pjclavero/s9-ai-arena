@@ -15,6 +15,7 @@ import { generateSwissRound, recommendedSwissRounds, type Pairing, type SwissSta
 import { buildMaterializeContext, materializeBattles, type MaterializeContext } from "./scheduler.js";
 import { enqueueJob, type JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
+import { maintenanceActive } from "./maintenance.js";
 
 interface MatchRow {
   id: string;
@@ -593,6 +594,9 @@ export async function settleFailedBattle(db: Knex, battleId: string): Promise<vo
  * ejecutarlo dos veces no cambia nada la segunda. Devuelve los ids de torneos modificados.
  */
 export async function rescueStuckTournaments(db: Knex, opts: { tournamentId?: string } = {}): Promise<string[]> {
+  // V1 ADM-6 · el rescate PERIÓDICO no escribe en modo mantenimiento (el desatasco de un torneo desde la web es una
+  // escritura de la API y ya lo bloquea el middleware).
+  if (!opts.tournamentId && (await maintenanceActive(db))) return [];
   const stuck = (await db("tournaments")
     .where({ state: "running" })
     .modify((q) => {

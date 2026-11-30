@@ -106,6 +106,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
     expect(visibleAdminSections({ roles: ["moderator"] })).toEqual([]);
     expect(visibleAdminSections({ roles: ["user", "admin"] }).map((s) => s.href)).toEqual([
       "#/admin",
+      "#/status", // ADM-8
       "#/system",
       "#/audit",
       "#/roles",
@@ -114,6 +115,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/recovery-kit", // V1 ADM-SETUP
       "#/queue", // ADM-4
       "#/admin-replays", // V1 REPLAYS PR-8 / ADM-5
+      "#/backups", // ADM-6
     ]);
   });
 
@@ -142,6 +144,7 @@ describe("EQ4 · barra principal agrupada", () => {
     const links = within(sub).getAllByRole("link");
     expect(links.map((a) => a.textContent)).toEqual([
       "Usuarios y seguridad",
+      "Estado y avisos", // ADM-8
       "Sistema",
       "Auditoría",
       "Roles y permisos",
@@ -150,6 +153,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Kit de recuperación", // V1 ADM-SETUP
       "Batallas y cola", // ADM-4
       "Replays", // V1 REPLAYS PR-8 / ADM-5
+      "Backups", // ADM-6
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });

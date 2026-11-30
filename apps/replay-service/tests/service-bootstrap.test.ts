@@ -155,7 +155,12 @@ describe("B7 · despliegue desde cero: el replay se escribe y se lee de verdad",
       // rutas del formato anterior no existen en el proceso real, ni con el secreto correcto, y
       // el directorio de datos no se toca.
       const base = `http://127.0.0.1:${s.port}`;
-      expect((await fetch(`${base}/healthz`)).status).toBe(200);
+      const health = await fetch(`${base}/healthz`);
+      expect(health.status).toBe(200);
+      // R361 · R361_HEALTHZ_SIN_DIR: el proceso real no publica su directorio de datos (ruta interna del volumen).
+      const healthBody = await health.text();
+      expect(JSON.parse(healthBody)).not.toHaveProperty("dir");
+      expect(healthBody).not.toContain(dir);
       const post = await fetch(`${base}/replays/${replay.header.battleId}`, {
         method: "POST",
         headers: { "Content-Type": "application/x-ndjson", "x-replay-ingest-auth": INGEST_SECRET },

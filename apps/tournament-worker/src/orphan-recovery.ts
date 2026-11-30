@@ -22,6 +22,7 @@
 import type { Knex } from "knex";
 import { DEFAULT_LOCK_TIMEOUT_MS, failBattleInfrastructure, type JobRow } from "./queue.js";
 import { workerMetrics } from "./worker-metrics.js";
+import { maintenanceActive } from "./maintenance.js";
 
 export interface SweepReport {
   requeued: string[];
@@ -52,6 +53,8 @@ export async function sweepExpiredBattles(db: Knex, opts: SweepOptions = {}): Pr
   const now = opts.now ?? new Date();
   const staleBefore = new Date(now.getTime() - (opts.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS));
   const report: SweepReport = { requeued: [], failed: [], skipped: [] };
+  // V1 ADM-6 · en modo mantenimiento (restauración en curso) el barrido no toca nada.
+  if (await maintenanceActive(db)) return report;
 
   const candidates = (
     await db.raw(
