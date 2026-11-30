@@ -1944,8 +1944,9 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
 export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // La 020 añade `streaming_credentials.sealed_backup` (tabla de la 017).
   "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
-  // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024).
-  "024_replay_artifacts": Object.freeze(["028_replay_janitor"]),
+  // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024); la 030 (V1 REPLAYS PR-7)
+  // añade las peticiones de restaurar/purgar y sus CHECK a la misma tabla.
+  "024_replay_artifacts": Object.freeze(["028_replay_janitor", "030_replay_admin_actions"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */
