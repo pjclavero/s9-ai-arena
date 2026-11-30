@@ -114,9 +114,9 @@ if [ "$ONLY" != vitest ]; then
     "const s = await startStreamer(env, { pickPort: async () => 21000 + Math.floor(Math.random() * 20000), maxAttempts: 1 });"
   F=tests/eq6c/argv-harness.ts
   base_harness "$F" && mut_harness H2-eq6c-puerto-sorteado "$F" \
-    '    STREAM_RETRY_DELAY_MS: "500",
+    '    STREAMER_XVFB_ON_DEMAND: "0",
   });' \
-    '    STREAM_RETRY_DELAY_MS: "500",
+    '    STREAMER_XVFB_ON_DEMAND: "0",
   }, { pickPort: async () => 22000 + Math.floor(Math.random() * 20000), maxAttempts: 1 });'
 fi
 
