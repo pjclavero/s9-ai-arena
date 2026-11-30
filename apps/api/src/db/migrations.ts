@@ -1802,7 +1802,8 @@ const m030_replay_admin_actions: Migration = {
 //    API no tenía ninguna vía sin privilegios nuevos (socket de Docker, `docker exec`) para verlo.
 //  - Sin identidad de máquina: ni hostname ni pid (topología). Sólo el nombre del servicio (cerrado por CHECK), la
 //    hora del latido, la de arranque del proceso y el commit de build (ADR-016, ya público en /version).
-// NUMERACIÓN: va detrás de la 030 (#357); la 031 la reserva ADM-6 (#359) y la 032 sigue reservada; esta es la 033.
+// NUMERACIÓN: va detrás de la 030 (#357); la 031 la reserva ADM-6 (#359) y la 032 es un hueco permanente (#356 no
+// la necesitó); esta es la 033.
 // LIMITACIÓN (R361 P3): una fila por servicio. Con varias réplicas del worker la fila dice que ALGUNA latió, no que
 // todas vivan (V1 ejecuta un único worker). API, worker y esta migración se despliegan juntos.
 // Tabla NUEVA e independiente (sin FK): entra en NAMED_ROLLBACK_ALLOWED. Probada en `migration-033.test.ts`.

@@ -5298,7 +5298,7 @@ components:
       type: object
       required: [id, label, state, reason, lastSeenAt]
       properties:
-        id: { type: string, enum: [database, queue, worker, replay-service, replay-janitor, streamer, backup] }
+        id: { type: string, enum: [database, queue, worker, replay-service, replay-janitor, storage, streamer, backup] }
         label: { type: string }
         state: { type: string, enum: [ok, degraded, down, unknown, not_configured] }
         reason:
@@ -5313,7 +5313,7 @@ components:
       properties:
         id:
           type: string
-          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, worker_no_heartbeat, janitor_off_trash_full, admin_no_2fa]
+          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, disk_low, worker_no_heartbeat, janitor_off_trash_full, admin_no_2fa]
         severity: { type: string, enum: [critical, warning] }
         title: { type: string }
         message: { type: string }
@@ -5390,10 +5390,13 @@ components:
                 bytes: { type: integer }
             physical:
               type: object
-              description: 'Espacio físico del volumen: lo mide el panel de almacenamiento (ADM-5); aquí no es observable.'
+              description: 'Espacio físico del volumen de replays frente a la reserva mínima, con la misma medida que getReplayStorageUsage (ADM-5). Sin la ruta del volumen.'
               properties:
-                state: { type: string, enum: [not_observable] }
-                reason: { type: string }
+                state: { type: string, enum: [ok, warning, critical, unknown] }
+                totalBytes: { type: [integer, 'null'] }
+                availableBytes: { type: [integer, 'null'] }
+                minFreeBytes: { type: [integer, 'null'] }
+                reason: { type: [string, 'null'], description: 'volume_unavailable si el volumen no está montado o statfs falla.' }
         backup:
           type: object
           properties:

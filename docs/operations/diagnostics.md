@@ -36,7 +36,7 @@ reinicia nada ni cambia ningún dato. La pantalla muestra:
 | Servicios | BD, cola de trabajos, worker de torneos, servicio de replays, limpieza de replays (janitor), streamer y copias. Cada uno sale como *correcto*, *degradado*, *caído*, *desconocido* o *no configurado*, con un motivo legible. |
 | Versión | Commit de build de la API y del worker ([ADR-016](../adr/ADR-016-identidad-de-build.md)), y migraciones aplicadas frente a las que espera esta versión (pendientes o desconocidas, si las hay). |
 | Cola y torneos | Trabajos en `needs_review` (y cuántos nuevos en 24 h), en cola y en curso, el más antiguo que espera, batallas atascadas y con el lease vencido, y los torneos en curso atascados. |
-| Almacenamiento | Espacio que ocupan los replays frente a su cuota lógica (la misma suma que aplica el worker) y lo que hay en la papelera. |
+| Almacenamiento | Espacio que ocupan los replays frente a su cuota lógica, lo que hay en la papelera y el espacio libre del disco de replays frente a la reserva mínima. Es la misma medida que la pantalla **Replays**. |
 | Copias de seguridad | Última copia correcta, última ejecución y si el ejecutor late (ver [lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver)). |
 | Administradores | Administradores activos y cuántos no tienen verificación en dos pasos. |
 
@@ -62,8 +62,9 @@ identificadores y nombres de torneos y commits de build. Los fallos se describen
 | El worker de torneos no late (crítico; aviso si nunca ha latido) | El último latido del worker en la BD tiene más de 120 s. Si no hay ningún latido registrado (p. ej. un despliegue a medias), es un aviso. | **Batallas y cola** para ver lo pendiente; si no vuelve solo, la consola. |
 | La última copia falló (crítico) | El último backup terminó en fallo total (exit 1). | **Backups**. |
 | No hay una copia reciente (crítico) | No hay ninguna copia correcta en las últimas 26 h. | **Backups**. |
-| Los replays se acercan a su cuota (aviso a partir del 80 %, crítico a partir del 90 %) | El uso lógico supera ese porcentaje de `replays.quota.max_bytes`. | **Ajustes** (cuota) o la limpieza de replays. |
-| Papelera llena con la limpieza apagada | El janitor está apagado y la papelera ocupa al menos el 10 % de la cuota. | **Ajustes** (`replays.janitor.enabled`, con la simulación previa). |
+| Los replays se acercan a su cuota (aviso a partir del 80 %, crítico a partir del 90 %) | El uso lógico supera ese porcentaje de `replays.quota.max_bytes`. | **Replays** (limpieza o cuota). |
+| El disco de replays se acerca a la reserva mínima (aviso por debajo de 1,5 × la reserva, crítico por debajo de la reserva) | El espacio disponible del volumen de replays baja de `replays.quota.min_free_bytes` × 1,5, o de la reserva. Por debajo de la reserva no arranca ninguna batalla. | **Replays** (liberar espacio). |
+| Papelera llena con la limpieza apagada | El janitor está apagado y la papelera ocupa al menos el 10 % de la cuota. | **Replays** (simulación y encendido del janitor). |
 | Trabajos esperando revisión | Hay trabajos en `needs_review`: el worker agotó sus intentos y no los volverá a tomar solo. | **Batallas y cola** (reencolar o descartar). |
 | Batallas atascadas | Hay batallas programadas o en curso que nada va a ejecutar: no tienen trabajo en cola o tienen el lease vencido. | **Batallas y cola** (cancelar, o desatascar su torneo). |
 | Torneos atascados | Hay torneos en curso con batallas atascadas o con enfrentamientos listos para cerrar. | **Batallas y cola** (diagnóstico y desatasco del torneo). |
@@ -80,6 +81,7 @@ Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Ac
 | Worker de torneos | Latido en la tabla `service_heartbeats` (migración 033), escrito cada 30 s junto al fichero del healthcheck. | sin señal reciente, no hay ningún latido registrado, falta la migración 033 |
 | Servicio de replays | Su `/healthz` por la red interna que la API ya usa; sólo se lee si se declara sano. | no se puede contactar, error HTTP, no se declara sano, sin base de datos para la limpieza |
 | Limpieza de replays | Su estado en la BD (`replay_janitor_state`) y sus ajustes. | apagado en Ajustes, su configuración no se puede leer |
+| Almacenamiento de replays | La medida de la pantalla **Replays**: suma de la BD frente a la cuota y `statfs` del volumen, montado en sólo lectura en la API, frente a la reserva. Si no se puede medir, sale degradado (nunca un error de la pantalla). | por debajo o cerca de la reserva, el volumen no está disponible para la API, no responde a tiempo |
 | Streamer | La misma API de control que **Streaming**; si el perfil de streaming no está activo, sale como *no configurado*. | no se puede contactar, error HTTP |
 | Copias de seguridad | El estado que publica su ejecutor en la BD, cuando está integrado. | la última copia falló o fue parcial, sin señal reciente, el ejecutor no late, no observable |
 
@@ -91,9 +93,8 @@ Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Ac
   sólo publica sus métricas para Prometheus (`s9_backup_*`) y su healthcheck vive dentro de su contenedor. El panel lo
   muestra como *desconocido (no observable)* y no lo cuenta como fallo; se vigila con las alertas `Backup*` y con
   [backup.md](backup.md#estados-del-healthcheck).
-- **Espacio físico del disco:** la API no mide el disco del host. El panel da el uso **lógico** de los replays frente a
-  su cuota. El espacio físico libre del volumen lo mide la pantalla de almacenamiento de replays (ADM-5), y el del host,
-  la alerta `DiskAlmostFull`.
+- **El disco del host:** el panel mide el volumen de **replays**, no el resto del disco del host (base de datos, imágenes,
+  logs). Eso lo vigila la alerta `DiskAlmostFull`.
 - **Redis:** la API no tiene cliente de Redis. Pierde avisos rápidos, pero no trabajo: la cola real es la tabla `jobs`.
 
 ## Alertas de Prometheus
@@ -132,7 +133,8 @@ canal**: los avisos se ven en Administración → Estado y avisos. El panel no e
 - **Batallas y cola** (`#/queue`): la cola y sus trabajos `needs_review`, con cancelar, reencolar, descartar y desatascar
   torneos ([administración](../user/administration.md#batallas-y-cola)).
 - **Streaming** (`#/streaming`): estado del streamer, prueba de configuración sin emisión pública y auditoría.
-- **Ajustes** (`#/settings`): cuotas, retención y limpieza de replays.
+- **Replays** (`#/admin-replays`): uso, cuota y reserva, limpieza y janitor.
+- **Ajustes** (`#/settings`): el resto de claves del sistema.
 - **Auditoría** (`#/audit`): quién hizo qué.
 
 ## Último recurso: consola

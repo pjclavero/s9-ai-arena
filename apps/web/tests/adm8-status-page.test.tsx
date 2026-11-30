@@ -47,7 +47,13 @@ function overview(p: Partial<AdminOverview> = {}): AdminOverview {
     storage: {
       replays: { usedBytes: 1024, quotaBytes: 20 * 1024 ** 3, ratio: 0, state: "ok" },
       trash: { count: 0, bytes: 0 },
-      physical: { state: "not_observable", reason: "requires_storage_panel" },
+      physical: {
+        state: "ok",
+        totalBytes: 100 * 1024 ** 3,
+        availableBytes: 60 * 1024 ** 3,
+        minFreeBytes: 5 * 1024 ** 3,
+        reason: null,
+      },
     },
     backup: {
       observable: false,

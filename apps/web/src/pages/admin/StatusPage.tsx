@@ -63,7 +63,13 @@ export interface AdminOverview {
   storage: {
     replays: { usedBytes: number; quotaBytes: number | null; ratio: number | null; state: string };
     trash: { count: number; bytes: number };
-    physical: { state: string; reason: string };
+    physical: {
+      state: string;
+      totalBytes: number | null;
+      availableBytes: number | null;
+      minFreeBytes: number | null;
+      reason: string | null;
+    };
   } | null;
   backup: {
     observable: boolean;
@@ -121,6 +127,9 @@ export function reasonText(reason: string | null): string {
     last_failed: "la última copia falló",
     partial: "la última copia fue parcial",
     executor_stale: "el ejecutor de copias no late",
+    below_reserve: "el espacio libre está por debajo de la reserva mínima",
+    near_reserve: "el espacio libre está cerca de la reserva mínima",
+    volume_unavailable: "el volumen de replays no está disponible para la API",
   };
   return map[reason] ?? reason;
 }
@@ -318,9 +327,12 @@ export function StatusPage(_props: { me: Me }) {
               Papelera: {st.trash.count} replay(s), {fmtBytes(st.trash.bytes)}
               {data.janitor ? ` · limpieza automática ${data.janitor.enabled ? "encendida" : "apagada"}` : ""}
             </li>
-            <li className="muted">
-              Espacio físico del disco: no se mide desde este panel; lo muestra la pantalla de almacenamiento de replays
-              cuando está disponible.
+            <li data-testid="status-disk">
+              {st.physical.availableBytes !== null
+                ? `Disco de replays: ${fmtBytes(st.physical.availableBytes)} disponibles de ${fmtBytes(st.physical.totalBytes)}` +
+                  (st.physical.minFreeBytes !== null ? ` (reserva mínima ${fmtBytes(st.physical.minFreeBytes)})` : "")
+                : "Disco de replays: no se puede medir (el volumen no está disponible para la API)"}{" "}
+              <a href="#/admin-replays">Ver Replays</a>
             </li>
           </ul>
         ) : (

@@ -24,13 +24,9 @@
 import type { Db } from "../db/connection.js";
 import { MIGRATIONS } from "../db/migrations.js";
 import { readBuildInfo } from "../../../../packages/build-info/index.js";
-import {
-  effectiveValue,
-  SYSTEM_SETTINGS_REGISTRY,
-  type SettingsRegistry,
-} from "../../../../packages/system-settings/registry.js";
-import { REPLAYS_QUOTA_MAX_BYTES } from "../../../../packages/system-settings/replay-settings.js";
+import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../../packages/system-settings/registry.js";
 import { getJanitorStatus } from "../replay-cleanup.js";
+import { getReplayStorageUsage, type ReplayAdminDeps } from "../replay-admin.js";
 import type { StreamerClient } from "./streamer-client.js";
 
 // ------------------------------------------------------------------------------------------------ umbrales
@@ -70,7 +66,7 @@ export type CheckState = "ok" | "degraded" | "down" | "unknown" | "not_configure
 export type Severity = "critical" | "warning";
 
 export interface ServiceCheck {
-  id: "database" | "queue" | "worker" | "replay-service" | "replay-janitor" | "streamer" | "backup";
+  id: "database" | "queue" | "worker" | "replay-service" | "replay-janitor" | "storage" | "streamer" | "backup";
   label: string;
   state: CheckState;
   /** Código fijo, nunca un mensaje crudo. */
@@ -88,6 +84,7 @@ export interface OverviewAlert {
     | "backup_failed"
     | "backup_stale"
     | "replay_quota"
+    | "disk_low"
     | "worker_no_heartbeat"
     | "janitor_off_trash_full"
     | "admin_no_2fa";
@@ -119,6 +116,8 @@ export interface AdminOverviewDeps {
   lockTimeoutMs?: number;
   /** Plazo total de la parte de BD. */
   dbDeadlineMs?: number;
+  /** Raíz del volumen de replays (sólo tests; por defecto la de ADM-5: REPLAYS_DIR o /data/replays). */
+  replaysDir?: string;
   /** Vigencia de la caché de `overviewCache` (0 = sin caché; el cálculo en vuelo se comparte igual). */
   cacheMs?: number;
   streamer?: StreamerClient;
@@ -302,20 +301,29 @@ async function tournamentsBlock(db: Db) {
   };
 }
 
-async function storageBlock(db: Db, registry: SettingsRegistry, env: NodeJS.ProcessEnv) {
-  const agg = (await db.raw(
-    `SELECT
-       COALESCE(sum(recipe_bytes + COALESCE(view_bytes, 0)) FILTER (WHERE state IN ('published', 'trashed')), 0)::bigint AS used,
-       COALESCE(sum(recipe_bytes + COALESCE(view_bytes, 0)) FILTER (WHERE state = 'trashed'), 0)::bigint AS trash_bytes,
-       count(*) FILTER (WHERE state = 'trashed')::int AS trash_count
-     FROM replay_artifacts`,
-  )) as { rows: Record<string, unknown>[] };
-  const def = registry.get(REPLAYS_QUOTA_MAX_BYTES);
-  const row = (await db("system_settings").where({ key: REPLAYS_QUOTA_MAX_BYTES }).first("value")) as
-    { value: unknown } | undefined;
-  const quota = def ? Number(effectiveValue(def, row?.value, env).value) : null;
-  const used = n(agg.rows[0]?.used);
+/** Reserva física «cerca»: el disponible baja de 1,5 × la reserva mínima (mismo umbral que `ReplayFreeSpaceLow`). */
+export const RESERVE_WARN_FACTOR = 1.5;
+
+/**
+ * Almacenamiento de replays con la MISMA medida que la pantalla Replays (ADM-5, #357, `getReplayStorageUsage`): uso
+ * lógico de la BD frente a la cuota y espacio FÍSICO del volumen (statfs, montado en sólo lectura en la API) frente a
+ * la reserva mínima. Corre dentro de la transacción del panel (sus consultas llevan el `statement_timeout`) y con
+ * plazo propio (`timeoutMs`): si statfs o la BD no responden, el bloque sale como desconocido (servicio degradado).
+ * Sólo se publican números y estados: ni la ruta del volumen ni los replays más grandes.
+ */
+async function storageBlock(db: Db, deps: ReplayAdminDeps, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const u = await Promise.race([
+    getReplayStorageUsage(db, deps),
+    new Promise<never>((_, rej) => {
+      timer = setTimeout(() => rej(new ProbeTimeout()), timeoutMs);
+    }),
+  ]).finally(() => timer && clearTimeout(timer));
+  const quota = u.quota.maxBytes;
+  const used = n(u.usedBytes);
   const ratio = quota && quota > 0 ? used / quota : null;
+  const fs = u.filesystem;
+  const minFree = u.reserve.minFreeBytes;
   return {
     replays: {
       usedBytes: used,
@@ -329,10 +337,29 @@ async function storageBlock(db: Db, registry: SettingsRegistry, env: NodeJS.Proc
             ? "warning"
             : "ok") as "ok" | "warning" | "critical" | "unknown",
     },
-    trash: { count: n(agg.rows[0]?.trash_count), bytes: n(agg.rows[0]?.trash_bytes) },
-    // PUNTO DE INTEGRACIÓN con ADM-5 (#357): el espacio FÍSICO libre del volumen lo mide `GET /admin/replays/usage`
-    // (statfs con el volumen montado en sólo lectura en la API). Sin esa pieza la API no tiene una vía segura.
-    physical: { state: "not_observable" as const, reason: "requires_storage_panel" },
+    trash: { count: n(u.byState.trashed.count), bytes: n(u.byState.trashed.bytes) },
+    physical: fs
+      ? {
+          state: (minFree === null
+            ? "unknown"
+            : fs.availableBytes < minFree
+              ? "critical"
+              : fs.availableBytes < RESERVE_WARN_FACTOR * minFree
+                ? "warning"
+                : "ok") as "ok" | "warning" | "critical" | "unknown",
+          totalBytes: n(fs.totalBytes),
+          availableBytes: n(fs.availableBytes),
+          minFreeBytes: minFree,
+          reason: null as string | null,
+        }
+      : {
+          state: "unknown" as const,
+          totalBytes: null as number | null,
+          availableBytes: null as number | null,
+          minFreeBytes: minFree,
+          // Código fijo, nunca la ruta: el volumen no está montado en la API o statfs falló.
+          reason: "volume_unavailable" as string | null,
+        },
   };
 }
 
@@ -382,6 +409,8 @@ interface DbSectionOptions {
   registry: SettingsRegistry;
   env: NodeJS.ProcessEnv;
   backupFn: (db: Db) => Promise<BackupSnapshot | null>;
+  replaysDir?: string;
+  storageTimeoutMs: number;
 }
 
 async function dbSection(db: Db, o: DbSectionOptions) {
@@ -403,7 +432,9 @@ async function dbSection(db: Db, o: DbSectionOptions) {
         mig: await dbBlock(t, (x) => migrationsBlock(x)),
         queue: await dbBlock(t, (x) => queueBlock(x)),
         tours: await dbBlock(t, (x) => tournamentsBlock(x)),
-        storage: await dbBlock(t, (x) => storageBlock(x, o.registry, o.env)),
+        storage: await dbBlock(t, (x) =>
+          storageBlock(x, { registry: o.registry, env: o.env, replaysDir: o.replaysDir }, o.storageTimeoutMs),
+        ),
         admins: await dbBlock(t, (x) => adminsBlock(x)),
         beat: await dbBlock(t, (x) => workerBeat(x)),
         janitor: await dbBlock(t, (x) => getJanitorStatus(x, { registry: o.registry, env: o.env })),
@@ -463,6 +494,8 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
           registry,
           env,
           backupFn,
+          replaysDir: deps.replaysDir,
+          storageTimeoutMs: timeoutMs,
         }),
       deps.dbDeadlineMs ?? DB_SECTION_DEADLINE_MS,
     ),
@@ -762,9 +795,47 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     });
   }
 
-  // Almacenamiento
+  // Almacenamiento (ADM-5): si no se pudo medir, degradado; nunca un 500.
+  if (storage.ok) {
+    const ph = storage.value.physical;
+    services.push({
+      id: "storage",
+      label: "Almacenamiento de replays",
+      state: ph.state === "critical" ? "down" : ph.state === "ok" ? "ok" : "degraded",
+      reason:
+        ph.state === "critical"
+          ? "below_reserve"
+          : ph.state === "warning"
+            ? "near_reserve"
+            : ph.state === "unknown"
+              ? (ph.reason ?? "unknown")
+              : null,
+      lastSeenAt: now.toISOString(),
+    });
+  } else {
+    services.push({
+      id: "storage",
+      label: "Almacenamiento de replays",
+      state: "degraded",
+      reason: storage.reason,
+      lastSeenAt: null,
+    });
+  }
   if (storage.ok) {
     const s = storage.value;
+    if (s.physical.state === "warning" || s.physical.state === "critical") {
+      alerts.push({
+        id: "disk_low",
+        severity: s.physical.state === "critical" ? "critical" : "warning",
+        title: "El disco de replays se acerca a la reserva mínima",
+        message:
+          s.physical.state === "critical"
+            ? "El espacio libre del volumen de replays está por debajo de la reserva mínima: no se arranca ninguna batalla. Libera espacio."
+            : "El espacio libre del volumen de replays está cerca de la reserva mínima. Libera espacio antes de que dejen de arrancar batallas.",
+        href: "#/admin-replays",
+        action: "Ir a Replays",
+      });
+    }
     if (s.replays.state === "warning" || s.replays.state === "critical") {
       alerts.push({
         id: "replay_quota",
@@ -772,9 +843,9 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
         title: "Los replays se acercan a su cuota",
         message:
           `Los replays ocupan el ${Math.round((s.replays.ratio ?? 0) * 100)} % de su cuota lógica. ` +
-          "Al llenarla dejan de grabarse batallas: libera espacio (limpieza de replays) o amplía la cuota en Ajustes.",
-        href: "#/settings",
-        action: "Ir a Ajustes",
+          "Al llenarla dejan de grabarse batallas: libera espacio (limpieza de replays) o amplía la cuota.",
+        href: "#/admin-replays",
+        action: "Ir a Replays",
       });
     }
     if (
@@ -791,8 +862,8 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
         message:
           `La papelera guarda ${s.trash.count} replay(s) que siguen ocupando el ${Math.round((s.trash.bytes / s.replays.quotaBytes) * 100)} % ` +
           "de la cuota: con el janitor apagado no se purgan nunca. Revisa la simulación y enciéndelo.",
-        href: "#/settings",
-        action: "Ir a Ajustes",
+        href: "#/admin-replays",
+        action: "Ir a Replays",
       });
     }
   }

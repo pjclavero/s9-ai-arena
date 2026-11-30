@@ -9,6 +9,9 @@
  * Mutantes en scripts/adm8-mutants.py (nombrados por el identificador del test).
  */
 import { createServer, type Server } from "node:http";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
@@ -20,7 +23,10 @@ import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { getAdminOverview, type BackupSnapshot, type ReplayHealth } from "./services/admin-overview.js";
 import type { StreamerClient } from "./services/streamer-client.js";
-import { REPLAYS_QUOTA_MAX_BYTES } from "../../../packages/system-settings/replay-settings.js";
+import {
+  REPLAYS_QUOTA_MAX_BYTES,
+  REPLAYS_QUOTA_MIN_FREE_BYTES,
+} from "../../../packages/system-settings/replay-settings.js";
 import { JANITOR_ENABLED } from "../../../packages/system-settings/replay-janitor-settings.js";
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
@@ -41,6 +47,10 @@ let app: Express;
 
 const okReplay = async (): Promise<ReplayHealth> => ({ state: "ok", reason: null });
 /** Streamer falso: el genérico de `call` no se puede satisfacer con un literal, de ahí el cast. */
+/** Volumen de replays de los tests (statfs real del disco del runner; vacío). */
+const REPLAYS_DIR = mkdtempSync(join(tmpdir(), "adm8-replays-"));
+const GiB = 1024 * 1024 * 1024;
+
 const fakeStreamer = (configured: boolean, call: (...a: unknown[]) => Promise<unknown>): StreamerClient =>
   ({ configured, call }) as unknown as StreamerClient;
 const noStreamer = fakeStreamer(false, async () => ({ ok: false, status: 0, body: {} }));
@@ -61,6 +71,7 @@ function build(): Express {
       // Sin caché: cada test cambia el estado y relee al momento (la caché tiene su propio test, ADM8_UN_CALCULO).
       cacheMs: 0,
       env: {},
+      replaysDir: REPLAYS_DIR,
     },
   });
 }
@@ -152,6 +163,8 @@ beforeEach(async () => {
   await h.db("tournaments").delete();
   await h.db("system_settings").delete();
   await h.db("replay_janitor_state").delete();
+  // Reserva física al mínimo (512 MiB): el disco del runner no la roza; ADM8_DISCO la sube para forzar el aviso.
+  await setSetting(REPLAYS_QUOTA_MIN_FREE_BYTES, 512 * 1024 * 1024);
   await beat(5);
   await h.db("users").where({ email: DEV_USERS.admin }).update({ totp_secret: "JBSWY3DPEHPK3PXP" });
 });
@@ -229,6 +242,7 @@ describe("ADM-8 · sin fugas", () => {
       })),
       overview: {
         cacheMs: 0,
+        replaysDir: REPLAYS_DIR,
         env: { REPLAY_SERVICE_URL: `http://127.0.0.1:${port}`, BUILD_COMMIT: "0123456789abcdef" },
         backupSnapshot: async () => ({
           executorHeartbeatAt: new Date(),
@@ -260,6 +274,7 @@ describe("ADM-8 · sin fugas", () => {
       "RUTA-SECRETA",
       "SECRETOTOTPNOVISIBLE",
       "password",
+      REPLAYS_DIR, // ruta del volumen de replays (la medida de disco no la publica)
       ["192", "168"].join("."), // IP privada (escrita así para que el grep de privacidad del repo no la vea)
     ]) {
       expect(body, forbidden).not.toContain(forbidden);
@@ -335,7 +350,10 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     const b = await battle("finished");
     await artifact(b, 0.85 * Q);
     let o = await overview();
-    expect(o.alerts.find((a) => a.id === "replay_quota")).toMatchObject({ severity: "warning", href: "#/settings" });
+    expect(o.alerts.find((a) => a.id === "replay_quota")).toMatchObject({
+      severity: "warning",
+      href: "#/admin-replays",
+    });
     await h
       .db("replay_artifacts")
       .where({ battle_id: b })
@@ -350,7 +368,7 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     await setSetting(REPLAYS_QUOTA_MAX_BYTES, Q);
     const b = await battle("finished");
     await artifact(b, 0.2 * Q, "trashed");
-    expect(await alertIds()).toContain("janitor_off_trash_full");
+    expect((await overview()).alerts.find((a) => a.id === "janitor_off_trash_full")?.href).toBe("#/admin-replays");
     await setSetting(JANITOR_ENABLED, true);
     expect(await alertIds()).not.toContain("janitor_off_trash_full");
     // Apagado otra vez pero con la papelera casi vacía: tampoco.
@@ -536,5 +554,54 @@ describe("ADM-8 · R361 P2-1: el panel no agota el pool de la API", () => {
     const again = await request(cachedApp).get("/admin/overview").set(auth(admin));
     expect(again.body.generatedAt).toBe(res[0].body.generatedAt);
     expect(calls).toBe(1);
+  });
+});
+
+describe("ADM-8 · disco de replays con la medida de ADM-5 (getReplayStorageUsage)", () => {
+  it("ADM8_DISCO: por debajo de la reserva mínima avisa (crítico, enlace a Replays); con reserva baja, no", async () => {
+    // Reserva mínima de 1 TiB (el máximo del registro): el volumen de pruebas queda por debajo.
+    await setSetting(REPLAYS_QUOTA_MIN_FREE_BYTES, 1024 * GiB);
+    let o = await overview();
+    expect(o.alerts.find((a) => a.id === "disk_low")).toMatchObject({ severity: "critical", href: "#/admin-replays" });
+    expect(o.services.find((s) => s.id === "storage")).toMatchObject({ state: "down", reason: "below_reserve" });
+    const ph = (o.storage as { physical: { availableBytes: number; totalBytes: number; minFreeBytes: number } })
+      .physical;
+    expect(ph.availableBytes).toBeGreaterThan(0);
+    expect(ph.totalBytes).toBeGreaterThanOrEqual(ph.availableBytes);
+    expect(ph.minFreeBytes).toBe(1024 * GiB);
+    await setSetting(REPLAYS_QUOTA_MIN_FREE_BYTES, 512 * 1024 * 1024);
+    o = await overview();
+    expect(o.alerts.map((a) => a.id)).not.toContain("disk_low");
+    expect(o.services.find((s) => s.id === "storage")?.state).toBe("ok");
+  });
+
+  it("ADM8_DISCO_DEGRADADO: sin volumen, o con la medida bloqueada, el almacenamiento sale degradado (200, sin 500)", async () => {
+    // a) Volumen no montado en la API: degradado con un código fijo, sin la ruta.
+    const missing = join(REPLAYS_DIR, "no-existe");
+    app = createApp({
+      db: h.db,
+      overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0, replaysDir: missing },
+    });
+    let o = await overview();
+    expect(o.services.find((s) => s.id === "storage")).toMatchObject({
+      state: "degraded",
+      reason: "volume_unavailable",
+    });
+    expect(JSON.stringify(o)).not.toContain(missing);
+    // b) La tabla de replays bloqueada: la medida muere por plazo y el resto del panel responde.
+    app = build();
+    const locker = knex({ client: "pg", connection: h.url, pool: { min: 0, max: 1 } });
+    const trx = await locker.transaction();
+    try {
+      await trx.raw("LOCK TABLE replay_artifacts IN ACCESS EXCLUSIVE MODE");
+      const t0 = Date.now();
+      o = await overview();
+      expect(Date.now() - t0).toBeLessThan(10_000);
+      expect(o.services.find((s) => s.id === "storage")).toMatchObject({ state: "degraded", reason: "timeout" });
+      expect(o.services.find((s) => s.id === "database")?.state).toBe("ok");
+    } finally {
+      await trx.rollback();
+      await locker.destroy();
+    }
   });
 });
