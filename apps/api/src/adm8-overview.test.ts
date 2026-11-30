@@ -424,11 +424,16 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
   });
 
   it("ADM8_BACKUP_TABLA: la sonda por defecto lee el estado que publica el ejecutor de ADM-6 (031)", async () => {
-    app = createApp({ db: h.db, overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0, replaysDir: REPLAYS_DIR } });
+    app = createApp({
+      db: h.db,
+      overview: { replayServiceHealth: okReplay, env: {}, cacheMs: 0, replaysDir: REPLAYS_DIR },
+    });
     const reset = () =>
       h.db("backup_executor_state").update({ executor: null, heartbeat_at: null, last_run: JSON.stringify({}) });
     const lastRun = (r: Record<string, unknown>) =>
-      h.db("backup_executor_state").update({ executor: "backup", heartbeat_at: new Date(), last_run: JSON.stringify(r) });
+      h
+        .db("backup_executor_state")
+        .update({ executor: "backup", heartbeat_at: new Date(), last_run: JSON.stringify(r) });
     try {
       // Sin ninguna copia registrada (ejecutor recién instalado): no consta ninguna copia correcta.
       await reset();
