@@ -226,7 +226,10 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
     expect(row.result.rolledBack).toBe(true);
     expect(await db("system_settings").where({ key: "adm6e2e.marker_c" }).first()).toBeTruthy();
     expect((await db("maintenance_state").first()).active).toBe(false);
-    const audit = await db("audit_log").where({ action: "backup.restore.applied", target: `operation:${operation.id}` });
+    const audit = await db("audit_log").where({
+      action: "backup.restore.applied",
+      target: `operation:${operation.id}`,
+    });
     expect(audit.map((a) => a.detail.phase).sort()).toEqual(["precopy", "target"]);
   }, 900_000);
 });
