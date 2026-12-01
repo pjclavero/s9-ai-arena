@@ -5,7 +5,9 @@
 El servicio `backup` del perfil `production` hace cada día un `pg_dump` de PostgreSQL, copia los
 volúmenes de contenido y sube todo a un repositorio **restic** (con los secretos en un snapshot
 aparte). Este documento explica qué se copia, cómo saber si la copia de anoche está bien, qué
-significa cada estado del healthcheck y qué falta. Restauración: [restore.md](restore.md).
+significa cada estado del healthcheck y qué falta. Desde V1 0.5.0 lo normal es operarlo **desde la
+web** (Administración → Backups): copia, verificación, ensayo y restauración. Restauración:
+[restore.md](restore.md).
 
 ## Índice
 
@@ -16,6 +18,7 @@ significa cada estado del healthcheck y qué falta. Restauración: [restore.md](
 - [Estados del healthcheck](#estados-del-healthcheck)
 - [Retención](#retención)
 - [Copia manual](#copia-manual)
+- [Desde la web (Administración → Backups)](#desde-la-web-administración--backups)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Estado actual](#estado-actual)
 - [Documentación relacionada](#documentación-relacionada)
@@ -49,13 +52,23 @@ Cada ejecución de `backup.sh`:
 4. `restic backup --tag s9-arena-data --host $RESTIC_HOSTNAME <staging>` y, aparte,
    `restic backup --tag s9-arena-secrets` de `infrastructure/secrets` (**fuente crítica**).
 5. `restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune --host … --group-by host,tags`
-   y `restic check`.
+   y `restic check --read-data-subset=<n>/N`: cada copia lee los **datos** de 1/N del repositorio,
+   rotando la franja por día (`RESTIC_CHECK_SUBSET_PARTS`, por defecto 7: todo el repositorio en 7
+   copias correctas seguidas; `1` = lectura completa cada vez). El resultado va a la métrica
+   `s9_backup_check_ok`.
 
 Una fuente no crítica vacía o con error se registra en el manifest y en métricas, pero no impide
 la copia de las demás; un fallo de PostgreSQL o de los secretos es `FULL FAILURE`.
 
 El `entrypoint.sh` escribe el crontab, hace un `--dry-run` de validación (si el backend SFTP está
-mal configurado **aborta el arranque**) y deja `crond` en primer plano.
+mal configurado **aborta el arranque**), lanza en segundo plano el **ejecutor de órdenes de la web**
+(`admin-executor.sh`; se relanza si muere y se puede apagar con `S9_ADMIN_EXECUTOR_ENABLED=0`) y
+deja `crond` en primer plano.
+
+**Replays tras actualizar desde 0.4.x.** Los ficheros del formato anterior (`*.replay`,
+`*.replay.json`) no están en `replay_artifacts` y **dejan de copiarse**; siguen en el volumen y en
+los snapshots previos hasta que la retención los pode. Antes de actualizar, haz una copia con un
+`RESTIC_HOSTNAME` propio para conservarlos ([upgrades.md](upgrades.md#actualizar-una-instalación-04x-a-050)).
 
 ## Puesta en marcha
 
@@ -143,6 +156,26 @@ $DC exec backup /usr/local/bin/backup.sh
 snapshot y aplica la retención). Duración típica observada: decenas de segundos con el volumen de
 datos actual.
 
+## Desde la web (Administración → Backups)
+
+Desde 0.5.0 la pantalla **Administración → Backups** (`#/backups`) es el procedimiento normal para un
+único administrador ([guía de administración](../user/administration.md#backups)):
+
+- **Hacer una copia ahora** (`backup.run`): la misma copia que la programada.
+- **Verificar** (`backup.verify`): `restic check` con lectura de datos y, desde la fila de un
+  snapshot, restauración a un directorio temporal con comprobación del manifiesto.
+- **Ensayar restauración** (`restore.rehearsal`): restaura en un temporal aislado y comprueba
+  manifiesto, volcado, filas por tabla, versión de los datos (migraciones) y sha256 de los replays.
+  **No toca la base de datos viva ni los ficheros.**
+- **Restaurar…** (`restore.live`): restauración viva con modo mantenimiento y copia previa verificada;
+  ver [restore.md](restore.md#procedimiento-normal-desde-la-web).
+
+La web nunca recibe las credenciales de restic: encarga la orden en `admin_operations` y la ejecuta
+el ejecutor del contenedor `backup`, que publica su latido, la salud del repositorio y la lista de
+snapshots en `backup_executor_state`. La copia programada y la web comparten un cerrojo: nunca hay dos
+copias a la vez. «Estado del sistema» avisa si el ejecutor deja de latir o si la última copia falló o
+es antigua.
+
 ## Errores / limitaciones
 
 | Síntoma | Causa | Remedio |
@@ -153,15 +186,21 @@ datos actual.
 | `SSH_BOOTSTRAP_RESULT=HOST_KEY_MISMATCH` | la huella del host no coincide con `known_hosts` | verificar el host; nunca desactivar la comprobación |
 | `pg_dump FALLÓ` | BD caída o contraseña distinta de `postgres_password` | `$DC ps postgres`, logs |
 | Disco del host lleno durante la copia | el staging duplica los volúmenes en `backup_work` | más espacio o menos retención de replays |
+| La pantalla Backups dice «servicio de copias no disponible» (409 `executor_unavailable`) | el ejecutor no late (contenedor caído o apagado con `S9_ADMIN_EXECUTOR_ENABLED=0`) | `$DC ps backup` y sus logs |
+| Justo tras arrancar el ejecutor, la primera verificación de un snapshot da 409 `unknown_snapshot` | el ejecutor aún no ha publicado la lista de snapshots | recargar la pantalla y repetir |
 
 ## Estado actual
 
 - **FUNCIONA ACTUALMENTE:** copia diaria con `pg_dump`, volúmenes, secretos en snapshot aparte,
-  manifest con checksum del dump, retención y `restic check`; última copia observada correcta el
-  2026-10-15 a las 04:15 UTC con `restic check` sin errores.
-- **PARCIAL:** sin alertas; el destino de las copias y la máquina que las produce pueden compartir
-  dominio de fallo físico; sin snapshots de VM ([TD-007](../roadmap/technical-debt.md#td-007)).
-- **PENDIENTE:** ensayo de restauración reciente ([TD-025](../roadmap/technical-debt.md#td-025)).
+  manifest con checksum del dump, retención y `restic check` con lectura rotativa de datos.
+- **V1 0.5.0 (en `main`):** copia, verificación, ensayo y restauración viva desde la web, validados en
+  laboratorio el 2026-11-30 sobre una copia anonimizada de una instalación real (backup real,
+  restauración y verificación con sha256, detección de un pack corrompido con `--read-data`, y una
+  restauración viva por la web sin diferencias en 41 tablas).
+- **PARCIAL:** las alertas son avisos de «Estado del sistema» en la web; sin el perfil `observability`
+  no hay Alertmanager. El destino de las copias y la máquina que las produce pueden compartir dominio
+  de fallo físico ([TD-007](../roadmap/technical-debt.md#td-007)).
+- **PENDIENTE:** ensayo periódico registrado ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 ## Documentación relacionada
 

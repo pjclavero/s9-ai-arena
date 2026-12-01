@@ -45,6 +45,17 @@ con el perfil `production`. Los datos viven en volúmenes Docker (`infrastructur
 | Un repositorio restic (SFTP o ruta montada) | copias diarias | ver [backup.md](backup.md) |
 | El proxy de Docker del host | build y ejecución de los bots de usuario en contenedores aislados | **necesario** para que el producto compile y juegue bots: sin él no hay build ni batallas con código real. Se instala aparte, como root (paso 6), y hay que fijar `DOCKER_PROXY_URL` en `.env` (paso 5); ver [docker-proxy.md](docker-proxy.md) |
 
+### Requisitos de infraestructura (V1 0.5.0)
+
+| Recurso | Mínimo / referencia | Por qué |
+|---|---|---|
+| CPU | **6 vCPU** x86-64, con AVX2 recomendado | referencia en la que corre V1: una batalla a la vez (hasta 4v4, 8 bots de 0,5 CPU) más los servicios; el streamer tiene un techo de 3 CPU. x264 aprovecha AVX2: sin él la emisión cuesta más CPU |
+| RAM | **≈ 7 GB** | referencia de V1; el presupuesto de bots de la web (Ajustes → «Servicio de batallas») cuenta 4096 MiB y 4 CPU para los bots de una batalla. Una emisión 1080p30 con una 4v4 a la vez está **pendiente de medir** en esta referencia |
+| Disco | ≥ 60 GB; ≥ 30 GB libres antes de cada actualización | cada versión son ≈ 9 GB de imágenes y la anterior se conserva para poder volver atrás |
+| Volumen de replays | ≥ 5,1 GiB libres (`statfs`) | la grabación exige 5 GiB libres (`replays.quota.min_free_bytes`) más 64 MiB por batalla (`replays.limits.max_bytes_per_battle`); la cuota total es de 20 GiB por defecto (Administración → Replays). Grabar MP4 exige además 2 GiB libres |
+| Concurrencia de batallas | **1** (defecto) | valor validado; se cambia en caliente desde la web dentro del presupuesto anterior ([worker-concurrency.md](worker-concurrency.md)) |
+| PostgreSQL | 16 (imagen fijada por digest en el compose) | — |
+
 ## 2. Clonar el repositorio
 
 ```bash
@@ -70,7 +81,9 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `artifact_verify_key.pem` (la verificación de artefactos del worker usa sólo la pública),
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
-`stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`.
+`setup_token.txt` (token del asistente de primer arranque; se monta sólo en `api` y **Compose no
+arranca la API sin él**), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado
+en `tls/` si no existe.
 
 Después:
 
@@ -83,6 +96,30 @@ Después:
    los certificados reales.
 
 Nunca imprimas los ficheros de secretos en pantalla ni los pases por la línea de comandos.
+
+### Ejecutarlo como el usuario de despliegue (dueño de `secrets/`)
+
+Es la forma recomendada cuando `infrastructure/secrets/` es del usuario de despliegue (lo normal si
+él hizo el clon). Sin privilegios, el script crea los ficheros que falten pero **no puede darlos al
+uid del runtime** (1000): lo avisa con un `AVISO: no se pudo dar … al uid 1000`, y el contenedor no
+podría leerlos. Después, como root, se ajusta **sólo** cada fichero nuevo, sin tocar el directorio ni
+los demás secretos:
+
+```bash
+sudo chown 1000:1000 infrastructure/secrets/<fichero nuevo>
+sudo chmod 0400 infrastructure/secrets/<fichero nuevo>
+```
+
+Antes, comprueba que es un fichero regular con un solo enlace (`stat -c '%F %h %u:%g %a'`). Es el caso
+de una **actualización a 0.5.0**, que necesita `setup_token.txt` ([upgrades.md](upgrades.md#actualizar-una-instalación-04x-a-050)).
+
+> **Limitación conocida (D-03, en corrección).** En `main` actual, si en `secrets/` ya hay secretos
+> de **otro** dueño (p. ej. del uid 1000, como deja una instalación hecha con root), el script
+> ejecutado sin privilegios termina con rc 1 al intentar `chmod` sobre ellos, **sin** crear los
+> ficheros que faltan y **sin** modificar ninguno existente (falla cerrado). Hasta que entre la
+> corrección, en ese caso la única vía es ejecutarlo como root tras la inspección de la sección
+> siguiente, con `S9_SECRETS_ADOPT=1`, que **cambia el dueño del directorio a root**: decídelo
+> antes, porque deja de ser del usuario de despliegue.
 
 ### Ejecutar `init-secrets.sh` como root: `S9_SECRETS_ADOPT` y residuales
 
@@ -311,8 +348,11 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 - **PARCIAL:** el streaming (perfil `streaming`, fuera del perfil `production`) y el acceso público
   (espectador y replays, apagados por defecto y gobernados por la fila `app_runtime_settings`, no por
   el entorno) se activan aparte: [streaming.md](streaming.md) y [configuration.md](configuration.md).
-- **PENDIENTE:** primer administrador sin SQL; `.env.example` con un `TAG` válido; humo fiable
-  ([TD-024](../roadmap/technical-debt.md#td-024), [TD-020](../roadmap/technical-debt.md#td-020)).
+- **FUNCIONA ACTUALMENTE (V1 0.5.0):** primer administrador desde el navegador (asistente `#/setup`
+  con `setup_token.txt`, paso 9) y `create-admin` sin SQL como último recurso; `.env.example` con
+  `TAG`/`BACKUP_TAG` vacías a propósito y `check-env.mjs` que impide seguir sin una etiqueta publicada.
+- **PENDIENTE:** humo fiable ([TD-020](../roadmap/technical-debt.md#td-020)); D-03 en
+  `init-secrets.sh` sin privilegios ([paso 3](#ejecutarlo-como-el-usuario-de-despliegue-dueño-de-secrets)).
 
 ## Documentación relacionada
 

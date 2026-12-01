@@ -278,9 +278,9 @@ no hay uno posterior ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 - **FUNCIONA ACTUALMENTE:** `restore.sh` con selección de snapshot, preparación SSH y verificación
   de manifest (cubierto por E2E en CI: `e2e-restore-sftp-bootstrap`).
-- **IMPLEMENTADO (V1 ADM-6, sin desplegar):** copia, verificación, ensayo aislado y restauración viva desde la web
+- **FUNCIONA (V1 0.5.0, en `main`):** copia, verificación, ensayo aislado y restauración viva desde la web
   (`admin-executor.sh`), probados con PostgreSQL real y dobles fieles de restic/pg_dump/pg_restore
-  (`infrastructure/tests/admin-executor.test.ts`), y con la imagen `backup` real, postgres 16 y restic local en el E2E de CI (`infrastructure/tests/admin-executor-e2e.test.ts`: copia, ensayo, restauración viva y vuelta atrás). Pendiente de medir en el laboratorio con un volumen y un tiempo de transacción realistas.
+  (`infrastructure/tests/admin-executor.test.ts`), con la imagen `backup` real, postgres 16 y restic local en el E2E de CI (`infrastructure/tests/admin-executor-e2e.test.ts`: copia, ensayo, restauración viva y vuelta atrás), y validados en laboratorio el 2026-11-30 sobre una copia anonimizada de una instalación real: restauración viva por la web en 7 fases y 25 s, 0 diferencias en 41 tablas, salida del mantenimiento y sin secretos en el log.
 - **PARCIAL:** en un host nuevo, la colocación en BD y volúmenes sigue siendo manual; el último ensayo completo es de agosto.
 - **PENDIENTE:** ensayo periódico registrado ([TD-025](../roadmap/technical-debt.md#td-025)).
 
