@@ -137,19 +137,34 @@ track() { TMPS+=("$1"); }
 
 harden_file() { # $1 = fichero regular ya comprobado; $2 = "-" para un temporal (sin aviso)
   [ "$(lkind "$1")" = file ] || die "harden: $1 no es un fichero regular"
+  local st owner group mode
+  st=$(stat -c '%u|%g|%a' -- "$1")
+  owner=${st%%|*}; st=${st#*|}; group=${st%%|*}; mode=${st#*|}
+  # D-03 · un secreto YA seguro (regular, 0400, del uid:gid del runtime) no se toca: ni chown ni
+  # chmod. Así el dueño sin privilegios del directorio (opción B del despliegue) puede ejecutar el
+  # script sobre secretos de otro dueño sin recibir EPERM por un cambio que no hacía falta.
+  [ "$owner:$group:$mode" != "$RUNTIME_UID:$RUNTIME_GID:400" ] || return 0
   # EQ5c (revisión EQ6b, P2-3) · el chown no falla en silencio: si no se puede
   # (sin privilegios) y el dueño no es el uid del runtime, el contenedor no podrá
   # leer el secreto y los servicios que lo EXIGEN fallan en cerrado (p. ej. el
   # control del streamer: 401 y /healthz 503), así que se avisa aquí, en voz alta.
-  if ! chown -h "$RUNTIME_UID:$RUNTIME_GID" -- "$1" 2>/dev/null; then
-    local owner
-    owner="$(stat -c %u -- "$1" 2>/dev/null || echo '?')"
-    if [ "$owner" != "$RUNTIME_UID" ] && [ "${2:-}" != "-" ]; then
-      echo "AVISO: no se pudo dar $1 al uid $RUNTIME_UID (dueño actual: $owner); el contenedor no podrá leerlo." \
-        "Repite init-secrets.sh con privilegios o ajusta RUNTIME_UID/RUNTIME_GID." >&2
+  if [ "$owner:$group" != "$RUNTIME_UID:$RUNTIME_GID" ] && ! chown -h "$RUNTIME_UID:$RUNTIME_GID" -- "$1" 2>/dev/null; then
+    owner="$(stat -c %u -- "$1")"
+    if [ "$owner" != "$RUNTIME_UID" ]; then
+      # D-03 · sólo se tolera (con AVISO) el fichero de quien ejecuta, que es quien lo acaba de
+      # crear o quien puede corregirlo; uno de un tercero que no es el runtime falla en cerrado.
+      [ "$owner" = "$ME" ] || die "$1 es de uid $owner (ni del runtime $RUNTIME_UID ni de quien ejecuta, uid $ME) y no se puede corregir sin privilegios: no se toca."
+      if [ "${2:-}" != "-" ]; then
+        echo "AVISO: no se pudo dar $1 al uid $RUNTIME_UID (dueño actual: $owner); el contenedor no podrá leerlo." \
+          "Repite init-secrets.sh con privilegios o ajusta RUNTIME_UID/RUNTIME_GID." >&2
+      fi
     fi
   fi
-  chmod 0400 -- "$1"
+  # D-03 · el modo sólo se cambia si no es ya 0400; si no se puede (fichero de otro dueño), falla
+  # en cerrado: un secreto legible por grupo/otros no se da nunca por bueno.
+  mode=$(stat -c '%a' -- "$1")
+  [ "$mode" = 400 ] || chmod 0400 -- "$1" 2>/dev/null \
+    || die "$1 tiene modo $mode y no se puede dejar en 0400 (dueño uid $(stat -c %u -- "$1"), ejecuta uid $ME): no se toca."
 }
 harden() { resolve "$1"; [ -n "$RES" ] || die "harden: falta $1"; harden_file "$RES"; }
 
@@ -174,8 +189,17 @@ DIR_ID=$(dir_id "$DIR")
 cd -P -- "$DIR" || die "no se puede entrar en $DIR"
 [ "$(dir_id .)" = "$DIR_ID" ] || die "$DIR cambió entre la comprobación y la entrada (¿carrera?)"
 trust_dir . "$DIR"
-[ "$(lkind tls)" = absent ] && mkdir -m 0755 tls
-trust_dir tls "$DIR/tls"
+# D-03 · tls/ sólo se valida aquí si ya existe; si no, se crea justo antes de generar el
+# autofirmado, y eso sólo en una instalación NUEVA (ninguno de los secretos que genera el propio
+# script existe; los que puede aportar el operador, como restic_ssh_key, no cuentan). En una
+# instalación existente sin tls/ (modo detrás de proxy) no se crea nada.
+[ "$(lkind tls)" = absent ] || trust_dir tls "$DIR/tls"
+FRESH=1
+for n in postgres_password.txt jwt_secret.txt grafana_admin_password.txt restic_password.txt \
+  arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt artifact_signing_key.pem \
+  artifact_verify_key.pem streamer_control_secret.txt stream_secrets_private.pem stream_secrets_public.pem; do
+  [ "$(lkind "$n")" = absent ] || FRESH=0
+done
 
 # REV352-11 · N caracteres alfanuméricos EXACTOS y uniformes (62 símbolos ⇒ 40 ≈ 238 bits).
 # Antes: `head -c 32 urandom | base64 | tr -d '=+/' | head -c 40`, que con 5 o más `+`/`/`
@@ -357,14 +381,22 @@ fi
 harden restic_ssh_known_hosts
 
 # TLS solo en modo standalone: autofirmado si no hay certificados (docs/despliegue.md).
+# D-03 · tls/ ausente: se crea (y se genera) sólo en una instalación nueva; si no, nada.
+if [ "$(lkind tls)" = absent ]; then
+  if [ "$FRESH" = 1 ]; then
+    mkdir -m 0755 tls   # recién creado por quien ejecuta dentro del directorio de confianza
+  else
+    echo "sin tls/: instalación existente, no se genera TLS autofirmado (en modo standalone aporta tls/fullchain.pem y tls/privkey.pem)"
+  fi
+fi
 # En tls/ no se admite ningún enlace: cada nombre o no existe o es regular.
-for n in tls/fullchain.pem tls/privkey.pem; do
+[ "$(lkind tls)" = absent ] || for n in tls/fullchain.pem tls/privkey.pem; do
   case "$(lkind "$n")" in absent|file) ;; *) die "$n existe y no es un fichero regular" ;; esac
   # Un regular preexistente en tls/ obedece la misma regla que el resto (N-1): con root,
   # sólo de root o del uid del runtime; si no, no se adopta.
   if [ "$(lkind "$n")" = file ]; then owner_ok "$n"; fi
 done
-if [ "$(lkind tls/fullchain.pem)" = absent ]; then
+if [ "$(lkind tls)" != absent ] && [ "$(lkind tls/fullchain.pem)" = absent ]; then
   if command -v openssl >/dev/null; then
     tk=$(newtmp tls/); track "$tk"; tc=$(newtmp tls/); track "$tc"
     openssl req -x509 -newkey rsa:2048 -nodes -days 365 \

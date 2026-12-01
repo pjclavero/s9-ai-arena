@@ -644,3 +644,72 @@ describe.skipIf(!userns)("TD-064 · como root (propietarios reales)", () => {
     expect(r.target_mode).toBe("644");
   });
 });
+
+// D-03 · opción B del despliegue: el DUEÑO sin privilegios del directorio (uid 1002) ejecuta el
+// script sobre secretos que ya son del runtime (1000:1000 0400). Antes salía con rc 1 (chmod
+// incondicional => EPERM), sin setup_token.txt y dejando un tls/ nuevo.
+describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios del directorio", () => {
+  it("D03-regresion: 14 secretos ajenos en 0400 => rc 0, setup_token.txt nuevo, los 14 intactos y sin tls/", () => {
+    const r = scenarios()["R20-d03-optionB"];
+    expect(r.rc, "rc del script").toBe(0);
+    expect(r.same14, "dueño, modo, nlink, tamaño, mtime, ctime o sha256 de algún secreto cambió").toBe(true);
+    expect(r.token).toBe("regular file 1002:1002 400 1 40");
+    expect(r.tls, "tls/ no hace falta en una instalación existente").toBe("absent");
+    expect(r.leaks, "el token aparece en la salida").toBe(0);
+    expect(r.aviso, "AVISO de chown sólo para setup_token.txt").toBe(1);
+  });
+
+  it("D03-idempotente: la segunda ejecución no cambia nada del directorio", () => {
+    const r = scenarios()["R21-d03-idempotent"];
+    expect(r.rc1).toBe(0);
+    expect(r.rc2).toBe(0);
+    expect(r.same_all).toBe(true);
+    expect(r.tls).toBe("absent");
+  });
+
+  it("D03-token-existente: un setup_token.txt ya seguro no se regenera ni se toca", () => {
+    const r = scenarios()["R22-d03-token-kept"];
+    expect(r.rc).toBe(0);
+    expect(r.same_all, "algo del directorio cambió").toBe(true);
+    expect(r.content).toBe("TokenPrevioD03TokenPrevioD03TokenPrevio");
+    expect(r.aviso).toBe(0);
+    expect(r.tls).toBe("absent");
+  });
+
+  it("D03-instalacion-limpia: lo genera todo en 0400 y el TLS autofirmado", () => {
+    const r = scenarios()["R23-d03-clean"];
+    expect(r.rc).toBe(0);
+    expect(r.files, "14 secretos + setup_token.txt + restic_ssh_key.pub").toBe(16);
+    expect(r.not_0400).toBe(0);
+    expect(r.token).toBe("regular file 65534:65534 400 1 40");
+    expect(r.tls_fullchain).toBe("regular file");
+    expect(r.leaks).toBe(0);
+  });
+
+  it("D03-inseguro-modo: un secreto ajeno en 0644 que no se puede corregir falla en cerrado", () => {
+    const r = scenarios()["R24-d03-insecure-mode"];
+    expect(r.rc).not.toBe(0);
+    expect(r.refused, "mensaje de error explícito").toBeGreaterThan(0);
+    expect(r.same14).toBe(true);
+    expect(r.token).toBe("absent");
+    expect(r.tls).toBe("absent");
+  });
+
+  it("D03-inseguro-dueno: un secreto 0400 de un tercer uid falla en cerrado", () => {
+    const r = scenarios()["R25-d03-foreign-owner"];
+    expect(r.rc).not.toBe(0);
+    expect(r.refused).toBeGreaterThan(0);
+    expect(r.same14).toBe(true);
+    expect(r.tls).toBe("absent");
+  });
+
+  it("D03-enlace: un secreto que es un enlace de otro uid se rechaza y el destino no se toca", () => {
+    const r = scenarios()["R26-d03-link"];
+    expect(r.rc).not.toBe(0);
+    expect(r.refused).toBeGreaterThan(0);
+    expect(r.target_same).toBe(true);
+    expect(r.link).toBe("symbolic link");
+    expect(r.token).toBe("absent");
+    expect(r.tls).toBe("absent");
+  });
+});

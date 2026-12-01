@@ -131,5 +131,75 @@ mk; chown 0:0 "$(S)"; printf 'ajeno\n' > "$(S)/s9b"; chown $APPUID:$APPUID "$(S)
 ln -s s9b "$(S)/restic_ssh_key"; chown -h 0:0 "$(S)/restic_ssh_key"
 rc=$(run); printf '{"id":"R19-link-target-foreign-owner","rc":%s,"target_owner":"%s","target_mode":"%s"}\n' "$rc" "$(stat -c %u "$(S)/s9b")" "$(stat -c %a "$(S)/s9b")"
 
+# --- D-03 · opción B: el script lo ejecuta el DUEÑO sin privilegios del directorio (uid 1002) sobre
+# secretos que ya son 1000:1000 0400 (el estado de producción: 14 ficheros, stream_key vacío, sin tls/).
+D03_14="arena_engine_internal_secret.txt artifact_signing_key.pem artifact_verify_key.pem grafana_admin_password.txt jwt_secret.txt postgres_password.txt replay_ingest_secret.txt restic_password.txt restic_ssh_key restic_ssh_known_hosts stream_key.txt stream_secrets_private.pem stream_secrets_public.pem streamer_control_secret.txt"
+mk14() {
+  mk; local s f; s=$(S)
+  for f in arena_engine_internal_secret.txt grafana_admin_password.txt jwt_secret.txt postgres_password.txt \
+    replay_ingest_secret.txt restic_password.txt streamer_control_secret.txt; do
+    head -c 30 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$s/$f"
+  done
+  openssl genpkey -algorithm ed25519 -out "$s/artifact_signing_key.pem" 2>/dev/null
+  openssl pkey -in "$s/artifact_signing_key.pem" -pubout -out "$s/artifact_verify_key.pem" 2>/dev/null
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$s/stream_secrets_private.pem" 2>/dev/null
+  openssl pkey -in "$s/stream_secrets_private.pem" -pubout -out "$s/stream_secrets_public.pem" 2>/dev/null
+  rm -f "$BASE/d03k" "$BASE/d03k.pub"; ssh-keygen -q -t ed25519 -N "" -C d03 -f "$BASE/d03k" >/dev/null
+  mv "$BASE/d03k" "$s/restic_ssh_key"; rm -f "$BASE/d03k.pub"
+  printf 'backup ssh-ed25519 AAAAd03\n' > "$s/restic_ssh_known_hosts"; : > "$s/stream_key.txt"
+  for f in $D03_14; do chown 1000:1000 "$s/$f"; chmod 0400 "$s/$f"; touch -d '2026-11-01 10:00:00' "$s/$f"; done
+  chmod 0711 "$BASE"   # el uid 1002 debe poder ALCANZAR su árbol
+}
+# Foto de los 14 (dueño, modo, nlink, tamaño, mtime, ctime y sha256): igual => no se tocó nada.
+snap14() { local f; for f in $D03_14; do echo "$f $(stat -c '%u:%g %a %h %s %Y %Z' "$(S)/$f") $(sha256sum < "$(S)/$f")"; done | sha256sum | cut -c1-16; }
+# Foto de TODO el directorio (incluidos setup_token.txt y tls/, si existen): cada entrada con dueño,
+# modo, nlink, tamaño, mtime, ctime y sha256. Del propio directorio, dueño y modo (su mtime cambia
+# con los temporales que el script crea y borra; el paso 3.2d del despliegue tampoco lo compara).
+snapall() { (cd "$(S)" && stat -c '. %U:%G %a' .; find -P . -mindepth 1 -printf '%p %y %U:%G %m %n %s %T@ %C@\n' | sort; find -P . -type f -exec sha256sum {} + | sort) | sha256sum | cut -c1-16; }
+RUNAS=$APPUID
+runas() { # como $RUNAS (por defecto 1002) sin privilegios; RUNTIME_UID/GID por defecto (1000)
+  ( cd / && setpriv --reuid=$RUNAS --regid=$RUNAS --clear-groups env -u S9_SECRETS_ADOPT -u RUNTIME_UID -u RUNTIME_GID \
+      bash "$BASE/t/infrastructure/scripts/init-secrets.sh" ) >"$BASE/out.log" 2>&1; echo $?; }
+tok() { local t; t="$(S)/setup_token.txt"; if [ -e "$t" ] || [ -L "$t" ]; then echo "$(stat -c '%F %u:%g %a %h %s' "$t")"; else echo absent; fi; }
+tlsk() { if [ -e "$(S)/tls" ] || [ -L "$(S)/tls" ]; then echo present; else echo absent; fi; }
+# ¿Aparece el token en la salida? El patrón se lee del FICHERO (-f): el token nunca va en argv.
+leaks() { local t; t="$(S)/setup_token.txt"; if [ -s "$t" ]; then grep -c -F -f "$t" "$BASE/out.log"; else echo 0; fi; }
+d03json() { # id rc antes14 despues14
+  printf '{"id":"%s","rc":%s,"same14":%s,"token":"%s","tls":"%s","leaks":%s,"aviso":%s,"refused":%s}\n' "$1" "$2" \
+    "$([ "$3" = "$4" ] && echo true || echo false)" "$(tok)" "$(tlsk)" "$(leaks)" \
+    "$(grep -c '^AVISO' "$BASE/out.log")" "$(grep -c 'ERROR (TD-064)' "$BASE/out.log")"; }
+
+# R20 (D-03, regresión exacta): 14 secretos 1000:1000 0400 en un dir de 1002 0755; ejecuta 1002.
+mk14; b=$(snap14); rc=$(runas); d03json R20-d03-optionB "$rc" "$b" "$(snap14)"
+# R21 (D-03, idempotencia): la segunda ejecución no cambia NADA del directorio (tampoco el token).
+mk14; rc1=$(runas); a1=$(snapall); rc2=$(runas); a2=$(snapall)
+printf '{"id":"R21-d03-idempotent","rc1":%s,"rc2":%s,"same_all":%s,"token":"%s","tls":"%s"}\n' "$rc1" "$rc2" \
+  "$([ "$a1" = "$a2" ] && echo true || echo false)" "$(tok)" "$(tlsk)"
+# R22 (D-03, token existente y ya seguro): no se regenera ni se toca nada del directorio; sin AVISO.
+mk14; printf 'TokenPrevioD03TokenPrevioD03TokenPrevio' > "$(S)/setup_token.txt"
+chown 1000:1000 "$(S)/setup_token.txt"; chmod 0400 "$(S)/setup_token.txt"; touch -d '2026-11-01 10:00:00' "$(S)/setup_token.txt"
+b=$(snapall); rc=$(runas); a=$(snapall)
+printf '{"id":"R22-d03-token-kept","rc":%s,"same_all":%s,"content":"%s","aviso":%s,"tls":"%s"}\n' "$rc" \
+  "$([ "$a" = "$b" ] && echo true || echo false)" "$(cat "$(S)/setup_token.txt")" "$(grep -c '^AVISO' "$BASE/out.log")" "$(tlsk)"
+# R23 (D-03, instalación limpia sin privilegios): lo genera todo en 0400 (a nombre de quien ejecuta, con
+# AVISO: no puede dar el uid 1000) y tls/. Con 65534 (nobody) porque ssh-keygen exige una entrada en
+# passwd, y el uid 1002 del escenario no la tiene en el runner (en el host real el usuario existe).
+mk; chown -R 65534:65534 "$BASE/t"; chown 0:0 "$BASE/t/infrastructure/scripts/init-secrets.sh"; chmod 0711 "$BASE"
+RUNAS=65534; rc=$(runas); RUNAS=$APPUID
+printf '{"id":"R23-d03-clean","rc":%s,"files":%s,"not_0400":%s,"token":"%s","tls_fullchain":"%s","leaks":%s}\n' "$rc" \
+  "$(find -P "$(S)" -maxdepth 1 -type f ! -name '.*' | wc -l)" "$(find -P "$(S)" -maxdepth 1 -type f ! -name '*.pub' ! -perm 0400 | wc -l)" \
+  "$(tok)" "$(stat -c '%F' "$(S)/tls/fullchain.pem" 2>/dev/null || echo absent)" "$(leaks)"
+# R24 (D-03, negativa): un secreto 1000:1000 0644 (legible por otros) que 1002 no puede corregir => falla en cerrado.
+mk14; chmod 0644 "$(S)/jwt_secret.txt"; b=$(snap14); rc=$(runas); d03json R24-d03-insecure-mode "$rc" "$b" "$(snap14)"
+# R25 (D-03, negativa): un secreto 0400 de un TERCER uid (ni el runtime ni quien ejecuta) => falla en cerrado.
+mk14; chown 1003:1003 "$(S)/grafana_admin_password.txt"; b=$(snap14); rc=$(runas); d03json R25-d03-foreign-owner "$rc" "$b" "$(snap14)"
+# R26 (D-03, negativa): jwt_secret.txt es un ENLACE (del uid del runtime) a un regular seguro del mismo dir => se rechaza.
+mk14; mv "$(S)/jwt_secret.txt" "$(S)/jwt_real"; ln -s jwt_real "$(S)/jwt_secret.txt"; chown -h 1000:1000 "$(S)/jwt_secret.txt"
+b=$(stat -c '%u:%g %a %Y %Z' "$(S)/jwt_real"); rc=$(runas)
+printf '{"id":"R26-d03-link","rc":%s,"target_same":%s,"link":"%s","token":"%s","tls":"%s","refused":%s}\n' "$rc" \
+  "$([ "$b" = "$(stat -c '%u:%g %a %Y %Z' "$(S)/jwt_real")" ] && echo true || echo false)" "$(stat -c '%F' "$(S)/jwt_secret.txt")" \
+  "$(tok)" "$(tlsk)" "$(grep -c 'ERROR (TD-064)' "$BASE/out.log")"
+rm -f "$BASE/d03k" "$BASE/d03k.pub"
+
 # Limpieza DENTRO del namespace o contenedor: fuera, los ficheros de subuids no se pueden borrar.
 rm -rf "$BASE/t" "$BASE/victim" "$BASE/out.log" "$BASE/rv"
