@@ -688,7 +688,7 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
 
   it("D03-inseguro-modo: un secreto ajeno en 0644 que no se puede corregir falla en cerrado", () => {
     const r = scenarios()["R24-d03-insecure-mode"];
-    expect(r.rc).not.toBe(0);
+    expect(r.rc, "fallo en cerrado: die => rc 3").toBe(3);
     expect(r.refused, "mensaje de error explícito").toBeGreaterThan(0);
     expect(r.same14).toBe(true);
     expect(r.token).toBe("absent");
@@ -697,7 +697,7 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
 
   it("D03-inseguro-dueno: un secreto 0400 de un tercer uid falla en cerrado", () => {
     const r = scenarios()["R25-d03-foreign-owner"];
-    expect(r.rc).not.toBe(0);
+    expect(r.rc, "fallo en cerrado: die => rc 3").toBe(3);
     expect(r.refused).toBeGreaterThan(0);
     expect(r.same14).toBe(true);
     expect(r.tls).toBe("absent");
@@ -705,7 +705,7 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
 
   it("D03-enlace: un secreto que es un enlace de otro uid se rechaza y el destino no se toca", () => {
     const r = scenarios()["R26-d03-link"];
-    expect(r.rc).not.toBe(0);
+    expect(r.rc, "fallo en cerrado: die => rc 3").toBe(3);
     expect(r.refused).toBeGreaterThan(0);
     expect(r.target_same).toBe(true);
     expect(r.link).toBe("symbolic link");

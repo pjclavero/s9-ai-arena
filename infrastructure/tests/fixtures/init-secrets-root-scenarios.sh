@@ -132,7 +132,7 @@ ln -s s9b "$(S)/restic_ssh_key"; chown -h 0:0 "$(S)/restic_ssh_key"
 rc=$(run); printf '{"id":"R19-link-target-foreign-owner","rc":%s,"target_owner":"%s","target_mode":"%s"}\n' "$rc" "$(stat -c %u "$(S)/s9b")" "$(stat -c %a "$(S)/s9b")"
 
 # --- D-03 · opción B: el script lo ejecuta el DUEÑO sin privilegios del directorio (uid 1002) sobre
-# secretos que ya son 1000:1000 0400 (el estado de producción: 14 ficheros, stream_key vacío, sin tls/).
+# secretos que ya son del runtime en 0400 (instalación existente sin setup_token.txt ni tls/).
 D03_14="arena_engine_internal_secret.txt artifact_signing_key.pem artifact_verify_key.pem grafana_admin_password.txt jwt_secret.txt postgres_password.txt replay_ingest_secret.txt restic_password.txt restic_ssh_key restic_ssh_known_hosts stream_key.txt stream_secrets_private.pem stream_secrets_public.pem streamer_control_secret.txt"
 mk14() {
   mk; local s f; s=$(S)

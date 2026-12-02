@@ -74,6 +74,13 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
 proxy) no se crea.
 
+**Limitación conocida:** «instalación nueva» se decide por la ausencia de los secretos que genera
+el propio script. Por eso una instalación existente que necesite `tls/` (modo standalone sin
+certificados, o una primera instalación que abortó a mitad y se repite) no recibe el autofirmado: el
+script lo indica con una línea `sin tls/: …`. En ese caso el operador crea `tls/` a mano
+(`mkdir -m 0755 infrastructure/secrets/tls`) y vuelve a ejecutar el script, o aporta
+`tls/fullchain.pem` y `tls/privkey.pem`.
+
 Un secreto que ya es fichero regular, `0400` y de `RUNTIME_UID:RUNTIME_GID` no se toca (ni `chown`
 ni `chmod`), así que el dueño sin privilegios del directorio puede ejecutar el script sobre secretos
 del runtime. Si un secreto existente es inseguro (legible por grupo u otros, o de un uid que no es el
