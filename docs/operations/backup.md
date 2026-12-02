@@ -62,8 +62,10 @@ la copia de las demás; un fallo de PostgreSQL o de los secretos es `FULL FAILUR
 
 El `entrypoint.sh` escribe el crontab, hace un `--dry-run` de validación (si el backend SFTP está
 mal configurado **aborta el arranque**), lanza en segundo plano el **ejecutor de órdenes de la web**
-(`admin-executor.sh`; se relanza si muere y se puede apagar con `S9_ADMIN_EXECUTOR_ENABLED=0`) y
-deja `crond` en primer plano.
+(`admin-executor.sh`; se relanza si muere) y deja `crond` en primer plano. El ejecutor se apaga
+con `S9_ADMIN_EXECUTOR_ENABLED=0` **en el entorno del contenedor**, que sólo se consigue con un
+override de compose ([abajo](#desde-la-web-administración--backups)): en `infrastructure/.env` no
+tiene efecto.
 
 **Replays tras actualizar desde 0.4.x.** Los ficheros del formato anterior (`*.replay`,
 `*.replay.json`) no están en `replay_artifacts` y **dejan de copiarse**; siguen en el volumen y en
@@ -173,8 +175,30 @@ Desde 0.5.0 la pantalla **Administración → Backups** (`#/backups`) es el proc
 La web nunca recibe las credenciales de restic: encarga la orden en `admin_operations` y la ejecuta
 el ejecutor del contenedor `backup`, que publica su latido, la salud del repositorio y la lista de
 snapshots en `backup_executor_state`. La copia programada y la web comparten un cerrojo: nunca hay dos
-copias a la vez. «Estado del sistema» avisa si el ejecutor deja de latir o si la última copia falló o
-es antigua.
+copias a la vez. En «Estado del sistema», un ejecutor sin latido aparece como servicio **degradado**
+(«Copias de seguridad», motivo `executor_stale`); los **avisos** se dan si la última copia falló o es
+antigua.
+
+**Apagar el ejecutor.** El compose no entrega `S9_ADMIN_EXECUTOR_ENABLED` al servicio `backup`, así
+que ponerla en `infrastructure/.env` no hace nada. Para apagarlo sin tocar el compose canónico se usa
+un override y se recrea sólo `backup`:
+
+```yaml
+# infrastructure/docker-compose.backup-executor-off.yml
+services:
+  backup:
+    environment:
+      S9_ADMIN_EXECUTOR_ENABLED: "0"
+```
+
+```bash
+$DC -f infrastructure/docker-compose.backup-executor-off.yml up -d --no-build --no-deps backup
+# el log dice «ejecutor de órdenes de la web DESACTIVADO»; la copia programada sigue
+```
+
+El override hay que pasarlo en **todas** las órdenes siguientes de ese servicio: si no, la próxima
+recreación vuelve a encenderlo. Sin override, la única forma de pararlo es parar el contenedor
+(`$DC stop backup`), que detiene también la copia programada.
 
 ## Errores / limitaciones
 
@@ -186,7 +210,7 @@ es antigua.
 | `SSH_BOOTSTRAP_RESULT=HOST_KEY_MISMATCH` | la huella del host no coincide con `known_hosts` | verificar el host; nunca desactivar la comprobación |
 | `pg_dump FALLÓ` | BD caída o contraseña distinta de `postgres_password` | `$DC ps postgres`, logs |
 | Disco del host lleno durante la copia | el staging duplica los volúmenes en `backup_work` | más espacio o menos retención de replays |
-| La pantalla Backups dice «servicio de copias no disponible» (409 `executor_unavailable`) | el ejecutor no late (contenedor caído o apagado con `S9_ADMIN_EXECUTOR_ENABLED=0`) | `$DC ps backup` y sus logs |
+| La pantalla Backups dice «servicio de copias no disponible» (409 `executor_unavailable`) | el ejecutor no late (contenedor caído, o apagado con el override de [Apagar el ejecutor](#desde-la-web-administración--backups)) | `$DC ps backup` y sus logs |
 | Justo tras arrancar el ejecutor, la primera verificación de un snapshot da 409 `unknown_snapshot` | el ejecutor aún no ha publicado la lista de snapshots | recargar la pantalla y repetir |
 
 ## Estado actual

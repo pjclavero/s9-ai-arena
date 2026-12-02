@@ -53,7 +53,7 @@ con el perfil `production`. Los datos viven en volúmenes Docker (`infrastructur
 | RAM | **≈ 7 GB** | referencia de V1; el presupuesto de bots de la web (Ajustes → «Servicio de batallas») cuenta 4096 MiB y 4 CPU para los bots de una batalla. Una emisión 1080p30 con una 4v4 a la vez está **pendiente de medir** en esta referencia |
 | Disco | ≥ 60 GB; ≥ 30 GB libres antes de cada actualización | cada versión son ≈ 9 GB de imágenes y la anterior se conserva para poder volver atrás |
 | Volumen de replays | ≥ 5,1 GiB libres (`statfs`) | la grabación exige 5 GiB libres (`replays.quota.min_free_bytes`) más 64 MiB por batalla (`replays.limits.max_bytes_per_battle`); la cuota total es de 20 GiB por defecto (Administración → Replays). Grabar MP4 exige además 2 GiB libres |
-| Concurrencia de batallas | **1** (defecto) | valor validado; se cambia en caliente desde la web dentro del presupuesto anterior ([worker-concurrency.md](worker-concurrency.md)) |
+| Concurrencia de batallas | **1** (defecto) | valor validado. Se cambia en caliente desde la web, pero **con el presupuesto de bots de V1 sólo cabe 1**; subirla exige cambiar ese presupuesto en el código ([worker-concurrency.md](worker-concurrency.md)) |
 | PostgreSQL | 16 (imagen fijada por digest en el compose) | — |
 
 ## 2. Clonar el repositorio
@@ -130,7 +130,7 @@ bash infrastructure/scripts/init-secrets.sh; echo rc=$?
 
   ```bash
   stat -c '%F %h %u:%g %a' infrastructure/secrets/setup_token.txt   # fichero regular, 1 enlace
-  sudo chown 1000:1000 infrastructure/secrets/setup_token.txt
+  sudo chown -h 1000:1000 infrastructure/secrets/setup_token.txt
   ```
 
   El fichero ya queda en `0400`; comprueba después `1000:1000 400`.

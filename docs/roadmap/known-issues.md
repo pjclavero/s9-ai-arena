@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-02 contra `main` (`a4aa8cc7`, V1 0.5.0 con la administración web completa). Las
+- Revisado el 2026-12-02 contra `main` (`170b4d58`, V1 0.5.0 con la administración web completa). Las
   filas de PR ya integrados se han actualizado, o retirado si el síntoma ya no existe (lista de bots
   con páginas vacías, nightly en rojo, `latest` inexistente, copias sólo por consola, sesiones sin
   pantalla).
@@ -73,7 +73,7 @@ Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/di
 
 | Afirmación | Estado | Fuente |
 |---|---|---|
-| Sesiones con pantalla en «Mi cuenta» | CODE_VERIFIED (2026-12-02, `a4aa8cc7`) | `apps/web/src/pages/SessionsSection.tsx` |
+| Sesiones con pantalla en «Mi cuenta» | CODE_VERIFIED (2026-12-02, `170b4d58`) | `apps/web/src/pages/SessionsSection.tsx` |
 | CTF y zona rechazados al crear torneos | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Filtro `aborted` sin `technical_limit` | CODE_VERIFIED | `apps/api/src/services/replay-list.ts` (rama `aborted`) |
 | `listBots` filtra la visibilidad en SQL (TD-068 resuelto) | CODE_VERIFIED | `apps/api/src/routes/bots.ts` (comentario TD-068 / D-OP-6) |

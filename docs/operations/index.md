@@ -77,7 +77,7 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 
 | Cuándo | Qué | Dónde |
 |---|---|---|
-| A diario | «Estado del sistema»: sin avisos (backup fallido o antiguo, ejecutor de copias o worker sin latido, disco bajo, cuota de replays, batallas o torneos atascados, administrador sin 2FA) | Administración → Estado del sistema (`#/system`) |
+| A diario | «Estado del sistema»: sin avisos (backup fallido o antiguo, worker sin latido, disco bajo, cuota de replays, batallas o torneos atascados, administrador sin 2FA) y ningún servicio degradado (p. ej. el ejecutor de copias sin latido) | Administración → Estado del sistema (`#/system`) |
 | A diario | Última copia correcta (el cron por defecto es `15 4 * * *` UTC) | Administración → Backups |
 | Semanal | Verificar un snapshot reciente y **ensayar su restauración** (no toca los datos vivos) | Administración → Backups |
 | Semanal | Cola de trabajos en `needs_review` y batallas atascadas: reintentar, descartar o cancelar con motivo | Administración → Cola (`#/queue`) |

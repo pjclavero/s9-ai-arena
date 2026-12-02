@@ -40,8 +40,8 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | Batallas TDM (1v1 a 4v4), prácticas, torneos en los formatos de la [guía de torneos](../user/tournaments.md) (individuales y por equipos), inscripción por invitación | **habilitadas** (requieren el proxy de Docker y `DOCKER_PROXY_URL`) | — |
 | Replays S9R/1: visor, verificación y exportación | **habilitados** | — |
 | Administración web de un solo administrador: usuarios, sesiones, 2FA, kit de recuperación, ajustes, cola y batallas, replays, backups, mantenimiento, estado del sistema, moderación, catálogo y mapas | **habilitada** | — |
-| Ejecutor de órdenes de Backups (contenedor `backup`) | **encendido** | `S9_ADMIN_EXECUTOR_ENABLED=0` lo apaga (la pantalla Backups deja de poder encargar nada) |
-| Batallas simultáneas | **1** | Ajustes → «Servicio de batallas» (en caliente) o `TOURNAMENT_WORKER_CONCURRENCY` mientras no haya valor guardado |
+| Ejecutor de órdenes de Backups (contenedor `backup`) | **encendido** | sólo con un override de compose que pase `S9_ADMIN_EXECUTOR_ENABLED: "0"` al servicio `backup` (ponerlo en `.env` **no** tiene efecto: el compose no la entrega); ver [backup.md](backup.md#desde-la-web-administración--backups). Apagado, la pantalla Backups no puede encargar nada |
+| Batallas simultáneas | **1** | Ajustes → «Servicio de batallas» (en caliente) o `TOURNAMENT_WORKER_CONCURRENCY` mientras no haya valor guardado. **Con el presupuesto de bots de V1 (4 CPU, 0,5 CPU por bot, 8 bots por batalla) sólo cabe 1**: subirla exige cambiar ese presupuesto en el código |
 | Limpieza automática de replays (janitor: retención, papelera, purga) | **apagada**: sólo limpia grabaciones parciales e incompletas | Administración → Replays (`replays.janitor.enabled`) |
 | Retención automática de grabaciones MP4 del streamer | **apagada** | Administración → Streaming → Grabaciones |
 | Streaming (perfil `streaming`, opcional) | servicio arriba si se activa el perfil; **desactivado** en la web y sin arranque automático (`STREAM_AUTOSTART=0`) | Administración → Streaming |

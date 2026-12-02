@@ -415,7 +415,11 @@ Resumen de lo que cambia al pasar de una instalación con las migraciones hasta 
    `replay_artifacts`: los ficheros del formato anterior **dejan de copiarse** y la web los muestra
    «sin replay», aunque siguen en el volumen (nada los borra; el janitor nace apagado). Haz antes una
    copia con un `RESTIC_HOSTNAME` propio (p. ej. `-e RESTIC_HOSTNAME=<instalación>-pre-050`), que
-   la retención no poda porque agrupa por host: es la copia final de esos ficheros.
+   la retención no poda porque agrupa por host. **Ojo:** el backup de 0.4.x sólo incluye los replays de
+   los últimos `REPLAY_RETENTION_DAYS` días (180 por defecto) además de los oficiales; los más antiguos
+   no entran. Si quieres conservarlos todos, haz además una copia de **todo** el volumen
+   `arena_replays` fuera del host (p. ej. un `tar` del volumen con el worker parado) o repite esa copia
+   con `-e REPLAY_RETENTION_DAYS=<días que cubran el más antiguo>`.
 3. **`setup_token.txt` nuevo.** El compose de 0.5.0 declara el secreto `setup_token` y **Compose no
    arranca la API sin el fichero**. Genéralo con `init-secrets.sh` (sólo crea lo que falta) y deja el
    fichero con dueño `1000:1000` y modo `0400`
@@ -424,14 +428,19 @@ Resumen de lo que cambia al pasar de una instalación con las migraciones hasta 
    `#/setup` queda **cerrado**: el token no abre nada.
 4. **`.env`:** `TAG` y `BACKUP_TAG` a la misma `sha-<commit>`; `check-env.mjs` rc 0. La concurrencia
    del worker pasa a valer **1** por defecto: si tu `.env` fija otro valor, manda el `.env` hasta que
-   se guarde uno desde la web (Ajustes → «Servicio de batallas»); lo validado es 1.
+   se guarde uno desde la web (Ajustes → «Servicio de batallas»). Lo validado es 1 y, con el
+   presupuesto de bots de V1, la web sólo admite 1: deja `TOURNAMENT_WORKER_CONCURRENCY=1`.
 5. **Cambios del compose** (sólo se aplican al recrear): la `api` deja de montar
    `arena_engine_internal_secret`, monta `setup_token` y recibe `REPLAYS_DIR` (mide el espacio del
-   volumen de replays, que ya montaba en sólo lectura) y la concurrencia del worker;
+   volumen de replays, que ya montaba en sólo lectura) y la concurrencia del worker
+   (`TOURNAMENT_WORKER_CONCURRENCY` y `TOURNAMENT_WORKER_CONCURRENCY_MAX`);
    `S9_CTF_PRACTICE_ENABLED` sin valor deja bloqueada la creación de batallas CTF. El
-   `tournament-worker` recibe `NODE_OPTIONS=--max-old-space-size=640`. El `streamer` pasa a
+   `tournament-worker` recibe `NODE_OPTIONS=--max-old-space-size=640`,
+   `TOURNAMENT_WORKER_CONCURRENCY_MAX`, `S9_METRICS_ENABLED` (vacío = sin métricas) y
+   `WORKER_METRICS_PORT=8086`, y su concurrencia por defecto pasa a 1. El `streamer` pasa a
    `cpus: 3.0` con `cpu_shares: 128` y `oom_score_adj: 500` ([streaming.md](streaming.md)). El
-   `backup` lanza además el **ejecutor de órdenes de la web** (Administración → Backups), monta los
+   `backup` recibe `RESTIC_CHECK_SUBSET_PARTS` (por defecto 7, [backup.md](backup.md)), lanza además
+   el **ejecutor de órdenes de la web** (Administración → Backups), monta los
    volúmenes de datos en escritura bajo `/restore-target/` sólo para la restauración desde la web (copia
    aditiva, nunca borra) y usa un volumen nuevo, `backup_admin_work`, que Compose crea solo. `postgres`
    y `queue` no cambian: si `config --hash` dice lo contrario, **STOP**.
@@ -590,7 +599,7 @@ de recuperación de datos.
   | Migración | Por nombre | Notas de la vuelta atrás |
   |---|---|---|
   | `023_system_settings_operations` | **no** | sólo `rollback:1` en orden, después de la 025 |
-  | `024_replay_artifacts` | sí, **tras revertir la 028** | se pierde el inventario de artefactos (los ficheros y `battles.replay_ref` quedan) |
+  | `024_replay_artifacts` | sí, **tras revertir la 030 y la 028** | se pierde el inventario de artefactos (los ficheros y `battles.replay_ref` quedan) |
   | `025_user_status_recovery` | **no** | sólo `rollback:1` en orden; su `down` restaura la columna y las guardas de la 023 y **desbloquea todas las cuentas** (queda auditado) |
   | `026_tournament_invitations` | sí | se pierden las invitaciones; todos los torneos vuelven a inscripción abierta |
   | `027_web_setup_recovery_kit` | sí | se pierden el estado de instalación y los kits (ver arriba) |
