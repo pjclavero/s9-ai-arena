@@ -70,7 +70,23 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `artifact_verify_key.pem` (la verificación de artefactos del worker usa sólo la pública),
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
-`stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`.
+`stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
+crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
+proxy) no se crea.
+
+**Limitación conocida:** «instalación nueva» se decide por la ausencia de los secretos que genera
+el propio script. Por eso una instalación existente que necesite `tls/` (modo standalone sin
+certificados, o una primera instalación que abortó a mitad y se repite) no recibe el autofirmado: el
+script lo indica con una línea `sin tls/: …`. En ese caso el operador crea `tls/` a mano
+(`mkdir -m 0755 infrastructure/secrets/tls`) y vuelve a ejecutar el script, o aporta
+`tls/fullchain.pem` y `tls/privkey.pem`.
+
+Un secreto que ya es fichero regular, `0400` y de `RUNTIME_UID:RUNTIME_GID` no se toca (ni `chown`
+ni `chmod`), así que el dueño sin privilegios del directorio puede ejecutar el script sobre secretos
+del runtime. Si un secreto existente es inseguro (legible por grupo u otros, o de un uid que no es el
+del runtime ni el de quien ejecuta) y no se puede corregir, el script falla en cerrado (rc 3) sin
+tocarlo. Lo que crea un usuario sin privilegios queda a su nombre, con un AVISO, hasta que root haga
+el `chown` de ese fichero.
 
 Después:
 
