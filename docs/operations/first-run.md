@@ -255,10 +255,12 @@ la instalación. El diseño original está archivado en
 
 ## Estado actual
 
-- **IMPLEMENTADO (rama `feat/v1-web-setup`, sin integrar ni desplegar):** asistente web de primer
-  arranque con token de instalación (`#/setup`), cierre para siempre (`install_state`, migración 027)
-  y kit de recuperación del administrador (`#/recover-kit`, Administración → Kit de recuperación).
-- **FUNCIONA ACTUALMENTE:** `bootstrap`, registro, `create-admin` (último recurso, sin SQL), `--init-repo`.
+- **FUNCIONA ACTUALMENTE (V1 0.5.0, en `main`):** asistente web de primer arranque con token de
+  instalación (`#/setup`), cierre para siempre (`install_state`, migración 027; en una instalación que
+  ya tenía administrador nace cerrado) y kit de recuperación del administrador (`#/recover-kit`,
+  Administración → Kit de recuperación); `bootstrap`, registro, `create-admin` (último recurso, sin
+  SQL), `--init-repo`. Recomendado antes de publicar: activar la 2FA del administrador (Mi cuenta →
+  «Verificación en dos pasos») y generar y guardar fuera del servidor su kit de recuperación.
 - **PARCIAL:** readiness (CLI, sin `READY` posible).
 - **PENDIENTE:** cierre del registro abierto; readiness desplegado
   ([TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).

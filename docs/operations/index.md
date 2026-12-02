@@ -27,6 +27,7 @@ Lo que no es de este manual: cómo jugar ([../user/index.md](../user/index.md)),
 
 - [Qué es](#qué-es)
 - [Mapa de tareas](#mapa-de-tareas)
+- [Mantenimiento periódico](#mantenimiento-periódico)
 - [Reglas de oro](#reglas-de-oro)
 - [Convenciones de este manual](#convenciones-de-este-manual)
 - [Estado actual](#estado-actual)
@@ -36,10 +37,12 @@ Lo que no es de este manual: cómo jugar ([../user/index.md](../user/index.md)),
 ## Qué es
 
 S9 AI Arena se despliega como un proyecto Docker Compose (`infrastructure/docker-compose.yml`)
-con **perfiles**. El perfil de producción real es `production` (12 servicios). La administración
-de la plataforma se reparte entre la web (roles, mapas, auditoría) y la línea de comandos del
-host (todo lo demás: base de datos, copias, restauración, readiness, versiones, logs), como
-documenta [TD-023](../roadmap/technical-debt.md#td-023).
+con **perfiles**. El perfil de producción real es `production` (12 servicios; 13 con el perfil
+opcional `streaming`). Desde V1 0.5.0 un único administrador gestiona la plataforma **desde la web**
+(usuarios, sesiones, ajustes, cola y batallas, replays, copias y restauración, mantenimiento, estado
+del sistema, moderación; [../user/administration.md](../user/administration.md)). La línea de
+comandos del host queda para instalar, actualizar, readiness, deriva, secretos y restaurar en un host
+nuevo ([TD-023](../roadmap/technical-debt.md#td-023)).
 
 ## Mapa de tareas
 
@@ -56,7 +59,8 @@ documenta [TD-023](../roadmap/technical-debt.md#td-023).
 | Publicar detrás de un proxy inverso / TLS | [networking.md](networking.md) | host + proxy |
 | Retransmitir (`/broadcast`, streamer, RTMPS, grabación MP4) y saber qué está verificado | [streaming.md](streaming.md) | host (perfil `streaming`) |
 | Ver métricas, alertas y logs | [observability.md](observability.md) | host (perfil `observability`) |
-| Comprobar las copias | [backup.md](backup.md) | host |
+| Comprobar las copias, verificarlas y ensayar una restauración | [backup.md](backup.md) | web (Administración → Backups); host como último recurso |
+| Mantenimiento periódico | [Mantenimiento periódico](#mantenimiento-periódico) | web |
 | Recuperar una cuenta (contraseña olvidada; CLI local con un solo admin) | [account-recovery.md](account-recovery.md) | web + host |
 | Restaurar | [restore.md](restore.md) | host nuevo o aislado |
 | Borrar el historial competitivo anterior a V1 (reset previo a V1, irreversible, en modo mantenimiento) | [v1-reset.md](v1-reset.md) | web (Administración → Mantenimiento); CLI sólo como último recurso |
@@ -66,6 +70,22 @@ documenta [TD-023](../roadmap/technical-debt.md#td-023).
 | Actualizar o cambiar la versión de un servicio | [upgrades.md](upgrades.md) | host de build + host productivo |
 | Detectar deriva entre lo declarado y lo que corre | [runtime-drift-scanner.md](runtime-drift-scanner.md) | host |
 | Apagar y encender la máquina | [shutdown.md](shutdown.md) | host + hipervisor |
+
+## Mantenimiento periódico
+
+Todo desde la web con la cuenta del administrador, salvo lo indicado:
+
+| Cuándo | Qué | Dónde |
+|---|---|---|
+| A diario | «Estado del sistema»: sin avisos (backup fallido o antiguo, worker sin latido, disco bajo, cuota de replays, batallas o torneos atascados, administrador sin 2FA) y ningún servicio degradado (p. ej. el ejecutor de copias sin latido) | Administración → Estado del sistema (`#/system`) |
+| A diario | Última copia correcta (el cron por defecto es `15 4 * * *` UTC) | Administración → Backups |
+| Semanal | Verificar un snapshot reciente y **ensayar su restauración** (no toca los datos vivos) | Administración → Backups |
+| Semanal | Cola de trabajos en `needs_review` y batallas atascadas: reintentar, descartar o cancelar con motivo | Administración → Cola (`#/queue`) |
+| Semanal | Espacio de replays frente a su cuota y su reserva; grabaciones MP4 del streamer | Administración → Replays; Administración → Streaming → Grabaciones |
+| Según necesidad | Retención de replays: el janitor nace **apagado**; encenderlo exige revisar antes su simulación | Administración → Replays |
+| Antes de cualquier intervención | Modo mantenimiento con motivo y caducidad (bloquea escrituras, batallas y tareas automáticas) | Administración → Mantenimiento |
+| En cada versión nueva | Actualización con copia previa y migraciones antes de recrear la API | host: [upgrades.md](upgrades.md) |
+| Una vez | 2FA del administrador y kit de recuperación guardado fuera del servidor | Mi cuenta; Administración → Kit de recuperación |
 
 ## Reglas de oro
 
@@ -108,12 +128,12 @@ documenta [TD-023](../roadmap/technical-debt.md#td-023).
 - **PARCIAL:** readiness (sólo por CLI y nunca puede dar `READY`, ver [readiness.md](readiness.md));
   identidad de versión en runtime ([TD-006](../roadmap/technical-debt.md#td-006)); copias sin
   alertas ni snapshots de VM y apagado no limpio ([TD-007](../roadmap/technical-debt.md#td-007)).
-- **HECHO EN MAIN:** alta del primer administrador sin SQL por consola (`create-admin`,
-  [TD-023](../roadmap/technical-debt.md#td-023)). **IMPLEMENTADO en rama (`feat/v1-web-setup`, sin
-  integrar ni desplegar):** asistente web de primer arranque y kit de recuperación del administrador
-  ([first-run.md](first-run.md#3-primer-administrador), [break-glass.md](break-glass.md)).
+- **V1 0.5.0 (en `main`):** asistente web de primer arranque y kit de recuperación del administrador
+  ([first-run.md](first-run.md#3-primer-administrador), [break-glass.md](break-glass.md)); `create-admin`
+  sin SQL como último recurso; copias, verificación, ensayo y restauración viva desde la web
+  ([backup.md](backup.md)); avisos en «Estado del sistema». Limitaciones: [../roadmap/known-issues.md](../roadmap/known-issues.md).
 - **PENDIENTE:** instalación de un solo paso y readiness desplegado ([TD-024](../roadmap/technical-debt.md#td-024)),
-  ensayo reciente de restauración ([TD-025](../roadmap/technical-debt.md#td-025)).
+  ensayo periódico registrado de restauración ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 ## Documentación relacionada
 

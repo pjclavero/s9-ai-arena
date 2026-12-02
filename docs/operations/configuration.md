@@ -10,6 +10,7 @@ Ningún valor secreto aparece aquí.
 ## Índice
 
 - [Cómo funciona](#cómo-funciona)
+- [Funciones de V1 habilitadas y deshabilitadas](#funciones-de-v1-habilitadas-y-deshabilitadas)
 - [Variables de interpolación del compose (`infrastructure/.env`)](#variables-de-interpolación-del-compose-infrastructureenv)
 - [Variables fijadas por el compose dentro de los contenedores](#variables-fijadas-por-el-compose-dentro-de-los-contenedores)
 - [Variables que el código lee pero el compose NO pasa](#variables-que-el-código-lee-pero-el-compose-no-pasa)
@@ -29,6 +30,27 @@ Ningún valor secreto aparece aquí.
   lee la variable `*_FILE` correspondiente.
 - El `.env.example` de la **raíz** del repositorio (`ARENA_PORT`, `TICK_RATE`, `VIEWER_PORT`)
   pertenece al prototipo v1 (`apps/arena-server`, `docker-compose.demo.yml`) y no afecta al stack.
+
+## Funciones de V1 habilitadas y deshabilitadas
+
+Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y el `.env.example`.
+
+| Función | Por defecto | Cómo se cambia |
+|---|---|---|
+| Batallas TDM (1v1 a 4v4), prácticas, torneos en los formatos de la [guía de torneos](../user/tournaments.md) (individuales y por equipos), inscripción por invitación | **habilitadas** (requieren el proxy de Docker y `DOCKER_PROXY_URL`) | — |
+| Replays S9R/1: visor, verificación y exportación | **habilitados** | — |
+| Administración web de un solo administrador: usuarios, sesiones, 2FA, kit de recuperación, ajustes, cola y batallas, replays, backups, mantenimiento, estado del sistema, moderación, catálogo y mapas | **habilitada** | — |
+| Ejecutor de órdenes de Backups (contenedor `backup`) | **encendido** | sólo con un override de compose que pase `S9_ADMIN_EXECUTOR_ENABLED: "0"` al servicio `backup` (ponerlo en `.env` **no** tiene efecto: el compose no la entrega); ver [backup.md](backup.md#desde-la-web-administración--backups). Apagado, la pantalla Backups no puede encargar nada |
+| Batallas simultáneas | **1** | Ajustes → «Servicio de batallas» (en caliente) o `TOURNAMENT_WORKER_CONCURRENCY` mientras no haya valor guardado. **Con el presupuesto de bots de V1 (4 CPU, 0,5 CPU por bot, 8 bots por batalla) sólo cabe 1**: subirla exige cambiar ese presupuesto en el código |
+| Limpieza automática de replays (janitor: retención, papelera, purga) | **apagada**: sólo limpia grabaciones parciales e incompletas | Administración → Replays (`replays.janitor.enabled`) |
+| Retención automática de grabaciones MP4 del streamer | **apagada** | Administración → Streaming → Grabaciones |
+| Streaming (perfil `streaming`, opcional) | servicio arriba si se activa el perfil; **desactivado** en la web y sin arranque automático (`STREAM_AUTOSTART=0`) | Administración → Streaming |
+| Espectador público y replays públicos | **apagados** (valor inicial del entorno; después manda la fila de la BD) | Administración → Acceso público |
+| Creación de batallas de captura de bandera (CTF) | **bloqueada** (temporal) | `S9_CTF_PRACTICE_ENABLED=1` y reiniciar la API |
+| CTF y control de zona en torneos | **fuera de V1** (400 `tournament_mode_not_allowed`) | no configurable |
+| `POST /run` de arena-engine y ejecución por la API (vías legadas) | **apagados** | no encender en producción (`ARENA_ENGINE_RUN_ENABLED`, `S9_ENABLE_REAL_BATTLE_RUNS`) |
+| Métricas Prometheus de la API y del worker | **apagadas** | `S9_METRICS_ENABLED`; el perfil `observability` es aparte |
+| Reset previo a V1 (borra el historial competitivo) | disponible **una sola vez**, sólo en modo mantenimiento y con copia verificada | Administración → Mantenimiento |
 
 ## Variables de interpolación del compose (`infrastructure/.env`)
 
@@ -56,7 +78,7 @@ Ningún valor secreto aparece aquí.
 | `DOCKER_PROXY_URL` | `bot-manager` | `http://docker-proxy.internal:2375` | no | sólo se exige no vacía y se publica en `/healthz`; `bot-manager` no consume el proxy y no está en `bot-control` (desde él es ENETUNREACH). El proxy vive en el host ([docker-proxy.md](docker-proxy.md)) |
 | `SANDBOX_STARTUP_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `30000` | no | reloj de **plataforma** del arranque de cada bot ([TD-034](../roadmap/technical-debt.md#td-034)): petición de lanzamiento del contenedor → señal `ready` del bootstrap (create/start de la Engine, runtime, descarga y sha256 del artefacto, SDK). Agotarlo es infraestructura (build: reintento → «no verificable»; batalla: `container_unavailable`, se reintenta), nunca rechazo del bot. Entero `1..600000`; inválido → el sandbox no arranca (build-worker no arranca; tournament-worker no ejecuta batallas y lo anuncia). Subirlo sólo si la Engine es lenta de forma sostenida: no afecta al límite del bot |
 | `BOT_EXECUTION_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `5000` | no | reloj del **bot** ([TD-034](../roadmap/technical-debt.md#td-034)): empieza en la señal `ready` (nunca antes) y cubre import del código del usuario, constructor, conexión y HELLO. Agotarlo es culpa del bot (`protocol_test` rechazado / `bot_timeout`). Es también el `handshakeTimeoutMs` del ProtocolServer. Las decisiones tienen su propio límite (`maxDecisionMs`, deadline del protocolo). Entero `1..600000`; inválido → como arriba |
-| `TOURNAMENT_WORKER_CONCURRENCY` | `tournament-worker` | `1` (compose y worker) | no | batallas simultáneas por worker. Entero `1..16` o `auto`; vacío = `1`; cualquier otra cosa **impide arrancar** el worker (no se degrada). `auto` calcula `min((CPU_cgroup − 0,5) / (0,5·bots), RAM_libre_cgroup / (0,25 GiB·bots + 0,5 GiB))` con `bots` = 8 (una 4v4), leyendo los límites efectivos del cgroup (v2 y v1) y no los del host; en 4 vCPU da 1. Cada bot reserva 0,5 CPU / 256 MiB / 64 PIDs, así que una 4v4 son 4 CPU y 2 GiB de límites más el motor en proceso. El defecto 1 viene de AUD2-10 (3 batallas 4v4 en 4 vCPU provocaron soft lockups en el diagnóstico 0.5.0). Instalaciones existentes: el valor de su `.env` manda; si estaba vacío, el worker pasa ahora a 1. **Advertencia:** los contenedores de bot los crea el docker-proxy fuera del cgroup del worker, así que `auto` es optimista; no lo uses en producción sin medir. Medición y límites: `docs/operations/worker-concurrency.md`. |
+| `TOURNAMENT_WORKER_CONCURRENCY` | `tournament-worker`, `api` | `1` (compose y worker) | no | batallas simultáneas por worker **mientras no se guarde un valor desde la web** (Ajustes → «Servicio de batallas», ADM-2, que manda desde entonces); la API la usa para calcular el presupuesto de CPU y memoria de los bots. Entero `1..16` o `auto`; vacío = `1`; cualquier otra cosa **impide arrancar** el worker (no se degrada). `auto` calcula `min((CPU_cgroup − 0,5) / (0,5·bots), RAM_libre_cgroup / (0,25 GiB·bots + 0,5 GiB))` con `bots` = 8 (una 4v4), leyendo los límites efectivos del cgroup (v2 y v1) y no los del host; en 4 vCPU da 1. Cada bot reserva 0,5 CPU / 256 MiB / 64 PIDs, así que una 4v4 son 4 CPU y 2 GiB de límites más el motor en proceso. El defecto 1 viene de AUD2-10 (3 batallas 4v4 en 4 vCPU provocaron soft lockups en el diagnóstico 0.5.0). Instalaciones existentes: el valor de su `.env` manda; si estaba vacío, el worker pasa ahora a 1. **Advertencia:** los contenedores de bot los crea el docker-proxy fuera del cgroup del worker, así que `auto` es optimista; no lo uses en producción sin medir. Medición y límites: `docs/operations/worker-concurrency.md`. |
 | `TOURNAMENT_WORKER_CPU_SAMPLE_MS` | `tournament-worker` | `2000` | no | intervalo del muestreo de CPU de cada contenedor de bot (`GET stats?stream=false` vía docker-proxy). Entero `1000..10000`; inválido impide arrancar. Sólo alimenta `participants.cpu_ms` (informativo, cota inferior); no aplica límites ni decide resultados. Antes era fijo, 500 ms. |
 | `ARENA_NETWORK` | `arena-engine` | `arena` | no | red de los contenedores de bots (nombre fijo) |
 | `ARENA_ENGINE_HOST` | `arena-engine` | `arena-engine` | no | nombre con el que los bots alcanzan al motor |

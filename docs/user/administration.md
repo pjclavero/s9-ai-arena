@@ -142,7 +142,7 @@ Pantalla **Administración → Replays** (`#/admin-replays`). Lo hace **un solo 
 |---|---|---|
 | **Exportar** | descarga `<id>.s9replay` (receta y vista tal cual y `checksums.sha256`; se verifica con `tar -xf` y `sha256sum -c checksums.sha256`). Un replay truncado sale marcado y **no** certificado | — |
 | **Borrar** | a la **papelera**: deja de verse, pero el resultado, las estadísticas, el Elo y la clasificación **se conservan**. Un protegido u oficial no se borra sin desprotegerlo antes; tampoco el de una batalla en curso | frase `BORRAR REPLAY <8 primeros>`, motivo y contraseña |
-| **Restaurar** | lo devuelve mientras no se haya purgado (si el janitor ya movió el fichero, lo devuelve en su próxima pasada). Opción de protegerlo a la vez | — |
+| **Restaurar** | lo devuelve mientras no se haya purgado (si el janitor ya movió el fichero, lo devuelve en su próxima pasada). Opción de protegerlo a la vez: **márcala si el replay ya superó su retención**, porque si no, esa misma pasada del janitor lo vuelve a enviar a la papelera | — |
 | **Purgar** | borrado **irreversible** de un replay de la papelera en la próxima pasada del janitor encendido (nunca antes de 15 min) | frase `PURGAR REPLAY <8 primeros>` y contraseña |
 | **Proteger / Desproteger** | un protegido ni caduca ni se borra. Los oficiales nacen protegidos; desproteger un **oficial** es crítico | motivo; desproteger pide contraseña y, si es oficial, la frase `DESPROTEGER OFICIAL <8 primeros>` |
 

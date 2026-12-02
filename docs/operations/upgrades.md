@@ -22,6 +22,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [PostgreSQL y Redis](#postgresql-y-redis)
 - [Un solo compose canónico](#un-solo-compose-canónico)
 - [Migraciones](#migraciones)
+- [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -350,18 +351,22 @@ el `TAG` nuevo ya en `.env` y la imagen ya descargada, paso 3 de [Desplegar](#de
 ```bash
 # Copia previa hecha (pg_dump -Fc, backup.md) y sin batallas ni trabajos en vuelo.
 $DC run --rm --no-deps -w /app api npx tsx apps/api/src/db/cli.ts migrate
-# rc 0 y «Migraciones aplicadas.»; comprobar después:
-#   SELECT name FROM knex_migrations ORDER BY id;
+# rc 0 y «Migraciones aplicadas.»; comprobar después, por NOMBRE:
+#   SELECT name FROM knex_migrations ORDER BY name;
 # Sólo entonces: $DC up -d --no-build --no-deps api …
 ```
 
 **Por qué antes y no con `exec` después (R-08).** Con `exec` hay que arrancar primero la API nueva,
-que corre unos minutos sobre el esquema anterior: en el salto a 0.5.0 (022 → 029), el login lee
+que corre unos minutos sobre el esquema anterior: en el salto a 0.5.0 (022 → 035), el login lee
 `users.status` y el asistente `install_state`, que todavía no existen. Al revés el riesgo es menor:
 el código anterior no conoce las tablas nuevas y las columnas nuevas llevan `DEFAULT`. Aun así, que
 el código anterior tolere el esquema nuevo hay que **validarlo en el LAB** en cada salto, porque es
 la vía rápida de vuelta atrás. `exec` sobre la API ya desplegada sólo vale cuando la versión nueva no
 trae migraciones o cuando no hay API corriendo (restauración, [restore.md](restore.md)).
+
+**Comprobar por nombre, no por `id`.** `knex_migrations` se compara con la lista esperada ordenada por
+`name`. Tras un `rollback:name` seguido de `migrate`, la migración revertida vuelve con un `id` nuevo
+(al final), así que una comprobación `ORDER BY id` daría un falso fallo aunque el esquema sea correcto.
 
 Hazlo con copia previa. `rollback:1` revierte exactamente una migración: la última DE LA LISTA
 entre las aplicadas, que no tiene por qué ser la última aplicada (ver «Orden 017/018» en «Vuelta
@@ -369,11 +374,13 @@ atrás»). Para revertir una migración concreta, usa `rollback:name <NNN_tema>`
 donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `apps/api/src/db/migrations.ts`): `016_battle_rules`, `017_streaming_admin`, `018_battle_reverted`,
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
-`024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`
-y `029_battle_admin_cancel`, las que sólo crean o quitan sus propias tablas o columnas; la 019 además
+`024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
+`029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
+`034_moderation_content` y `035_maintenance_reset`, las que sólo crean o quitan sus propias tablas o
+columnas; la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (029 → 028 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (035 → 034 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -381,18 +388,78 @@ incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el es
 por nombre mientras siga aplicada una posterior que modifica sus tablas: su `down` (`DROP TABLE`) se
 llevaría lo que añadió la posterior y `knex_migrations` la seguiría dando por aplicada, así que al
 volver a migrar la tabla renacería sin esa columna y nada lo avisaría. `rollback:name` lo rechaza sin
-tocar la BD y dice qué revertir antes. Hoy hay dos casos (`NAMED_ROLLBACK_DEPENDENTS` en
+tocar la BD y dice qué revertir antes. Hoy hay tres casos (`NAMED_ROLLBACK_DEPENDENTS` en
 `apps/api/src/db/migrations.ts`; `named-rollback-dependents.test.ts` lo recalcula desde el SQL y
 falla si una migración nueva toca una tabla de otra de la lista sin declararlo):
 
 | Para revertir por nombre | Antes hay que revertir | Por qué |
 |---|---|---|
-| `024_replay_artifacts` | `028_replay_janitor` | la 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales |
+| `024_replay_artifacts` | `030_replay_admin_actions` y `028_replay_janitor` | la 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales; la 030 añade las peticiones de restaurar y purgar y sus CHECK |
+| `031_backup_admin` | `035_maintenance_reset` | la 035 añade `maintenance_state.expires_at` y reescribe el CHECK de `admin_operations.kind` |
 | `017_streaming_admin` | `020_streaming_ingests` | la 020 añade `streaming_credentials.sealed_backup` |
 
-El orden es siempre de la más nueva a la más antigua (`rollback:name 028_replay_janitor` y después
-`rollback:name 024_replay_artifacts`). Para deshacer un despliegue entero con datos nuevos, la vía
+El orden es siempre de la más nueva a la más antigua (`rollback:name 030_replay_admin_actions`,
+`rollback:name 028_replay_janitor` y después `rollback:name 024_replay_artifacts`). Para deshacer un despliegue entero con datos nuevos, la vía
 recomendada no son los `down` sino restaurar la copia previa ([restore.md](restore.md)).
+
+## Actualizar una instalación 0.4.x a 0.5.0
+
+Resumen de lo que cambia al pasar de una instalación con las migraciones hasta la 022 (0.4.x, motor
+0.5.0) a V1 0.5.0. El procedimiento es el de [Desplegar](#desplegar) con estas particularidades:
+
+1. **Antes de tocar nada:** sin batallas, builds ni trabajos en vuelo; `tournament-worker` y
+   `bot-build-worker` parados; sin emisión de streaming; copia manual del backup **verificada** y un
+   `pg_dump -Fc` aparte validado en un PostgreSQL aislado ([backup.md](backup.md)). Si el host es una
+   VM, un snapshot de la VM es una vía de recuperación más, nunca la única.
+2. **Replays antiguos.** 0.5.0 graba en S9R/1 y el backup sólo copia los replays inventariados en
+   `replay_artifacts`: los ficheros del formato anterior **dejan de copiarse** y la web los muestra
+   «sin replay», aunque siguen en el volumen (nada los borra; el janitor nace apagado). Haz antes una
+   copia con un `RESTIC_HOSTNAME` propio (p. ej. `-e RESTIC_HOSTNAME=<instalación>-pre-050`), que
+   la retención no poda porque agrupa por host. **Ojo:** el backup de 0.4.x sólo incluye los replays de
+   los últimos `REPLAY_RETENTION_DAYS` días (180 por defecto) además de los oficiales; los más antiguos
+   no entran. Si quieres conservarlos todos, haz además una copia de **todo** el volumen
+   `arena_replays` fuera del host (p. ej. un `tar` del volumen con el worker parado) o repite esa copia
+   con `-e REPLAY_RETENTION_DAYS=<días que cubran el más antiguo>`.
+3. **`setup_token.txt` nuevo.** El compose de 0.5.0 declara el secreto `setup_token` y **Compose no
+   arranca la API sin el fichero**. Genéralo con `init-secrets.sh` (sólo crea lo que falta) y deja el
+   fichero con dueño `1000:1000` y modo `0400`
+   ([installation.md](installation.md#ejecutarlo-como-el-usuario-de-despliegue-dueño-de-secrets)).
+   Como ya hay administrador, la migración 027 marca la instalación como completada y el asistente
+   `#/setup` queda **cerrado**: el token no abre nada.
+4. **`.env`:** `TAG` y `BACKUP_TAG` a la misma `sha-<commit>`; `check-env.mjs` rc 0. La concurrencia
+   del worker pasa a valer **1** por defecto: si tu `.env` fija otro valor, manda el `.env` hasta que
+   se guarde uno desde la web (Ajustes → «Servicio de batallas»). Lo validado es 1 y, con el
+   presupuesto de bots de V1, la web sólo admite 1: deja `TOURNAMENT_WORKER_CONCURRENCY=1`.
+5. **Cambios del compose** (sólo se aplican al recrear): la `api` deja de montar
+   `arena_engine_internal_secret`, monta `setup_token` y recibe `REPLAYS_DIR` (mide el espacio del
+   volumen de replays, que ya montaba en sólo lectura) y la concurrencia del worker
+   (`TOURNAMENT_WORKER_CONCURRENCY` y `TOURNAMENT_WORKER_CONCURRENCY_MAX`);
+   `S9_CTF_PRACTICE_ENABLED` sin valor deja bloqueada la creación de batallas CTF. El
+   `tournament-worker` recibe `NODE_OPTIONS=--max-old-space-size=640`,
+   `TOURNAMENT_WORKER_CONCURRENCY_MAX`, `S9_METRICS_ENABLED` (vacío = sin métricas) y
+   `WORKER_METRICS_PORT=8086`, y su concurrencia por defecto pasa a 1. El `streamer` pasa a
+   `cpus: 3.0` con `cpu_shares: 128` y `oom_score_adj: 500` ([streaming.md](streaming.md)). El
+   `backup` recibe `RESTIC_CHECK_SUBSET_PARTS` (por defecto 7, [backup.md](backup.md)), lanza además
+   el **ejecutor de órdenes de la web** (Administración → Backups), monta los
+   volúmenes de datos en escritura bajo `/restore-target/` sólo para la restauración desde la web (copia
+   aditiva, nunca borra) y usa un volumen nuevo, `backup_admin_work`, que Compose crea solo. `postgres`
+   y `queue` no cambian: si `config --hash` dice lo contrario, **STOP**.
+6. **Migraciones 023-035** antes de recrear la API ([Migraciones](#migraciones)); comprobación por
+   nombre: 34 filas, ninguna `032_*`.
+7. **Arranque:** primero los servicios sin cola, después `tournament-worker` y `bot-build-worker`, y el
+   `streamer` el último. Verificar `/api/v1/healthz`, `/version`, `/api/v1/setup/status` = `{"open":false}`
+   y, en la web, «Estado del sistema» (latido del worker, ejecutor de copias, janitor apagado).
+8. **Después:** activar la 2FA del administrador y generar su kit de recuperación; una copia desde
+   Administración → Backups con su verificación y un ensayo de restauración (no restaura nada).
+
+**Volver al código anterior no revierte las migraciones.** El código 0.4.x funciona sobre el esquema
+035: se validó en laboratorio sobre una copia de una instalación real (login, batalla de práctica y
+el worker anterior procesando una batalla, sin errores de esquema). Así que la vuelta atrás rápida
+es volver a las etiquetas anteriores con el esquema nuevo. Límites: el código anterior no lee los
+replays S9R/1 grabados después (se ven «sin replay» hasta volver a 0.5.0; los ficheros quedan) y no
+conoce el modo mantenimiento (sal de él antes). Si el problema está en los **datos**, la vía es
+restaurar el `pg_dump` previo **con** el código anterior; los `down` de las migraciones no son una vía
+de recuperación de datos.
 
 ## Vuelta atrás
 
@@ -527,17 +594,22 @@ recomendada no son los `down` sino restaurar la copia previa ([restore.md](resto
   - **Migración 022:** añade `entries.team_id` (nullable, sin rellenar: las inscripciones anteriores siguen deduciendo el equipo de `bots.team_id`) y crea `team_entry_consents` (autorizaciones de los dueños de bots). Probada en `apps/api/src/db/migration-022.test.ts`.
   - **Vuelta atrás** (`rollback:name 022_entries_team`): se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
 - **Orden de aplicación:** las migraciones 016 a 022 se aplican en ese orden con `migrate`; ninguna reescribe filas. Para una instalación nueva basta `bootstrap` (migraciones y contenido base, sin usuarios; [installation.md](installation.md)).
-- **Salto a 0.5.0 (migraciones 023 a 029):** una sola orden `migrate` (contenedor efímero, ver [Migraciones](#migraciones)) aplica las siete en orden, cada una en su transacción. Vuelta atrás por nombre o en orden según la tabla de abajo; la vía recomendada con datos nuevos es restaurar la copia previa.
+- **Salto a 0.5.0 (migraciones 023 a 035):** una sola orden `migrate` (contenedor efímero, ver [Migraciones](#migraciones)) aplica las **doce** en orden (023-031 y 033-035), cada una en su transacción; la **032 no existe** (hueco permanente: ADM-2/ADM-4b no necesitó migración) y nunca aparece en `knex_migrations`, que pasa de 22 a 34 filas. Sobre una copia de una instalación real con PostgreSQL 16 tardó unos 3 s de migraciones (4,4 s en total). Vuelta atrás por nombre o en orden según la tabla de abajo; la vía recomendada con datos nuevos es restaurar la copia previa ([Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)).
 
   | Migración | Por nombre | Notas de la vuelta atrás |
   |---|---|---|
   | `023_system_settings_operations` | **no** | sólo `rollback:1` en orden, después de la 025 |
-  | `024_replay_artifacts` | sí, **tras revertir la 028** | se pierde el inventario de artefactos (los ficheros y `battles.replay_ref` quedan) |
+  | `024_replay_artifacts` | sí, **tras revertir la 030 y la 028** | se pierde el inventario de artefactos (los ficheros y `battles.replay_ref` quedan) |
   | `025_user_status_recovery` | **no** | sólo `rollback:1` en orden; su `down` restaura la columna y las guardas de la 023 y **desbloquea todas las cuentas** (queda auditado) |
   | `026_tournament_invitations` | sí | se pierden las invitaciones; todos los torneos vuelven a inscripción abierta |
   | `027_web_setup_recovery_kit` | sí | se pierden el estado de instalación y los kits (ver arriba) |
   | `028_replay_janitor` | sí | se pierden el estado del janitor, los planes y `trash_moved_at`; la protección de los oficiales **no** se deshace |
   | `029_battle_admin_cancel` | sí | las batallas `cancelled` pasan a `infrastructure` |
+  | `030_replay_admin_actions` | sí | se pierden las peticiones de restaurar o purgar pendientes (su rastro queda en la auditoría); los replays siguen en la papelera |
+  | `031_backup_admin` | sí, **tras revertir la 035** | se pierden el estado del ejecutor de copias y el del modo mantenimiento (se sale de él) y el historial de órdenes de copias |
+  | `033_service_heartbeats` | sí | se pierde el último latido del worker (lo vuelve a escribir) |
+  | `034_moderation_content` | sí | se pierden el estado previo de las versiones suspendidas y las retiradas: los mapas y catálogos retirados vuelven a poder elegirse |
+  | `035_maintenance_reset` | sí | se pierde la caducidad del mantenimiento (uno manual en curso pasa a no caducar) y el historial de órdenes de reset |
 
 ## Errores / limitaciones
 
