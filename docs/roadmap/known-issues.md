@@ -45,7 +45,6 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 
 | Síntoma | Causa resumida | Deuda |
 |---|---|---|
-| `init-secrets.sh` ejecutado **sin privilegios** sobre un `secrets/` que ya tiene ficheros de otro dueño termina con rc 1 sin crear lo que falta (p. ej. `setup_token.txt` al actualizar a 0.5.0). No modifica nada | intenta `chmod` sobre ficheros que no son suyos (D-03). Corrección en curso | [installation.md](../operations/installation.md#ejecutarlo-como-el-usuario-de-despliegue-dueño-de-secrets) |
 | Restaurar desde la papelera un replay que **ya superó su retención** sin marcarlo «Proteger»: el janitor, que es quien devuelve los ficheros de la papelera, lo vuelve a retirar en esa misma pasada | la restauración no cambia su antigüedad; «Proteger» sí lo excluye de la retención (O-2). Protégelo antes o a la vez que lo restauras | (P3, post-V1) |
 | Justo después de arrancar el contenedor `backup`, la primera verificación de un snapshot desde la web puede dar 409 `unknown_snapshot` | el ejecutor aún no ha publicado la lista de snapshots (O-1) | recargar y repetir (P3) |
 | La restauración viva desde la web no restaura los **secretos** y su copia de ficheros es **aditiva**: no borra los ficheros creados después del snapshot | cambiar secretos con los servicios en marcha los dejaría sin acceso; no borrar es deliberado | [restore.md](../operations/restore.md) |
@@ -82,5 +81,5 @@ Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/di
 | Nightly en verde | RUNTIME_VERIFIED (GitHub) | `gh run list --workflow nightly.yml`: 5 de 5 `success` (29-nov a 1-dic) |
 | `notify()` sin llamadas | CODE_VERIFIED | `apps/tournament-worker/src/redis-signal.ts`; ninguna llamada fuera de tests |
 | `/healthz` estático en el gateway | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf` |
-| D-03, O-1 y O-2 | RUNTIME_VERIFIED en laboratorio (2026-11-30) | informe del LAB integral de cierre de V1 (no versionado) |
+| O-1 y O-2 | RUNTIME_VERIFIED en laboratorio (2026-11-30) | informe del LAB integral de cierre de V1 (no versionado) |
 | Avisos de «Estado del sistema» | CODE_VERIFIED | `apps/api/src/services/admin-overview.ts` |

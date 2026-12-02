@@ -82,8 +82,23 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
 `setup_token.txt` (token del asistente de primer arranque; se monta sólo en `api` y **Compose no
-arranca la API sin él**), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado
-en `tls/` si no existe.
+arranca la API sin él**), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
+crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
+proxy) no se crea.
+
+**Limitación conocida:** «instalación nueva» se decide por la ausencia de los secretos que genera
+el propio script. Por eso una instalación existente que necesite `tls/` (modo standalone sin
+certificados, o una primera instalación que abortó a mitad y se repite) no recibe el autofirmado: el
+script lo indica con una línea `sin tls/: …`. En ese caso el operador crea `tls/` a mano
+(`mkdir -m 0755 infrastructure/secrets/tls`) y vuelve a ejecutar el script, o aporta
+`tls/fullchain.pem` y `tls/privkey.pem`.
+
+Un secreto que ya es fichero regular, `0400` y de `RUNTIME_UID:RUNTIME_GID` no se toca (ni `chown`
+ni `chmod`), así que el dueño sin privilegios del directorio puede ejecutar el script sobre secretos
+del runtime. Si un secreto existente es inseguro (legible por grupo u otros, o de un uid que no es el
+del runtime ni el de quien ejecuta) y no se puede corregir, el script falla en cerrado (rc 3) sin
+tocarlo. Lo que crea un usuario sin privilegios queda a su nombre, con un AVISO, hasta que root haga
+el `chown` de ese fichero.
 
 Después:
 
@@ -100,26 +115,31 @@ Nunca imprimas los ficheros de secretos en pantalla ni los pases por la línea d
 ### Ejecutarlo como el usuario de despliegue (dueño de `secrets/`)
 
 Es la forma recomendada cuando `infrastructure/secrets/` es del usuario de despliegue (lo normal si
-él hizo el clon). Sin privilegios, el script crea los ficheros que falten pero **no puede darlos al
-uid del runtime** (1000): lo avisa con un `AVISO: no se pudo dar … al uid 1000`, y el contenedor no
-podría leerlos. Después, como root, se ajusta **sólo** cada fichero nuevo, sin tocar el directorio ni
-los demás secretos:
+él hizo el clon), y la que se usa al **actualizar una instalación existente**:
 
 ```bash
-sudo chown 1000:1000 infrastructure/secrets/<fichero nuevo>
-sudo chmod 0400 infrastructure/secrets/<fichero nuevo>
+bash infrastructure/scripts/init-secrets.sh; echo rc=$?
 ```
 
-Antes, comprueba que es un fichero regular con un solo enlace (`stat -c '%F %h %u:%g %a'`). Es el caso
-de una **actualización a 0.5.0**, que necesita `setup_token.txt` ([upgrades.md](upgrades.md#actualizar-una-instalación-04x-a-050)).
+- Los secretos existentes que ya son seguros (fichero regular, `0400`, del uid del runtime) **no se
+  tocan**: ni `chown` ni `chmod`.
+- Sólo crea lo que falta. Al actualizar a 0.5.0 eso es **`setup_token.txt`**. Lo deja a nombre de
+  quien ejecuta, con un `AVISO: no se pudo dar … al uid 1000`, porque sin privilegios no puede darlo
+  al uid del runtime. El operador lo resuelve con el `chown` mínimo **sólo** sobre ese fichero, sin
+  tocar el directorio ni los demás secretos:
 
-> **Limitación conocida (D-03, en corrección).** En `main` actual, si en `secrets/` ya hay secretos
-> de **otro** dueño (p. ej. del uid 1000, como deja una instalación hecha con root), el script
-> ejecutado sin privilegios termina con rc 1 al intentar `chmod` sobre ellos, **sin** crear los
-> ficheros que faltan y **sin** modificar ninguno existente (falla cerrado). Hasta que entre la
-> corrección, en ese caso la única vía es ejecutarlo como root tras la inspección de la sección
-> siguiente, con `S9_SECRETS_ADOPT=1`, que **cambia el dueño del directorio a root**: decídelo
-> antes, porque deja de ser del usuario de despliegue.
+  ```bash
+  stat -c '%F %h %u:%g %a' infrastructure/secrets/setup_token.txt   # fichero regular, 1 enlace
+  sudo chown 1000:1000 infrastructure/secrets/setup_token.txt
+  ```
+
+  El fichero ya queda en `0400`; comprueba después `1000:1000 400`.
+- Si encuentra un secreto **inseguro** que no puede corregir (legible por grupo u otros, o de un uid
+  que no es el del runtime ni el de quien ejecuta), termina con **rc 3** y `ERROR (TD-064)` sin
+  tocarlo. No sigas: revisa ese fichero antes de repetir.
+- `tls/` sólo se crea en una instalación nueva (ver la limitación de arriba).
+
+Ver también [upgrades.md](upgrades.md#actualizar-una-instalación-04x-a-050).
 
 ### Ejecutar `init-secrets.sh` como root: `S9_SECRETS_ADOPT` y residuales
 
@@ -351,8 +371,7 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 - **FUNCIONA ACTUALMENTE (V1 0.5.0):** primer administrador desde el navegador (asistente `#/setup`
   con `setup_token.txt`, paso 9) y `create-admin` sin SQL como último recurso; `.env.example` con
   `TAG`/`BACKUP_TAG` vacías a propósito y `check-env.mjs` que impide seguir sin una etiqueta publicada.
-- **PENDIENTE:** humo fiable ([TD-020](../roadmap/technical-debt.md#td-020)); D-03 en
-  `init-secrets.sh` sin privilegios ([paso 3](#ejecutarlo-como-el-usuario-de-despliegue-dueño-de-secrets)).
+- **PENDIENTE:** humo fiable ([TD-020](../roadmap/technical-debt.md#td-020)).
 
 ## Documentación relacionada
 
