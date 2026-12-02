@@ -200,7 +200,7 @@ Edita **como mínimo** (detalle de cada variable en [configuration.md](configura
 | `TRUST_PROXY_HOPS` | `1` standalone, `2` detrás de un proxy | el ejemplo lo deja comentado (= `1` en el compose) |
 | `RESTIC_REPOSITORY` | p. ej. `sftp:<backup-user>@<backup-host>:/restic` | vacío → el backup no puede copiar |
 | `RESTIC_HOSTNAME` | nombre lógico fijo de esta instalación | agrupa la retención; no cambiarlo después |
-| `COMPOSE_PROFILES` | `production` (opcional) | evita olvidar `--profile production` |
+| `COMPOSE_PROFILES` | `production,streaming` | sólo vale sin `--profile` en la línea de órdenes: `--profile` lo sustituye, no se suma |
 | `DOCKER_PROXY_URL` | `http://docker-proxy.internal:2375` | **sin valor por defecto en `tournament-worker`**: vacío, el worker no reclama batallas y quedan `scheduled`. Se fija una vez instalado y validado el proxy del paso 6 ([configuration.md](configuration.md)) |
 
 Ningún secreto va en `.env`.
@@ -219,8 +219,8 @@ Compose). Sólo necesita Node ≥ 22.15, sin `npm ci`.
 ## 6. Descargar las imágenes
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
-$DC config --services          # deben salir 12 servicios
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
+$DC config --services          # deben salir 13 servicios (12 de `production` + `streamer`)
 $DC pull
 ```
 
@@ -331,7 +331,7 @@ Desde el host (sustituye el puerto si cambiaste `HTTP_PORT`):
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/healthz          # gateway → "ok"
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz   # API → {"status":"ok","service":"api"}
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${HTTP_PORT:-80}/   # web → 200
-$DC ps --format '{{.Service}} {{.Status}}'                 # los 12 servicios del perfil `production`; `backup` sale `unhealthy` hasta su primera copia
+$DC ps --format '{{.Service}} {{.Status}}'                 # 13 servicios (12 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
 ```
 
 Con `GATEWAY_CONF=nginx.conf` el puerto 80 redirige a HTTPS salvo `/healthz` y `/version`: usa
@@ -351,7 +351,7 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 | Síntoma | Causa | Remedio |
 |---|---|---|
 | `manifest unknown` al hacer `pull` | `TAG`/`BACKUP_TAG` en `latest` o un sha sin publicar | `check-env.mjs` (paso 5) lo detecta antes; fija `sha-<commit>` existente para todos |
-| `docker compose up -d` no hace nada | falta `--profile production` / `COMPOSE_PROFILES` | añádelo |
+| `docker compose up -d` no hace nada | falta `--profile production --profile streaming` / `COMPOSE_PROFILES` | añádelo |
 | La API reinicia en bucle: «Sin conexión a PostgreSQL» o secreto ilegible | secretos con dueño distinto de uid 1000 | reejecuta `init-secrets.sh` con `RUNTIME_UID`/`RUNTIME_GID` correctos |
 | `TRUST_PROXY_HOPS inválido` y la API no arranca | valor fuera de `0..8` | corrige `.env` |
 | Registro falla con error de clave foránea de `roles` | no se ejecutó `bootstrap` (las migraciones crean los roles) | paso 8 |

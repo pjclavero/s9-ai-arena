@@ -36,7 +36,7 @@ instalación) → 2. `up -d` → 3. `bootstrap` → 4. abrir el navegador en `#/
 administrador con el token de instalación → 5. `backup.sh --init-repo` → 6. readiness.
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 ```
 
 ## 1. Contenido base (`bootstrap`)

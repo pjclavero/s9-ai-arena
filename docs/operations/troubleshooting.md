@@ -20,7 +20,7 @@ procedimiento que corresponde.
 
 | Síntoma | Causa probable | Remedio |
 |---|---|---|
-| `docker compose up -d` no arranca nada | sin perfil | `--profile production` o `COMPOSE_PROFILES=production` |
+| `docker compose up -d` no arranca nada | sin perfil | `--profile production --profile streaming` o `COMPOSE_PROFILES=production,streaming` |
 | `manifest unknown` / `not found` en `pull` | `TAG` o `BACKUP_TAG` = `latest`, o sha no publicado | [installation.md §4](installation.md#4-elegir-la-versión-de-las-imágenes) |
 | API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `postgres_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
 | API no arranca: «JWT_SECRET…» | falta `jwt_secret` | `init-secrets.sh` |

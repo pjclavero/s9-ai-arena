@@ -144,14 +144,14 @@ Sólo cuando la web o la API no responden. Todos los comandos son de **solo lect
 por diseño, ver [break-glass.md](break-glass.md).
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 ```
 
 ### Primer vistazo
 
 ```bash
-docker compose ls                                     # proyecto infrastructure, running(12), CONFIG FILES
-$DC ps --format '{{.Service}}\t{{.Status}}'           # 12 servicios; backup puede estar unhealthy
+docker compose ls                                     # proyecto infrastructure, running(13), CONFIG FILES
+$DC ps --format '{{.Service}}\t{{.Status}}'           # 13 servicios; backup puede estar unhealthy
 docker ps --filter label=com.docker.compose.project=infrastructure --format '{{.Names}}\t{{.Status}}'
 df -h /var/lib/docker; docker system df
 ```

@@ -38,7 +38,7 @@ El job `streamer` de Prometheus (`streamer:8090`) recoge las métricas del emiso
 El perfil se añade a los que ya uses; no sustituye a `production`:
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 $DC --profile observability up -d prometheus alertmanager grafana loki promtail cadvisor node-exporter postgres-exporter
 ```
 

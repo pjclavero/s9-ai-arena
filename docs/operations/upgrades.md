@@ -98,10 +98,15 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
-   DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+   DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
    $DC config --hash '*'          # compara con: docker inspect --format '{{index .Config.Labels "com.docker.compose.config-hash"}}' <contenedor>
    $DC pull <servicios>
    ```
+
+   > **Aviso.** Usa siempre los dos perfiles. `--profile` en la línea de órdenes **sustituye** a
+   > `COMPOSE_PROFILES` del `.env` (no se suma): con sólo `--profile production` el `streamer` queda
+   > fuera. En la instalación de producción, **nunca** `--remove-orphans` (eliminaría el `streamer`)
+   > ni `prune` de las imágenes `bot-runtime-*` (los bots las usan por digest).
 
    Sólo deben diferir los servicios que se quieren cambiar; si aparece `postgres`, **STOP**.
    Si la versión nueva trae migraciones, **aplicarlas ahora**, antes del paso 4, con un contenedor
@@ -300,7 +305,7 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
 
   El contrato renderiza las aplicaciones con el perfil `development` (los mismos 11 servicios que
   `production` **sin** `backup`, que se gestiona aparte); el comando generado es equivalente a
-  usar `--profile production` con la lista explícita de servicios.
+  usar `$DC` (los dos perfiles) con la lista explícita de servicios, que no incluye el `streamer`.
 
 ## Alinear todas las imágenes con un mismo `BUILD_COMMIT`
 
