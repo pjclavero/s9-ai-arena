@@ -105,8 +105,10 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 
    > **Aviso.** Usa siempre los dos perfiles. `--profile` en la línea de órdenes **sustituye** a
    > `COMPOSE_PROFILES` del `.env` (no se suma): con sólo `--profile production` el `streamer` queda
-   > fuera. En la instalación de producción, **nunca** `--remove-orphans` (eliminaría el `streamer`)
-   > ni `prune` de las imágenes `bot-runtime-*` (los bots las usan por digest).
+   > fuera de `ps`, `pull`, `up` (no se actualiza) y `stop` (no se para de forma ordenada). En
+   > producción no se usa `--remove-orphans`: no aporta nada y, según la versión de Compose, podría
+   > afectar a contenedores fuera del perfil activo. Tampoco se hace `prune` de las imágenes
+   > `bot-runtime-*` (los bots las usan por digest).
 
    Sólo deben diferir los servicios que se quieren cambiar; si aparece `postgres`, **STOP**.
    Si la versión nueva trae migraciones, **aplicarlas ahora**, antes del paso 4, con un contenedor

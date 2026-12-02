@@ -280,7 +280,7 @@ $DC ps
 ```
 
 `--no-build` garantiza que no se construye nada en el host. El orden lo resuelven los
-`depends_on` y los healthchecks. Sin `--profile production` (o `COMPOSE_PROFILES`) **no arranca
+`depends_on` y los healthchecks. Sin `--profile production --profile streaming` (o `COMPOSE_PROFILES`) **no arranca
 ningún servicio**: todos están en algún perfil.
 
 Esperable en el primer arranque:
