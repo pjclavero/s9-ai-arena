@@ -77,7 +77,7 @@ los snapshots previos hasta que la retención los pode. Antes de actualizar, haz
 Una vez por instalación ([first-run.md](first-run.md#4-repositorio-de-copias)):
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 $DC exec backup /usr/local/bin/backup.sh --init-repo
 $DC exec backup /usr/local/bin/backup.sh --dry-run    # plan, sin escribir nada
 ```

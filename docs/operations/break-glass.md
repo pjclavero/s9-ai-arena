@@ -66,7 +66,7 @@ distinguir al dueño legítimo de un atacante. El acceso al host **es** esa prue
 ## Procedimiento
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 ```
 
 **DANGER:** crea una cuenta con rol `admin`.

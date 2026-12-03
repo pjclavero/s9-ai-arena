@@ -111,8 +111,15 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 - Abreviatura usada en los ejemplos:
 
   ```bash
-  DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+  DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
   ```
+
+  > **Aviso.** Usa siempre los dos perfiles. `--profile` en la línea de órdenes **sustituye** a
+  > `COMPOSE_PROFILES` del `.env` (no se suma): con sólo `--profile production` el `streamer` queda
+  > fuera de `ps`, `pull`, `up` (no se actualiza) y `stop` (no se para de forma ordenada). En
+  > producción no se usa `--remove-orphans`: no aporta nada y, según la versión de Compose, podría
+  > afectar a contenedores fuera del perfil activo. Tampoco se hace `prune` de las imágenes
+  > `bot-runtime-*` (los bots las usan por digest).
 
   El nombre de proyecto resultante es `infrastructure` (el directorio del fichero compose): de él
   salen los nombres de volúmenes (`infrastructure_postgres_data`, …) y redes.

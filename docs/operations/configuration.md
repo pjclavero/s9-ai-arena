@@ -60,7 +60,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `<SERVICIO>_TAG` (`API_TAG`, `WEB_TAG`, `GATEWAY_TAG`, `ARENA_ENGINE_TAG`, `MAP_SERVICE_TAG`, `REPLAY_SERVICE_TAG`, `BOT_MANAGER_TAG`, `BOT_RUNTIME_TAG`, `STREAMER_TAG`, `TOURNAMENT_WORKER_TAG`) | ese servicio | `${TAG}` | no | override por servicio; sólo reproducible si vive en `.env` ([upgrades.md](upgrades.md#override-de-versión-por-servicio)) |
 | `BACKUP_TAG` | `backup` | `latest` | **sí** | no sigue a `TAG` a propósito |
 | `IMAGE_PREFIX` | todas las imágenes propias | `ghcr.io/pjclavero/s9-ai-arena` | no | registro alternativo o imágenes locales |
-| `COMPOSE_PROFILES` | Compose | — | no | `production`; alternativa a `--profile` |
+| `COMPOSE_PROFILES` | Compose | — | no | `production,streaming`; se ignora si se pasa cualquier `--profile` en la línea de órdenes |
 | `S9_DOMAIN` | `gateway` (entorno) | `arena.local` | sí (readiness lo exige) | el gateway no lo usa en `server_name` (`_`) |
 | `HTTP_PORT` / `HTTPS_PORT` | `gateway` (puertos publicados) | `80` / `443` | no | único servicio con puertos al host |
 | `GATEWAY_CONF` | `gateway` (fichero montado) | `nginx.conf` | no | `nginx-behind-proxy.conf` detrás de proxy ([networking.md](networking.md)) |

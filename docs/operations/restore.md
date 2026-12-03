@@ -194,7 +194,7 @@ bash infrastructure/backup/restore.sh --verify /tmp/restore-data   # integridad 
 2. Descarga, crea contenedores y volúmenes sin arrancar nada, y arranca sólo PostgreSQL:
 
 ```bash
-DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production"
+DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
 $DC pull
 $DC create --no-build          # crea contenedores y volúmenes infrastructure_* con las etiquetas de Compose
 $DC start postgres
