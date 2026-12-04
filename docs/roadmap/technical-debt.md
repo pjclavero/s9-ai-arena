@@ -1462,3 +1462,15 @@ Estados posibles:
 - **Solución prevista (después de V1):** borrar el lanzador y sus tests, `POST /run` y el interruptor, el secreto `arena_engine_internal_secret` (y su generación en `init-secrets.sh`), las variables huérfanas de la API y la clave del modelo de readiness; arena-engine quedaría como librería.
 - **Condición de cierre:** ningún `git grep` de `/run` de arena-engine, del lanzador ni del secreto; readiness sin la clave; stack desplegado verificado.
 - **Fixtures de deriva (estáticos):** `infrastructure/tests/compose-canonical-check.test.ts` y `runtime-drift-scan.test.ts` esperan hoy un `SECRETO_INESPERADO`/«secreto no declarado: arena_engine_internal_secret» en la API porque el fixture de deriva de producción (`infrastructure/tests/fixtures`) es una captura estática del contenedor vivo. NO se cierra sola al desplegar: cuando se recapturen los hechos tras el despliegue (la API sin el secreto), esas dos aserciones se pondrán rojas y habrá que revertirlas a la lista anterior (sólo los tres secretos ausentes), de forma intencionada.
+
+<a id="td-075"></a>
+## TD-075 — El latido del worker no informa de si el ejecutor de batallas está cableado
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** Observabilidad (`apps/tournament-worker/src/main.ts`, `service_heartbeats`, `GET /system/status`)
+- **Detectado:** 2026-12-04, revisión independiente de DIAG-1 (#370)
+- **Evidencia:** si faltan `DOCKER_PROXY_URL`/`ARENA_ENGINE_HOST`, la clave de verificación o los digests, el worker arranca con `executor = undefined`, no reclama `run_battle` y sigue latiendo (`main.ts`, `setInterval(beat, …)`). El latido prueba que el proceso vive, no que pueda ejecutar batallas.
+- **Mitigación (DIAG-1):** «Estado del sistema» dice «worker de torneos activo», no «operativa», y remite a «Estado y avisos», que detecta la cola sin consumir (`QUEUE_STALL_S`).
+- **Solución prevista:** que el latido publique si el ejecutor está cableado (columna nueva en `service_heartbeats`, con migración) y que ambos paneles lo muestren.
+- **Condición de cierre:** un worker arrancado sin ejecutor aparece en los dos paneles como «sin ejecutor», con un test que lo cubra.

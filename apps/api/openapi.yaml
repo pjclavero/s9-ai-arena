@@ -6033,7 +6033,7 @@ components:
             state:
               type: string
               enum: [ok, stale, no_heartbeat, unknown]
-              description: 'ok = latido reciente; stale = latido más antiguo que heartbeatMaxAgeSeconds; no_heartbeat = ningún latido registrado; unknown = no observable (sin BD o sin la tabla 033).'
+              description: 'ok = latido reciente (el proceso del worker vive; NO prueba que tenga el ejecutor cableado, TD-075); stale = latido más antiguo que heartbeatMaxAgeSeconds; no_heartbeat = ningún latido registrado; unknown = no observable (sin BD o sin la tabla 033).'
             lastHeartbeatAt: { type: [string, 'null'], format: date-time }
             workerCommit: { type: [string, 'null'] }
             heartbeatMaxAgeSeconds: { type: integer }

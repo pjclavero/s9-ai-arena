@@ -168,7 +168,7 @@ export const safeCommit = (v: unknown): string | null =>
 /** Palabra de estado de una lista abierta (streamer, desenlace del backup): sólo `[a-z_]`, acotada. */
 const safeWord = (v: unknown): string | null =>
   typeof v === "string" && /^[a-zA-Z_]{1,32}$/.test(v) ? v.toLowerCase() : null;
-const ageSeconds = (at: string | null, now: Date): number | null =>
+export const ageSeconds = (at: string | null, now: Date): number | null =>
   at === null ? null : Math.max(0, Math.round((now.getTime() - new Date(at).getTime()) / 1000));
 
 // ------------------------------------------------------------------------------------------------ sondas por defecto

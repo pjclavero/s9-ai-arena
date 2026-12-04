@@ -103,8 +103,10 @@ export function SystemPage(_props: { me: Me }) {
   // DIAG-1 · Sólo se afirma que las batallas NO se ejecutan cuando hay evidencia (el
   // worker dejó de latir). Un dato no observable se dice como tal, sin presentarlo como fallo.
   const EXEC_TEXT: Record<BattleExecution["state"], string> = {
-    ok: "operativa (el worker de torneos está activo)",
-    stale: "detenida: el worker de torneos ha dejado de latir",
+    // El latido prueba que el proceso del worker está vivo, NO que tenga el ejecutor cableado
+    // (TD-075): por eso no se dice «operativa». El detalle de la cola está en «Estado y avisos».
+    ok: "worker de torneos activo",
+    stale: "el worker de torneos ha dejado de latir",
     no_heartbeat: "sin latido registrado del worker de torneos",
     unknown: "no se puede determinar desde aquí",
   };
@@ -120,8 +122,8 @@ export function SystemPage(_props: { me: Me }) {
         <h2>Estado del sistema</h2>
         {exState === "stale" && (
           <p className="warn" role="status" data-testid="execution-unavailable">
-            Las batallas no se están ejecutando: el worker de torneos no late desde{" "}
-            {ex?.lastHeartbeatAt ?? "—"}. Lo pendiente sigue en la cola y se jugará cuando vuelva.
+            El worker de torneos no late desde {ex?.lastHeartbeatAt ?? "—"}: es probable que las batallas estén
+            detenidas. Lo pendiente sigue en la cola y se jugará cuando vuelva; revisa «Estado y avisos».
           </p>
         )}
 

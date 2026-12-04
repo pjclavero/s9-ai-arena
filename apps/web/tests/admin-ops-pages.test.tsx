@@ -84,7 +84,9 @@ describe("R8.6 SystemPage", () => {
     });
     render(<SystemPage me={ME} />);
     const state = await screen.findByTestId("battle-execution-state");
-    expect(state.textContent).toMatch(/operativa/);
+    expect(state.textContent).toMatch(/worker de torneos activo/);
+    // TD-075 · el latido no demuestra que el ejecutor esté cableado: no se afirma «operativa».
+    expect(state.textContent).not.toMatch(/operativa/);
     expect(screen.queryByTestId("execution-unavailable")).toBeNull();
     expect(document.body.textContent).not.toMatch(/no se pueden ejecutar/);
     expect(screen.getByTestId("deployed-commit").textContent).toBe("966ba1b380e3f7e9be3d6097d8ec6a5b5c920747");
@@ -102,7 +104,8 @@ describe("R8.6 SystemPage", () => {
     apiMock.mockResolvedValue({ ...STATUS, realRunnerEnabled: true, battleExecution: exec("stale") });
     render(<SystemPage me={ME} />);
     const warn = await screen.findByTestId("execution-unavailable");
-    expect(warn.textContent).toMatch(/no se están ejecutando/);
+    expect(warn.textContent).toMatch(/no late desde/);
+    expect(warn.textContent).toMatch(/es probable que las batallas estén detenidas/);
     expect(warn.textContent).toContain(BEAT);
     expect(warn.textContent).not.toMatch(/Battle execution|unavailable|environment/);
   });

@@ -18,7 +18,7 @@ import { loadContract } from "../openapi.js";
 import { ROLES } from "../db/migrations.js";
 import { emptyDict } from "../../../../packages/game-rules/safe-lookup.js";
 import { readBuildInfo } from "../../../../packages/build-info/index.js";
-import { WORKER_HEARTBEAT_STALE_S, safeCommit, workerBeat } from "../services/admin-overview.js";
+import { WORKER_HEARTBEAT_STALE_S, ageSeconds, safeCommit, workerBeat } from "../services/admin-overview.js";
 
 /** Cuenta filas agrupadas por una columna y devuelve { valor: n }. */
 async function countBy(db: Db, table: string, column: string): Promise<Record<string, number>> {
@@ -58,12 +58,13 @@ export function systemRoutes(
       databaseOk = false;
     }
 
-    // DIAG-1 · Capacidad REAL de ejecutar batallas. La autoridad única de ejecución es el
+    // DIAG-1 · Señal de ejecución de batallas. La autoridad única de ejecución es el
     // tournament-worker (TD-002: `POST /battles/{id}/run` sólo encola), así que la
     // capacidad se deriva de SU latido en BD — la misma fuente y el mismo umbral que
     // el panel de admin (`/admin/overview`). Antes se deducía de S9_RUN_REAL_DOCKER_E2E,
     // una bandera del arnés E2E de CI que producción nunca define: el panel decía
-    // «no se pueden ejecutar» mientras el worker las jugaba.
+    // «no se pueden ejecutar» mientras el worker las jugaba. LÍMITE (TD-075): el latido
+    // prueba que el proceso vive, no que tenga el ejecutor cableado.
     let battleExecution: {
       executor: "tournament-worker";
       state: "ok" | "stale" | "no_heartbeat" | "unknown";
@@ -80,7 +81,8 @@ export function systemRoutes(
     try {
       const beat = await workerBeat(db);
       if (beat.table) {
-        const ageS = beat.beatAt === null ? null : (Date.now() - new Date(beat.beatAt).getTime()) / 1000;
+        // Misma edad (redondeada) y mismo umbral que /admin/overview: los dos paneles no discrepan.
+        const ageS = ageSeconds(beat.beatAt, new Date());
         battleExecution = {
           ...battleExecution,
           state: ageS === null ? "no_heartbeat" : ageS > WORKER_HEARTBEAT_STALE_S ? "stale" : "ok",
