@@ -104,6 +104,7 @@ Estados posibles:
 | [TD-072](#td-072) | Carrera en la spec de navegador `review-h3-perimeter` | P3 | Pruebas | ABIERTA (sin reproducir) |
 | [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | ABIERTA |
 | [TD-074](#td-074) | Retirar el lanzador HTTP legado y `POST /run` de arena-engine | P3 | Motor / API | ABIERTA (bloqueado en V1: `/run` apagado y API sin secreto) |
+| [TD-075](#td-075) | El latido del worker no informa de si el ejecutor de batallas está cableado | P3 | Observabilidad | ABIERTA (mitigada en el panel: «worker activo», no «operativa») |
 
 ---
 

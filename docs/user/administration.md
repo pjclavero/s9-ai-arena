@@ -43,10 +43,10 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 
 «Estado del sistema» separa cuatro cosas:
 
-- **Ejecución de batallas**: si el worker de torneos (el que juega las batallas) está activo según su último latido, cuántos bots están listos para jugar y cuántos mapas hay publicados. Sólo avisa de que las batallas **no se están ejecutando** cuando el worker ha dejado de latir; si no se puede comprobar, lo dice así, sin presentarlo como un fallo.
+- **Ejecución de batallas**: si el servicio que juega las batallas está activo según su última señal de vida, cuántos bots están listos para jugar y cuántos mapas hay publicados. Que el servicio esté activo no garantiza por sí solo que las batallas avancen: si se quedan esperando, «Estado y avisos» lo detecta en la cola. Sólo avisa de que es probable que las batallas estén detenidas cuando el servicio ha dejado de dar señales; si no se puede comprobar, lo dice así, sin presentarlo como un fallo.
 - **Servicios**: si la base de datos responde (el detalle de cada servicio está en «Estado y avisos»).
-- **Versión desplegada**: el commit con el que se construyeron la API y el worker, y el entorno (`NODE_ENV`). Lo que la imagen no declara aparece como «no declarado».
-- **Pruebas automáticas (CI)**: el «runner real de pruebas E2E» y el digest del smoke bot son configuración del arnés de pruebas; en producción es normal que estén desactivados y **no** indican si las batallas se ejecutan.
+- **Versión desplegada**: la versión del código con la que se construyeron los servicios y el entorno (`NODE_ENV`). Lo que no está declarado aparece como «no declarado».
+- **Pruebas automáticas**: el «runner real de pruebas E2E» y el digest del smoke bot son configuración de las pruebas automáticas del proyecto; en producción es normal que estén desactivados y **no** indican si las batallas se ejecutan.
 
 Debajo están los recuentos de batallas, builds y versiones por estado.
 
