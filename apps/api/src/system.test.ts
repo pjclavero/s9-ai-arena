@@ -76,13 +76,15 @@ describe("R8 · GET /system/status", () => {
 /** Aplica `vars` (undefined = borrar) durante `fn` y restaura el entorno exactamente. */
 async function withEnv<T>(vars: Record<string, string | undefined>, fn: () => Promise<T>): Promise<T> {
   const prev = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
-  for (const [k, v] of Object.entries(vars)) if (v === undefined) delete process.env[k];
-  else process.env[k] = v;
+  for (const [k, v] of Object.entries(vars))
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
   try {
     return await fn();
   } finally {
-    for (const [k, v] of Object.entries(prev)) if (v === undefined) delete process.env[k];
-    else process.env[k] = v;
+    for (const [k, v] of Object.entries(prev))
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
   }
 }
 
@@ -141,7 +143,11 @@ describe("DIAG-1 · GET /system/status refleja la ejecución y el despliegue REA
   it("sin ninguna fila de latido ⇒ no_heartbeat (no se inventa ni ok ni fallo)", async () => {
     await beat(null);
     const res = await withEnv(PROD_ENV, () => request(app).get("/system/status").set(auth(admin)));
-    expect(res.body.battleExecution).toMatchObject({ state: "no_heartbeat", lastHeartbeatAt: null, workerCommit: null });
+    expect(res.body.battleExecution).toMatchObject({
+      state: "no_heartbeat",
+      lastHeartbeatAt: null,
+      workerCommit: null,
+    });
   });
 
   it("la bandera del arnés E2E NO cambia la capacidad de ejecución", async () => {
