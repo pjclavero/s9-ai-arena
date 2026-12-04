@@ -16,10 +16,21 @@ interface RuntimePolicyInvariants {
   signatureRequired: boolean;
   networkMode: string;
 }
+/** DIAG-1 · Capacidad real de ejecutar batallas: latido del tournament-worker. */
+interface BattleExecution {
+  executor: string;
+  state: "ok" | "stale" | "no_heartbeat" | "unknown";
+  lastHeartbeatAt: string | null;
+  workerCommit: string | null;
+  heartbeatMaxAgeSeconds: number;
+}
 interface SystemStatus {
-  env: string;
-  commit: string;
+  /** null = no declarado (dato ausente, no un fallo). */
+  env: string | null;
+  commit: string | null;
   databaseOk: boolean;
+  /** Ausente en una API anterior a DIAG-1: se muestra como «sin dato», nunca como fallo. */
+  battleExecution?: BattleExecution;
   realRunnerEnabled: boolean;
   smokeDigestConfigured: boolean;
   battlesByStatus: Record<string, number>;
@@ -87,38 +98,45 @@ export function SystemPage(_props: { me: Me }) {
   }
 
   const rp = status.runtimePolicy;
+  const ex = status.battleExecution;
+  const exState = ex?.state ?? "unknown";
+  // DIAG-1 · Sólo se afirma que las batallas NO se ejecutan cuando hay evidencia (el
+  // worker dejó de latir). Un dato no observable se dice como tal, sin presentarlo como fallo.
+  const EXEC_TEXT: Record<BattleExecution["state"], string> = {
+    ok: "operativa (el worker de torneos está activo)",
+    stale: "detenida: el worker de torneos ha dejado de latir",
+    no_heartbeat: "sin latido registrado del worker de torneos",
+    unknown: "no se puede determinar desde aquí",
+  };
+  const EXEC_CLASS: Record<BattleExecution["state"], string> = {
+    ok: "ok",
+    stale: "error",
+    no_heartbeat: "warn",
+    unknown: "",
+  };
   return (
     <div>
       <div className="card">
         <h2>Estado del sistema</h2>
-        {!status.realRunnerEnabled && (
+        {exState === "stale" && (
           <p className="warn" role="status" data-testid="execution-unavailable">
-            Las batallas no se pueden ejecutar en este entorno: el ejecutor real de batallas no está habilitado.
+            Las batallas no se están ejecutando: el worker de torneos no late desde{" "}
+            {ex?.lastHeartbeatAt ?? "—"}. Lo pendiente sigue en la cola y se jugará cuando vuelva.
           </p>
         )}
+
+        <h3>Ejecución de batallas</h3>
         <table>
           <tbody>
             <tr>
-              <td>Entorno</td>
-              <td>{status.env}</td>
-            </tr>
-            <tr>
-              <td>Commit</td>
-              <td>{status.commit}</td>
-            </tr>
-            <tr>
-              <td>Base de datos</td>
-              <td className={status.databaseOk ? "ok" : "error"}>{status.databaseOk ? "OK" : "no accesible"}</td>
-            </tr>
-            <tr>
-              <td>Runner real</td>
-              <td className={status.realRunnerEnabled ? "ok" : "warn"}>
-                {status.realRunnerEnabled ? "habilitado" : "deshabilitado"}
+              <td>Ejecución de batallas</td>
+              <td className={EXEC_CLASS[exState]} data-testid="battle-execution-state">
+                {EXEC_TEXT[exState]}
               </td>
             </tr>
             <tr>
-              <td>Digest de smoke bot configurado</td>
-              <td>{status.smokeDigestConfigured ? "sí" : "no"}</td>
+              <td>Último latido del worker</td>
+              <td>{ex?.lastHeartbeatAt ?? "—"}</td>
             </tr>
             <tr>
               <td>Bots listos (jugables)</td>
@@ -127,6 +145,55 @@ export function SystemPage(_props: { me: Me }) {
             <tr>
               <td>Mapas publicados</td>
               <td>{status.publishedMaps}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Servicios</h3>
+        <table>
+          <tbody>
+            <tr>
+              <td>Base de datos</td>
+              <td className={status.databaseOk ? "ok" : "error"}>{status.databaseOk ? "OK" : "no accesible"}</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          El estado detallado de cada servicio está en <a href="#/status">Estado y avisos</a>.
+        </p>
+
+        <h3>Versión desplegada</h3>
+        <table>
+          <tbody>
+            <tr>
+              <td>Commit de la API</td>
+              <td data-testid="deployed-commit">{status.commit ?? "no declarado en la imagen"}</td>
+            </tr>
+            <tr>
+              <td>Commit del worker</td>
+              <td>{ex?.workerCommit ?? "no declarado"}</td>
+            </tr>
+            <tr>
+              <td>Entorno (NODE_ENV)</td>
+              <td data-testid="deployed-env">{status.env ?? "no declarado"}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <h3>Pruebas automáticas (CI)</h3>
+        <p>
+          Configuración del arnés de pruebas E2E. No indica si las batallas se ejecutan en este entorno; en producción
+          es normal que esté desactivada.
+        </p>
+        <table data-testid="ci-test-config">
+          <tbody>
+            <tr>
+              <td>Runner real de pruebas E2E</td>
+              <td>{status.realRunnerEnabled ? "activado" : "desactivado"}</td>
+            </tr>
+            <tr>
+              <td>Digest de smoke bot configurado</td>
+              <td>{status.smokeDigestConfigured ? "sí" : "no"}</td>
             </tr>
           </tbody>
         </table>

@@ -163,7 +163,7 @@ const n = (v: unknown): number => {
   return Number.isFinite(x) ? x : 0;
 };
 /** Commit de build publicable: el mismo formato que el CHECK de la 033; lo demás, null. */
-const safeCommit = (v: unknown): string | null =>
+export const safeCommit = (v: unknown): string | null =>
   typeof v === "string" && /^[0-9a-zA-Z._-]{1,64}$/.test(v) && v !== "unknown" ? v : null;
 /** Palabra de estado de una lista abierta (streamer, desenlace del backup): sólo `[a-z_]`, acotada. */
 const safeWord = (v: unknown): string | null =>
@@ -373,7 +373,8 @@ async function adminsBlock(db: Db) {
   return { active: n(r.rows[0]?.active), withoutTwoFactor: n(r.rows[0]?.without_2fa) };
 }
 
-async function workerBeat(db: Db) {
+/** Latido del tournament-worker (033). También lo usa `GET /system/status` (misma fuente, sin duplicar). */
+export async function workerBeat(db: Db) {
   const reg = (await db.raw(`SELECT to_regclass('public.service_heartbeats') AS t`)) as { rows: { t: unknown }[] };
   if (!reg.rows[0]?.t) return { table: false as const, beatAt: null, startedAt: null, commit: null };
   const row = (await db("service_heartbeats").where({ service: "tournament-worker" }).first()) as

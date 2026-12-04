@@ -6022,15 +6022,27 @@ components:
       type: object
       description: 'Estado agregado de operación. Solo booleanos/conteos; nunca valores secretos.'
       properties:
-        env: { type: string, description: 'NODE_ENV o "unknown".' }
-        commit: { type: string, description: 'SHA de despliegue si está disponible, o "unknown".' }
+        env: { type: [string, 'null'], description: 'NODE_ENV del proceso de la API; null si no está declarado (dato ausente, no un fallo).' }
+        commit: { type: [string, 'null'], description: 'Commit de build embebido en la imagen (BUILD_COMMIT, ADR-016; GIT_COMMIT/COMMIT_SHA como respaldo); null si no se embebió.' }
         databaseOk: { type: boolean }
+        battleExecution:
+          type: object
+          description: 'DIAG-1 · Capacidad REAL de ejecutar batallas: latido del tournament-worker (autoridad única de ejecución), con la misma fuente y umbral que /admin/overview.'
+          properties:
+            executor: { type: string, enum: [tournament-worker] }
+            state:
+              type: string
+              enum: [ok, stale, no_heartbeat, unknown]
+              description: 'ok = latido reciente; stale = latido más antiguo que heartbeatMaxAgeSeconds; no_heartbeat = ningún latido registrado; unknown = no observable (sin BD o sin la tabla 033).'
+            lastHeartbeatAt: { type: [string, 'null'], format: date-time }
+            workerCommit: { type: [string, 'null'] }
+            heartbeatMaxAgeSeconds: { type: integer }
         realRunnerEnabled:
           type: boolean
-          description: 'Lectura de S9_RUN_REAL_DOCKER_E2E. Si es false, la ejecución real de batallas no está disponible en este entorno.'
+          description: 'Configuración de PRUEBAS AUTOMÁTICAS: lectura de S9_RUN_REAL_DOCKER_E2E (arnés E2E de CI). NO indica si las batallas se ejecutan en este entorno (ver battleExecution).'
         smokeDigestConfigured:
           type: boolean
-          description: 'true si SMOKE_BOT_DIGEST está definido. NO se expone el valor.'
+          description: 'Configuración de PRUEBAS AUTOMÁTICAS: true si SMOKE_BOT_DIGEST está definido (smoke E2E). NO se expone el valor.'
         publicSpectateEnabled:
           type: boolean
           description: 'R11 · Valor VIGENTE del espectador público (ajuste de runtime, MG; S9_PUBLIC_SPECTATE_ENABLED es sólo el bootstrap): si es false, /public/battles/live responde enabled=false, battles=[].'

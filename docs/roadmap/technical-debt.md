@@ -601,6 +601,7 @@ Estados posibles:
   - El gateway no tiene `location` para `/api/healthz`: cae en `location /` y devuelve la SPA con 200.
   - `apps/api/src/routes/system.ts:51`: `commit` se lee de `GIT_COMMIT`/`COMMIT_SHA`, que ningún despliegue fija, así que vale `unknown`. No usa `BUILD_COMMIT` (ADR-016).
   - `/grafana/` da 502 si el perfil de observabilidad no está activo.
+- **Avance DIAG-1 (2026-12-04):** `/system/status` ya lee `BUILD_COMMIT` (ADR-016) y muestra el commit real; `null` cuando no se embebió. Además deriva la capacidad de ejecutar batallas del latido del worker y no de la bandera del arnés E2E. Siguen abiertos el healthcheck a través del gateway y `/grafana/`.
 - **Problema:** las sondas y las pantallas de estado dicen «ok» o «unknown» sin medir nada real.
 - **Impacto:** el diagnóstico es falso; por ejemplo, `smoke.sh` no puede validar lo que dice validar.
 - **Solución prevista:**

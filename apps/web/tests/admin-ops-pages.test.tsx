@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * R8.6/R8.7/R8.9 · Pantallas admin de ops (solo lectura):
- *  - System muestra conteos, invariantes de runtime y avisa cuando el runner real
- *    no está disponible ("Battle execution unavailable in this environment");
+ *  - System muestra conteos, invariantes de runtime y la capacidad REAL de ejecutar
+ *    batallas (latido del tournament-worker, DIAG-1), separada de las banderas de CI;
  *  - Audit lista eventos y NUNCA se pinta vacía ante un fallo (role=alert + reintento);
  *  - Roles muestra la matriz endpoint→rol y filtra.
  */
@@ -51,18 +51,77 @@ const STATUS = {
 afterEach(cleanup);
 beforeEach(() => apiMock.mockReset());
 
+const BEAT = "2026-12-04T17:00:00.000Z";
+const exec = (state: "ok" | "stale" | "no_heartbeat" | "unknown") => ({
+  executor: "tournament-worker",
+  state,
+  lastHeartbeatAt: state === "ok" || state === "stale" ? BEAT : null,
+  workerCommit: "966ba1b",
+  heartbeatMaxAgeSeconds: 120,
+});
+
 describe("R8.6 SystemPage", () => {
-  it("muestra conteos e invariantes, y avisa si el runner real no está disponible", async () => {
-    apiMock.mockResolvedValue(STATUS);
+  it("muestra conteos e invariantes", async () => {
+    apiMock.mockResolvedValue({ ...STATUS, battleExecution: exec("ok") });
     render(<SystemPage me={ME} />);
-    const warn = await screen.findByTestId("execution-unavailable");
-    // UX-R · en español, como el resto del panel (antes «Battle execution unavailable…»).
-    expect(warn.textContent).toMatch(/no se pueden ejecutar/);
-    expect(warn.textContent).not.toMatch(/Battle execution|unavailable|environment/);
-    expect(screen.getByText("abc123")).toBeTruthy();
+    expect(await screen.findByText("abc123")).toBeTruthy();
     expect(screen.getByText("scheduled: 2")).toBeTruthy();
     // readyBots
     expect(screen.getAllByText("4").length).toBeGreaterThan(0);
+  });
+
+  // DIAG-1 · Regresión del caso REAL de producción (04-dic): worker latiendo y batallas
+  // jugándose, pero sin S9_RUN_REAL_DOCKER_E2E/SMOKE_BOT_DIGEST (banderas del arnés de CI)
+  // ni NODE_ENV. Antes: «Las batallas no se pueden ejecutar» y «unknown» como valores.
+  it("DIAG-1 · producción real: worker vivo + banderas de CI apagadas ⇒ NO dice que no se ejecuten", async () => {
+    apiMock.mockResolvedValue({
+      ...STATUS,
+      env: null,
+      commit: "966ba1b380e3f7e9be3d6097d8ec6a5b5c920747",
+      realRunnerEnabled: false,
+      smokeDigestConfigured: false,
+      battleExecution: exec("ok"),
+    });
+    render(<SystemPage me={ME} />);
+    const state = await screen.findByTestId("battle-execution-state");
+    expect(state.textContent).toMatch(/operativa/);
+    expect(screen.queryByTestId("execution-unavailable")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/no se pueden ejecutar/);
+    expect(screen.getByTestId("deployed-commit").textContent).toBe("966ba1b380e3f7e9be3d6097d8ec6a5b5c920747");
+    // null = no declarado, sin la cadena «unknown» como si fuera un valor.
+    expect(screen.getByTestId("deployed-env").textContent).toBe("no declarado");
+    expect(document.body.textContent).not.toMatch(/unknown/);
+    // Las banderas de CI se muestran, pero SEPARADAS y explicadas como pruebas automáticas.
+    const ci = screen.getByTestId("ci-test-config");
+    expect(ci.textContent).toMatch(/Runner real de pruebas E2E/);
+    expect(ci.textContent).toMatch(/desactivado/);
+    expect(screen.getByText(/No indica si las batallas se ejecutan/)).toBeTruthy();
+  });
+
+  it("DIAG-1 · el aviso de batallas detenidas sale SÓLO con evidencia (latido caducado)", async () => {
+    apiMock.mockResolvedValue({ ...STATUS, realRunnerEnabled: true, battleExecution: exec("stale") });
+    render(<SystemPage me={ME} />);
+    const warn = await screen.findByTestId("execution-unavailable");
+    expect(warn.textContent).toMatch(/no se están ejecutando/);
+    expect(warn.textContent).toContain(BEAT);
+    expect(warn.textContent).not.toMatch(/Battle execution|unavailable|environment/);
+  });
+
+  it.each([
+    ["unknown", /no se puede determinar/],
+    ["no_heartbeat", /sin latido registrado/],
+  ] as const)("DIAG-1 · estado %s: se describe tal cual y SIN aviso de fallo", async (s, text) => {
+    apiMock.mockResolvedValue({ ...STATUS, battleExecution: exec(s) });
+    render(<SystemPage me={ME} />);
+    expect((await screen.findByTestId("battle-execution-state")).textContent).toMatch(text);
+    expect(screen.queryByTestId("execution-unavailable")).toBeNull();
+  });
+
+  it("DIAG-1 · API anterior (sin battleExecution): «no se puede determinar», nunca «no se ejecutan»", async () => {
+    apiMock.mockResolvedValue(STATUS);
+    render(<SystemPage me={ME} />);
+    expect((await screen.findByTestId("battle-execution-state")).textContent).toMatch(/no se puede determinar/);
+    expect(screen.queryByTestId("execution-unavailable")).toBeNull();
   });
 
   it("un fallo de carga se anuncia con role=alert y reintento", async () => {
