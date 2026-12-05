@@ -266,6 +266,62 @@ describe("P1-COLA · las acciones se ven, se envían y dicen qué pasó", () => 
   });
 });
 
+describe("P1-COLA · revisión independiente", () => {
+  it.each(["done", "queued", "running", "failed"])(
+    "P1_SIN_BOTONES_FUERA_DE_REVISION %s: con `job_not_in_review` no se pintan botones grises sin motivo",
+    async (status) => {
+      const b = { code: "job_not_in_review", message: `El trabajo está ${status}: sólo se actúa sobre needs_review` };
+      await open([
+        { ...JOB, status, actions: { requeue: false, discard: false }, blockedBy: { requeue: b, discard: b } },
+      ]);
+      expect(screen.queryByTestId(`requeue-${JID}`)).toBeNull();
+      expect(screen.queryByTestId(`discard-${JID}`)).toBeNull();
+      expect(screen.queryByTestId(`requeue-blocked-${JID}`)).toBeNull();
+    },
+  );
+
+  it("P1_409_RECARGA: tras un 409 (otro admin ya actuó) la lista se refresca y deja de ofrecer la acción", async () => {
+    let gets = 0;
+    const after = {
+      ...JOB,
+      status: "queued",
+      actions: { requeue: false, discard: false },
+      blockedBy: {
+        requeue: { code: "job_not_in_review", message: "x" },
+        discard: { code: "job_not_in_review", message: "x" },
+      },
+    };
+    await open([JOB], {
+      "GET /admin/jobs": () => ({ items: gets++ === 0 ? [JOB] : [after] }),
+      [`POST /admin/jobs/${JID}/requeue`]: () => {
+        throw { status: 409, message: "x", body: { error: "job_not_in_review", message: "El trabajo está queued." } };
+      },
+    });
+    fireEvent.click(screen.getByTestId(`requeue-${JID}`));
+    fillConfirm("REENCOLAR bbbbbbbb");
+    fireEvent.click(screen.getByTestId("confirm-submit"));
+    await screen.findByTestId("queue-action-error");
+    await waitFor(() => expect(screen.queryByTestId(`requeue-${JID}`)).toBeNull());
+    expect(gets).toBeGreaterThanOrEqual(2);
+  });
+
+  it("P1_SIN_DESPLAZAMIENTOS_DE_MAS: con un aviso en pantalla, cancelar una confirmación no vuelve a subir la página", async () => {
+    await open([JOB], {
+      [`POST /admin/jobs/${JID}/discard`]: () => ({ jobId: JID, status: "failed", battleClosed: false }),
+    });
+    fireEvent.click(screen.getByTestId(`discard-${JID}`));
+    fillConfirm("DESCARTAR bbbbbbbb");
+    fireEvent.click(screen.getByTestId("confirm-submit"));
+    await screen.findByTestId("queue-notice");
+    fireEvent.click(screen.getByTestId(`requeue-${JID}`));
+    await screen.findByTestId("confirm-cancel");
+    scrolled = [];
+    fireEvent.click(screen.getByTestId("confirm-cancel"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(scrolled).toEqual([]);
+  });
+});
+
 describe("P1-COLA · desatascar un torneo", () => {
   it("P1_DESATASCAR_TERMINADO: diagnosticar desde la fila lleva el informe a la vista y dice que no hay nada que hacer", async () => {
     await open([JOB], { [`GET /admin/tournaments/${TID}/stuck`]: () => FINISHED_REPORT });

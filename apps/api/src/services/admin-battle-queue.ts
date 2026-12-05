@@ -446,7 +446,8 @@ export function reviewBlockers(
     return { requeue: b, discard: b };
   }
   const battle = c.battle;
-  const busy = battle !== null && liveLease(battle);
+  // Como `lockJobForReview`: sólo un `run_battle` carga (y comprueba) su batalla.
+  const busy = j.kind === "run_battle" && battle !== null && liveLease(battle);
   const discard = busy
     ? { code: "battle_busy", message: "La batalla se está ejecutando ahora mismo: cancélala en lugar de descartar" }
     : null;

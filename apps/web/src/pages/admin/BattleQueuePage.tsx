@@ -187,9 +187,20 @@ export function BattleQueuePage(props: { me: Me }) {
   /** P1-COLA · una acción en vuelo: un segundo envío (doble pulsación) no sale hasta que termine el primero. */
   const inFlight = useRef(false);
 
+  // Un efecto por señal: sólo se desplaza cuando ESA señal aparece o cambia (un aviso que sigue en pantalla no vuelve
+  // a subir la página al cancelar una confirmación o abrir un detalle).
   useEffect(() => {
-    if (action || notice || actionError || formError) bringIntoView(actionAreaRef.current);
-  }, [action, notice, actionError, formError]);
+    if (action) bringIntoView(actionAreaRef.current);
+  }, [action]);
+  useEffect(() => {
+    if (notice) bringIntoView(actionAreaRef.current);
+  }, [notice]);
+  useEffect(() => {
+    if (actionError) bringIntoView(actionAreaRef.current);
+  }, [actionError]);
+  useEffect(() => {
+    if (formError) bringIntoView(actionAreaRef.current);
+  }, [formError]);
   useEffect(() => {
     if (report) bringIntoView(reportRef.current);
   }, [report]);
@@ -325,6 +336,8 @@ export function BattleQueuePage(props: { me: Me }) {
       } else {
         setConfirmError(null);
         setActionError(queueActionMessage(e));
+        // 409 = el estado cambió (p. ej. otro administrador ya actuó): se refresca para no seguir ofreciendo lo viejo.
+        if ((e as { status?: number })?.status === 409) void reload(applied, jobStatus);
       }
     } finally {
       inFlight.current = false;
@@ -550,7 +563,7 @@ export function BattleQueuePage(props: { me: Me }) {
                   {j.attemptsOverMax && (
                     <small data-testid={`attempts-over-max-${j.id}`}>
                       {" "}
-                      · más intentos que el máximo: ocurrió antes de una corrección del 22-nov; el número es real
+                      · más intentos que el máximo: ocurrió con una versión anterior del sistema; el número es real
                     </small>
                   )}
                 </td>
@@ -558,7 +571,7 @@ export function BattleQueuePage(props: { me: Me }) {
                   <small>{j.lastError ?? "—"}</small>
                 </td>
                 <td data-label="Acciones">
-                  {(j.actions.requeue || j.blockedBy?.requeue) && (
+                  {j.status === "needs_review" && (j.actions.requeue || j.blockedBy?.requeue) && (
                     <Button
                       data-testid={`requeue-${j.id}`}
                       disabled={!j.actions.requeue || busy}
@@ -567,7 +580,7 @@ export function BattleQueuePage(props: { me: Me }) {
                       Reencolar
                     </Button>
                   )}{" "}
-                  {(j.actions.discard || j.blockedBy?.discard) && (
+                  {j.status === "needs_review" && (j.actions.discard || j.blockedBy?.discard) && (
                     <Button
                       data-testid={`discard-${j.id}`}
                       disabled={!j.actions.discard || busy}

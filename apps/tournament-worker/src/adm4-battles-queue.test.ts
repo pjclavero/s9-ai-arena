@@ -907,13 +907,15 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
   const detail = async (jobId: string) => (await request(app).get(`/admin/jobs/${jobId}`).set(auth(admin))).body;
 
   /** Para un trabajo bloqueado: la lista y el detalle lo marcan con el MISMO código y texto que el 409 real. */
-  async function expectRequeueBlockedLikeApi(jobId: string) {
+  async function expectRequeueBlockedLikeApi(jobId: string, code: string) {
     const item = await listed(jobId);
     const det = await detail(jobId);
     expect(item.actions.requeue).toBe(false);
     expect(det.actions.requeue).toBe(false);
+    expect(item.blockedBy.requeue?.code).toBe(code);
     const r = await requeue(admin, jobId);
     expect(r.status).toBe(409);
+    expect(r.body.error).toBe(code);
     expect(item.blockedBy.requeue).toEqual({ code: r.body.error, message: r.body.message });
     expect(det.blockedBy.requeue).toEqual({ code: r.body.error, message: r.body.message });
   }
@@ -940,7 +942,7 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
       .db("jobs")
       .where({ dedupe_key: `run_battle:${fin}` })
       .update({ status: "needs_review" });
-    await expectRequeueBlockedLikeApi((await jobOf(fin)).id);
+    await expectRequeueBlockedLikeApi((await jobOf(fin)).id, "battle_already_finished");
 
     const can = await practiceBattle();
     await cancel(admin, can);
@@ -948,13 +950,13 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
       .db("jobs")
       .where({ dedupe_key: `run_battle:${can}` })
       .update({ status: "needs_review" });
-    await expectRequeueBlockedLikeApi((await jobOf(can)).id);
+    await expectRequeueBlockedLikeApi((await jobOf(can)).id, "battle_cancelled");
 
     const busy = await practiceBattle();
     await toReview(busy, "none");
     expect(await claimBattle(h.db, busy, "titular-vivo", 60_000)).not.toBeNull();
     const bj = (await jobOf(busy)).id;
-    await expectRequeueBlockedLikeApi(bj);
+    await expectRequeueBlockedLikeApi(bj, "battle_busy");
     const item = await listed(bj);
     expect(item.actions.discard).toBe(false);
     const d = await discard(admin, bj);
@@ -968,13 +970,39 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
       .db("jobs")
       .where({ id: lj.id })
       .update({ payload: JSON.stringify({ ...lj.payload, _adminRequeues: 5 }) });
-    await expectRequeueBlockedLikeApi(lj.id);
+    await expectRequeueBlockedLikeApi(lj.id, "requeue_limit");
 
     const tid = await scheduleTournament("single_elimination", 2);
     const finalBattle = (await h.db("battles").where({ tournament_id: tid }).first()).id;
     await toReview(finalBattle);
-    await expectRequeueBlockedLikeApi((await jobOf(finalBattle)).id);
+    const fj = (await jobOf(finalBattle)).id;
+    // la final fallida cierra su enfrentamiento y el torneo deja de estar en curso
+    const closedState = (await h.db("tournaments").where({ id: tid }).first()).state;
+    expect(closedState).not.toBe("running");
+    await expectRequeueBlockedLikeApi(fj, "tournament_not_running");
+    // con el torneo en curso (sintético) pero el enfrentamiento ya cerrado ⇒ match_closed
+    expect((await h.db("matches").where({ tournament_id: tid, final: true }).first()).state).toBe("failed");
+    await h.db("tournaments").where({ id: tid }).update({ state: "running" });
+    try {
+      await expectRequeueBlockedLikeApi(fj, "match_closed");
+    } finally {
+      await h.db("tournaments").where({ id: tid }).update({ state: closedState });
+    }
     expect((await battleOf(finalBattle)).status).toBe("failed");
+
+    // un trabajo cuya batalla ya no existe ⇒ battle_missing (sólo queda descartar)
+    const ghost = "dddddddd-4444-4444-8444-444444444444";
+    const [{ id: gj }] = await h
+      .db("jobs")
+      .insert({
+        kind: "run_battle",
+        status: "needs_review",
+        payload: JSON.stringify({ battleId: ghost }),
+        dedupe_key: `run_battle:${ghost}`,
+      })
+      .returning("id");
+    await expectRequeueBlockedLikeApi(gj, "battle_missing");
+    expect((await listed(gj)).actions.discard).toBe(true);
   }, 120_000);
 
   it("P1COLA_INTENTOS_SOBRE_MAXIMO: 4/3 (worker anterior a V1-P0) se marca, conserva el contador y sigue siendo recuperable", async () => {

@@ -5398,7 +5398,7 @@ components:
             discard: { $ref: '#/components/schemas/AdminReviewBlocker' }
         attemptsOverMax:
           type: boolean
-          description: Intentos por encima del máximo. Sólo pudo ocurrir con el worker anterior a V1-P0 (22-nov); el contador es real.
+          description: Intentos por encima del máximo (sólo pudo ocurrir con una versión anterior del worker); el contador es real.
         confirmPhrases: { type: object, properties: { requeue: { type: string }, discard: { type: string } } }
     AdminReviewBlocker:
       type: [object, 'null']
