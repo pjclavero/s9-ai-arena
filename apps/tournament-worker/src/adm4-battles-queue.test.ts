@@ -4,6 +4,7 @@
  *
  * Cada caso lleva su mutante en `scripts/adm4-mutants.py` (debe ponerse ROJO con él y estar VERDE en la base).
  */
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
@@ -991,7 +992,7 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
     expect((await battleOf(finalBattle)).status).toBe("failed");
 
     // un trabajo cuya batalla ya no existe ⇒ battle_missing (sólo queda descartar)
-    const ghost = "dddddddd-4444-4444-8444-444444444444";
+    const ghost = randomUUID();
     const [{ id: gj }] = await h
       .db("jobs")
       .insert({
