@@ -127,7 +127,7 @@ bloque `environment` o en una lista interna con motivo. Las que siguen sin pasar
 | Variable | Lee | Por defecto en código | Por qué no se pasa |
 |---|---|---|---|
 | `NODE_ENV` | api (`/system/status`, chequeo `wss://`) | sin definir | no se fija en las imágenes: el rechazo de `ws://` en claro sólo se activa con `production`. Como el compose pasa `SPECTATE_WS_URL=/ws/spectate`, el valor efectivo ya es seguro (deuda registrada en el informe de cierre) |
-| `GIT_COMMIT` / `COMMIT_SHA` | api (`/system/status`) | `unknown` | identidad de build del Dockerfile ([TD-020](../roadmap/technical-debt.md#td-020)) |
+| `GIT_COMMIT` / `COMMIT_SHA` | api (`/system/status`) | sin definir | **legado**: sólo respaldo si falta `BUILD_COMMIT`; `/system/status` lee primero `BUILD_COMMIT` (ADR-016) y devuelve `null` si no hay ninguno (DIAG-1) |
 | `SPECTATE_TICKET_SECRET_FILE` | api, tournament-worker | derivado de `jwt_secret` (HKDF) | secreto dedicado del ticket propuesto como deuda (el worker recibe hoy `jwt_secret`) |
 | `ARENA_ENGINE_RUN_TIMEOUT_MS`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_REQUIRED` | api | derivado / `10000` | ajustes del camino legado `/run` |
 | `RUNTIME_DIGESTS_LOCK` | tournament-worker, bot-build-worker | `runtimes/DIGESTS.lock` copiado en la imagen | sólo para una ruta distinta |
@@ -206,5 +206,5 @@ sólo `scripts/e2e-real-battle-smoke.ts`; `REPLAY_INGEST_ENABLED`/`RETRIES` se r
 | `TRUST_PROXY_HOPS`: compose `1`, código `0` si falta, `0..8`, inválido no arranca | CODE_VERIFIED | `apps/api/src/middleware/proxy-trust.ts:15-27`; `server.ts:20` |
 | `/run` ya no ejecuta; la API no cablea el launcher HTTP | CODE_VERIFIED | `apps/api/src/server.ts`; `apps/api/src/server-wiring.test.ts` (AST) |
 | `REPLAY_OUT_DIR`/`REPLAY_VERIFY_REQUIRED` sólo en el smoke (ingesta retirada, PR-4b) | CODE_VERIFIED | `scripts/e2e-real-battle-smoke.ts` (`readHarnessConfig`) |
-| `/system/status` lee `GIT_COMMIT`/`COMMIT_SHA` | CODE_VERIFIED | `apps/api/src/routes/system.ts:50-51` |
+| `/system/status` lee `BUILD_COMMIT` (respaldo `GIT_COMMIT`/`COMMIT_SHA`); la capacidad de ejecución sale del latido del worker, no de `S9_RUN_REAL_DOCKER_E2E` (DIAG-1) | CODE_VERIFIED | `apps/api/src/routes/system.ts`; `apps/api/src/system.test.ts` (DIAG-1) |
 | Secreto de ticket derivado por HKDF | CODE_VERIFIED | `apps/api/src/auth/tokens.ts:84-97` |

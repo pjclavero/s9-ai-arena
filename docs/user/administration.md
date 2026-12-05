@@ -41,7 +41,14 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 
 ## Sistema
 
-«Estado del sistema» muestra el entorno, la versión, si la base de datos responde, si la plataforma puede **ejecutar batallas** («Runner real» habilitado o deshabilitado), cuántos bots están listos para jugar y cuántos mapas hay publicados, además de los recuentos de batallas, builds y versiones por estado. Si las batallas no se ejecutan, lo dice con un aviso.
+«Estado del sistema» separa cuatro cosas:
+
+- **Ejecución de batallas**: si el servicio que juega las batallas está activo según su última señal de vida, cuántos bots están listos para jugar y cuántos mapas hay publicados. Que el servicio esté activo no garantiza por sí solo que las batallas avancen: si se quedan esperando, «Estado y avisos» lo detecta en la cola. Sólo avisa de que es probable que las batallas estén detenidas cuando el servicio ha dejado de dar señales; si no se puede comprobar, lo dice así, sin presentarlo como un fallo.
+- **Servicios**: si la base de datos responde (el detalle de cada servicio está en «Estado y avisos»).
+- **Versión desplegada**: la versión del código con la que se construyeron los servicios y el entorno (`NODE_ENV`). Lo que no está declarado aparece como «no declarado».
+- **Pruebas automáticas**: el «runner real de pruebas E2E» y el digest del smoke bot son configuración de las pruebas automáticas del proyecto; en producción es normal que estén desactivados y **no** indican si las batallas se ejecutan.
+
+Debajo están los recuentos de batallas, builds y versiones por estado.
 
 ### Servicio de batallas (en Ajustes del sistema)
 

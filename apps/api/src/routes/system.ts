@@ -3,6 +3,12 @@
  * LECTURA y solo admin (x-min-role del contrato). No dispara acciones, no toca el
  * runner real ni VM108, y NUNCA expone secretos: de S9_RUN_REAL_DOCKER_E2E y
  * SMOKE_BOT_DIGEST solo se publica un booleano, jamás su valor.
+ *
+ * DIAG-1 · Cuatro cosas distintas que el panel NO debe mezclar:
+ *   - capacidad real de ejecutar batallas → `battleExecution` (latido del tournament-worker);
+ *   - configuración de pruebas automáticas → `realRunnerEnabled`/`smokeDigestConfigured` (arnés E2E de CI);
+ *   - estado de servicios → `databaseOk`;
+ *   - versión y entorno desplegados → `commit` (BUILD_COMMIT) y `env` (NODE_ENV); `null` = no declarado.
  */
 import { flagSource } from "../runtime-settings.js";
 import { Router } from "express";
@@ -11,6 +17,8 @@ import { defineOperation } from "../registry.js";
 import { loadContract } from "../openapi.js";
 import { ROLES } from "../db/migrations.js";
 import { emptyDict } from "../../../../packages/game-rules/safe-lookup.js";
+import { readBuildInfo } from "../../../../packages/build-info/index.js";
+import { WORKER_HEARTBEAT_STALE_S, ageSeconds, safeCommit, workerBeat } from "../services/admin-overview.js";
 
 /** Cuenta filas agrupadas por una columna y devuelve { valor: n }. */
 async function countBy(db: Db, table: string, column: string): Promise<Record<string, number>> {
@@ -50,11 +58,58 @@ export function systemRoutes(
       databaseOk = false;
     }
 
+    // DIAG-1 · Señal de ejecución de batallas. La autoridad única de ejecución es el
+    // tournament-worker (TD-002: `POST /battles/{id}/run` sólo encola), así que la
+    // capacidad se deriva de SU latido en BD — la misma fuente y el mismo umbral que
+    // el panel de admin (`/admin/overview`). Antes se deducía de S9_RUN_REAL_DOCKER_E2E,
+    // una bandera del arnés E2E de CI que producción nunca define: el panel decía
+    // «no se pueden ejecutar» mientras el worker las jugaba. LÍMITE (TD-075): el latido
+    // prueba que el proceso vive, no que tenga el ejecutor cableado.
+    let battleExecution: {
+      executor: "tournament-worker";
+      state: "ok" | "stale" | "no_heartbeat" | "unknown";
+      lastHeartbeatAt: string | null;
+      workerCommit: string | null;
+      heartbeatMaxAgeSeconds: number;
+    } = {
+      executor: "tournament-worker",
+      state: "unknown",
+      lastHeartbeatAt: null,
+      workerCommit: null,
+      heartbeatMaxAgeSeconds: WORKER_HEARTBEAT_STALE_S,
+    };
+    try {
+      const beat = await workerBeat(db);
+      if (beat.table) {
+        // Misma edad (redondeada) y mismo umbral que /admin/overview: los dos paneles no discrepan.
+        const ageS = ageSeconds(beat.beatAt, new Date());
+        battleExecution = {
+          ...battleExecution,
+          state: ageS === null ? "no_heartbeat" : ageS > WORKER_HEARTBEAT_STALE_S ? "stale" : "ok",
+          lastHeartbeatAt: beat.beatAt,
+          workerCommit: beat.commit,
+        };
+      }
+    } catch {
+      // Sin BD no se puede observar el latido: «unknown», NUNCA «no se ejecutan».
+    }
+
+    // DIAG-1 · Identidad del despliegue: BUILD_COMMIT embebido en la imagen (ADR-016,
+    // `readBuildInfo`), con los nombres antiguos sólo como respaldo. Lo no declarado
+    // es `null` (dato ausente), no la cadena "unknown" que la UI pintaba como valor.
+    const commit =
+      safeCommit(readBuildInfo(process.env, "api").commit) ??
+      safeCommit(process.env.GIT_COMMIT) ??
+      safeCommit(process.env.COMMIT_SHA);
+    const env = process.env.NODE_ENV?.trim() ? process.env.NODE_ENV.trim() : null;
+
     res.json({
-      env: process.env.NODE_ENV ?? "unknown",
-      commit: process.env.GIT_COMMIT ?? process.env.COMMIT_SHA ?? "unknown",
+      env,
+      commit,
       databaseOk,
-      // Lectura pura de banderas de operación: nunca se modifican aquí.
+      battleExecution,
+      // Configuración de PRUEBAS AUTOMÁTICAS (arnés E2E de CI), no de producción:
+      // no dicen nada sobre si las batallas se ejecutan. Lectura pura, sin valores.
       realRunnerEnabled: process.env.S9_RUN_REAL_DOCKER_E2E === "1",
       smokeDigestConfigured: Boolean(process.env.SMOKE_BOT_DIGEST),
       // R6.2/R9-B · capability para la UI: ¿se puede lanzar una batalla real desde la

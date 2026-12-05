@@ -104,6 +104,7 @@ Estados posibles:
 | [TD-072](#td-072) | Carrera en la spec de navegador `review-h3-perimeter` | P3 | Pruebas | ABIERTA (sin reproducir) |
 | [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | ABIERTA |
 | [TD-074](#td-074) | Retirar el lanzador HTTP legado y `POST /run` de arena-engine | P3 | Motor / API | ABIERTA (bloqueado en V1: `/run` apagado y API sin secreto) |
+| [TD-075](#td-075) | El latido del worker no informa de si el ejecutor de batallas está cableado | P3 | Observabilidad | ABIERTA (mitigada en el panel: «worker activo», no «operativa») |
 
 ---
 
@@ -601,6 +602,7 @@ Estados posibles:
   - El gateway no tiene `location` para `/api/healthz`: cae en `location /` y devuelve la SPA con 200.
   - `apps/api/src/routes/system.ts:51`: `commit` se lee de `GIT_COMMIT`/`COMMIT_SHA`, que ningún despliegue fija, así que vale `unknown`. No usa `BUILD_COMMIT` (ADR-016).
   - `/grafana/` da 502 si el perfil de observabilidad no está activo.
+- **Avance DIAG-1 (2026-12-04):** `/system/status` ya lee `BUILD_COMMIT` (ADR-016) y muestra el commit real; `null` cuando no se embebió. Además deriva la capacidad de ejecutar batallas del latido del worker y no de la bandera del arnés E2E. Siguen abiertos el healthcheck a través del gateway y `/grafana/`.
 - **Problema:** las sondas y las pantallas de estado dicen «ok» o «unknown» sin medir nada real.
 - **Impacto:** el diagnóstico es falso; por ejemplo, `smoke.sh` no puede validar lo que dice validar.
 - **Solución prevista:**
@@ -1461,3 +1463,15 @@ Estados posibles:
 - **Solución prevista (después de V1):** borrar el lanzador y sus tests, `POST /run` y el interruptor, el secreto `arena_engine_internal_secret` (y su generación en `init-secrets.sh`), las variables huérfanas de la API y la clave del modelo de readiness; arena-engine quedaría como librería.
 - **Condición de cierre:** ningún `git grep` de `/run` de arena-engine, del lanzador ni del secreto; readiness sin la clave; stack desplegado verificado.
 - **Fixtures de deriva (estáticos):** `infrastructure/tests/compose-canonical-check.test.ts` y `runtime-drift-scan.test.ts` esperan hoy un `SECRETO_INESPERADO`/«secreto no declarado: arena_engine_internal_secret» en la API porque el fixture de deriva de producción (`infrastructure/tests/fixtures`) es una captura estática del contenedor vivo. NO se cierra sola al desplegar: cuando se recapturen los hechos tras el despliegue (la API sin el secreto), esas dos aserciones se pondrán rojas y habrá que revertirlas a la lista anterior (sólo los tres secretos ausentes), de forma intencionada.
+
+<a id="td-075"></a>
+## TD-075 — El latido del worker no informa de si el ejecutor de batallas está cableado
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** Observabilidad (`apps/tournament-worker/src/main.ts`, `service_heartbeats`, `GET /system/status`)
+- **Detectado:** 2026-12-04, revisión independiente de DIAG-1 (#370)
+- **Evidencia:** si faltan `DOCKER_PROXY_URL`/`ARENA_ENGINE_HOST`, la clave de verificación o los digests, el worker arranca con `executor = undefined`, no reclama `run_battle` y sigue latiendo (`main.ts`, `setInterval(beat, …)`). El latido prueba que el proceso vive, no que pueda ejecutar batallas.
+- **Mitigación (DIAG-1):** «Estado del sistema» dice «worker de torneos activo», no «operativa», y remite a «Estado y avisos», que detecta la cola sin consumir (`QUEUE_STALL_S`).
+- **Solución prevista:** que el latido publique si el ejecutor está cableado (columna nueva en `service_heartbeats`, con migración) y que ambos paneles lo muestren.
+- **Condición de cierre:** un worker arrancado sin ejecutor aparece en los dos paneles como «sin ejecutor», con un test que lo cubra.
