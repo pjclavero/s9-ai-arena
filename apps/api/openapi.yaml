@@ -5386,8 +5386,26 @@ components:
         runAfter: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-        actions: { type: object, properties: { requeue: { type: boolean }, discard: { type: boolean } } }
+        actions:
+          type: object
+          description: Acciones que el servidor aceptaría AHORA (mismas reglas que requeue/discard; la API vuelve a comprobarlo con cerrojo).
+          properties: { requeue: { type: boolean }, discard: { type: boolean } }
+        blockedBy:
+          type: object
+          description: Motivo concreto (mismo código y texto que el 409 de la acción) por el que no se aceptaría; null si se acepta.
+          properties:
+            requeue: { $ref: '#/components/schemas/AdminReviewBlocker' }
+            discard: { $ref: '#/components/schemas/AdminReviewBlocker' }
+        attemptsOverMax:
+          type: boolean
+          description: Intentos por encima del máximo. Sólo pudo ocurrir con el worker anterior a V1-P0 (22-nov); el contador es real.
         confirmPhrases: { type: object, properties: { requeue: { type: string }, discard: { type: string } } }
+    AdminReviewBlocker:
+      type: [object, 'null']
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
     AdminJobPage:
       type: object
       properties:

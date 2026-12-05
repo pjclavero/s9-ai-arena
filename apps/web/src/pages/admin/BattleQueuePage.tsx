@@ -9,7 +9,7 @@
  * `confirmPhrase`), se pide la contraseña (y el TOTP si la cuenta lo tiene) y queda en la auditoría. Qué acciones
  * están disponibles lo dice el servidor (`actions`); la UI no decide nada de seguridad: la API vuelve a comprobarlo.
  */
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
@@ -38,6 +38,10 @@ export interface AdminBattle {
   actions: { cancel: boolean; requeue: boolean; discard: boolean };
   confirmPhrases: { cancel: string };
 }
+export interface ReviewBlocker {
+  code: string;
+  message: string;
+}
 export interface AdminJob extends AdminJobSummary {
   battleId: string | null;
   tournamentId: string | null;
@@ -46,7 +50,22 @@ export interface AdminJob extends AdminJobSummary {
   createdAt: string;
   updatedAt: string;
   actions: { requeue: boolean; discard: boolean };
+  /** P1-COLA · motivo concreto (el mismo del 409) por el que el servidor no aceptaría la acción; ausente en APIs antiguas. */
+  blockedBy?: { requeue: ReviewBlocker | null; discard: ReviewBlocker | null };
+  /** P1-COLA · más intentos que el máximo: sólo con el worker anterior al 22-nov. */
+  attemptsOverMax?: boolean;
   confirmPhrases: { requeue: string; discard: string };
+}
+
+/**
+ * P1-COLA · Lleva a la vista y enfoca un bloque que acaba de aparecer. La confirmación, los avisos y el informe se
+ * pintan lejos del botón que los abre (la página lista hasta 50 batallas y 50 trabajos): sin esto el administrador
+ * pulsaba «Reencolar», «Descartar» o «Desatascar», no veía nada y la acción nunca llegaba a enviarse.
+ */
+function bringIntoView(el: HTMLElement | null): void {
+  if (!el) return;
+  if (typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "start", behavior: "smooth" });
+  el.focus({ preventScroll: true });
 }
 export interface AdminJobDetail extends AdminJob {
   failureCounts: Record<string, number>;
@@ -162,6 +181,18 @@ export function BattleQueuePage(props: { me: Me }) {
   const [stuckId, setStuckId] = useState("");
   const [report, setReport] = useState<StuckReport | null>(null);
   const [formError, setFormError] = useState("");
+  /** P1-COLA · zona de confirmación/avisos (arriba) e informe de desatasco (abajo): se llevan a la vista al aparecer. */
+  const actionAreaRef = useRef<HTMLDivElement>(null);
+  const reportRef = useRef<HTMLDivElement>(null);
+  /** P1-COLA · una acción en vuelo: un segundo envío (doble pulsación) no sale hasta que termine el primero. */
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (action || notice || actionError || formError) bringIntoView(actionAreaRef.current);
+  }, [action, notice, actionError, formError]);
+  useEffect(() => {
+    if (report) bringIntoView(reportRef.current);
+  }, [report]);
 
   const reload = useCallback(async (f: typeof filters, js: string) => {
     setLoading(true);
@@ -234,7 +265,8 @@ export function BattleQueuePage(props: { me: Me }) {
 
   async function onConfirm(c: ConfirmCredentials) {
     const a = action;
-    if (!a) return;
+    if (!a || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setActionError(null);
     setConfirmError(null);
@@ -295,6 +327,7 @@ export function BattleQueuePage(props: { me: Me }) {
         setActionError(queueActionMessage(e));
       }
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   }
@@ -308,39 +341,41 @@ export function BattleQueuePage(props: { me: Me }) {
   return (
     <Panel data-testid="queue-panel">
       <h2>Batallas y cola</h2>
-      {notice && (
-        <p role="status" data-testid="queue-notice">
-          {notice}
-        </p>
-      )}
-      {actionError && (
-        <div role="alert" className="error" data-testid="queue-action-error">
-          {actionError}
-        </div>
-      )}
-      {formError && (
-        <div role="alert" className="error" data-testid="queue-form-error">
-          {formError}
-        </div>
-      )}
+      <div ref={actionAreaRef} tabIndex={-1} data-testid="queue-action-area">
+        {notice && (
+          <p role="status" data-testid="queue-notice">
+            {notice}
+          </p>
+        )}
+        {actionError && (
+          <div role="alert" className="error" data-testid="queue-action-error">
+            {actionError}
+          </div>
+        )}
+        {formError && (
+          <div role="alert" className="error" data-testid="queue-form-error">
+            {formError}
+          </div>
+        )}
 
-      {action && (
-        <ConfirmDestructive
-          key={`${action.kind}-${action.phrase}`}
-          title={actionTitle(action)}
-          impact={{ summary: actionImpact(action), counts: {} }}
-          phrase={action.phrase}
-          needsTotp={props.me.twoFactorEnabled}
-          busy={busy}
-          error={confirmError}
-          onConfirm={onConfirm}
-          onCancel={() => {
-            setAction(null);
-            setActionError(null);
-            setConfirmError(null);
-          }}
-        />
-      )}
+        {action && (
+          <ConfirmDestructive
+            key={`${action.kind}-${action.phrase}`}
+            title={actionTitle(action)}
+            impact={{ summary: actionImpact(action), counts: {} }}
+            phrase={action.phrase}
+            needsTotp={props.me.twoFactorEnabled}
+            busy={busy}
+            error={confirmError}
+            onConfirm={onConfirm}
+            onCancel={() => {
+              setAction(null);
+              setActionError(null);
+              setConfirmError(null);
+            }}
+          />
+        )}
+      </div>
 
       <h3>Batallas</h3>
       <form onSubmit={applyFilters} data-testid="queue-filters">
@@ -512,27 +547,45 @@ export function BattleQueuePage(props: { me: Me }) {
                 <td data-label="Estado">
                   {j.status} · {j.attempts}/{j.maxAttempts}
                   {j.adminRequeues > 0 && <small> · reencolado {j.adminRequeues}×</small>}
+                  {j.attemptsOverMax && (
+                    <small data-testid={`attempts-over-max-${j.id}`}>
+                      {" "}
+                      · más intentos que el máximo: ocurrió antes de una corrección del 22-nov; el número es real
+                    </small>
+                  )}
                 </td>
                 <td data-label="Último error">
                   <small>{j.lastError ?? "—"}</small>
                 </td>
                 <td data-label="Acciones">
-                  {j.actions.requeue && (
+                  {(j.actions.requeue || j.blockedBy?.requeue) && (
                     <Button
                       data-testid={`requeue-${j.id}`}
+                      disabled={!j.actions.requeue || busy}
                       onClick={() => setAction({ kind: "requeue", jobId: j.id, phrase: j.confirmPhrases.requeue })}
                     >
                       Reencolar
                     </Button>
                   )}{" "}
-                  {j.actions.discard && (
+                  {(j.actions.discard || j.blockedBy?.discard) && (
                     <Button
                       data-testid={`discard-${j.id}`}
+                      disabled={!j.actions.discard || busy}
                       onClick={() => setAction({ kind: "discard", jobId: j.id, phrase: j.confirmPhrases.discard })}
                     >
                       Descartar
                     </Button>
                   )}{" "}
+                  {j.status === "needs_review" && !j.actions.requeue && j.blockedBy?.requeue && (
+                    <small data-testid={`requeue-blocked-${j.id}`}>
+                      No se puede reencolar: {j.blockedBy.requeue.message}.{" "}
+                    </small>
+                  )}
+                  {j.status === "needs_review" && !j.actions.discard && j.blockedBy?.discard && (
+                    <small data-testid={`discard-blocked-${j.id}`}>
+                      No se puede descartar: {j.blockedBy.discard.message}.{" "}
+                    </small>
+                  )}
                   <Button variant="link" data-testid={`detail-${j.id}`} onClick={() => void openDetail(j.id)}>
                     Detalle
                   </Button>
@@ -619,7 +672,7 @@ export function BattleQueuePage(props: { me: Me }) {
         </Button>
       </form>
       {report && (
-        <div className="card" data-testid="stuck-report">
+        <div className="card" data-testid="stuck-report" ref={reportRef} tabIndex={-1}>
           <p>
             <strong>{report.tournament.name}</strong> ({report.tournament.state})
           </p>
