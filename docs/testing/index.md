@@ -25,6 +25,7 @@ procedimientos que ya no existen. Cómo se prueba hoy: [../development/testing.m
 | [validacion/CHECKLIST_VALIDACION_V2.md](validacion/CHECKLIST_VALIDACION_V2.md) | checklist de validación del despliegue v2 (topología enmascarada) | `docs/` | [../operations/installation.md](../operations/installation.md) |
 | [validacion/CHECKLIST_VALIDACION_V4.md](validacion/CHECKLIST_VALIDACION_V4.md) | checklist de las foundations R10/R11/R12 | `docs/` | — |
 | [validacion/CHECKLIST_VALIDACION_V5.md](validacion/CHECKLIST_VALIDACION_V5.md) | checklist R13/R14/R16 + regression locks | `docs/` | — |
+| [p1-cola-recuperacion.md](p1-cola-recuperacion.md) | P1-COLA (2026-12): causa raíz y pruebas de Reencolar/Descartar/Desatascar en Administración → Batallas y cola | PR #371 | [../user/administration.md](../user/administration.md) |
 
 Otras evidencias que **no** se movieron porque el código las genera en su ruta:
 [../aceptacion/ultimo-informe.md](../aceptacion/ultimo-informe.md) (lo escribe

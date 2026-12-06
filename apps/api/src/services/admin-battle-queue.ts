@@ -413,9 +413,115 @@ function battleView(b: BattleRow & { tournament_name?: string | null }, job: Job
   };
 }
 
-function jobView(j: JobRow, battle: BattleRow | null) {
+/** Contexto de la batalla de un trabajo para decidir qué acciones de revisión aceptaría el servidor. */
+export interface ReviewContext {
+  battle: Pick<
+    BattleRow,
+    "status" | "failure_kind" | "tournament_id" | "match_id" | "claimed_by" | "lease_expires_at"
+  > | null;
+  tournamentState: string | null;
+  matchState: string | null;
+}
+export interface ReviewBlocker {
+  code: string;
+  message: string;
+}
+
+/**
+ * P1-COLA · Por qué el servidor RECHAZARÍA ahora reencolar/descartar este trabajo (`null` = lo aceptaría). Son
+ * EXACTAMENTE las comprobaciones de `requeueJob`/`discardJob` (mismos códigos y textos), evaluadas sobre una lectura
+ * sin cerrojo: sólo sirven para que la web deshabilite el botón con el motivo concreto. La autoridad sigue siendo la
+ * transacción con cerrojo, que vuelve a comprobarlo todo (si algo cambia entre medias, responde 409).
+ */
+export function reviewBlockers(
+  j: Pick<JobRow, "status" | "kind" | "payload" | "last_error">,
+  c: ReviewContext,
+): { requeue: ReviewBlocker | null; discard: ReviewBlocker | null } {
+  if (j.status !== "needs_review") {
+    const b = { code: "job_not_in_review", message: `El trabajo está ${j.status}: sólo se actúa sobre needs_review` };
+    return { requeue: b, discard: b };
+  }
+  if (!(WORKER_JOB_KINDS as readonly string[]).includes(j.kind)) {
+    const b = { code: "job_kind_not_supported", message: `Los trabajos ${j.kind} no se gestionan desde aquí` };
+    return { requeue: b, discard: b };
+  }
+  const battle = c.battle;
+  // Como `lockJobForReview`: sólo un `run_battle` carga (y comprueba) su batalla.
+  const busy = j.kind === "run_battle" && battle !== null && liveLease(battle);
+  const discard = busy
+    ? { code: "battle_busy", message: "La batalla se está ejecutando ahora mismo: cancélala en lugar de descartar" }
+    : null;
+  const requeues = requeuesOf(j);
+  let requeue: ReviewBlocker | null = null;
+  if (requeues >= MAX_ADMIN_REQUEUES) {
+    requeue = {
+      code: "requeue_limit",
+      message: `Este trabajo ya se reencoló ${requeues} veces: descártalo o revisa la causa (${errorCodeOf(j.last_error) ?? "sin código"})`,
+    };
+  } else if (j.kind === "run_battle") {
+    if (!battle) requeue = { code: "battle_missing", message: "La batalla de este trabajo ya no existe: descártalo" };
+    else if (battle.status === "finished")
+      requeue = {
+        code: "battle_already_finished",
+        message: "La batalla ya terminó con resultado: no hay nada que reintentar",
+      };
+    else if (battle.failure_kind === "cancelled")
+      requeue = { code: "battle_cancelled", message: "La batalla fue cancelada: no se reencola" };
+    else if (busy)
+      requeue = {
+        code: "battle_busy",
+        message: "La batalla se está ejecutando ahora mismo: no se reencola (evita duplicarla)",
+      };
+    else if (battle.tournament_id && c.tournamentState !== "running")
+      requeue = {
+        code: "tournament_not_running",
+        message: `El torneo está ${c.tournamentState ?? "eliminado"}: la batalla no se reabre`,
+      };
+    else if (battle.tournament_id && battle.match_id && (c.matchState === "finished" || c.matchState === "failed"))
+      requeue = {
+        code: "match_closed",
+        message:
+          "Su enfrentamiento ya se cerró (con o sin resultado): reabrir la batalla cambiaría un resultado cerrado",
+      };
+  }
+  return { requeue, discard };
+}
+
+/** Carga, en UNA consulta, la batalla de cada trabajo con el estado de su torneo y de su enfrentamiento. */
+async function loadReviewContexts(db: Db, jobs: JobRow[]): Promise<Map<string, ReviewContext>> {
+  const ids = [...new Set(jobs.map(battleIdOf).filter((x): x is string => x !== null))];
+  const out = new Map<string, ReviewContext>();
+  if (ids.length === 0) return out;
+  const rows = (await db("battles as b")
+    .leftJoin("tournaments as t", "t.id", "b.tournament_id")
+    .leftJoin("matches as m", "m.id", "b.match_id")
+    .whereIn("b.id", ids)
+    .select(
+      "b.id",
+      "b.status",
+      "b.failure_kind",
+      "b.tournament_id",
+      "b.match_id",
+      "b.claimed_by",
+      "b.lease_expires_at",
+      "t.state as tournament_state",
+      "m.state as match_state",
+    )) as (ReviewContext["battle"] & { id: string; tournament_state: string | null; match_state: string | null })[];
+  for (const r of rows) {
+    out.set(r!.id, { battle: r, tournamentState: r!.tournament_state, matchState: r!.match_state });
+  }
+  return out;
+}
+
+function reviewContextOf(j: JobRow, ctxs: Map<string, ReviewContext>): ReviewContext {
+  const bid = battleIdOf(j);
+  return (bid && ctxs.get(bid)) || { battle: null, tournamentState: null, matchState: null };
+}
+
+function jobView(j: JobRow, battle: BattleRow | null, review: ReviewContext) {
   const p = payloadOf(j);
   const lockedAt = j.locked_at ? new Date(j.locked_at).getTime() : null;
+  const blocked = reviewBlockers(j, review);
   return {
     id: j.id,
     kind: j.kind,
@@ -431,13 +537,13 @@ function jobView(j: JobRow, battle: BattleRow | null) {
     runAfter: iso(j.run_after),
     createdAt: iso(j.created_at),
     updatedAt: iso(j.updated_at),
-    actions: {
-      requeue:
-        j.status === "needs_review" &&
-        (WORKER_JOB_KINDS as readonly string[]).includes(j.kind) &&
-        requeuesOf(j) < MAX_ADMIN_REQUEUES,
-      discard: j.status === "needs_review" && (WORKER_JOB_KINDS as readonly string[]).includes(j.kind),
-    },
+    // P1-COLA · `actions` = lo que el servidor aceptaría AHORA (antes ofrecía reencolar aunque la batalla estuviera
+    // cancelada, terminada o en juego, y la API lo rechazaba con 409); `blockedBy` = el motivo concreto si no.
+    actions: { requeue: blocked.requeue === null, discard: blocked.discard === null },
+    blockedBy: blocked,
+    // Intentos por encima del máximo: sólo pudo pasar con el worker anterior a V1-P0 (22-nov), que re-reclamaba
+    // huérfanos sin mirar `max_attempts`. El contador es real; se marca para que la web lo explique.
+    attemptsOverMax: j.attempts > j.max_attempts,
     confirmPhrases: { requeue: jobRequeuePhrase(j.id), discard: jobDiscardPhrase(j.id) },
   };
 }
@@ -555,8 +661,9 @@ export async function listAdminJobs(db: Db, q: Record<string, unknown>, limit: n
     .select("j.*")) as JobRow[];
   const page = rows.slice(0, limit);
   const last = page.at(-1);
+  const ctxs = await loadReviewContexts(db, page);
   return {
-    items: page.map((j) => jobView(j, null)),
+    items: page.map((j) => jobView(j, null, reviewContextOf(j, ctxs))),
     ...(rows.length > limit && last ? { nextCursor: encodeCursor(last.created_at, last.id) } : {}),
   };
 }
@@ -567,8 +674,9 @@ export async function getAdminJob(db: Db, jobId: string) {
   if (!j) throw notFound();
   const bid = battleIdOf(j);
   const b = bid ? ((await db("battles").where({ id: bid }).first()) as BattleRow | undefined) : undefined;
+  const ctxs = await loadReviewContexts(db, [j]);
   return {
-    ...jobView(j, b ?? null),
+    ...jobView(j, b ?? null, reviewContextOf(j, ctxs)),
     failureCounts: failureCountsOf(j),
     battle: b
       ? {
