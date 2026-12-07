@@ -32,6 +32,19 @@ el perfil es **VBR con techo** (no CBR), los frames descartados son los medidos 
 las líneas del log del contenedor son JSON (Xvfb escribe una). Ver
 [Recursos medidos](#recursos-medidos) y la tabla de defectos (STR-7 y STR-8).
 
+**CBR real (2026-12-07, rama `fix/streamer-cbr`):**
+- **Síntoma:** en la primera emisión 4v4 real, YouTube avisó de 366 kbit/s frente a los 6800 recomendados.
+- **Causa:** el «VBR con techo» de abajo. Con la pantalla final casi quieta, el vídeo bajó a unos 300 kbit/s.
+- **Corrección:** en modo `rtmps` con x264, el streamer emite ahora **CBR real**.
+  - Usa `-minrate` = `-maxrate` = `-b:v` y `-x264-params nal-hrd=cbr`, con `-bufsize` sin cambios (2 × `-b:v`).
+  - x264 rellena con NAL de relleno hasta la tasa elegida en Administración → Streaming.
+  - Medido con FFmpeg real: una escena estática a 6800k da 51 kbit/s con techo y 6802 kbit/s exactos cada segundo con CBR. La CPU y la memoria no cambian.
+- **Excepciones:**
+  - el modo `record` (MP4) sigue con techo;
+  - `STREAM_RATE_CONTROL=capped` vuelve al comportamiento anterior sin redesplegar código.
+- **Ancho de banda:** la subida necesaria pasa a ser **siempre** la tasa configurada más el audio (128k) y la sobrecarga RTMP/TLS: unos 7,1 Mbit/s a 6800k y unos 4,8 a 4500k. Ya no es solo el peor caso.
+- **Evidencia:** `docs/testing/streamer-cbr.md`.
+
 **#256 (2026-11-10, rama `fix/256-streaming-blanco`):** la prueba real de RC8 en YouTube recibió
 señal **en blanco**. Diagnóstico por etapas con la imagen real y la puerta
 **BROADCAST_RENDER_READY**: ffmpeg y el relé no arrancan hasta que el display muestra la página

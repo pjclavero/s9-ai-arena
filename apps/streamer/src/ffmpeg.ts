@@ -67,6 +67,11 @@ export const MEDIA_FD = 3;
 export function buildFfmpegArgs(cfg: StreamerConfig, opts?: { now?: () => Date } | null): FfmpegPlan {
   const now = (opts && typeof opts === "object" && opts.now) || (() => new Date());
   const gop = cfg.fps * 2; // keyframe cada 2 s (recomendación de ingesta de YouTube)
+  // CBR real (sólo x264 y sólo rtmps): `-maxrate` es un TECHO; sin `-minrate` ni `nal-hrd=cbr`
+  // x264 gasta lo que pide la escena y una pantalla casi estática baja a decenas de kbit/s
+  // (YouTube midió 366 kbit/s con 4500 configurados). `nal-hrd=cbr` rellena con NAL de relleno
+  // hasta la tasa exacta. Nunca en modo record: el MP4 no admite HRD cbr (ffmpeg 6.1).
+  const cbr = cfg.encoder === "x264" && cfg.mode === "rtmps" && cfg.rateControl !== "capped";
   const video =
     cfg.encoder === "nvenc"
       ? ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "cbr"]
@@ -106,10 +111,12 @@ export function buildFfmpegArgs(cfg: StreamerConfig, opts?: { now?: () => Date }
       : []),
     "-b:v",
     `${cfg.videoBitrateKbps}k`,
+    ...(cbr ? ["-minrate", `${cfg.videoBitrateKbps}k`] : []),
     "-maxrate",
     `${cfg.videoBitrateKbps}k`,
     "-bufsize",
     `${cfg.videoBitrateKbps * 2}k`,
+    ...(cbr ? ["-x264-params", "nal-hrd=cbr"] : []),
     "-pix_fmt",
     "yuv420p",
     "-g",
