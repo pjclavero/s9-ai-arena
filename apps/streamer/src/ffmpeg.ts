@@ -70,7 +70,8 @@ export function buildFfmpegArgs(cfg: StreamerConfig, opts?: { now?: () => Date }
   // CBR real (sólo x264 y sólo rtmps): `-maxrate` es un TECHO; sin `-minrate` ni `nal-hrd=cbr`
   // x264 gasta lo que pide la escena y una pantalla casi estática baja a decenas de kbit/s
   // (YouTube midió 366 kbit/s con 4500 configurados). `nal-hrd=cbr` rellena con NAL de relleno
-  // hasta la tasa exacta. Nunca en modo record: el MP4 no admite HRD cbr (ffmpeg 6.1).
+  // hasta la tasa exacta. Nunca en modo record: `ffmpeg -h encoder=libx264` (6.1.1, el de la imagen)
+  // dice de `nal-hrd`: «cbr not allowed in .mp4».
   const cbr = cfg.encoder === "x264" && cfg.mode === "rtmps" && cfg.rateControl !== "capped";
   const video =
     cfg.encoder === "nvenc"

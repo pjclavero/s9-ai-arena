@@ -250,6 +250,7 @@ export function createControlServer(opts: ControlOptions): Server {
         preset: presetOf(cfg),
         fps: cfg.fps,
         videoBitrateKbps: cfg.videoBitrateKbps,
+        rateControl: cfg.rateControl,
         broadcastUrl: supervisor.currentBroadcastUrl,
         target: supervisor.describeTarget(),
         session: supervisor.session(),

@@ -22,10 +22,12 @@ En la primera emisión 4v4 real a 1080p30, YouTube avisó de lo siguiente: «La 
   - `-bufsize` sin cambios (2 × `-b:v`).
 - **Configuración:**
   - el bitrate se sigue eligiendo en Administración → Streaming (de 1000 a 12000 kbit/s);
-  - `STREAM_RATE_CONTROL=capped` restaura el comportamiento anterior.
+  - `STREAM_RATE_CONTROL=capped` restaura el comportamiento anterior al recrear el contenedor (no es un cambio en caliente); un valor no reconocido deja `cbr` y se avisa en el log. `/status` muestra `rateControl`.
 - **Lo que no cambia:** el modo `record` (MP4) y NVENC.
 
 ## Mediciones (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
+
+Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La imagen de producción (Alpine 3.20) y la CI (Ubuntu 24.04) usan ffmpeg 6.1.1: la prueba automatizada `CBR_REAL_ESTATICA` comprueba el mismo resultado con esa versión.
 
 | Escena | Variante | Vídeo por segundo (media / mín. / máx.) | CPU | RSS |
 |---|---|---|---|---|
@@ -52,4 +54,8 @@ Fichero: `apps/streamer/src/cbr.test.ts`.
 - **`CBR_REAL_ESTATICA`:** ffmpeg real con los mismos argumentos de `buildFfmpegArgs`. Sólo se sustituyen la captura (por una escena estática) y el fd 3 (por un fichero FLV).
   - Exige 6800 ±3 % en cada segundo.
   - Su control `capped` exige quedar por debajo del 20 %, así que la prueba puede ponerse en rojo.
-  - En la CI es obligatoria porque ffmpeg está instalado.
+  - En la CI es obligatoria porque `CI=true` (no se salta aunque falte ffmpeg); los jobs que la ejecutan instalan ffmpeg y ffprobe.
+
+## Pendiente (fuera de este cambio)
+- La API recomienda 3000-6000 kbit/s para 1080p30 (`bitrateRecommendation`); 6800 produce un aviso de «fuera del rango recomendado» en la administración, no un error. No está comprobado si 4500 en CBR evita el aviso de YouTube.
+- `-minrate` probablemente no tiene efecto en el libx264 de ffmpeg (el relleno lo dan `nal-hrd=cbr` y `-b:v` = `-maxrate`); se mantiene por ser la receta habitual e inocua.

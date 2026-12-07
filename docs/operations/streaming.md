@@ -34,7 +34,7 @@ las líneas del log del contenedor son JSON (Xvfb escribe una). Ver
 
 **CBR real (2026-12-07, rama `fix/streamer-cbr`):**
 - **Síntoma:** en la primera emisión 4v4 real, YouTube avisó de 366 kbit/s frente a los 6800 recomendados.
-- **Causa:** el «VBR con techo» de abajo. Con la pantalla final casi quieta, el vídeo bajó a unos 300 kbit/s.
+- **Causa:** el «VBR con techo» (párrafo STREAMER-2, arriba). Con la pantalla final casi quieta, el vídeo bajó a unos 300 kbit/s.
 - **Corrección:** en modo `rtmps` con x264, el streamer emite ahora **CBR real**.
   - Usa `-minrate` = `-maxrate` = `-b:v` y `-x264-params nal-hrd=cbr`, con `-bufsize` sin cambios (2 × `-b:v`).
   - x264 rellena con NAL de relleno hasta la tasa elegida en Administración → Streaming.
@@ -582,7 +582,7 @@ Medición del 2026-11-06 con `tests/streaming-e2e/measure.sh`, en local y nunca 
   streamer construida desde esta rama, con el **mismo aislamiento del Compose** (`init`,
   `cap_drop: ALL` + 3 capacidades, 512 pids) → RTMPS local (MediaMTX con TLS verificado).
 - **Perfil:** 1080p30, x264 veryfast, vídeo **VBR con techo** de 4500 kbit/s (`-b:v` = `-maxrate`)
-  y audio de 128 kbit/s. No es CBR: x264 no rellena hasta el techo (ver «Ancho de banda»).
+  y audio de 128 kbit/s. No es CBR: x264 no rellena hasta el techo (ver «Ancho de banda»). *Medición anterior al CBR real del 2026-12-07: hoy, en rtmps, la tasa es constante (ver «CBR real» arriba).*
 - **Duración:** 12 min en LIVE, con una muestra cada ~6,6 s (109 muestras en LIVE).
 - **Host de medida:** 8 vCPU Intel Xeon E5-2680 v4 a 2,40 GHz (Broadwell, sin SMT en la VM) y 8,7 GiB
   de RAM, **compartido** con otras cargas.
@@ -608,7 +608,7 @@ Medición del 2026-11-06 con `tests/streaming-e2e/measure.sh`, en local y nunca 
   5 ciclos start/stop, 0 zombis. `/dev/shm` llega a **54 MiB** del límite por defecto de 64 MiB, y
   por eso el Compose fija `shm_size: 256m`.
 - **Ancho de banda (§24):** `VIDEO_BITRATE` = 4500 kbit/s (techo: `-b:v` = `-maxrate`, con
-  `-bufsize` de 9000k) y `AUDIO_BITRATE` = 128 kbit/s. Es **VBR con techo**, no CBR: el
+  `-bufsize` de 9000k) y `AUDIO_BITRATE` = 128 kbit/s. Era **VBR con techo**, no CBR (*anterior al CBR real del 2026-12-07: hoy la subida es siempre la tasa configurada más audio y sobrecarga*): el
   `TOTAL_BITRATE` medido en la ingesta va de **≈ 270 a ≈ 1130 kbit/s** según la ejecución y la
   escena (339 en los 12 min, 808 en la de 90 s, hasta 952 en la revisión independiente; en
   STREAMER-2, 272 en `measure.sh` a 4500k y 985-1131 en el E2E a 3000k), frente a los

@@ -83,6 +83,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   // arranque (web) o se lee del secreto heredado en ese momento.
   const secrets = new SecretRegistry();
   const logger = createLogger(secrets);
+  // CBR · `capped` es la única vía de vuelta atrás: un valor mal escrito no debe pasar en silencio.
+  const rc = env.STREAM_RATE_CONTROL;
+  if (rc !== undefined && rc !== "" && rc !== "cbr" && rc !== "capped") {
+    logger("warn", "STREAM_RATE_CONTROL no reconocido: se usa cbr (valores válidos: cbr | capped)", { valor: rc });
+  }
   const readLegacyKey = () => {
     if (!env.STREAM_KEY_FILE) return null;
     try {
