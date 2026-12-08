@@ -14,7 +14,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG, loadConfig, type StreamerConfig } from "./config.js";
+import { DEFAULT_CONFIG, effectiveRateControl, loadConfig, rateControlWarning, type StreamerConfig } from "./config.js";
 import { buildFfmpegArgs } from "./ffmpeg.js";
 import { parseStartRequest } from "./session.js";
 
@@ -80,6 +80,30 @@ describe("CBR · argumentos de ffmpeg", () => {
     expect(loadConfig({ STREAM_RATE_CONTROL: "capped" }).rateControl).toBe("capped");
     expect(loadConfig({ STREAM_RATE_CONTROL: "CAPPED" }).rateControl).toBe("cbr");
     expect(loadConfig({ STREAM_RATE_CONTROL: "vbr" }).rateControl).toBe("cbr");
+  });
+
+  it("CBR_CONFIG_AVISO: un valor no reconocido (que deja cbr activo) avisa; vacío, cbr y capped no", () => {
+    for (const v of [undefined, "", "cbr", "capped"]) expect(rateControlWarning({ STREAM_RATE_CONTROL: v })).toBeNull();
+    for (const v of ["caped", "CAPPED", "capped ", "vbr"]) {
+      expect(rateControlWarning({ STREAM_RATE_CONTROL: v })).toMatch(/no reconocido: se usa cbr/);
+      expect(loadConfig({ STREAM_RATE_CONTROL: v }).rateControl).toBe("cbr");
+    }
+  });
+
+  it("CBR_EFECTIVO: /status y ffmpeg comparten regla; record y nvenc ⇒ null (no se aplica CBR de x264)", () => {
+    expect(effectiveRateControl(cfg())).toBe("cbr");
+    expect(effectiveRateControl(cfg({ rateControl: "capped" }))).toBe("capped");
+    expect(effectiveRateControl(cfg({ mode: "record" }))).toBeNull();
+    expect(effectiveRateControl(cfg({ encoder: "nvenc" }))).toBeNull();
+    // coherencia con los argumentos: hay nal-hrd sólo cuando el efectivo es cbr
+    for (const c of [
+      cfg(),
+      cfg({ rateControl: "capped" }),
+      cfg({ mode: "record", recordDir: "/tmp" }),
+      cfg({ encoder: "nvenc" }),
+    ]) {
+      expect(buildFfmpegArgs(c).args.includes("-x264-params")).toBe(effectiveRateControl(c) === "cbr");
+    }
   });
 });
 

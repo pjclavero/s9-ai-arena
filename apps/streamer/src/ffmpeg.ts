@@ -15,7 +15,7 @@
  *   canal de espectador (`ruleset.spectator.delaySeconds`, E8) y /broadcast lo
  *   hereda; duplicarlo en ffmpeg desincronizaría marcador y vídeo.
  */
-import type { StreamerConfig } from "./config.js";
+import { effectiveRateControl, type StreamerConfig } from "./config.js";
 
 export function buildChromiumArgs(cfg: StreamerConfig, broadcastUrl: string): string[] {
   return [
@@ -72,7 +72,7 @@ export function buildFfmpegArgs(cfg: StreamerConfig, opts?: { now?: () => Date }
   // (YouTube midió 366 kbit/s con 4500 configurados). `nal-hrd=cbr` rellena con NAL de relleno
   // hasta la tasa exacta. Nunca en modo record: `ffmpeg -h encoder=libx264` (6.1.1, el de la imagen)
   // dice de `nal-hrd`: «cbr not allowed in .mp4».
-  const cbr = cfg.encoder === "x264" && cfg.mode === "rtmps" && cfg.rateControl !== "capped";
+  const cbr = effectiveRateControl(cfg) === "cbr";
   const video =
     cfg.encoder === "nvenc"
       ? ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "cbr"]

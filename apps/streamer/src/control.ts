@@ -40,7 +40,7 @@ import type { Duplex } from "node:stream";
 import { versionPayload } from "../../../packages/build-info/index.js";
 import { canonicalIngestUrl, openSecret, SealedSecretError } from "../../../packages/stream-secrets/index.js";
 import type { StreamSupervisor } from "./supervisor.js";
-import type { Logger, StreamerConfig } from "./config.js";
+import { effectiveRateControl, type Logger, type StreamerConfig } from "./config.js";
 import { renderPrometheus } from "./metrics.js";
 import { parseIngestUrl, RtmpPublisher, type Dialer, type IngestTarget } from "./rtmp/publisher.js";
 import { parseStartRequest, presetOf, sessionFingerprint, type Capabilities } from "./session.js";
@@ -250,7 +250,8 @@ export function createControlServer(opts: ControlOptions): Server {
         preset: presetOf(cfg),
         fps: cfg.fps,
         videoBitrateKbps: cfg.videoBitrateKbps,
-        rateControl: cfg.rateControl,
+        // El modo EFECTIVO: null en record o nvenc, donde el CBR de x264 no se aplica.
+        rateControl: effectiveRateControl(cfg),
         broadcastUrl: supervisor.currentBroadcastUrl,
         target: supervisor.describeTarget(),
         session: supervisor.session(),

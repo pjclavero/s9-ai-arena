@@ -12,7 +12,7 @@
 import { execFile, spawn } from "node:child_process";
 import { grabDisplayLuma } from "./frame-check.js";
 import { existsSync, readFileSync } from "node:fs";
-import { createLogger, loadConfig, loadStreamKey, SecretRegistry } from "./config.js";
+import { createLogger, loadConfig, loadStreamKey, rateControlWarning, SecretRegistry } from "./config.js";
 import { StreamSupervisor, type Spawner } from "./supervisor.js";
 import { createControlServer } from "./control.js";
 import type { Capabilities } from "./session.js";
@@ -84,10 +84,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   const secrets = new SecretRegistry();
   const logger = createLogger(secrets);
   // CBR · `capped` es la única vía de vuelta atrás: un valor mal escrito no debe pasar en silencio.
-  const rc = env.STREAM_RATE_CONTROL;
-  if (rc !== undefined && rc !== "" && rc !== "cbr" && rc !== "capped") {
-    logger("warn", "STREAM_RATE_CONTROL no reconocido: se usa cbr (valores válidos: cbr | capped)", { valor: rc });
-  }
+  const rcWarning = rateControlWarning(env);
+  if (rcWarning) logger("warn", rcWarning, { valor: env.STREAM_RATE_CONTROL });
   const readLegacyKey = () => {
     if (!env.STREAM_KEY_FILE) return null;
     try {

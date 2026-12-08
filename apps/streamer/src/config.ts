@@ -62,6 +62,22 @@ export const DEFAULT_CONFIG: StreamerConfig = {
   retryDelayMs: 3000,
 };
 
+/**
+ * CBR · control de tasa EFECTIVO de una configuración: sólo x264 en rtmps lo aplica
+ * (record escribe MP4, que no admite HRD cbr; nvenc lleva su propio `-rc cbr`). `null` = no aplica.
+ * Única regla: la usan `buildFfmpegArgs` y `/status`.
+ */
+export function effectiveRateControl(cfg: StreamerConfig): StreamerConfig["rateControl"] | null {
+  return cfg.encoder === "x264" && cfg.mode === "rtmps" ? cfg.rateControl : null;
+}
+
+/** Aviso si `STREAM_RATE_CONTROL` trae un valor no reconocido (se usa `cbr`); `null` si es válido o falta. */
+export function rateControlWarning(env: Record<string, string | undefined>): string | null {
+  const v = env.STREAM_RATE_CONTROL;
+  if (v === undefined || v === "" || v === "cbr" || v === "capped") return null;
+  return "STREAM_RATE_CONTROL no reconocido: se usa cbr (valores válidos: cbr | capped)";
+}
+
 function intEnv(v: string | undefined, fallback: number): number {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
