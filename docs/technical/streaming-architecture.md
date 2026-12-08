@@ -218,9 +218,11 @@ recomprobaciones cubren las carreras (ADR-023). El Compose despliega una sola r�
   1920×1080×24, con WebGL por **SwiftShader** (render por software, sin GPU). ffmpeg captura el
   framebuffer con `x11grab -draw_mouse 0`. No depende de ninguna sesión gráfica humana.
 - **Codificación** (`ffmpeg.ts`): `libx264 -preset veryfast -tune zerolatency`, `-b:v` = `-maxrate` =
-  bitrate configurado, `-bufsize` = 2× el bitrate (**VBR con techo**, no CBR: x264 sólo se acerca al
-  techo con escenas complejas; medido de ≈ 270 a ≈ 1130 kbit/s en la ingesta frente a 3000-4500 kbit/s
-  configurados. Con NVENC sí se pide `-rc cbr`), `yuv420p`, GOP = 2 × FPS (un keyframe cada 2 s,
+  bitrate configurado, `-bufsize` = 2× el bitrate. En modo `rtmps` es **CBR real** desde 2026-12-07:
+  además `-minrate` = bitrate y `-x264-params nal-hrd=cbr` (relleno hasta la tasa; antes era VBR con
+  techo y una escena quieta bajaba a decenas de kbit/s, ver [streamer-cbr](../testing/streamer-cbr.md)).
+  En `record` (MP4) sigue siendo VBR con techo y `STREAM_RATE_CONTROL=capped` vuelve al techo también
+  en `rtmps` (al recrear el contenedor). Con NVENC se pide `-rc cbr`. `yuv420p`, GOP = 2 × FPS (un keyframe cada 2 s,
   como pide YouTube) y AAC a 128 kbit/s. El preset 720p escala con `scale=…:flags=bicubic`. NVENC
   sólo se usa si el runtime lo confirma codificando un frame, y la imagen Alpine no lo incluye.
 - **Salida:** `-f flv pipe:3`. ffmpeg **no conoce** ni el destino ni la clave. Usa `-loglevel error`
@@ -349,7 +351,7 @@ Auditoría frente a las 39 secciones del encargo STREAMER (2026-11-06). **Exist�
 | 5 YouTube | RTMPS oficial, clave sellada | BLOCKED: no hay clave autorizada |
 | 6 Secretos | 3 secretos, cada uno montado sólo donde hace falta | tabla y operación unificadas |
 | 7 Redacción | n-gramas, base64/hex, `İ` | **R4-3**: redacción por valor; el JSON no se rompe |
-| 8 ffmpeg | x264 VBR con techo (`-b:v` = `-maxrate`), GOP de 2 s, AAC, fd 3 | documentado; parada con SIGKILL; STREAMER-2: el stderr tardío de ffmpeg no pisa la causa raíz |
+| 8 ffmpeg | x264 CBR real en rtmps (`-b:v` = `-minrate` = `-maxrate`, `nal-hrd=cbr`; VBR con techo en record), GOP de 2 s, AAC, fd 3 | documentado; parada con SIGKILL; STREAMER-2: el stderr tardío de ffmpeg no pisa la causa raíz |
 | 9 Perfil | 1080p30 4500k | medido (ver streaming.md) |
 | 10 Audio | `anullsrc` | decisión documentada |
 | 11 START | RBAC, destino público, credencial atada, LIVE sólo con el relé publicando | **recuperación**: START tras FAILED o tras reiniciar el streamer |

@@ -806,6 +806,8 @@ services:
       STREAM_MODE: ${STREAM_MODE:-rtmps}
       # x264 por software (base); nvenc exige GPU con passthrough en Proxmox (runbook)
       STREAM_ENCODER: ${STREAM_ENCODER:-x264}
+      # x264 en rtmps: cbr (CBR real con relleno, lo que espera YouTube) | capped (sólo techo, anterior)
+      STREAM_RATE_CONTROL: ${STREAM_RATE_CONTROL:-cbr}
       STREAM_AUTOSTART: ${STREAM_AUTOSTART:-0}
       STREAMER_CONTROL_PORT: "8090"
       RECORD_DIR: /data/replays/video
