@@ -27,7 +27,7 @@ En la primera emisión 4v4 real a 1080p30, YouTube avisó de lo siguiente: «La 
 
 ## Mediciones (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
 
-Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La imagen de producción (Alpine 3.20) y la CI (Ubuntu 24.04) usan ffmpeg 6.1.1: la prueba automatizada `CBR_REAL_ESTATICA` comprueba el mismo resultado con esa versión.
+Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La prueba automatizada `CBR_REAL_ESTATICA` pasó en la CI con ffmpeg 8.0.1 (el del runner de Ubuntu). La imagen de producción (Alpine 3.20) trae ffmpeg 6.1.1 y **no se ha ejecutado** con esa versión: se propone comprobarlo con una codificación corta dentro de la imagen nueva antes de la primera emisión.
 
 | Escena | Variante | Vídeo por segundo (media / mín. / máx.) | CPU | RSS |
 |---|---|---|---|---|
