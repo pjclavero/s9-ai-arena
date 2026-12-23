@@ -1,0 +1,94 @@
+# Changelog
+
+Todos los cambios relevantes de este proyecto se documentan aquí.
+El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto
+adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0.
+
+## [Sin publicar]
+
+### Corregido
+- Emisión: bitrate constante también con la escena quieta, para que YouTube no avise de bitrate bajo
+  (`STREAM_RATE_CONTROL`) (#372).
+
+### Seguridad
+- Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción) (#375).
+
+### Problemas conocidos
+- Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.
+
+## [0.5.0] - 2026-12-04
+
+Desplegada sin etiqueta de git (`966ba1b3`; API y web en `4e2fe305` desde el 2026-12-06).
+Motor 0.5.0 · Contrato de API (OpenAPI) 0.38.0 · Migración 035.
+
+### Añadido
+- Administración desde la web con un solo administrador: ajustes, usuarios y recuperación de cuentas,
+  batallas y cola, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas
+  (#334, #347, #354, #356, #359, #361, #362, #364, #370, #371).
+- Primer arranque en el navegador y kit de recuperación (#352); verificación en dos pasos (#351) y
+  gestión de sesiones (#362).
+- Replays incrementales S9R/1 con cuota, retención, papelera y exportación
+  (#332, #333, #340, #345, #346, #355, #357).
+- Torneos por invitación (#350).
+- Torneos: cancelación segura (`cancelTournament`): `draft|open` pasan a `cancelled` de forma
+  terminal, idempotente y auditada; `closed` (salvo en modos excluidos), `running` y `finished` devuelven 409 (#289).
+- Torneos por equipos: inscripción atómica del equipo completo (`enterTournamentTeam`,
+  migración 022 `entries.team_id`); o entran todos los miembros o ninguno (#290).
+- Exportación e importación portable de bots y equipos entre instalaciones
+  (`scripts/portable/portable.mjs`: export, import, verify; formato versionado con
+  checksums, verificación previa y sin secretos) (#300).
+- Motor 0.5.0 (ADR-024): proyección pública con identificadores públicos y equipamiento
+  privado, daño/blindaje/torreta en montura, replay v2 con `stateHash` completo y RNG con
+  nombre, `armorBroken` público, política de reaparición `all_alive_participants`,
+  catálogo veraz (`weapon.rangeM`, `radio.rangeM` reales) con puerta de contrato (#293, #294).
+- Ajustes de ejecución del servicio de torneos configurables:
+  `TOURNAMENT_WORKER_CONCURRENCY` y `TOURNAMENT_WORKER_CPU_SAMPLE_MS` (#297).
+- Cierre de inscripciones exige un mínimo de 2 participantes (#299, #301).
+
+### Cambiado
+- Muestreo de CPU de contenedores: de 500 ms a 2 s, una petición en vuelo por contenedor
+  y sólo contenedores vivos (#297).
+- Tiempo máximo de batalla proporcional a los ticks máximos del ruleset
+  (`ceil(maxBattleTicks × ms × 1,25) + 15 s`) en lugar de un margen fijo; avisa si se recorta
+  al techo del temporizador (#298).
+- Ciclo de vida de batalla: cierre único de recursos, reaper, proxy acotado, display a
+  demanda (#270, #294).
+- Las acciones de gestión de torneos comprueban la propiedad y no sólo el rol (ver
+  Seguridad). `GET /tournaments/{id}` añade `viewerCanManage` (#292).
+
+### Corregido
+- El rol `organizer` queda acotado a sus torneos (#306, #311) y `GET /bots?ownerId` valida el
+  identificador (#305, #313).
+- El bye ya no cuenta como victoria (#328). `budgetCredits` se aplica con una sola fuente de coste (#322).
+- Un timeout de batalla con el motor ya en marcha se clasifica `battle_timeout` (un único
+  reintento) y no `engine_start_failure` (3 reintentos de la batalla entera) (#298).
+- Los errores de conexión a la base de datos se clasifican por su origen y se reintentan
+  en lugar de ir a revisión manual (#298).
+- Una batalla fallida de forma definitiva cierra su emparejamiento y el torneo termina;
+  rescate idempotente de torneos atascados (#299).
+- Espectador con retardo anti-coaching: latidos sin retardo y vigilancia coherente (#282);
+  la emisión sigue la línea temporal pública retrasada (#284).
+- Emisión en blanco del streamer y destino de emisión inválido (#260, #278, #274).
+- Reutilización de versiones `frozen` en varios torneos (#283).
+
+### Seguridad
+- `POST /run` de `arena-engine` bloqueado y secreto interno retirado de la API (#344).
+- Batallas de captura de bandera deshabilitadas y excluidas de los torneos, igual que el control de
+  zona en torneos (#331, #337).
+- Dependencias: `ws` 8.23.0 y `cross-spawn` 7.1.2 (#368).
+- Autorización horizontal en torneos: `closeEntries`, `dryRunTournament` y la exclusión de
+  inscripciones por el organizador exigen ser el creador del torneo o personal de
+  moderación; antes bastaba con el rol de organizador (#292).
+- `infrastructure/scripts/init-secrets.sh` ya no sigue enlaces simbólicos ni escribe en directorios
+  ajenos (TD-064, #169).
+- Dependencias: `vitest` 4.1.12 y `fast-uri` 3.1.9 (esta última en producción) (#296).
+- Replay crudo restringido y proyección pública de competición (#259); visibilidad pública
+  segura de bot, código y retransmisión (#244).
+
+### Anterior a 0.5.0 (resumen)
+Streaming real con relé RTMP y credenciales selladas (#227, #242, #250), partidas por
+equipos 4v4 con radio aislada por equipo (#234), clasificación de temporada (#220, #229),
+documentación consolidada por audiencia (#226, #228, #235).
+
+[Sin publicar]: https://github.com/pjclavero/s9-ai-arena/compare/966ba1b3...main
+[0.5.0]: https://github.com/pjclavero/s9-ai-arena/commit/966ba1b3

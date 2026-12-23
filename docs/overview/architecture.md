@@ -116,7 +116,7 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 | Contenido de los mapas | `map_versions.content`, escrito por la **API** | map-service no es autoridad aunque su nombre lo sugiera |
 | Fichero de replay | disco (`arena_replays`) | sin tabla; la BD sólo guarda la referencia |
 | Contrato HTTP y RBAC | `apps/api/openapi.yaml` (`x-min-role`) | las rutas fuera del contrato se declaran con `defineExtension` |
-| Identidad de build | `BUILD_COMMIT` en cada imagen + `/version` (ADR-016) | **no existe en 9/12 servicios desplegados** ([TD-006](../roadmap/technical-debt.md#td-006)) |
+| Identidad de build | `BUILD_COMMIT` en cada imagen + `/version` (ADR-016) | presente en las imágenes de V1; producción está en dos commits por despliegues parciales ([TD-006](../roadmap/technical-debt.md#td-006)) |
 
 ## Lo que la arquitectura aparenta y no es
 
