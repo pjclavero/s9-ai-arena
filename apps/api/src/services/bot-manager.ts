@@ -138,7 +138,12 @@ export async function completeBuild(db: Db, buildId: string, result: BuildResult
   });
   if (!closed) {
     console.warn(
-      JSON.stringify({ level: "warn", msg: "resultado ignorado: el build ya estaba cerrado", buildId, result: result.status }),
+      JSON.stringify({
+        level: "warn",
+        msg: "resultado ignorado: el build ya estaba cerrado",
+        buildId,
+        result: result.status,
+      }),
     );
     return;
   }
