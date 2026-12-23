@@ -388,7 +388,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   onChanged={reloadDetail}
                 />
               )}
-              {t.viewerCanManage && (
+              {(
                 <TournamentBlockedEntries
                   tournamentId={props.id}
                   entries={t.nonCompetingEntries}

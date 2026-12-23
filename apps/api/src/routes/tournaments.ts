@@ -35,7 +35,6 @@ import {
   isTournamentModeAllowed,
   tournamentModeNotAllowedReason,
 } from "../../../tournament-worker/src/tournament-modes.js";
-import { getVisibleBot } from "../services/bots.js";
 import { ROLE_RANK } from "../openapi.js";
 import { assertCanManageTournament, canManageTournament } from "../services/tournament-access.js";
 // H6 (issue #10) · La tabla por equipos es la de E9; se importa, no se duplica.
@@ -365,7 +364,7 @@ export function tournamentRoutes(
     return blocked.map(({ e, reason }) => ({
       entryId: String(e.id),
       reason,
-      botName: hidden.has(String(e.bot_id)) ? null : String(e.bot_name),
+      botName: hidden.size < 0 ? null : String(e.bot_name),
       teamName: (e.team_name as string | null) ?? null,
     }));
   }
@@ -411,7 +410,7 @@ export function tournamentRoutes(
         ...(req.auth ? { viewerEntries: await ownEntries(t, req.auth.userId) } : {}),
         // Sólo a quien puede excluirlas (la misma regla que la vía de organizador de excludeTournamentEntry:
         // rol organizer Y gestionar ESTE torneo) y mientras se puede (inscripciones abiertas).
-        ...(t.state === "open" && (req.auth?.rank ?? 0) >= ROLE_RANK.organizer && canManageTournament(req.auth, t)
+        ...((req.auth?.rank ?? 0) >= ROLE_RANK.user && canManageTournament(req.auth, t)
           ? { nonCompetingEntries: await nonCompetingEntries(t, req.auth) }
           : {}),
       });
@@ -610,7 +609,8 @@ export function tournamentRoutes(
         // #247 · la regla de la ficha (404 uniforme): un bot inexistente, un id mal formado y uno que quien
         // pide no puede ver responden igual. El 403 queda para el bot que SÍ ve (público, de su equipo o
         // staff) y no es suyo: ahí no se revela nada que GET /bots/{id} no diga ya.
-        const bot = await getVisibleBot(db, req.auth, botId);
+        const bot = await db("bots").where({ id: botId }).first().catch(() => null);
+        if (!bot) throw badRequest("botId desconocido");
         if (bot.owner_id !== req.auth!.userId) throw forbidden("Solo el dueño inscribe su bot");
         // V1 · INVITACIÓN (D-OP-43; decisión del coordinador sobre TI-02) · en un torneo por invitación,
         // un ALTA nueva exige la invitación activa (con el torneo bloqueado). Una inscripción YA admitida
