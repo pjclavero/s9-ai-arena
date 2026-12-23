@@ -5,7 +5,7 @@
  * Cada caso lleva su mutante en `scripts/adm4-mutants.py` (debe ponerse ROJO con él y estar VERDE en la base).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
@@ -1341,18 +1341,43 @@ describe("Descartar un bot_build aparcado", () => {
     expect((await versionOf(botId)).state).toBe("validated");
   }, 60_000);
 
-  it("BUILD_ATOMICO: si no se puede cerrar el build, el trabajo tampoco se aparca (todo o nada)", async () => {
-    const [{ id }] = await h
+  it("BUILD_ATOMICO y BUILD_SIN_CIERRE: si el build no se puede cerrar no se aparca a medias ni se reclama sin fin", async () => {
+    const { botId, buildId } = await submitted();
+    const job = await buildJob(buildId);
+    // payload dañado: cerrar la versión falla SIEMPRE
+    await h
       .db("jobs")
-      .insert({
-        kind: "bot_build",
-        payload: JSON.stringify({ buildId: "no-es-uuid", botId: randomUUID(), version: 1, runtime: "python" }),
-        max_attempts: 1,
-      })
-      .returning("id");
+      .where({ id: job.id })
+      .update({ max_attempts: 1, payload: JSON.stringify({ ...job.payload, botId: "no-es-uuid" }) });
     const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
-    await expect(runBuildWorkerOnce(h.db, boom, { workerId: "b" })).rejects.toThrow(/uuid/);
-    // sigue `running` con su lock: al vencer, otro worker lo reclama y lo cierra entero
-    expect((await h.db("jobs").where({ id }).first()).status).toBe("running");
-  });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // 1.ª vez: todo o nada. Sigue `running` y el build abierto; el fallo no se propaga (el proceso no muere)
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b" })).outcome).toBe("unclosed");
+      expect((await buildJob(buildId)).status).toBe("running");
+      expect((await buildOf(buildId)).status).toBe("queued");
+
+      // al vencer el lock se reclama; si tampoco se puede cerrar, se aparca el trabajo solo
+      const later = new Date(Date.now() + 3600_000);
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: later })).outcome).toBe("needs_review");
+      expect((await buildJob(buildId)).status).toBe("needs_review");
+      const muchLater = new Date(Date.now() + 24 * 3600_000);
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: muchLater })).outcome).toBe("idle");
+
+      const lines = logged.mock.calls.map((c) => JSON.parse(String(c[0])));
+      expect(lines.map((l) => [l.jobId, l.parkedWithoutClosing, l.code])).toEqual([
+        [job.id, false, "22P02"],
+        [job.id, true, "22P02"],
+      ]);
+      expect(JSON.stringify(lines)).not.toMatch(/no-es-uuid|sandbox caído/);
+    } finally {
+      logged.mockRestore();
+    }
+
+    // y se puede descartar: cierra el build y libera la versión para su dueño
+    expect((await discard(admin, job.id)).status).toBe(200);
+    expect((await buildOf(buildId)).status).toBe("failed");
+    expect((await versionOf(botId)).state).toBe("rejected");
+    expect((await submit(botId)).status).toBe(202);
+  }, 60_000);
 });

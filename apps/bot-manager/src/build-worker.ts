@@ -101,13 +101,33 @@ async function rejectUnverifiable(trx: Knex, payload: BuildJobPayload, reason: s
     .update({ state: "rejected", rejection_reason: `build no verificable: ${reason}`.slice(0, 512) });
 }
 
-/** `lost`: el trabajo dejó de ser nuestro (otro worker lo reclamó o un admin lo descartó); no se escribe en él. */
+/**
+ * `lost`: el trabajo dejó de ser nuestro (otro worker lo reclamó o un admin lo descartó); no se escribe en él.
+ * `unclosed`: agotado, pero no se pudo cerrar su build; sigue `running` hasta que venza su lock y se reclame.
+ */
 export type WorkerTick =
   | { outcome: "idle" }
   | { outcome: "done"; jobId: string }
   | { outcome: "retry"; jobId: string; error: string }
   | { outcome: "needs_review"; jobId: string; error: string }
+  | { outcome: "unclosed"; jobId: string; error: string }
   | { outcome: "lost"; jobId: string };
+
+/** Una línea JSON, como build-worker-main.ts. Sólo identificadores y códigos: nunca el mensaje ni el payload. */
+function logLine(level: "warn" | "error", msg: string, extra: Record<string, unknown>): void {
+  console.error(JSON.stringify({ level, service: "bot-build-worker", msg, ...extra }));
+}
+
+/** Código de PostgreSQL o de red (`22P02`, `ECONNREFUSED`…): lo único del error que se registra. */
+function errorCode(e: unknown): string | null {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : null;
+}
+
+function lost(job: BuildJobRow): WorkerTick {
+  logLine("warn", "el trabajo ya no es de este worker: se ignora su final", { jobId: job.id, attempts: job.attempts });
+  return { outcome: "lost", jobId: job.id };
+}
 
 /**
  * Testigo de titularidad: el final de un trabajo sólo lo escribe quien lo tiene reclamado (mismo `locked_by` y
@@ -121,7 +141,8 @@ function ownedJob(db: Knex, job: BuildJobRow) {
  * Procesa COMO MUCHO un trabajo `bot_build`. Un fallo del executor se trata como
  * fallo de infraestructura: reintento con backoff hasta max_attempts; agotados,
  * el trabajo queda `needs_review` y el build se cierra fail-closed, todo en la
- * misma transacción.
+ * misma transacción. Si ese cierre falla no se propaga: se reintenta una vez y
+ * después se aparca sólo el trabajo.
  */
 export async function runBuildWorkerOnce(
   db: Knex,
@@ -139,25 +160,44 @@ export async function runBuildWorkerOnce(
       locked_at: null,
       updated_at: db.fn.now(),
     });
-    return { outcome: n === 1 ? "done" : "lost", jobId: job.id };
+    return n === 1 ? { outcome: "done", jobId: job.id } : lost(job);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     const exhausted = job.attempts >= job.max_attempts;
     const backoffMs = Math.min(60_000, 1000 * 2 ** job.attempts);
-    const owned = await db.transaction(async (trx) => {
-      const n = await ownedJob(trx, job).update({
+    const release = (conn: Knex, note = "") =>
+      ownedJob(conn, job).update({
         status: exhausted ? "needs_review" : "queued",
         locked_by: null,
         locked_at: null,
         run_after: exhausted ? now : new Date(now.getTime() + backoffMs),
-        last_error: `[build_executor] ${message}`.slice(0, 1024),
+        last_error: `[build_executor] ${note}${message}`.slice(0, 1024),
         error_class: "infrastructure",
-        updated_at: trx.fn.now(),
+        updated_at: conn.fn.now(),
       });
-      if (n === 1 && exhausted) await rejectUnverifiable(trx, job.payload, message);
-      return n === 1;
-    });
-    if (!owned) return { outcome: "lost", jobId: job.id };
+    let released: number;
+    try {
+      released = await db.transaction(async (trx) => {
+        const n = await release(trx);
+        if (n === 1 && exhausted) await rejectUnverifiable(trx, job.payload, message);
+        return n;
+      });
+    } catch (closeError) {
+      if (!exhausted) throw closeError;
+      const givesUp = job.attempts > job.max_attempts;
+      logLine("error", "no se pudo cerrar el build de un trabajo agotado", {
+        jobId: job.id,
+        attempts: job.attempts,
+        parkedWithoutClosing: givesUp,
+        code: errorCode(closeError),
+      });
+      // La primera vez el trabajo sigue `running`: al vencer su lock se reclama y se vuelve a intentar entero.
+      if (!givesUp) return { outcome: "unclosed", jobId: job.id, error: message };
+      // Tampoco pudo cerrarse entonces: se aparca SOLO el trabajo, para que un administrador lo descarte (y cierre su
+      // build) en vez de reclamarlo sin fin.
+      released = await release(db, "(build sin cerrar) ");
+    }
+    if (released !== 1) return lost(job);
     return { outcome: exhausted ? "needs_review" : "retry", jobId: job.id, error: message };
   }
 }

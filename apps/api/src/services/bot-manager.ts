@@ -136,7 +136,12 @@ export async function completeBuild(db: Db, buildId: string, result: BuildResult
     }
     return true;
   });
-  if (!closed) return;
+  if (!closed) {
+    console.warn(
+      JSON.stringify({ level: "warn", msg: "resultado ignorado: el build ya estaba cerrado", buildId, result: result.status }),
+    );
+    return;
+  }
   const build = await db("builds").where({ id: buildId }).first();
   await audit(db, {
     action: `bot.version.${result.status === "passed" ? "validated" : "rejected"}`,
