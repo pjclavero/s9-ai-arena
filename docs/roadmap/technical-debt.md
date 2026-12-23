@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079 y TD-080. El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080 y TD-081. El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -112,6 +112,7 @@ Estados posibles:
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
 | [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
 | [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
+| [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | ABIERTA |
 
 ---
 
@@ -1568,3 +1569,17 @@ Estados posibles:
 - **Mitigación:** no desplegar nunca un commit cuya CI de `main` no esté entera en verde.
 - **Solución prevista:** construir y cargar la imagen, probarla y publicar después.
 - **Condición de cierre:** una prueba que falla a propósito impide que la etiqueta aparezca en el registro.
+
+<a id="td-081"></a>
+## TD-081 — `bot-build-worker` termina ante cualquier corte de la base de datos
+
+- **Estado:** ABIERTA
+- **Prioridad:** P2
+- **Área:** builds (`apps/bot-manager/src/build-worker.ts`, `build-worker-main.ts`)
+- **Detectado:** 2026-12-23, por seis reinicios automáticos en producción desde el 2026-12-16
+- **Evidencia:** `startBuildWorker` no captura los errores de la base de datos al reclamar trabajo; el primero llega a `process.exit(1)` y Docker relanza el contenedor. `tournament-worker` recibió los mismos errores en las mismas ventanas y siguió en marcha.
+- **Qué lo dispara:** la base de datos estaba viva y sin reiniciarse, pero no completaba conexiones porque la máquina entera estaba bloqueada (incidencia de infraestructura en [current-status.md](current-status.md#incidencia-de-infraestructura-abierta)). El origen de cada bloqueo no está demostrado.
+- **Impacto:** los builds en cola esperan al reinicio. En los episodios con traza no se perdió ninguno, porque el worker no había reclamado trabajo.
+- **Defecto cercano, leído en el código y no observado:** guardar el resultado comparte `try` con el build. Si falla sólo ese guardado, un build correcto se repite o acaba en `failed`.
+- **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado, con comprobación del titular; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
+- **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.

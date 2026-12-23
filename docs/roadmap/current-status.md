@@ -13,7 +13,7 @@ CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verd
 DESPLEGADO:      api y web en 4e2fe305; los otros 9 servicios propios en 966ba1b3 (medido el 2026-12-23)
 MAIN VS PROD:    sin diferencias de comportamiento conocidas pendientes de desplegar (ver más abajo)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
-P0 / P1 / P2:    3 P0, 8 P1 y 15 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    3 P0, 8 P1 y 16 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -96,7 +96,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 21 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 16 P2, 21 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

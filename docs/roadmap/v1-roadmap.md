@@ -100,6 +100,7 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Alta | El cierre de un torneo se bloquea por una inscripción no elegible y la web no permite excluirla | W-01 en [pending-features.md](pending-features.md#administración-desde-la-web) |
 | Media | Reencolar una batalla de un modo deshabilitado la ejecuta | TD-076 |
 | Media | Un `bot_build` en `needs_review` no se puede cerrar | TD-077 |
+| Media | El worker de builds termina y se reinicia ante un corte de la base de datos | TD-081 |
 | Media | Inscribir revela si un bot privado existe | #247 |
 | Media | Crear un torneo `teams` sin reglas por la API | #310 |
 | Media | `sharedTeamVision` se anuncia y no se aplica; `utility` se acepta y se ignora | #232, #233, TD-016 |
