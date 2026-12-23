@@ -14,7 +14,7 @@ import { tokenFor } from "../../api/src/testing/helpers.js";
 import { createApp } from "../../api/src/app.js";
 import { FakeBotManager } from "../../api/src/services/bot-manager.js";
 import { CTF_DISABLED_REASON } from "../../api/src/ctf-practice.js";
-import { runBuildWorkerOnce } from "../../bot-manager/src/build-worker.js";
+import { runBuildWorkerOnce, type BuildJobPayload } from "../../bot-manager/src/build-worker.js";
 import { SlidingWindowLimiter } from "../../api/src/middleware/rate-limit.js";
 import { clearStandingsCache } from "../../api/src/services/standings.js";
 import { TournamentWorker } from "./worker.js";
@@ -49,6 +49,8 @@ beforeAll(async () => {
     botManager: new FakeBotManager(h.db),
     anonQuota: { max: 10_000, windowMs: 3600_000 },
     adminUsersLimiter: new SlidingWindowLimiter(10_000, 60_000),
+    // `GET /admin/overview` guarda su respuesta 5 s: sin caché se mide el estado real antes y después.
+    overview: { cacheMs: 0 },
   });
   adminId = (await h.db("users").where({ email: DEV_USERS.admin }).first()).id;
   admin = await tokenFor(h.db, DEV_USERS.admin);
@@ -1173,16 +1175,21 @@ describe("Descartar un bot_build aparcado", () => {
     return { botId, buildId, jobId: job.id as string };
   }
 
-  const needsReviewAlert = async () => {
+  /** Lo que cuenta «Estado y avisos»: trabajos en revisión y si su aviso está encendido. */
+  const reviewStatus = async () => {
     const r = await request(app).get("/admin/overview").set(auth(admin));
     expect(r.status).toBe(200);
-    return r.body.alerts.some((a: { id: string }) => a.id === "needs_review");
+    return {
+      count: r.body.queue.needsReview as number,
+      alert: r.body.alerts.some((a: { id: string }) => a.id === "needs_review") as boolean,
+    };
   };
 
   it("BUILD_DESCARTAR: sólo admin, con reautenticación y frase; auditado, el aviso se apaga y el dueño reenvía", async () => {
     await h.db("jobs").where({ status: "needs_review" }).update({ status: "failed" });
+    expect(await reviewStatus()).toEqual({ count: 0, alert: false });
     const { botId, buildId, jobId } = await parkedBuild();
-    expect(await needsReviewAlert()).toBe(true);
+    expect(await reviewStatus()).toEqual({ count: 1, alert: true });
 
     // reencolar: el motivo de la lista es el del 409
     const item = await jobListed(jobId);
@@ -1215,7 +1222,8 @@ describe("Descartar un bot_build aparcado", () => {
       buildClosed: false,
       versionRejected: false,
     });
-    expect(await needsReviewAlert()).toBe(false);
+    // ese trabajo era el único que mantenía encendido el aviso: el recuento baja a 0 y se apaga
+    expect(await reviewStatus()).toEqual({ count: 0, alert: false });
 
     // el dueño no se queda atascado: reenvía, nace OTRO build y se valida
     expect((await versionOf(botId)).state).toBe("rejected");
@@ -1265,4 +1273,82 @@ describe("Descartar un bot_build aparcado", () => {
     for (const r of rs.filter((x) => x.status === 409)) expect(r.body.error).toBe("job_not_in_review");
     expect(await audits("admin.job.discarded")).toHaveLength(1);
   }, 60_000);
+
+  /** Un build-worker que reclamó el trabajo y sigue dentro del ejecutor hasta que el test lo suelta. */
+  async function heldWorker(finish: (req: BuildJobPayload) => Promise<void>) {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const inside = new Promise<void>((r) => (entered = r));
+    const tick = runBuildWorkerOnce(
+      h.db,
+      {
+        enqueueBuild: async (req) => {
+          entered();
+          await gate;
+          await finish(req);
+        },
+      },
+      { workerId: "lento" },
+    );
+    await inside;
+    return { release, tick };
+  }
+
+  it.each([
+    ["termina bien", (req: BuildJobPayload) => new FakeBotManager(h.db).enqueueBuild(req)],
+    ["falla", () => Promise.reject(new Error("tarde"))],
+  ])("BUILD_LENTO: un worker lento que %s tras el descarte no resucita el trabajo ni el build", async (_n, finish) => {
+    const { botId, buildId } = await submitted();
+    const slow = await heldWorker(finish);
+    // otro worker lo da por huérfano, agota los intentos y lo aparca; el admin lo descarta
+    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+    for (let i = 1; i <= 2; i++) {
+      await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+    }
+    expect((await buildJob(buildId)).status).toBe("needs_review");
+    expect((await discard(admin, (await buildJob(buildId)).id)).status).toBe(200);
+    const jobBefore = await buildJob(buildId);
+    const buildBefore = await buildOf(buildId);
+
+    slow.release();
+    expect((await slow.tick).outcome).toBe("lost");
+    expect(await buildJob(buildId)).toEqual(jobBefore);
+    expect(jobBefore.status).toBe("failed");
+    expect(await buildOf(buildId)).toEqual(buildBefore);
+    expect(buildBefore.status).toBe("failed");
+    expect((await versionOf(botId)).state).toBe("rejected");
+  }, 60_000);
+
+  it("BUILD_CERRADO: un fallo posterior a validar aparca el trabajo sin deshacer el build validado", async () => {
+    const { botId, buildId } = await submitted();
+    await h
+      .db("jobs")
+      .where({ dedupe_key: `bot_build:${buildId}` })
+      .update({ max_attempts: 1 });
+    const lateFailure = {
+      enqueueBuild: async (req: BuildJobPayload) => {
+        await new FakeBotManager(h.db).enqueueBuild(req);
+        throw new Error("fallo después de persistir");
+      },
+    };
+    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("needs_review");
+    expect((await buildOf(buildId)).status).toBe("passed");
+    expect((await versionOf(botId)).state).toBe("validated");
+  }, 60_000);
+
+  it("BUILD_ATOMICO: si no se puede cerrar el build, el trabajo tampoco se aparca (todo o nada)", async () => {
+    const [{ id }] = await h
+      .db("jobs")
+      .insert({
+        kind: "bot_build",
+        payload: JSON.stringify({ buildId: "no-es-uuid", botId: randomUUID(), version: 1, runtime: "python" }),
+        max_attempts: 1,
+      })
+      .returning("id");
+    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+    await expect(runBuildWorkerOnce(h.db, boom, { workerId: "b" })).rejects.toThrow(/uuid/);
+    // sigue `running` con su lock: al vencer, otro worker lo reclama y lo cierra entero
+    expect((await h.db("jobs").where({ id }).first()).status).toBe("running");
+  });
 });

@@ -84,23 +84,27 @@ export interface BuildResult {
 /**
  * Callback de finalización del pipeline (lo invocará el bot-manager real de E6;
  * en tests lo invoca el FakeBotManager). Transiciona validating→validated|rejected.
+ * Sólo cierra un build ABIERTO: el resultado tardío de un build ya cerrado (por otra
+ * entrega o descartado por un administrador) se ignora, sin tocar versión ni auditoría.
  */
 export async function completeBuild(db: Db, buildId: string, result: BuildResult): Promise<void> {
-  await db.transaction(async (trx) => {
+  const closed = await db.transaction(async (trx) => {
     const build = await trx("builds").where({ id: buildId }).first();
     if (!build) throw new Error(`Build desconocido: ${buildId}`);
 
-    await trx("builds")
+    const n = await trx("builds")
       .where({ id: buildId })
+      .whereIn("status", ["queued", "running"])
       .update({
         status: result.status,
         stages: JSON.stringify(result.stages),
         artifact_hash: result.artifactHash ?? null,
         updated_at: trx.fn.now(),
       });
+    if (n === 0) return false;
 
     const version = await trx("bot_versions").where({ bot_id: build.bot_id, version: build.version }).first();
-    if (version?.state !== "validating") return; // p. ej. suspendida durante el build
+    if (version?.state !== "validating") return true; // p. ej. suspendida durante el build
 
     if (result.status === "passed") {
       await trx("bot_versions")
@@ -130,7 +134,9 @@ export async function completeBuild(db: Db, buildId: string, result: BuildResult
         .where({ id: version.id })
         .update({ state: "rejected", rejection_reason: result.rejectionReason ?? "pipeline failed" });
     }
+    return true;
   });
+  if (!closed) return;
   const build = await db("builds").where({ id: buildId }).first();
   await audit(db, {
     action: `bot.version.${result.status === "passed" ? "validated" : "rejected"}`,

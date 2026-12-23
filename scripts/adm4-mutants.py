@@ -12,7 +12,7 @@ Uso:
   python3 scripts/adm4-mutants.py --baseline    línea base de cada test: ≥1 en verde y 0 en rojo
 
 Reglas (H-REV354-6): se ejecuta el FICHERO entero (sin -t) y se lee el reporter JSON. (1) BASE: el fichero sin
-ningún rojo y ≥1 verde con el identificador. (2) MUTANTE: el test nombrado en rojo Y (otro test del mismo fichero
+ningún rojo y ≥1 verde con el identificador; se comprueba SIEMPRE antes de juzgar, y si falla el mutante no cuenta. (2) MUTANTE: el test nombrado en rojo Y (otro test del mismo fichero
 en verde, o su fallo es una aserción); un rojo cuyo mensaje delata entorno o hook (beforeAll, PG, carga) es
 ROJO-ENTORNO y NO cuenta.
 """
@@ -31,6 +31,8 @@ WT = "apps/web/tests/adm4-battle-queue-page.test.tsx"
 SVC = "apps/api/src/services/admin-battle-queue.ts"
 RT = "apps/api/src/routes/admin-battles.ts"
 CTF = "apps/api/src/ctf-practice.ts"
+BW = "apps/bot-manager/src/build-worker.ts"
+BM = "apps/api/src/services/bot-manager.ts"
 OAPI = "apps/api/openapi.yaml"
 Q = "apps/tournament-worker/src/queue.ts"
 MIGS = "apps/api/src/db/migrations.ts"
@@ -225,6 +227,18 @@ M = [
     ("N54 la confirmación de un bot_build no explica qué pasa con la versión",
      [(PAGE, "if (a.jobKind === \"bot_build\") {", "if (a.jobKind === \"__nunca__\") {")],
      WT, "WEB_BUILD_SOLO_DESCARTAR"),
+    ("N55 el final del bot_build no comprueba la titularidad",
+     [(BW, "where({ id: job.id, status: \"running\", locked_by: job.locked_by, attempts: job.attempts })", "where({ id: job.id })")],
+     T, "BUILD_LENTO"),
+    ("N56 un resultado tardío reabre un build cerrado",
+     [(BM, "      .whereIn(\"status\", [\"queued\", \"running\"])\n", "")],
+     T, "BUILD_LENTO"),
+    ("N57 aparcar pisa un build ya validado",
+     [(BW, "    .whereIn(\"status\", [\"queued\", \"running\"])\n", "")],
+     T, "BUILD_CERRADO"),
+    ("N58 aparcar el trabajo y cerrar el build no van en la misma transacción",
+     [(BW, "await ownedJob(trx, job).update(", "await ownedJob(db, job).update(")],
+     T, "BUILD_ATOMICO"),
 ]
 
 
@@ -346,7 +360,15 @@ def main():
         sys.exit(1 if fails else 0)
     sel = [m for m in M if not args or any(m[0].split()[0] == a for a in args)]
     alive = 0
+    # Base en verde ANTES de juzgar: sobre un test ya rojo cualquier mutante parecería ROJO-OK.
+    base = {test: run_file(test) for test in sorted({m[2] for m in sel})}
     for name, edits, test, ident in sel:
+        red = [r.get("fullName") for r in (base[test] or []) if r.get("status") == "failed"]
+        green = any(ident in r.get("fullName", "") and r.get("status") == "passed" for r in (base[test] or []))
+        if red or not green:
+            alive += 1
+            print(f"BASE-FALLO {name} → {ident} (rojos en la base: {red})", flush=True)
+            continue
         files = sorted({p for p, _, _ in edits})
         try:
             for path, old, new in edits:

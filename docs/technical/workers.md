@@ -100,7 +100,8 @@ envía una versión a validación (`QueueBotManager`).
 1. Reclama el trabajo con `FOR UPDATE SKIP LOCKED`. Los trabajos `running` cuyo bloqueo tiene más de 10 min se consideran huérfanos y se vuelven a reclamar.
 2. Ejecuta `E6PipelineBotManager.enqueueBuild`, que recorre estas etapas: `structure`, `static_analysis` (AST: `acorn` para Node y `python3` para Python), `dependencies`, `build`, **`protocol_test`, `smoke_battle`, `resource_limits`**, `secret_scan`, `sign` y `publish`.
 3. Las tres etapas en negrita ejecutan el bot en el sandbox de contenedor (`build-worker-wiring.ts`), con los dos relojes de arranque de TD-034 (`SANDBOX_STARTUP_TIMEOUT_MS`, `BOT_EXECUTION_TIMEOUT_MS`; ver [bots.md](bots.md#arranque-dos-relojes-td-034)). Un valor inválido de esas variables impide arrancar el proceso. Si el sandbox no está configurado (faltan `DOCKER_PROXY_URL` o `BUILD_SANDBOX_HOST`), esas etapas son «no ejecutables»: el build queda `failed` y la versión `rejected` con este motivo: *«sandbox no verificado: etapa(s) de ejecución no ejecutable(s) [...]»*.
-4. Si el ejecutor lanza una excepción y se agotan los reintentos, el resultado es el mismo: `failed`/`rejected` «no verificable». **Nunca** queda `validated` sin el pipeline completo.
+4. Si el ejecutor lanza una excepción y se agotan los reintentos, el resultado es el mismo: `failed`/`rejected` «no verificable». **Nunca** queda `validated` sin el pipeline completo. Aparcar el trabajo y cerrar build y versión van en una única transacción.
+5. **Testigo de titularidad**: el final del trabajo sólo se escribe si sigue `running` con el `locked_by` y los `attempts` del claim, y sólo se cierran builds `queued` o `running`. Un worker lento no resucita un trabajo descartado ni un build cerrado.
 
 ### Fail-closed
 

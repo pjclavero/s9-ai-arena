@@ -38,9 +38,9 @@
 
 ## Modos deshabilitados y validaciones de bots
 - **Reencolar respetando el modo:** `COLA_CTF_DESHABILITADO` parte de una batalla ya `failed`/`infrastructure`: 409 `mode_disabled` al reencolar, descarte 200 y fila de la batalla idéntica. `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` fijan que lo demás se reencola como antes.
-- **Descartar un `bot_build`:** `BUILD_DESCARTAR` (permisos, auditoría, aviso apagado y reenvío del dueño hasta `validated`), `BUILD_CORTE` (worker muerto entre aparcar y cerrar), `BUILD_REENVIADA` (no toca la validación nueva) y `BUILD_DOBLE` (envío simultáneo).
+- **Descartar un `bot_build`:** `BUILD_DESCARTAR` (permisos, auditoría, aviso apagado y reenvío del dueño hasta `validated`), `BUILD_CORTE` (worker muerto entre aparcar y cerrar), `BUILD_REENVIADA` (no toca la validación nueva), `BUILD_DOBLE` (envío simultáneo), `BUILD_LENTO` (un worker lento no resucita lo descartado), `BUILD_CERRADO` y `BUILD_ATOMICO` (aparcar y cerrar, todo o nada).
 - **Web:** `WEB_MODO_DESHABILITADO` y `WEB_BUILD_SOLO_DESCARTAR` en `apps/web/tests/adm4-battle-queue-page.test.tsx`.
-- **No vacuidad:** mutantes N44 a N54 de `scripts/adm4-mutants.py`.
+- **No vacuidad:** mutantes N44 a N58 de `scripts/adm4-mutants.py`, que ahora exige la base en verde antes de juzgar cada mutante.
 
 ## Datos de producción
 - No se han modificado trabajos ni batallas reales.

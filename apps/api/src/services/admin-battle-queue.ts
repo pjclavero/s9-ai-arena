@@ -52,9 +52,7 @@ export const ALL_JOB_KINDS = [...WORKER_JOB_KINDS, "bot_build"] as const;
  * Tipos que se DESCARTAN desde aquí. `bot_build` se descarta pero NO se reencola:
  *  - al agotarse, build-worker.ts deja el build `failed` y la versión `rejected`; `completeBuild` sólo valida una
  *    versión `validating`, así que repetir el mismo build gastaría un sandbox sin poder validar nada;
- *  - su dueño puede haberla reenviado ya: habría dos builds de la misma versión compitiendo por cerrarla;
- *  - el final de un `bot_build` no lleva testigo de titularidad (`locked_by`+`attempts`): una entrega antigua podría
- *    pisar la nueva.
+ *  - su dueño puede haberla reenviado ya: habría dos builds de la misma versión compitiendo por cerrarla.
  * La vía segura ya existe: el dueño reenvía la versión (`submit` desde `rejected`) y nace un build nuevo.
  */
 export const DISCARDABLE_JOB_KINDS: readonly string[] = ALL_JOB_KINDS;
@@ -1037,9 +1035,9 @@ export async function discardJob(db: Db, ctx: Ctx, jobId: string) {
 const DISCARDED_BUILD_REASON = "build no verificable: un administrador descartó una validación que no pudo completarse";
 
 /**
- * El build-worker aparca el trabajo y DESPUÉS cierra build y versión en otra transacción: si muere entre medias, el
- * build sigue abierto y la versión `validating`, de donde el dueño no puede reenviarla. Al descartar se cierra eso
- * mismo (build `failed`, versión `rejected`: puede reenviarla). No se toca nada si el build ya estaba cerrado
+ * El build-worker aparca el trabajo y cierra build y versión en la misma transacción, pero hasta ahora eran dos: un
+ * trabajo aparcado por un worker que murió entre medias tiene el build abierto y la versión `validating`, de donde el
+ * dueño no puede reenviarla. Al descartar se cierra eso mismo (build `failed`, versión `rejected`: puede reenviarla). No se toca nada si el build ya estaba cerrado
  * (lo normal) ni la versión si tiene OTRO build abierto (el dueño ya la reenvió y ese decide). Orden de cerrojos
  * `builds → bot_versions`, el de `completeBuild` y el build-worker.
  */
