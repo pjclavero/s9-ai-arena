@@ -109,7 +109,7 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 
 ### 4. Administración completa desde la web
 
-El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-22), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web).
+El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-23), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web).
 
 ### 5. Endurecimiento antes de abrir a terceros
 

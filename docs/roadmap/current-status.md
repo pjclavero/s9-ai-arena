@@ -95,7 +95,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 20 P3 y 4 P4. Las prioridades vienen de la auditoría de octubre y no se han reordenado.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 20 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

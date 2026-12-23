@@ -277,7 +277,7 @@ La lista vigente, con lo que falta y lo que no necesita pantalla, está en [pend
 ## Estado actual
 
 - **FUNCIONA ACTUALMENTE**: contrato con RBAC, autenticación con rotación de refresh, paginación y validaciones.
-- **PARCIAL**: no hay transporte de correo (decisión de producto: la recuperación usa un token que entrega el administrador). Hay carreras que devuelven 500 ([TD-013](../roadmap/technical-debt.md#td-013)). Hay huecos de autorización por recurso ([TD-005](../roadmap/technical-debt.md#td-005)) y listados anónimos con identificadores ([TD-011](../roadmap/technical-debt.md#td-011)).
+- **PARCIAL**: no hay transporte de correo (decisión de producto: la recuperación usa un token que entrega el administrador). Hay carreras que devuelven 500 ([TD-013](../roadmap/technical-debt.md#td-013)).
 - **PENDIENTE**: incorporar las extensiones al contrato. La costura `rulesetId` está cerrada ([TD-003](../roadmap/technical-debt.md#td-003)).
 
 ## Documentación relacionada

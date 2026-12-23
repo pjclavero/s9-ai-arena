@@ -35,7 +35,7 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 | Observabilidad con alertas | perfil compose `observability` (Prometheus, Alertmanager, Grafana, Loki, Promtail, exporters) con 33 alertas, entre ellas las del backup y las del streamer; métricas de la API tras `S9_METRICS_ENABLED` | desplegar el perfil y probar que la alerta del backup se dispara | [TD-007](technical-debt.md#td-007) |
 | Streaming a plataformas (RTMPS) | servicio `streamer` y su administración web; emisión real en YouTube el 2026-12-07 con la imagen correcta; retención de MP4 y alertas con prueba | bitrate constante en la emisión (#372, sin fusionar); sin E2E en CI contra una plataforma real | issues #241 y #252 |
 | Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | E2E con el motor para `double_elimination` y `league` (round robin, eliminación simple, suizo y TDM por equipos ya tienen ciclo completo, PR #317); CTF y control de zona en torneos fuera de V1 (se rechazan al crear con 400 `tournament_mode_not_allowed`) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
-| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | los huecos W-01 a W-22 de [Administración desde la web](#administración-desde-la-web) | [TD-023](technical-debt.md#td-023) |
+| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | los huecos W-01 a W-23 de [Administración desde la web](#administración-desde-la-web) | [TD-023](technical-debt.md#td-023) |
 | Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
 | Futuro de `map-service` | sigue en el compose; la API reutiliza su código como librería | decidir: retirarlo o hacerlo autoridad de mapas (ADR) | [TD-017](technical-debt.md#td-017) |
 
@@ -60,9 +60,10 @@ La operación existe y no tiene pantalla.
 | W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja |
 | W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja |
 | W-22 | Cambiar el nombre de un bot | `updateBot` | Baja |
+| W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays` | Baja |
 | W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja |
 
-**No necesitan pantalla** (sin llamada desde la web, a propósito): `getBotSource`, `getBotVersion`, `getBotVersionArtifact` y `getBuild` (la web usa las listas y los ficheros); `getPublicLiveBattle` y las rutas `/public/replays*` (usa las equivalentes generales); `replaceMapVersion` (usa los borradores); `runBattle` y `enable2fa` (retiradas); y las órdenes genéricas `/admin/operations*` y `getAdminBackupOperation` (cada pantalla tiene la suya).
+**No necesitan pantalla** (sin llamada desde la web): `getBotSource`, `getBotVersion`, `getBotVersionArtifact`, `getBuild` y `getTeam` (la web usa las listas y los ficheros); `getUserPublic` (perfil público, sin página propia); `getReplay` (fichero completo; la web usa el índice, los segmentos y la exportación); `getPublicLiveBattle`, `getPublicReplay` y `downloadPublicReplay` (usa las equivalentes generales); `replaceMapVersion` (usa los borradores); `runBattle` (crear la batalla ya la encola; sigue activa, [TD-039](technical-debt.md#td-039)); `enable2fa` (retirada, responde 410); y las órdenes genéricas `/admin/operations*` y `getAdminBackupOperation` (cada pantalla tiene la suya).
 
 ### Operaciones que todavía exigen consola
 
@@ -147,5 +148,5 @@ Estas reglas vienen del roadmap anterior y siguen aplicándose a toda función n
 | SDK .NET/Java vacíos | CODE_VERIFIED | `sdks/dotnet/README.md`, `sdks/java/README.md` |
 | Alertas del backup en el perfil de observabilidad | CODE_VERIFIED | `infrastructure/observability/prometheus/alerts.yml:74-100` |
 | Clave RTMPS fuera del argv de FFmpeg (RETIRADA la línea de octubre) | CODE_VERIFIED (2026-11-20) | `apps/streamer/src/ffmpeg.ts` (descriptor 3 y relé RTMP) |
-| Huecos W-01 a W-22 | CODE_VERIFIED (2026-12-23, `4e2fe305`; lectura, sin ejecutar) | `apps/api/openapi.yaml` frente a `apps/web/src`; `docs/operations/` |
+| Huecos W-01 a W-23 | CODE_VERIFIED (2026-12-23, `4e2fe305`; lectura, sin ejecutar) | `apps/api/openapi.yaml` frente a `apps/web/src`; `docs/operations/` |
 | Diseños citados | DESIGN_ONLY | documentos de diseño archivados |
