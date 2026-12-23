@@ -403,6 +403,17 @@ jobs:
           tags: |
             ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:sha-${{ github.sha }}
             ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:v${{ steps.ver.outputs.version }}
+      # #372 · CBR con el ffmpeg de PRODUCCIÓN (el de la imagen, no el del runner) y los límites
+      # del compose. Sin red y con la imagen que acaba de construir el paso anterior.
+      - name: CBR real dentro de la imagen del streamer (Xvfb + Chromium + x11grab + x264)
+        if: matrix.service == 'streamer'
+        timeout-minutes: 6
+        run: |
+          docker run --rm --network none --cpus 3 --memory 4g --pids-limit 512 \
+            --security-opt no-new-privileges:true \
+            --entrypoint /data-dir-entrypoint.sh \
+            "${{ env.IMAGE_PREFIX }}/streamer:sha-${{ github.sha }}" \
+            tsx /app/apps/streamer/src/cbr-selftest.ts
       # fix/backup-sftp-scheduled-runtime: el E2E de infrastructure/tests/
       # backup-sftp-e2e.test.ts (job e2e-backup-sftp) necesita EXACTAMENTE
       # esta imagen. Su primera versión la reconstruía desde cero en su
