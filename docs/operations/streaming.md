@@ -12,7 +12,7 @@ que se conserva en [history/operaciones/streaming-runbook.md](../history/operaci
 **Actualización 2026-12-23:** el 2026-12-07 se emitió en YouTube una batalla 4v4 real desde producción, con
 la imagen correcta según el operador (issue #256, cerrada). Las menciones de este documento a YouTube como
 BLOCKED o sin probar, y a que no hay alerta sobre `streamer_up`, son anteriores (existe `StreamerDown`,
-probada en la CI). El aviso de bitrate bajo de esa emisión se corrige en #372.
+probada en la CI). El aviso de bitrate bajo de esa emisión está corregido en #372; falta desplegarlo.
 
 **Actualización EQ5b (2026-11-02, rama `equipo5/streaming-admin`, PR #227):** la
 retransmisión se administra desde la web (**Administración → Streaming**), la clave de

@@ -4,14 +4,14 @@
 
 Esta es la **fuente única del estado actual del proyecto**. Solo contiene el estado de hoy; los estados anteriores están archivados en [../history/status/](../history/status/) y no son vigentes.
 
-**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan cinco cosas, y ninguna es desarrollo nuevo: unas dependencias por actualizar (#375), la corrección del bitrate de streaming (#372), la decisión sobre cuatro batallas antiguas aparcadas, la fusión de esta documentación y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
+**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: desplegar el streamer con la corrección del bitrate (#372, ya en `main`), descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        4e2fe305f2c04417ab81e846c9cc8dc8ea5dcddd  (origin/main, merge del PR #371)
+MAIN_SHA:        dd93b003b981a0b618a36990c8111464ee283c31  (merge del PR #372; después sólo entra esta documentación)
 REVISADO:        2026-12-23
-CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde (6-dic, antes de los avisos de #375)
+CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      api y web en 4e2fe305; los otros 9 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    sin diferencias de comportamiento conocidas pendientes de desplegar (ver más abajo)
+MAIN VS PROD:    pendiente de desplegar el streamer con bitrate constante (#372) y las dependencias de #375
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 16 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `4e2fe305`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
+| `main` | `dd93b003`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api` y `web` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -53,7 +53,7 @@ El próximo despliegue **completo** debe quitar las etiquetas propias de `api` y
 
 Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, la web, un test del `tournament-worker` y documentación. `api` y `web` ya están en `4e2fe305`; el código de ejecución de los demás servicios no cambia.
 
-El PR #372 (streaming) **no** está en `main` ni desplegado.
+Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). Están en `main` y **no** desplegados.
 
 ## Estado por área
 
@@ -70,18 +70,16 @@ El PR #372 (streaming) **no** está en `main` ni desplegado.
 | Cuenta: contraseña, 2FA, sesiones, recuperación | sí | sí | sí | parcial |
 | Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | ajustes, cola, copias, mantenimiento y estado: sí; resto no verificado |
 | Espectador público y replays públicos | sí | sí | sí | no verificado; se activan en la web |
-| Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo** (#372) |
+| Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**, corregido en `main` (#372) y sin desplegar |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
 ## Qué falta para cerrar V1
 
 | # | Qué | Quién | Estado |
 |---|---|---|---|
-| 1 | Dependencias con avisos de seguridad nuevos (#375); sin esto ningún PR pasa la CI | operador autoriza | revisado, sin fusionar |
-| 2 | Bitrate constante en la emisión (#372): fusionar y desplegar **sólo** el streamer. Validado en la imagen de producción | operador autoriza | revisado, sin fusionar |
-| 3 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador | aparcadas por decisión |
-| 4 | Fusionar esta actualización documental | operador autoriza | en revisión |
-| 5 | Dar V1 por cerrada | operador | pendiente |
+| 1 | Desplegar **sólo** el streamer con el bitrate constante (#372). Validado en la CI dentro de la imagen del streamer; sin probar en producción | desarrollo | autorizado; espera a que el hipervisor esté estable |
+| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
+| 3 | Dar V1 por cerrada | operador | pendiente |
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
 
@@ -89,7 +87,8 @@ Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pend
 
 La máquina de producción se **congela** a ratos: varios segundos, hasta unos 30, en los que nada avanza. Afecta también a otras máquinas del mismo hipervisor.
 
-- **No es un defecto de la arena.** En esos episodios el hipervisor muestra presión de memoria muy alta aun con memoria disponible. El disparador **no está identificado**.
+- **Lo que sí es nuestro:** `bot-build-worker` se reinicia cuando un bloqueo corta la base de datos ([TD-081](technical-debt.md#td-081)).
+- **El bloqueo no es un defecto de la arena.** En esos episodios el hipervisor muestra presión de memoria muy alta aun con memoria disponible. El disparador **no está identificado**.
 - **Efecto en el producto:** cortes en el directo y en la emisión y, en el peor caso, trabajos que agotan su tiempo y se reintentan.
 - **Estado:** pendiente de resolución, con vigilancia activa. Se sigue aparte y no bloquea el código de V1.
 - **Mientras tanto:** no coincidir con las copias nocturnas del hipervisor, y comprobar que el sistema está desahogado antes de emitir, desplegar o hacer pruebas pesadas.
@@ -142,7 +141,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 
 | Afirmación | Estado | Fuente |
 |---|---|---|
-| `MAIN_SHA` y diferencia de 10 commits | CODE_VERIFIED (2026-12-23) | `git rev-parse origin/main`; `git rev-list --count 966ba1b3..4e2fe305` |
+| Diferencia de 10 commits entre `966ba1b3` y `4e2fe305` | CODE_VERIFIED (2026-12-23) | `git rev-list --count 966ba1b3..4e2fe305` |
 | Checks obligatorios y administradores incluidos | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/branches/main/protection` |
 | CI de `4e2fe305` (su `scan` es del 6-dic, anterior a los avisos que corrige #375): 96 `success`, 1 `neutral` y 2 `failure` | RUNTIME_VERIFIED (GitHub, 2026-12-23) | los dos fallos son de ejecuciones programadas: `acceptance` del 18-dic ([TD-078](technical-debt.md#td-078)) y `nightly` del 19-dic (causa sin identificar); las siguientes pasaron |
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |

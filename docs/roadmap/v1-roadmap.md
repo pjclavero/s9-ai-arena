@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `4e2fe305` (2026-12-23). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `dd93b003` (2026-12-23). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -84,10 +84,8 @@ Lista única a 2026-12-23. Los bloques van en el orden propuesto; dentro de cada
 
 | Qué | Depende de | Referencias |
 |---|---|---|
-| Actualizar dependencias con avisos nuevos (vite, parse5, semver); va primero | autorización del operador | #375 |
-| Bitrate constante en la emisión; desplegar sólo el streamer | autorización del operador | #372 |
-| Descartar desde la web las cuatro batallas CTF en `needs_review` | decisión del operador | TD-076 |
-| Fusionar la documentación de cierre y decidir la limpieza de PR antiguos | decisión del operador | — |
+| Desplegar sólo el streamer con el bitrate constante (ya en `main`) | hipervisor estable; autorizado | #372 |
+| Descartar desde la web las cuatro batallas CTF en `needs_review` | sesión de administrador del operador; autorizado | TD-076 |
 
 ### 2. Incidencia de infraestructura (independiente)
 
@@ -207,8 +205,8 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
   para la cola del programa; batalla suelta en manual y torneo en automático; torneo en serie; y una
   batalla retenida nunca arranca sola.
 - **Conclusión:** Streaming V2 y el Broadcast Manager son **versión futura**. Lo que está en `main`
-  es Streaming V1, dentro de V1 y con una emisión real en YouTube. Queda por corregir el aviso de
-  bitrate bajo (#372).
+  es Streaming V1, dentro de V1 y con una emisión real en YouTube. El aviso de
+  bitrate bajo está corregido en `main` (#372); falta desplegarlo.
 
 ## Verificación
 

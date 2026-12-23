@@ -1564,11 +1564,11 @@ Estados posibles:
 - **Prioridad:** P3
 - **Área:** CI (`build-images` en `.github/workflows/ci.yml`)
 - **Detectado:** 2026-12-23, revisión de #372
-- **Evidencia:** el build y el push a GHCR van en el mismo paso; el escaneo y las pruebas dentro de la imagen corren después.
-- **Problema:** si una prueba falla en `main`, `sha-<commit>` ya está publicada. El semáforo rojo no la retira.
+- **Evidencia:** el build y el push a GHCR van en el mismo paso; `scan` y las pruebas que usan la imagen (`backup` y `streamer`) corren después.
+- **Problema:** si una prueba falla en `main`, `sha-<commit>` ya está publicada y la etiqueta móvil `v<versión>` ya apunta a ella. El semáforo rojo no las retira.
 - **Mitigación:** no desplegar nunca un commit cuya CI de `main` no esté entera en verde.
 - **Solución prevista:** construir y cargar la imagen, probarla y publicar después.
-- **Condición de cierre:** una prueba que falla a propósito impide que la etiqueta aparezca en el registro.
+- **Condición de cierre:** una prueba que falla a propósito impide que aparezca `sha-<commit>` y que se mueva `v<versión>`.
 
 <a id="td-081"></a>
 ## TD-081 — `bot-build-worker` termina ante cualquier corte de la base de datos
