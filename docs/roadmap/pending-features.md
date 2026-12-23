@@ -43,42 +43,49 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 
 Requisito del operador: **toda la administración funcional se hace desde la web**. Estos son los huecos encontrados al contrastar las 169 operaciones del contrato con las llamadas de `apps/web/src` y los procedimientos de consola documentados (2026-12-23, lectura de código).
 
+**La administración web no está terminada** mientras alguna operación funcional dependa sólo de consola, SQL o edición manual de la configuración. Un hueco se cierra cuando cumple su criterio y además:
+
+- permisos comprobados en la API, no sólo en la web, con prueba negativa;
+- las acciones que cambian algo piden confirmación y quedan en la auditoría;
+- hay pruebas de API y de web, y la ayuda y la documentación de usuario lo explican;
+- está desplegado y comprobado en producción.
+
 ### Huecos entre la API y la web
 
 La operación existe y no tiene pantalla.
 
-| Id | Qué falta | Operación | Prioridad |
-|---|---|---|---|
-| W-01 | **Excluir una inscripción** que ya no puede competir. Hoy bloquea el cierre con un 409 cuyo mensaje remite a la API; el organizador sólo puede cancelar el torneo o esperar al dueño | `excludeTournamentEntry` | Alta |
-| W-02 | Retirar **una versión** de un bot; la web sólo retira el bot entero | `retireBotVersion` | Media |
-| W-03 | Inventario de versiones no elegibles de toda la plataforma | `getBotVersionEligibilityInventory` | Media |
-| W-04 | Clasificación por equipos de un torneo | `getTeamStandings` | Media |
-| W-05 | Cambiar el nombre visible de la cuenta | `updateMe` | Media |
-| W-21 | Configurar al crear un torneo el conjunto de mapas, el presupuesto, las partidas por enfrentamiento y el cierre de inscripciones | campos de `createTournament` que el formulario no envía | Media |
-| W-16 | Ver más de 50 batallas o trabajos en la cola | `listAdminBattles` y `listAdminJobs` paginan; la web no usa el cursor | Media |
-| W-06 | Historial de puntuación de un bot | `getBotRatingHistory` | Baja |
-| W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja |
-| W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja |
-| W-22 | Cambiar el nombre de un bot | `updateBot` | Baja |
-| W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays` | Baja |
-| W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja |
+| Id | Qué falta | Operación | Prioridad | Estado | Se acepta cuando |
+|---|---|---|---|---|---|
+| W-01 | **Excluir una inscripción** que ya no puede competir. Hoy bloquea el cierre con un 409 cuyo mensaje remite a la API; el organizador sólo puede cancelar el torneo o esperar al dueño | `excludeTournamentEntry` | Alta | En curso | Quien administra el torneo ve qué inscripciones no compiten y por qué, las excluye con confirmación y cierra el torneo sin consola. Un organizador ajeno no puede |
+| W-02 | Retirar **una versión** de un bot; la web sólo retira el bot entero | `retireBotVersion` | Media | Pendiente | El dueño retira una versión publicada desde el bot; deja de poder elegirse y las batallas pasadas no cambian |
+| W-03 | Inventario de versiones no elegibles de toda la plataforma | `getBotVersionEligibilityInventory` | Media | Pendiente | Un administrador ve y filtra todas las versiones no elegibles con su motivo |
+| W-04 | Clasificación por equipos de un torneo | `getTeamStandings` | Media | Pendiente | El torneo por equipos muestra la clasificación por equipos, igual a la de la API |
+| W-05 | Cambiar el nombre visible de la cuenta | `updateMe` | Media | Pendiente | El usuario cambia su nombre desde Cuenta y se ve en el resto de páginas |
+| W-21 | Configurar al crear un torneo el conjunto de mapas, el presupuesto, las partidas por enfrentamiento y el cierre de inscripciones | campos de `createTournament` que el formulario no envía | Media | Pendiente | El formulario envía los cuatro campos, valida como la API y el torneo creado los conserva |
+| W-16 | Ver más de 50 batallas o trabajos en la cola | `listAdminBattles` y `listAdminJobs` paginan; la web no usa el cursor | Media | Pendiente | Se recorren todas las páginas sin repetir ni saltar filas mientras entran trabajos |
+| W-06 | Historial de puntuación de un bot | `getBotRatingHistory` | Baja | Pendiente | La ficha del bot muestra su evolución por temporada, con estado vacío y de error |
+| W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja | Pendiente | El resultado de verificar se ve en el replay: correcto, alterado o no verificable |
+| W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja | Pendiente | Se lanza la simulación y se lee su informe en la web, sin crear batallas |
+| W-22 | Cambiar el nombre de un bot | `updateBot` | Baja | Pendiente | El dueño cambia el nombre; los duplicados e inválidos dan un error claro |
+| W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays` | Baja | Pendiente | Con la capacidad activada, un visitante ve la lista; desactivada, no hay enlace ni datos |
+| W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja | Pendiente | Se recorre el plan completo antes de confirmar la limpieza |
 
 **No necesitan pantalla** (sin llamada desde la web): `getBotSource`, `getBotVersion`, `getBotVersionArtifact`, `getBuild` y `getTeam` (la web usa las listas y los ficheros); `getUserPublic` (perfil público, sin página propia); `getReplay` (fichero completo; la web usa el índice, los segmentos y la exportación); `getPublicLiveBattle`, `getPublicReplay` y `downloadPublicReplay` (usa las equivalentes generales); `replaceMapVersion` (usa los borradores); `runBattle` (crear la batalla ya la encola; sigue activa, [TD-039](technical-debt.md#td-039)); `enable2fa` (retirada, responde 410); y las órdenes genéricas `/admin/operations*` y `getAdminBackupOperation` (cada pantalla tiene la suya).
 
 ### Operaciones que todavía exigen consola
 
-| Id | Qué | Cómo se hace hoy | Prioridad |
-|---|---|---|---|
-| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Alta |
-| W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API | Media |
-| W-12 | Control de tasa de la emisión (constante o con techo) | `STREAM_RATE_CONTROL` y recrear el streamer; llega con #372 | Media |
-| W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media |
-| W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS` | Media |
-| W-15 | Auditoría: filtros, detalle y más de 100 filas. Hay que tocar también la API: no devuelve `detail`, no filtra e ignora el cursor que declara el contrato | SQL | Media |
-| W-17 | Resultado de readiness y del escáner de deriva, en sólo lectura | scripts en el host | Media |
-| W-18 | Exportar e importar bots y equipos | `scripts/portable/portable.mjs` | Baja |
-| W-19 | Reglas de plataforma: presupuesto y categorías prohibidas | `bootstrap` o SQL | Baja |
-| W-20 | Límites de registro, inicio de sesión, versiones por hora y espectadores | fijos en el código | Baja |
+| Id | Qué | Cómo se hace hoy | Prioridad | Estado | Se acepta cuando |
+|---|---|---|---|---|---|
+| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Alta | En curso | Un administrador cierra el trabajo con reautenticación y auditoría; el aviso se apaga y el dueño puede volver a enviar su versión |
+| W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API | Media | Pendiente | Se cambia sin recrear la API, queda auditado y afecta igual a crear y a reencolar. Con CTF deshabilitada no se ejecuta ninguna |
+| W-12 | Control de tasa de la emisión (constante o con techo) | `STREAM_RATE_CONTROL` y recrear el streamer | Media | Pendiente (la variable existe desde #372) | Se elige en Streaming y se aplica en la siguiente emisión sin recrear el contenedor |
+| W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media | Pendiente | Con el registro cerrado, la API rechaza altas y la web lo explica; invitaciones y primer arranque siguen funcionando |
+| W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS` | Media | Pendiente | Se cambian desde Copias, se ve la próxima ejecución y se aplican sin recrear el contenedor |
+| W-15 | Auditoría: filtros, detalle y más de 100 filas. Hay que tocar también la API: no devuelve `detail`, no filtra e ignora el cursor que declara el contrato | SQL | Media | Pendiente | Se filtra por acción, autor y fecha, se ve el detalle sin secretos y se recorre todo el historial |
+| W-17 | Resultado de readiness y del escáner de deriva, en sólo lectura | scripts en el host | Media | Pendiente | Se ve el último resultado y su fecha; si es antiguo o falta, se avisa |
+| W-18 | Exportar e importar bots y equipos | `scripts/portable/portable.mjs` | Baja | Pendiente | El dueño exporta e importa desde la web con las mismas comprobaciones que el script y sin secretos |
+| W-19 | Reglas de plataforma: presupuesto y categorías prohibidas | `bootstrap` o SQL | Baja | Pendiente | Se cambian con vista previa y auditoría; los torneos y batallas ya creados no cambian |
+| W-20 | Límites de registro, inicio de sesión, versiones por hora y espectadores | fijos en el código | Baja | Pendiente | Se cambian dentro de márgenes seguros, se aplican sin reiniciar y quedan auditados |
 
 ### Lo que se queda en el host
 

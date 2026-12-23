@@ -125,6 +125,10 @@ TD-012 (registro e IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamien
 | Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | #331 |
 | Emisión y batalla 4v4 a la vez: medir el margen con el hardware actual, que es fijo | [worker-concurrency.md](../operations/worker-concurrency.md) |
 
+### 7. Mejoras visuales y funcionalidades nuevas
+
+Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión futura](#versión-futura). No empiezan antes que los bloques anteriores.
+
 ## OLA 2
 
 | Funcionalidad | Código y pruebas | Referencias |
@@ -157,8 +161,8 @@ TD-012 (registro e IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamien
 | Percepción de objetivos en captura de bandera | `observation.objectives` sólo da la posición de la bandera en su base; ningún sensor detecta la caída ni la transportada | rescatado de #326; [objetivos](../user/bots/objetivos.md) |
 | Ampliar blindajes, chasis y energía | Hoy hay 5 chasis, 8 blindajes y 3 piezas de energía. Auditar primero las diferencias reales; piezas nuevas sólo con un hueco demostrado | rescatado de #326; `docs/user/equipment-catalog.md` |
 | Catálogo modular v2: efectos, interferencia, desplegables, guiado y tipos de daño | Sólo contratos declarativos | [engine-v2-contracts.md](../technical/engine-v2-contracts.md), #233 |
-| Presupuesto de recursos verificable por servicio | Propuesta sin aplicar; exige medir con las imágenes vigentes, incluida una 4v4 con emisión | #335, #185 |
-| Composición visual de bots | Sólo inventario y contrato, en la rama `mejoras-visuales` | #253 |
+| Presupuesto de recursos verificable por servicio | Propuesta sin aplicar. **Se conserva en #335** (abierto): prueba que cruza presupuesto y compose, guion de medición y pruebas de liberación de recursos. Sus cifras son de noviembre: antes de aplicarla hay que repetirlas con las imágenes vigentes, incluida una 4v4 con emisión; la memoria del streamer que propone (1,5 GB) está sin validar | #335, #185 |
+| Composición visual de bots | Sólo inventario, matriz de piezas, contrato y su prueba. **Se conserva en #253** (abierto, sobre la rama `mejoras-visuales`) como punto de partida de las mejoras gráficas | #253 |
 | WebRTC para espectadores | Descartado | [ADR-R14](../adr/ADR-R14-webrtc.md) |
 | Retirar o convertir en autoridad `map-service` y `arena-engine` como servicios | Sin consumidor | TD-017, TD-039 |
 
