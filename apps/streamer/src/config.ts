@@ -27,6 +27,13 @@ export interface StreamerConfig {
   outputHeight: number;
   fps: number;
   videoBitrateKbps: number;
+  /**
+   * Control de tasa de x264 en modo rtmps. `cbr` (por defecto): CBR real con relleno
+   * (`-minrate` = `-maxrate` = `-b:v` y `nal-hrd=cbr`); sin él, una escena casi estática
+   * baja a decenas de kbit/s y YouTube avisa de bitrate bajo. `capped`: el comportamiento
+   * anterior (sólo techo), como vía de vuelta atrás sin redesplegar código.
+   */
+  rateControl: "cbr" | "capped";
   /** DISPLAY del Xvfb donde pinta Chromium y captura FFmpeg. */
   display: string;
   /** Puerto de la API interna de control (red platform; jamás publicado). */
@@ -48,11 +55,28 @@ export const DEFAULT_CONFIG: StreamerConfig = {
   outputHeight: 1080,
   fps: 30,
   videoBitrateKbps: 4500,
+  rateControl: "cbr",
   display: ":99",
   controlPort: 8090,
   maxRetries: 20,
   retryDelayMs: 3000,
 };
+
+/**
+ * CBR · control de tasa EFECTIVO de una configuración: sólo x264 en rtmps lo aplica
+ * (record escribe MP4, que no admite HRD cbr; nvenc lleva su propio `-rc cbr`). `null` = no aplica.
+ * Única regla: la usan `buildFfmpegArgs` y `/status`.
+ */
+export function effectiveRateControl(cfg: StreamerConfig): StreamerConfig["rateControl"] | null {
+  return cfg.encoder === "x264" && cfg.mode === "rtmps" ? cfg.rateControl : null;
+}
+
+/** Aviso si `STREAM_RATE_CONTROL` trae un valor no reconocido (se usa `cbr`); `null` si es válido o falta. */
+export function rateControlWarning(env: Record<string, string | undefined>): string | null {
+  const v = env.STREAM_RATE_CONTROL;
+  if (v === undefined || v === "" || v === "cbr" || v === "capped") return null;
+  return "STREAM_RATE_CONTROL no reconocido: se usa cbr (valores válidos: cbr | capped)";
+}
 
 function intEnv(v: string | undefined, fallback: number): number {
   const n = Number(v);
@@ -71,6 +95,7 @@ export function loadConfig(env: Record<string, string | undefined>): StreamerCon
     encoder,
     fps: intEnv(env.STREAM_FPS, DEFAULT_CONFIG.fps),
     videoBitrateKbps: intEnv(env.STREAM_BITRATE_KBPS, DEFAULT_CONFIG.videoBitrateKbps),
+    rateControl: env.STREAM_RATE_CONTROL === "capped" ? "capped" : "cbr",
     display: env.DISPLAY || DEFAULT_CONFIG.display,
     controlPort: intEnv(env.STREAMER_CONTROL_PORT, DEFAULT_CONFIG.controlPort),
     maxRetries: intEnv(env.STREAM_MAX_RETRIES, DEFAULT_CONFIG.maxRetries),
