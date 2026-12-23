@@ -1298,27 +1298,31 @@ describe("Descartar un bot_build aparcado", () => {
   it.each([
     ["termina bien", (req: BuildJobPayload) => new FakeBotManager(h.db).enqueueBuild(req)],
     ["falla", () => Promise.reject(new Error("tarde"))],
-  ])("BUILD_LENTO: un worker lento que %s tras el descarte no resucita el trabajo ni el build", async (_n, finish) => {
-    const { botId, buildId } = await submitted();
-    const slow = await heldWorker(finish);
-    // otro worker lo da por huérfano, agota los intentos y lo aparca; el admin lo descarta
-    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
-    for (let i = 1; i <= 2; i++) {
-      await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
-    }
-    expect((await buildJob(buildId)).status).toBe("needs_review");
-    expect((await discard(admin, (await buildJob(buildId)).id)).status).toBe(200);
-    const jobBefore = await buildJob(buildId);
-    const buildBefore = await buildOf(buildId);
+  ])(
+    "BUILD_LENTO: un worker lento que %s tras el descarte no resucita el trabajo ni el build",
+    async (_n, finish) => {
+      const { botId, buildId } = await submitted();
+      const slow = await heldWorker(finish);
+      // otro worker lo da por huérfano, agota los intentos y lo aparca; el admin lo descarta
+      const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+      for (let i = 1; i <= 2; i++) {
+        await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+      }
+      expect((await buildJob(buildId)).status).toBe("needs_review");
+      expect((await discard(admin, (await buildJob(buildId)).id)).status).toBe(200);
+      const jobBefore = await buildJob(buildId);
+      const buildBefore = await buildOf(buildId);
 
-    slow.release();
-    expect((await slow.tick).outcome).toBe("lost");
-    expect(await buildJob(buildId)).toEqual(jobBefore);
-    expect(jobBefore.status).toBe("failed");
-    expect(await buildOf(buildId)).toEqual(buildBefore);
-    expect(buildBefore.status).toBe("failed");
-    expect((await versionOf(botId)).state).toBe("rejected");
-  }, 60_000);
+      slow.release();
+      expect((await slow.tick).outcome).toBe("lost");
+      expect(await buildJob(buildId)).toEqual(jobBefore);
+      expect(jobBefore.status).toBe("failed");
+      expect(await buildOf(buildId)).toEqual(buildBefore);
+      expect(buildBefore.status).toBe("failed");
+      expect((await versionOf(botId)).state).toBe("rejected");
+    },
+    60_000,
+  );
 
   it("BUILD_CERRADO: un fallo posterior a validar aparca el trabajo sin deshacer el build validado", async () => {
     const { botId, buildId } = await submitted();
