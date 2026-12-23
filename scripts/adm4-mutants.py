@@ -30,6 +30,7 @@ MT = "apps/api/src/db/migration-029.test.ts"
 WT = "apps/web/tests/adm4-battle-queue-page.test.tsx"
 SVC = "apps/api/src/services/admin-battle-queue.ts"
 RT = "apps/api/src/routes/admin-battles.ts"
+CTF = "apps/api/src/ctf-practice.ts"
 OAPI = "apps/api/openapi.yaml"
 Q = "apps/tournament-worker/src/queue.ts"
 MIGS = "apps/api/src/db/migrations.ts"
@@ -127,7 +128,7 @@ M = [
        "          `/admin/battles/${a.battleId}/cancel`,\n          body,\n          {},")],
      WT, "WEB_CANCELAR"),
     ("N25 la web muestra reencolar aunque el servidor no lo permita",
-     [(PAGE, "                  {j.actions.requeue && (", "                  {true && (")],
+     [(PAGE, "                  {j.status === \"needs_review\" && (j.actions.requeue || j.blockedBy?.requeue) && (", "                  {true && (")],
      WT, "WEB_SIN_ACCIONES"),
     ("N26 la web inventa la frase de desatasco",
      [(PAGE, "                  phrase: report.confirmPhrase,", "                  phrase: `DESATASCAR ${report.tournament.id}`,")],
@@ -190,6 +191,40 @@ M = [
      [(PAGE, "  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;",
        '  if (isTotpReusedError(err)) return "Ese código ya se ha usado.";')],
      WT, "WEB_MENSAJES"),
+    ("N44 reencolar no comprueba el modo deshabilitado",
+     [(SVC, "      if (modeDisabled !== null) throw conflict(", "      if (false) throw conflict(")],
+     T, "COLA_CTF_DESHABILITADO"),
+    ("N45 la vista ofrece reencolar un modo deshabilitado",
+     [(SVC, "    else if (modeDisabled !== null) requeue =", "    else if (false) requeue =")],
+     T, "COLA_CTF_DESHABILITADO"),
+    ("N46 el bloqueo ignora el interruptor de CTF",
+     [(CTF, "return ctfPracticeEnabledFromEnv(env) ? [] :", "return false ? [] :")],
+     T, "COLA_CTF_HABILITADO"),
+    ("N47 el bloqueo alcanza a otros modos",
+     [(CTF, ".find((m) => m.mode === mode)", ".find(() => mode !== \"deathmatch\")")],
+     T, "COLA_OTROS_MODOS"),
+    ("N48 bot_build no se puede descartar",
+     [(SVC, "readonly string[] = ALL_JOB_KINDS;", "readonly string[] = WORKER_JOB_KINDS;")],
+     T, "BUILD_DESCARTAR"),
+    ("N49 bot_build se puede reencolar",
+     [(SVC, "action === \"discard\" ? DISCARDABLE_JOB_KINDS : WORKER_JOB_KINDS;", "ALL_JOB_KINDS;")],
+     T, "BUILD_DESCARTAR"),
+    ("N50 descartar no libera la versión atascada",
+     [(SVC, "    if (open.length === 1) {", "    if (false) {")],
+     T, "BUILD_CORTE"),
+    ("N51 descartar rechaza la versión aunque ya se haya reenviado",
+     [(SVC, "    if (open.length === 1) {", "    if (true) {")],
+     T, "BUILD_REENVIADA"),
+    ("N52 descartar sin cerrojo de fila ni guarda de estado",
+     [(SVC, "  const job = (await t(\"jobs\").where({ id: jobId }).forUpdate().first()) as JobRow | undefined;\n  if (!job) throw notFound();\n  if (job.status !== \"needs_review\") {",
+       "  const job = (await t(\"jobs\").where({ id: jobId }).first()) as JobRow | undefined;\n  await new Promise((r) => setTimeout(r, 300));\n  if (!job) throw notFound();\n  if (job.status !== \"needs_review\") {")],
+     T, "BUILD_DOBLE"),
+    ("N53 la fila del trabajo no dice el modo de su batalla",
+     [(PAGE, "{j.battleMode && <small", "{false && <small")],
+     WT, "WEB_MODO_DESHABILITADO"),
+    ("N54 la confirmación de un bot_build no explica qué pasa con la versión",
+     [(PAGE, "if (a.jobKind === \"bot_build\") {", "if (a.jobKind === \"__nunca__\") {")],
+     WT, "WEB_BUILD_SOLO_DESCARTAR"),
 ]
 
 

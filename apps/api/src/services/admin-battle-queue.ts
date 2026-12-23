@@ -29,6 +29,7 @@ import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { isUuid } from "../params.js";
+import { CTF_DISABLED_CODE, disabledModeReason } from "../ctf-practice.js";
 import {
   isTournamentModeAllowed,
   tournamentModeNotAllowedReason,
@@ -37,7 +38,7 @@ import {
 export const BATTLE_STATUSES = ["scheduled", "running", "finished", "failed"] as const;
 export const FAILURE_KINDS = ["none", "bot_timeout", "bot_crash", "infrastructure", "cancelled"] as const;
 export const JOB_STATUSES = ["queued", "running", "done", "failed", "needs_review"] as const;
-/** Tipos que consume el tournament-worker: los únicos que se reencolan o descartan desde aquí. */
+/** Tipos que consume el tournament-worker: los únicos que se REENCOLAN desde aquí. */
 export const WORKER_JOB_KINDS = [
   "run_battle",
   "generate_schedule",
@@ -47,6 +48,16 @@ export const WORKER_JOB_KINDS = [
   "settle_tournament",
 ] as const;
 export const ALL_JOB_KINDS = [...WORKER_JOB_KINDS, "bot_build"] as const;
+/**
+ * Tipos que se DESCARTAN desde aquí. `bot_build` se descarta pero NO se reencola:
+ *  - al agotarse, build-worker.ts deja el build `failed` y la versión `rejected`; `completeBuild` sólo valida una
+ *    versión `validating`, así que repetir el mismo build gastaría un sandbox sin poder validar nada;
+ *  - su dueño puede haberla reenviado ya: habría dos builds de la misma versión compitiendo por cerrarla;
+ *  - el final de un `bot_build` no lleva testigo de titularidad (`locked_by`+`attempts`): una entrega antigua podría
+ *    pisar la nueva.
+ * La vía segura ya existe: el dueño reenvía la versión (`submit` desde `rejected`) y nace un build nuevo.
+ */
+export const DISCARDABLE_JOB_KINDS: readonly string[] = ALL_JOB_KINDS;
 /** Reencolados manuales máximos por trabajo: «reiniciar intentos de forma controlada», no un bucle infinito. */
 export const MAX_ADMIN_REQUEUES = 5;
 /** Intentos que concede un reencolado si el trabajo no traía su base registrada. */
@@ -388,7 +399,11 @@ function battleActions(b: BattleRow, job: JobRow | null) {
   return {
     cancel: open,
     requeue:
-      job?.status === "needs_review" && b.status !== "finished" && b.failure_kind !== "cancelled" && !liveLease(b),
+      job?.status === "needs_review" &&
+      b.status !== "finished" &&
+      b.failure_kind !== "cancelled" &&
+      !liveLease(b) &&
+      disabledModeReason(b.mode) === null,
     discard: job?.status === "needs_review" && !liveLease(b),
   };
 }
@@ -417,7 +432,7 @@ function battleView(b: BattleRow & { tournament_name?: string | null }, job: Job
 export interface ReviewContext {
   battle: Pick<
     BattleRow,
-    "status" | "failure_kind" | "tournament_id" | "match_id" | "claimed_by" | "lease_expires_at"
+    "status" | "failure_kind" | "tournament_id" | "match_id" | "claimed_by" | "lease_expires_at" | "mode"
   > | null;
   tournamentState: string | null;
   matchState: string | null;
@@ -426,6 +441,18 @@ export interface ReviewBlocker {
   code: string;
   message: string;
 }
+
+const kindNotRequeueable = (kind: string): ReviewBlocker => ({
+  code: "job_kind_not_supported",
+  message:
+    kind === "bot_build"
+      ? "La validación de un bot no se reencola: su dueño vuelve a enviar la versión y se crea una validación nueva. Descarta este trabajo"
+      : `Los trabajos ${kind} no se gestionan desde aquí`,
+});
+const kindNotDiscardable = (kind: string): ReviewBlocker => ({
+  code: "job_kind_not_supported",
+  message: `Los trabajos ${kind} no se gestionan desde aquí`,
+});
 
 /**
  * P1-COLA · Por qué el servidor RECHAZARÍA ahora reencolar/descartar este trabajo (`null` = lo aceptaría). Son
@@ -442,8 +469,10 @@ export function reviewBlockers(
     return { requeue: b, discard: b };
   }
   if (!(WORKER_JOB_KINDS as readonly string[]).includes(j.kind)) {
-    const b = { code: "job_kind_not_supported", message: `Los trabajos ${j.kind} no se gestionan desde aquí` };
-    return { requeue: b, discard: b };
+    return {
+      requeue: kindNotRequeueable(j.kind),
+      discard: DISCARDABLE_JOB_KINDS.includes(j.kind) ? null : kindNotDiscardable(j.kind),
+    };
   }
   const battle = c.battle;
   // Como `lockJobForReview`: sólo un `run_battle` carga (y comprueba) su batalla.
@@ -452,6 +481,7 @@ export function reviewBlockers(
     ? { code: "battle_busy", message: "La batalla se está ejecutando ahora mismo: cancélala en lugar de descartar" }
     : null;
   const requeues = requeuesOf(j);
+  const modeDisabled = battle ? disabledModeReason(battle.mode) : null;
   let requeue: ReviewBlocker | null = null;
   if (requeues >= MAX_ADMIN_REQUEUES) {
     requeue = {
@@ -472,6 +502,7 @@ export function reviewBlockers(
         code: "battle_busy",
         message: "La batalla se está ejecutando ahora mismo: no se reencola (evita duplicarla)",
       };
+    else if (modeDisabled !== null) requeue = { code: CTF_DISABLED_CODE, message: modeDisabled };
     else if (battle.tournament_id && c.tournamentState !== "running")
       requeue = {
         code: "tournament_not_running",
@@ -504,6 +535,7 @@ async function loadReviewContexts(db: Db, jobs: JobRow[]): Promise<Map<string, R
       "b.match_id",
       "b.claimed_by",
       "b.lease_expires_at",
+      "b.mode",
       "t.state as tournament_state",
       "m.state as match_state",
     )) as (ReviewContext["battle"] & { id: string; tournament_state: string | null; match_state: string | null })[];
@@ -531,6 +563,7 @@ function jobView(j: JobRow, battle: BattleRow | null, review: ReviewContext) {
     errorClass: j.error_class,
     lastError: redactError(j.last_error),
     battleId: uuidOrNull(p.battleId),
+    battleMode: review.battle?.mode ?? null,
     tournamentId: uuidOrNull(p.tournamentId) ?? battle?.tournament_id ?? null,
     adminRequeues: requeuesOf(j),
     lock: { held: j.status === "running" && lockedAt !== null, lockedAt: iso(j.locked_at) },
@@ -796,7 +829,12 @@ async function peekJob(db: Db, jobId: string): Promise<{ tournamentId: string | 
   return { tournamentId: tid };
 }
 
-async function lockJobForReview(t: Db, jobId: string, peekTournament: string | null): Promise<Located> {
+async function lockJobForReview(
+  t: Db,
+  jobId: string,
+  peekTournament: string | null,
+  action: "requeue" | "discard",
+): Promise<Located> {
   if (peekTournament) await lockTournament(t, peekTournament);
   const job = (await t("jobs").where({ id: jobId }).forUpdate().first()) as JobRow | undefined;
   if (!job) throw notFound();
@@ -805,10 +843,10 @@ async function lockJobForReview(t: Db, jobId: string, peekTournament: string | n
       status: job.status,
     });
   }
-  if (!(WORKER_JOB_KINDS as readonly string[]).includes(job.kind)) {
-    throw conflict("job_kind_not_supported", `Los trabajos ${job.kind} no se gestionan desde aquí`, {
-      kind: job.kind,
-    });
+  const allowed: readonly string[] = action === "discard" ? DISCARDABLE_JOB_KINDS : WORKER_JOB_KINDS;
+  if (!allowed.includes(job.kind)) {
+    const b = action === "discard" ? kindNotDiscardable(job.kind) : kindNotRequeueable(job.kind);
+    throw conflict(b.code, b.message, { kind: job.kind });
   }
   const bid = battleIdOf(job);
   const battle =
@@ -834,13 +872,14 @@ async function lockJobForReview(t: Db, jobId: string, peekTournament: string | n
  * intentos ya gastados no se borran, así el testigo `locked_by`+`attempts` de una entrega antigua nunca vuelve a
  * casar), se limpian los fallos por clase y se cuenta el reencolado (máx. `MAX_ADMIN_REQUEUES`). Si es `run_battle`,
  * la batalla vuelve a `scheduled` SÓLO si nadie la ejecuta (sin lease vivo), no terminó, no se canceló y su match y
- * su torneo siguen abiertos (no se reabre lo ya cerrado ni se rehace un resultado).
+ * su torneo siguen abiertos (no se reabre lo ya cerrado ni se rehace un resultado). Un modo DESHABILITADO ahora
+ * (ctf-practice.ts) tampoco se reencola: 409 con el mismo código y mensaje que al crear la batalla.
  */
 export async function requeueJob(db: Db, ctx: Ctx, jobId: string) {
   const peek = await peekJob(db, jobId);
   return db.transaction(async (trx) => {
     const t = trx as unknown as Db;
-    const { job, battle, tournamentId } = await lockJobForReview(t, jobId, peek.tournamentId);
+    const { job, battle, tournamentId } = await lockJobForReview(t, jobId, peek.tournamentId, "requeue");
     const requeues = requeuesOf(job);
     if (requeues >= MAX_ADMIN_REQUEUES) {
       throw conflict(
@@ -860,6 +899,8 @@ export async function requeueJob(db: Db, ctx: Ctx, jobId: string) {
       if (liveLease(battle)) {
         throw conflict("battle_busy", "La batalla se está ejecutando ahora mismo: no se reencola (evita duplicarla)");
       }
+      const modeDisabled = disabledModeReason(battle.mode);
+      if (modeDisabled !== null) throw conflict(CTF_DISABLED_CODE, modeDisabled, { mode: battle.mode });
       if (battle.tournament_id) await assertBattleReopenable(t, battle);
       battlePrev = battle.status;
       if (battle.status !== "scheduled") {
@@ -940,13 +981,14 @@ async function assertBattleReopenable(t: Db, battle: BattleRow): Promise<void> {
 /**
  * Descarta un trabajo `needs_review`: estado TERMINAL `failed`, sin resultado. Si es `run_battle` y la batalla sigue
  * abierta (`scheduled`, o `running` con el lease vencido), pasa a `failed` + `cancelled`; si ya era terminal no se
- * toca. Con lease vivo ⇒ 409 (se está ejecutando: usa cancelar). En un torneo, encola su avance.
+ * toca. Con lease vivo ⇒ 409 (se está ejecutando: usa cancelar). En un torneo, encola su avance. Si es `bot_build`,
+ * cierra además lo que hubiera quedado abierto de su build (`closeDiscardedBuild`).
  */
 export async function discardJob(db: Db, ctx: Ctx, jobId: string) {
   const peek = await peekJob(db, jobId);
   return db.transaction(async (trx) => {
     const t = trx as unknown as Db;
-    const { job, battle, tournamentId } = await lockJobForReview(t, jobId, peek.tournamentId);
+    const { job, battle, tournamentId } = await lockJobForReview(t, jobId, peek.tournamentId, "discard");
     let battleClosed = false;
     if (battle) {
       if (liveLease(battle)) {
@@ -960,6 +1002,7 @@ export async function discardJob(db: Db, ctx: Ctx, jobId: string) {
         battleClosed = true;
       }
     }
+    const build = job.kind === "bot_build" ? await closeDiscardedBuild(t, job) : null;
     await t("jobs")
       .where({ id: job.id, status: "needs_review" })
       .update({
@@ -979,6 +1022,7 @@ export async function discardJob(db: Db, ctx: Ctx, jobId: string) {
         battlePreviousStatus: battle?.status ?? null,
         battleClosed,
         tournamentId,
+        ...(build ?? {}),
         attempts: job.attempts,
         lastErrorCode: errorCodeOf(job.last_error),
       },
@@ -987,6 +1031,43 @@ export async function discardJob(db: Db, ctx: Ctx, jobId: string) {
     if (tournamentId) await enqueueSettle(t, tournamentId, battle ? [battle.id] : []);
     return { jobId: job.id, status: "failed", battleClosed };
   });
+}
+
+/** Motivo que ve el dueño; con este prefijo la web lo explica como fallo de la plataforma, no de su código. */
+const DISCARDED_BUILD_REASON = "build no verificable: un administrador descartó una validación que no pudo completarse";
+
+/**
+ * El build-worker aparca el trabajo y DESPUÉS cierra build y versión en otra transacción: si muere entre medias, el
+ * build sigue abierto y la versión `validating`, de donde el dueño no puede reenviarla. Al descartar se cierra eso
+ * mismo (build `failed`, versión `rejected`: puede reenviarla). No se toca nada si el build ya estaba cerrado
+ * (lo normal) ni la versión si tiene OTRO build abierto (el dueño ya la reenvió y ese decide). Orden de cerrojos
+ * `builds → bot_versions`, el de `completeBuild` y el build-worker.
+ */
+async function closeDiscardedBuild(t: Db, job: JobRow) {
+  const buildId = uuidOrNull(payloadOf(job).buildId);
+  const ref = buildId
+    ? ((await t("builds").where({ id: buildId }).first("bot_id", "version")) as
+        { bot_id: string; version: number } | undefined)
+    : undefined;
+  if (!buildId || !ref) return { buildId, buildClosed: false, versionRejected: false };
+  const open = (await t("builds")
+    .where({ bot_id: ref.bot_id, version: ref.version })
+    .whereIn("status", ["queued", "running"])
+    .orderBy("id")
+    .forUpdate()
+    .select("id")) as { id: string }[];
+  const buildClosed = open.some((b) => b.id === buildId);
+  let versionRejected = false;
+  if (buildClosed) {
+    await t("builds").where({ id: buildId }).update({ status: "failed", updated_at: t.fn.now() });
+    if (open.length === 1) {
+      const n = await t("bot_versions")
+        .where({ bot_id: ref.bot_id, version: ref.version, state: "validating" })
+        .update({ state: "rejected", rejection_reason: DISCARDED_BUILD_REASON });
+      versionRejected = n === 1;
+    }
+  }
+  return { buildId, botId: ref.bot_id, version: ref.version, buildClosed, versionRejected };
 }
 
 // ------------------------------------------------------------ desatascar
