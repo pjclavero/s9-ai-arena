@@ -7,14 +7,14 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        dd93b003b981a0b618a36990c8111464ee283c31  (merge del PR #372; después sólo entra esta documentación)
+MAIN_SHA:        60acf35d7a5c53caef25affb59cae38508dda20c  (merge del PR #374; después entra #376)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar las dependencias de #375 (sólo `semver`, en la API)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
-P0 / P1 / P2:    3 P0, 8 P1 y 16 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node) y #376 (bot-build-worker, api y web)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.39.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
+P0 / P1 / P2:    3 P0, 8 P1 y 14 P2 abiertos en el registro de deuda
+P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `dd93b003`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
+| `main` | `60acf35d`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -53,7 +53,9 @@ El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, 
 
 Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, la web, un test del `tournament-worker` y documentación. `api` y `web` ya están en `4e2fe305`; el código de ejecución de los demás servicios no cambia.
 
-Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). #372 está desplegado desde el 2026-12-23, sólo en el `streamer`; #375, no.
+Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). #372 está desplegado desde el 2026-12-23, sólo en el `streamer`; #375, no: `semver` cambia en todas las imágenes de Node, no sólo en la API.
+
+#376 (cola de batallas y builds, contrato 0.39.0) tampoco está desplegado. Afecta a `bot-build-worker`, `api` y `web`, en ese orden: primero el worker, después la API y la web. No trae migraciones.
 
 ## Estado por área
 
@@ -77,8 +79,8 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 
 | # | Qué | Quién | Estado |
 |---|---|---|---|
-| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming** y hacer una grabación corta. La validación con YouTube llegará con la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
-| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
+| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming** y hacer una grabación corta. La grabación comprueba imagen y estabilidad, no el bitrate constante, que sólo se aplica al emitir (RTMPS): eso se validará en la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
+| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas: el bloqueo de [TD-076](technical-debt.md#td-076) aún no está en producción) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
 | 3 | Dar V1 por cerrada | operador | pendiente |
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
@@ -95,7 +97,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 16 P2, 21 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 14 P2, 22 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
@@ -148,5 +150,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 169 operaciones, contrato 0.38.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 169 operaciones, contrato 0.39.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

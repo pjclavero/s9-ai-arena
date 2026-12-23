@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-23 contra `main` (`dd93b003`, V1 0.5.0 desplegada).
+- Revisado el 2026-12-23 contra `main` (`60acf35d`, V1 0.5.0 desplegada).
 - Los síntomas de la auditoría de octubre que ya están resueltos se han archivado en
   [../history/status/known-issues-2026-10.md](../history/status/known-issues-2026-10.md).
 - «Sin re-comprobar» = viene de una auditoría anterior y ningún cambio posterior de `main` lo cita.
@@ -49,11 +49,11 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Concurrencia validada: **1** batalla a la vez. Más de una, o una emisión 1080p30 con una 4v4 a la vez, no está medido en la configuración de referencia (6 vCPU, ≈ 7 GB) | presupuesto de recursos fijo; el streamer tiene un techo de 3 CPU | [worker-concurrency.md](../operations/worker-concurrency.md) |
 | «Estado del sistema» dice que el worker late aunque haya varias réplicas y una esté caída | una fila de latido por servicio; V1 ejecuta un único worker | (P3) |
 | Sin el perfil `observability` no hay Alertmanager: los avisos (backup fallido o antiguo, worker sin latido, disco, cuota de replays, administrador sin 2FA…) se ven en «Estado del sistema» de la web | el perfil de observabilidad es opcional y aparte | [TD-007](technical-debt.md#td-007) |
-| YouTube avisa de bitrate bajo durante la emisión, sobre todo con la escena quieta | `libx264` trata la tasa como un techo. Corregido (#372) y desplegado el 2026-12-23; falta comprobarlo en una emisión real | #372 |
+| YouTube avisa de bitrate bajo durante la emisión, sobre todo con la escena quieta | `libx264` trata la tasa como un techo. Corregido (#372) y desplegado el 2026-12-23. La tasa configurada sigue en 4500 kbit/s; hay que fijar 6800. Falta comprobarlo en una emisión real | #372 |
 | Las grabaciones MP4 sólo se borran si se activa su retención (Administración → Streaming → Grabaciones) | la retención nace apagada | (decisión, sin deuda) |
 | La máquina se congela a ratos, hasta unos 30 s: se corta el directo o la emisión, y algún trabajo puede reintentarse | presión de memoria del hipervisor, no de la arena; disparador sin identificar | incidencia de infraestructura ([detalle](current-status.md#incidencia-de-infraestructura-abierta)) |
-| Cuatro batallas CTF del 22-nov siguen en `needs_review` y mantienen un aviso en «Estado y avisos» | agotaron sus intentos por fallos de infraestructura. Se pueden **descartar** desde Batallas y cola; no conviene reencolarlas, porque se ejecutarían aunque CTF esté deshabilitado | [TD-076](technical-debt.md#td-076) |
-| Un `bot_build` en `needs_review` no se puede reencolar ni descartar | la cola web no admite ese tipo | [TD-077](technical-debt.md#td-077) |
+| Cuatro batallas CTF del 22-nov siguen en `needs_review` y mantienen un aviso en «Estado y avisos» | agotaron sus intentos por fallos de infraestructura. Se pueden **descartar** desde Batallas y cola; no conviene reencolarlas: en producción se ejecutarían aunque CTF esté deshabilitado. En `main` ya se rechaza (#376), sin desplegar | [TD-076](technical-debt.md#td-076) |
+| En producción, un `bot_build` en `needs_review` no se puede cerrar desde la web | corregido en `main` (#376), sin desplegar: se podrá descartar; reencolar no, porque el dueño reenvía la versión | [TD-077](technical-debt.md#td-077) |
 | Readiness y el escáner de deriva sólo funcionan por consola; activar la ejecución de batallas, restaurar secretos o montar en un host nuevo también | administración de host fuera de la web | [TD-023](technical-debt.md#td-023) |
 | La pantalla de moderación no tiene búsqueda | P3 de la revisión de MOD-WEB | (post-V1) |
 | El replay-service ya no acepta replays y las variables `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |

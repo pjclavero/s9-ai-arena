@@ -9,16 +9,25 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 ### Corregido
 - Emisión: bitrate constante también con la escena quieta, para que YouTube no avise de bitrate bajo
   (`STREAM_RATE_CONTROL`) (#372).
+- Batallas y cola: reencolar una batalla de un modo deshabilitado responde 409 `mode_disabled`, y la fila muestra
+  el modo. La validación de un bot pendiente de revisión se puede descartar, y su dueño puede reenviarla (#376).
+- Builds de bots: un worker lento ya no reabre un trabajo descartado ni un build cerrado, y un build que no se
+  puede cerrar acaba pendiente de revisión en lugar de reclamarse sin fin (#376).
+
+### Cambiado
+- Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 
 ### Seguridad
-- Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción) (#375).
+- Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
+  en las imágenes de Node) (#375).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.
 
 ## [0.5.0] - 2026-12-04
 
-Desplegada sin etiqueta de git (`966ba1b3`; API y web en `4e2fe305` desde el 2026-12-06).
+Desplegada sin etiqueta de git (`966ba1b3`; API y web en `4e2fe305` desde el 2026-12-06,
+y el streamer en `dd93b003` desde el 2026-12-23).
 Motor 0.5.0 · Contrato de API (OpenAPI) 0.38.0 · Migración 035.
 
 ### Añadido
