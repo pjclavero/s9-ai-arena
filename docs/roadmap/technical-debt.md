@@ -259,7 +259,7 @@ Estados posibles:
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
 - **Estado:** MEJORADA
-- **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `api` y `web` van en `4e2fe305` y las otras 9 en `966ba1b3`, a propósito (despliegues parciales de #370 y #371). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
+- **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** main tiene identidad de build (`/version` en `apps/api/src/server.ts:29`, ADR-016). La mezcla de commits que midió la auditoría de 2026-10-15 ya no describe producción: según el registro del operador, producción corre RC5.5 (`a1a6c4e`) tras varios despliegues completos. Este repositorio no puede comprobar el 12/12 de `/version` en producción; el cierre exige esa medición (`runtime-drift-scan`) y queda a cargo del operador.
 - **Prioridad:** P0 (auditoría P0-6)
 - **Área:** Runtime / despliegue

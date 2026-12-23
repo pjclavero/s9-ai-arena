@@ -4,14 +4,14 @@
 
 Esta es la **fuente única del estado actual del proyecto**. Solo contiene el estado de hoy; los estados anteriores están archivados en [../history/status/](../history/status/) y no son vigentes.
 
-**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: desplegar el streamer con la corrección del bitrate (#372, ya en `main`), descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
+**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
 MAIN_SHA:        dd93b003b981a0b618a36990c8111464ee283c31  (merge del PR #372; después sólo entra esta documentación)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
-DESPLEGADO:      api y web en 4e2fe305; los otros 9 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendiente de desplegar el streamer con bitrate constante (#372) y las dependencias de #375
+DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
+MAIN VS PROD:    pendientes de desplegar las dependencias de #375 (sólo `semver`, en la API)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 16 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
@@ -45,15 +45,15 @@ P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
 | `main` | `dd93b003`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
-| Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371) | lectura directa, 2026-12-23 |
+| Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
-El próximo despliegue **completo** debe quitar las etiquetas propias de `api` y `web` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
+El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
 
 ## Diferencia entre main y producción
 
 Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, la web, un test del `tournament-worker` y documentación. `api` y `web` ya están en `4e2fe305`; el código de ejecución de los demás servicios no cambia.
 
-Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). Están en `main` y **no** desplegados.
+Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). #372 está desplegado desde el 2026-12-23, sólo en el `streamer`; #375, no.
 
 ## Estado por área
 
@@ -70,14 +70,14 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 | Cuenta: contraseña, 2FA, sesiones, recuperación | sí | sí | sí | parcial |
 | Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | ajustes, cola, copias, mantenimiento y estado: sí; resto no verificado |
 | Espectador público y replays públicos | sí | sí | sí | no verificado; se activan en la web |
-| Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**, corregido en `main` (#372) y sin desplegar |
+| Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
 ## Qué falta para cerrar V1
 
 | # | Qué | Quién | Estado |
 |---|---|---|---|
-| 1 | Desplegar **sólo** el streamer con el bitrate constante (#372). Validado en la CI dentro de la imagen del streamer; sin probar en producción | desarrollo | autorizado; espera a que el hipervisor esté estable |
+| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming** y hacer una grabación corta. La validación con YouTube llegará con la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
 | 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
 | 3 | Dar V1 por cerrada | operador | pendiente |
 

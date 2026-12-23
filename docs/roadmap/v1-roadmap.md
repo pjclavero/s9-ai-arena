@@ -84,7 +84,7 @@ Lista única a 2026-12-23. Los bloques van en el orden propuesto; dentro de cada
 
 | Qué | Depende de | Referencias |
 |---|---|---|
-| Desplegar sólo el streamer con el bitrate constante (ya en `main`) | hipervisor estable; autorizado | #372 |
+| Streamer con bitrate constante, ya desplegado: fijar 6800 kbit/s, grabación corta y comprobarlo en una emisión real | sesión de administrador del operador | #372 |
 | Descartar desde la web las cuatro batallas CTF en `needs_review` | sesión de administrador del operador; autorizado | TD-076 |
 
 ### 2. Incidencia de infraestructura (independiente)
@@ -206,7 +206,7 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
   batalla retenida nunca arranca sola.
 - **Conclusión:** Streaming V2 y el Broadcast Manager son **versión futura**. Lo que está en `main`
   es Streaming V1, dentro de V1 y con una emisión real en YouTube. El aviso de
-  bitrate bajo está corregido en `main` (#372); falta desplegarlo.
+  bitrate bajo está corregido y desplegado (#372); falta comprobarlo en una emisión.
 
 ## Verificación
 
