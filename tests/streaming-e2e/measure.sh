@@ -109,7 +109,7 @@ b1=$(ingest_bytes); t1=$(date +%s)
 TOTAL_KBPS=$(( (b1 - b0) * 8 / (t1 - t0) / 1000 ))
 status >"$OUT/status-live-end.json"
 curl -s "http://127.0.0.1:$CTL_PORT/metrics" >"$OUT/metrics-live.txt"
-log "LIVE ${LIVE_SECONDS}s: TOTAL_BITRATE≈${TOTAL_KBPS} kbit/s medido en la ingesta (techos configurados: vídeo VBR ${BITRATE}k con -maxrate + audio 128k); pistas=$(ingest_tracks)"
+log "LIVE ${LIVE_SECONDS}s: TOTAL_BITRATE≈${TOTAL_KBPS} kbit/s medido en la ingesta (vídeo ${BITRATE}k: CBR en rtmps salvo STREAM_RATE_CONTROL=capped; + audio 128k); pistas=$(ingest_tracks)"
 log "frames=$(jget stats.frames <"$OUT/status-live-end.json") dropped=$(jget stats.droppedFrames <"$OUT/status-live-end.json") (drop_frames de ffmpeg; se registra, no es una comprobación) reintentos=$(jget restarts <"$OUT/status-live-end.json")"
 check frames_positive '[ "$(jget stats.frames <"$OUT/status-live-end.json" | cut -d. -f1)" -gt 0 ]'
 check ingest_tracks '[ "$(ingest_tracks)" = "H264+MPEG-4 Audio" ]'
