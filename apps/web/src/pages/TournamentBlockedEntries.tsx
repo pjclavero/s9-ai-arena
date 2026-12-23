@@ -72,7 +72,7 @@ export function TournamentBlockedEntries(props: {
   const msgRef = useRef<HTMLParagraphElement>(null);
   // El botón pulsado desaparece o se desactiva: el foco pasa al resultado, no se pierde.
   useEffect(() => {
-    if (msg?.kind === "ok") msgRef.current?.focus();
+    if (msg) msgRef.current?.focus();
   }, [msg]);
 
   const entries = (props.entries ?? []).filter((e) => !excluded.has(e.entryId));
@@ -80,7 +80,8 @@ export function TournamentBlockedEntries(props: {
   const upToDate = props.entries !== undefined && !props.stale && !props.entries.some((e) => excluded.has(e.entryId));
 
   async function onExclude(e: BlockedEntry) {
-    window.confirm(excludeConfirmText(e, null));
+    if (inFlight.current) return;
+    if (!window.confirm(excludeConfirmText(e, props.teamSize))) return;
     inFlight.current = true;
     setBusy(e.entryId);
     setMsg(null);
@@ -136,7 +137,7 @@ export function TournamentBlockedEntries(props: {
           </ul>
         </>
       ) : (
-        <p data-testid="blocked-entries-none">No queda ninguna inscripción que impida cerrar.</p>
+        upToDate && <p data-testid="blocked-entries-none">No queda ninguna inscripción que impida cerrar.</p>
       )}
       {msg && (
         <p
