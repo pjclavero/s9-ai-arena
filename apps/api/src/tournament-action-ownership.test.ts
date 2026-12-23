@@ -419,10 +419,19 @@ describe("TAO-O · #247 · inscribir no revela si existe un bot privado ajeno", 
     await h.db("bots").where({ id: priv.botId }).update({ visibility: "private" });
     const team = await createPublishedBot(h.db, `tao247-${++botSeq}`);
     await h.db("bots").where({ id: team.botId }).update({ visibility: "team" });
+    // De un equipo de verdad del que quien pide NO es miembro.
+    const teamBot = await createPublishedBot(h.db, `tao247-${++botSeq}`);
+    const captain = await h.db("bots").where({ id: teamBot.botId }).first("owner_id");
+    const [other] = await h
+      .db("teams")
+      .insert({ name: `tao247-equipo-${botSeq}`, captain_id: captain.owner_id })
+      .returning("id");
+    await h.db("team_members").insert({ team_id: other.id, user_id: captain.owner_id, role: "captain" });
+    await h.db("bots").where({ id: teamBot.botId }).update({ visibility: "team", team_id: other.id });
     const missing = seen(await enter(id, tok.user, randomUUID()));
     expect(missing.status).toBe(404);
     expect(missing.body.error).toBe("not_found");
-    for (const botId of [priv.botId, team.botId, "no-es-un-uuid"]) {
+    for (const botId of [priv.botId, team.botId, teamBot.botId, "no-es-un-uuid"]) {
       expect(seen(await enter(id, tok.user, botId)), botId).toEqual(missing);
     }
     expect(await h.db("entries").where({ tournament_id: id })).toHaveLength(0);

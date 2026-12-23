@@ -334,11 +334,6 @@ export function tournamentRoutes(
   });
 
   /**
-   * R3.7 (ERR-VIS-02) · Extensiones de lectura para el panel: el contrato de E1
-   * no tenía ni el detalle de un torneo ni sus batallas, así que la UI no podía
-   * "seguir" un torneo (cola, en curso, cuadro) sin teclear UUIDs a mano.
-   */
-  /**
    * Inscripciones que NO compiten y bloquean el cierre, para quien puede excluirlas en la ficha. Sale del MISMO
    * predicado y con los MISMOS motivos a grandes rasgos que el 409 del cierre (`entryBlockReason`): nunca el
    * detalle del loadout ni del estado de la versión, que son del dueño. El nombre del bot sigue la regla de su
@@ -390,6 +385,11 @@ export function tournamentRoutes(
     }));
   }
 
+  /**
+   * R3.7 (ERR-VIS-02) · Extensiones de lectura para el panel: el contrato de E1
+   * no tenía ni el detalle de un torneo ni sus batallas, así que la UI no podía
+   * "seguir" un torneo (cola, en curso, cuadro) sin teclear UUIDs a mano.
+   */
   defineExtension(
     router,
     { operationId: "getTournament", method: "get", path: "/tournaments/{tournamentId}", minRole: "visitor" },

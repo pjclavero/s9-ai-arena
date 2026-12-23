@@ -75,6 +75,14 @@ export function TournamentBlockedEntries(props: {
     if (msg) msgRef.current?.focus();
   }, [msg]);
 
+  // «Actualizar la lista» desaparece al funcionar: el resultado lo dice un mensaje, que recibe el foco.
+  const refreshAsked = useRef(false);
+  useEffect(() => {
+    if (props.stale || !refreshAsked.current) return;
+    refreshAsked.current = false;
+    setMsg({ kind: "ok", text: "Lista actualizada" });
+  }, [props.stale]);
+
   const entries = (props.entries ?? []).filter((e) => !excluded.has(e.entryId));
   // «No queda ninguna» sólo con la lista ya refrescada: tras excluir a un miembro puede aparecer el resto.
   const upToDate = props.entries !== undefined && !props.stale && !props.entries.some((e) => excluded.has(e.entryId));
@@ -83,6 +91,7 @@ export function TournamentBlockedEntries(props: {
     if (inFlight.current) return;
     if (!window.confirm(excludeConfirmText(e, props.teamSize))) return;
     inFlight.current = true;
+    refreshAsked.current = false;
     setBusy(e.entryId);
     setMsg(null);
     try {
@@ -95,7 +104,14 @@ export function TournamentBlockedEntries(props: {
       setMsg({ kind: "ok", text: `Inscripción excluida: ${blockedEntryName(e)}` });
       props.onExcluded();
     } catch (err) {
-      setMsg({ kind: "error", text: (err as Error).message || "no se pudo excluir la inscripción" });
+      if ((err as { status?: unknown })?.status === 404) {
+        // Otra persona la excluyó o su dueño la retiró: el resultado que se buscaba ya está.
+        setExcluded((prev) => new Set(prev).add(e.entryId));
+        setMsg({ kind: "ok", text: `${blockedEntryName(e)}: ya no estaba inscrita` });
+        props.onExcluded();
+      } else {
+        setMsg({ kind: "error", text: (err as Error).message || "no se pudo excluir la inscripción" });
+      }
     } finally {
       inFlight.current = false;
       setBusy(null);
@@ -137,7 +153,12 @@ export function TournamentBlockedEntries(props: {
           </ul>
         </>
       ) : (
-        upToDate && <p data-testid="blocked-entries-none">No queda ninguna inscripción que impida cerrar.</p>
+        upToDate && (
+          <p data-testid="blocked-entries-none">
+            No queda ninguna inscripción que excluir. Para cerrar hacen falta al menos 2 inscritos (o 2 equipos, en un
+            torneo por equipos).
+          </p>
+        )
       )}
       {msg && (
         <p
@@ -152,7 +173,13 @@ export function TournamentBlockedEntries(props: {
       {props.stale && (
         <p className="error" role="alert" data-testid="blocked-entries-stale">
           No se pudo actualizar la lista: puede estar desfasada.{" "}
-          <button type="button" onClick={props.onRefresh}>
+          <button
+            type="button"
+            onClick={() => {
+              refreshAsked.current = true;
+              props.onRefresh();
+            }}
+          >
             Actualizar la lista
           </button>
         </p>

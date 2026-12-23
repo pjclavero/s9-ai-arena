@@ -86,7 +86,7 @@ Datos principales de `tournaments`:
 - **Equipos**: al excluir a un miembro, el resto de su equipo pasa a `rules_team_size` y aparece en la siguiente lectura. La web lo avisa antes de confirmar.
 - **Web**: `TournamentBlockedEntries.tsx`. El `reason` que exige la API (queda en `audit_log`) lo pone la web a partir del motivo.
 
-Tests: `tournament-action-ownership.test.ts` (TAO-L), `team-enrollment.test.ts` (`T287_BLOCKED_LIST`) y `tournament-blocked-entries.test.tsx` (TBE).
+Tests: `tournament-action-ownership.test.ts` (TAO-L), `team-enrollment.test.ts` (`T287_BLOCKED_LIST`), `tournament-blocked-entries.test.tsx` (TBE) y, en navegador, `tournament-exclude.spec.ts` (excluir y cerrar).
 
 ## Formatos
 

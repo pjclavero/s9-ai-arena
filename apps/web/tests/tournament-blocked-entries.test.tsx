@@ -88,12 +88,18 @@ describe("Ficha del torneo · excluir inscripciones que no compiten", () => {
     let closedOnce = false;
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     show();
+    const live = await screen.findByTestId("blocked-entries-announce");
+    expect(live.textContent).toBe("");
     await userEvent.click(await screen.findByTestId("close-entries"));
     // El 409 refresca la ficha: aparece la lista, con el motivo.
     const row = await screen.findByTestId("blocked-entry");
     expect(row.textContent).toContain("Bot-e1");
     expect(row.textContent).toContain(blockReasonText("entries_not_eligible", null));
     expect(screen.getByRole("alert").textContent).toContain("ya no compite");
+    // La aparición de la lista se anuncia en una región viva que YA estaba montada antes del rechazo.
+    expect(live.isConnected).toBe(true);
+    expect(live.getAttribute("aria-live")).toBe("polite");
+    await waitFor(() => expect(live.textContent).toContain("«Inscripciones que no compiten»"));
 
     const btn = screen.getByRole("button", { name: "Excluir a Bot-e1" });
     await userEvent.click(btn);
@@ -105,7 +111,9 @@ describe("Ficha del torneo · excluir inscripciones que no compiten", () => {
     const ok = await screen.findByText("Inscripción excluida: Bot-e1");
     expect(ok.getAttribute("role")).toBe("status");
     await waitFor(() => expect(document.activeElement).toBe(ok));
-    await screen.findByTestId("blocked-entries-none");
+    // Sin nada que excluir no se promete el cierre: se recuerda el mínimo.
+    expect((await screen.findByTestId("blocked-entries-none")).textContent).toContain("al menos 2 inscritos");
+    expect(live.textContent).toBe("");
     expect(screen.queryByTestId("blocked-entry")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull(); // el rechazo anterior ya no vale
     const body = posts().find((c) => c[1] === excludePath("e1"))![2] as { reason: string };
@@ -202,5 +210,26 @@ describe("Ficha del torneo · excluir inscripciones que no compiten", () => {
     s.t = { nonCompetingEntries: [] };
     await userEvent.click(screen.getByRole("button", { name: "Actualizar la lista" }));
     await screen.findByTestId("blocked-entries-none");
+    // El botón pulsado ya no existe: el foco va al resultado.
+    const done = screen.getByText("Lista actualizada");
+    await waitFor(() => expect(document.activeElement).toBe(done));
+  });
+
+  it("TBE-8 un 404 al excluir: «ya no estaba inscrita», sin error, y la ficha se vuelve a pedir", async () => {
+    const s = serve({ nonCompetingEntries: [entry("e1")] }, () => {
+      s.t = { nonCompetingEntries: [] };
+      throw Object.assign(new Error("No existe o no es visible para el solicitante"), {
+        status: 404,
+        body: { error: "not_found" },
+      });
+    });
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    show();
+    await userEvent.click(await screen.findByRole("button", { name: "Excluir a Bot-e1" }));
+    const gone = await screen.findByText("Bot-e1: ya no estaba inscrita");
+    expect(gone.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+    await screen.findByTestId("blocked-entries-none");
+    expect(apiMock.mock.calls.filter((c) => c[1] === "/tournaments/t1")).toHaveLength(2);
   });
 });
