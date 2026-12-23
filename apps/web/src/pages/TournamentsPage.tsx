@@ -6,6 +6,7 @@
 import { useState, type FormEvent } from "react";
 import { api, type Me } from "../api.js";
 import { useResource, ResourceView } from "../resource.js";
+import type { BlockedEntry } from "./TournamentBlockedEntries.js";
 import { TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME, labelOf, modeName } from "../battle-result.js";
 
 export interface Tournament {
@@ -25,6 +26,8 @@ export interface Tournament {
   rules?: { params?: { teamSize?: number } | null } | null;
   /** #291 · quien pregunta es quien lo creó o staff (lo calcula la API en el detalle). */
   viewerCanManage?: boolean;
+  /** Inscripciones que no compiten y bloquean el cierre: la API sólo las da a quien puede excluirlas (torneo abierto). */
+  nonCompetingEntries?: BlockedEntry[];
 }
 
 // UX-R · los valores son los de la API; lo que se ENSEÑA son sus nombres.

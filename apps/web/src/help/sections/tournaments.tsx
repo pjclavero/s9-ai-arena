@@ -92,7 +92,9 @@ export function TournamentsHelp() {
         <li>
           Al cerrar las inscripciones, las versiones inscritas quedan <strong>congeladas</strong> (inmutables: mismo
           código y loadout para siempre), se genera el calendario y la plataforma juega las batallas sola. Congelada no
-          significa «usada»: la misma versión puede inscribirse después en otros torneos, sin crear una nueva.
+          significa «usada»: la misma versión puede inscribirse después en otros torneos, sin crear una nueva. Si alguna
+          inscripción ya no puede competir, el torneo no se cierra hasta que su dueño la cambie o el organizador la
+          excluya en la ficha del torneo.
         </li>
         <li>Cada batalla terminada actualiza el rating de sus bots en el ranking de ese modo.</li>
       </ol>

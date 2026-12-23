@@ -77,7 +77,7 @@ En un torneo **Por equipos** con tamaño (por ejemplo, 4 vs 4) no se inscriben b
 | «El equipo ya está inscrito en este torneo» | Ya inscrito. |
 | «Algún bot no pertenece a este equipo» | El bot salió del equipo mientras elegías. |
 
-Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un bot inscrito salió de su equipo, cambió de equipo o se retiró, su dueño retiró la autorización, o su versión dejó de ser elegible (o fue suspendida o retirada), el cierre se rechaza y no se congela nada. Siempre hay salida: el **organizador puede excluir** esas inscripciones (y, si un equipo queda a medias, también el resto de ese equipo), y el dueño puede retirarla o inscribir otra versión válida. Los torneos por equipos creados sin tamaño (anteriores a esta función) siguen inscribiéndose bot a bot.
+Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un bot inscrito salió de su equipo, cambió de equipo o se retiró, su dueño retiró la autorización, o su versión dejó de ser elegible (o fue suspendida o retirada), el cierre se rechaza y no se congela nada. Siempre hay salida: el **organizador puede excluir** esas inscripciones en la ficha del torneo (y, si un equipo queda a medias, también el resto de ese equipo; ver [Cerrar inscripciones](#cerrar-inscripciones-organizadores)), y el dueño puede retirarla o inscribir otra versión válida. Los torneos por equipos creados sin tamaño (anteriores a esta función) siguen inscribiéndose bot a bot.
 
 ## Torneos por invitación
 
@@ -92,6 +92,14 @@ Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un b
 ## Cerrar inscripciones (organizadores)
 
 El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas reveladas».
+
+Si alguna inscripción ya no puede competir, el torneo no se cierra. La ficha las enseña en **«Inscripciones que no compiten»**, con el motivo de cada una: su versión ya no compite, el bot ya no puede jugar con su equipo, o el equipo no tiene los bots que piden las reglas. Esta lista sólo la ve quien puede cerrar el torneo. Para seguir adelante:
+
+1. Pulsa **«Excluir»** junto a la inscripción y confirma. Ese bot no jugará, y la exclusión queda registrada. No se puede excluir una inscripción que sí compite.
+2. En un torneo **por equipos**, al excluir a un bot su equipo queda a medias: el resto deja de competir y aparece en la misma lista. Exclúyelos también. Después, el equipo entero puede volver a inscribirse mientras las inscripciones sigan abiertas.
+3. Cuando la lista quede vacía, pulsa **«Cerrar inscripciones»**. Siguen haciendo falta al menos 2 inscritos (o 2 equipos).
+
+Un bot privado de otra persona sale como «Bot privado», con el principio del identificador de su inscripción. El detalle de por qué su versión no vale sólo lo ve su dueño.
 
 ## Cancelar (organizadores)
 

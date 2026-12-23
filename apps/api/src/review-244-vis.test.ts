@@ -329,14 +329,22 @@ describe("RV-T · endpoints de torneo: broadcast sólo lo fija el organizador al
     expect((await get(`/tournaments/${T.TN}`)).body.broadcast).toBe(false);
   });
 
-  it("RV-T3 · inscribir un bot ajeno (con el botId que expone el stream) ⇒ 403 para ajeno, miembro, capitán y staff", async () => {
+  it("RV-T3 · inscribir un bot ajeno (con el botId que expone el stream) ⇒ 404 si no lo ve y 403 si lo ve (staff, miembro)", async () => {
     const cap = await tokenFor(h.db, DEV_USERS.team_captain);
-    for (const who of [tok.B, tok.T, cap, tok.organizer, tok.moderator, tok.admin]) {
+    // #247 · privado: quien no lo ve recibe el 404 de un id inexistente; el staff lo ve ⇒ 403.
+    for (const [who, status] of [
+      [tok.B, 404],
+      [tok.T, 404],
+      [cap, 404],
+      [tok.organizer, 404],
+      [tok.moderator, 403],
+      [tok.admin, 403],
+    ] as const) {
       const r = await request(app)
         .post(`/tournaments/${T.TB}/entries`)
         .set(auth(who))
         .send({ botId: BOT.APRIV, version: 1 });
-      expect(r.status).toBe(403);
+      expect(r.status).toBe(status);
     }
     // Miembro del equipo con el bot `team` de su capitán A: tampoco.
     const r = await request(app)

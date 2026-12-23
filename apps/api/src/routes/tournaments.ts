@@ -18,6 +18,7 @@ import {
   assertWithinTournamentBudget,
   canonicalUuid,
   eligibilityKey,
+  entryBlockReason,
   entryCompetitionGate,
   entryCompetitionIssues,
   excludeTournamentEntry,
@@ -34,6 +35,8 @@ import {
   isTournamentModeAllowed,
   tournamentModeNotAllowedReason,
 } from "../../../tournament-worker/src/tournament-modes.js";
+import { getVisibleBot } from "../services/bots.js";
+import { ROLE_RANK } from "../openapi.js";
 import { assertCanManageTournament, canManageTournament } from "../services/tournament-access.js";
 // H6 (issue #10) · La tabla por equipos es la de E9; se importa, no se duplica.
 import { leagueTable } from "../../../tournament-worker/src/results.js";
@@ -336,6 +339,38 @@ export function tournamentRoutes(
    * "seguir" un torneo (cola, en curso, cuadro) sin teclear UUIDs a mano.
    */
   /**
+   * Inscripciones que NO compiten y bloquean el cierre, para quien puede excluirlas en la ficha. Sale del MISMO
+   * predicado y con los MISMOS motivos a grandes rasgos que el 409 del cierre (`entryBlockReason`): nunca el
+   * detalle del loadout ni del estado de la versión, que son del dueño. El nombre del bot sigue la regla de su
+   * ficha (`hiddenBotIds` sin contexto de torneo): uno privado ajeno sale con `botName: null`. El nombre del
+   * equipo ya es público (GET /teams).
+   */
+  async function nonCompetingEntries(t: Record<string, unknown>, auth: Request["auth"]) {
+    const rows = (await db("entries")
+      .join("bots", "bots.id", "entries.bot_id")
+      .leftJoin("teams", "teams.id", "entries.team_id")
+      .where("entries.tournament_id", t.id)
+      .orderBy([{ column: "teams.name" }, { column: "entries.created_at" }, { column: "entries.id" }])
+      .select("entries.*", "bots.name as bot_name", "teams.name as team_name")) as Record<string, unknown>[];
+    const issues = await entryCompetitionIssues(db, t, rows);
+    const blocked = rows.flatMap((e) => {
+      const reason = entryBlockReason(issues.get(String(e.id)) ?? []);
+      return reason ? [{ e, reason }] : [];
+    });
+    const hidden = await hiddenBotIds(
+      db,
+      auth,
+      blocked.map(({ e }) => e.bot_id),
+    );
+    return blocked.map(({ e, reason }) => ({
+      entryId: String(e.id),
+      reason,
+      botName: hidden.has(String(e.bot_id)) ? null : String(e.bot_name),
+      teamName: (e.team_name as string | null) ?? null,
+    }));
+  }
+
+  /**
    * Inscripciones del torneo cuyo bot es de `userId`: bot, versión y si su versión se puede CAMBIAR
    * (`replaceable`, O-3/H8): la misma regla que `replaceIneligibleEntry` (pendiente y que ya no compite,
    * `entryCompetitionIssues`). Una inscripción válida no se sustituye: la web no ofrece el cambio.
@@ -374,6 +409,11 @@ export function tournamentRoutes(
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta
         // (sólo con sesión; nunca de otros): la web ofrece con ellas cambiar la versión sin enlace (TI-02).
         ...(req.auth ? { viewerEntries: await ownEntries(t, req.auth.userId) } : {}),
+        // Sólo a quien puede excluirlas (la misma regla que la vía de organizador de excludeTournamentEntry:
+        // rol organizer Y gestionar ESTE torneo) y mientras se puede (inscripciones abiertas).
+        ...(t.state === "open" && (req.auth?.rank ?? 0) >= ROLE_RANK.organizer && canManageTournament(req.auth, t)
+          ? { nonCompetingEntries: await nonCompetingEntries(t, req.auth) }
+          : {}),
       });
     },
   );
@@ -566,11 +606,11 @@ export function tournamentRoutes(
         if (!t) throw notFound();
         if (t.state !== "open") throw conflict("entries_closed", "Las inscripciones no están abiertas");
         const { botId, version, invitationToken } = req.body ?? {};
-        const bot = await db("bots")
-          .where({ id: botId })
-          .first()
-          .catch(() => null);
-        if (!bot) throw badRequest("botId desconocido");
+        if (typeof botId !== "string" || botId === "") throw badRequest("botId obligatorio");
+        // #247 · la regla de la ficha (404 uniforme): un bot inexistente, un id mal formado y uno que quien
+        // pide no puede ver responden igual. El 403 queda para el bot que SÍ ve (público, de su equipo o
+        // staff) y no es suyo: ahí no se revela nada que GET /bots/{id} no diga ya.
+        const bot = await getVisibleBot(db, req.auth, botId);
         if (bot.owner_id !== req.auth!.userId) throw forbidden("Solo el dueño inscribe su bot");
         // V1 · INVITACIÓN (D-OP-43; decisión del coordinador sobre TI-02) · en un torneo por invitación,
         // un ALTA nueva exige la invitación activa (con el torneo bloqueado). Una inscripción YA admitida

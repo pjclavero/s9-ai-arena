@@ -25,6 +25,7 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
+import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
 import { clearInvitation, pendingInvitation } from "../tournament-invitation.js";
 
@@ -309,6 +310,8 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       reloadDetail();
     } catch (err) {
       setEntryMsg({ kind: "error", text: (err as Error).message || "no se pudo cerrar inscripciones" });
+      // La lista de inscripciones que no compiten puede ser anterior a este rechazo.
+      if (isBlockedEntriesError(err)) reloadDetail({ silent: true });
     }
   }
 
@@ -383,6 +386,16 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   tournamentId={props.id}
                   enrollment={t.enrollment === "invitation" ? "invitation" : "open"}
                   onChanged={reloadDetail}
+                />
+              )}
+              {t.viewerCanManage && (
+                <TournamentBlockedEntries
+                  tournamentId={props.id}
+                  entries={t.nonCompetingEntries}
+                  teamSize={teamSizeOfTournament(t)}
+                  stale={detail.status === "ready" && detail.staleError !== undefined}
+                  onRefresh={() => reloadDetail({ silent: true })}
+                  onExcluded={() => setEntryMsg(null)}
                 />
               )}
               {/* V1 · INVITACIÓN · la ficha pública de un torneo por invitación NO ofrece inscribirse. */}

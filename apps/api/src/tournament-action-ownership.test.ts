@@ -12,6 +12,8 @@
  *  - TAO-X  excludeTournamentEntry (vía organizador y vía dueño del bot)
  *  - TAO-E  enterTournament (regla del participante, sin cambios)
  *  - TAO-V  getTournament.viewerCanManage (lo que usa la web para ocultar)
+ *  - TAO-L  getTournament.nonCompetingEntries (lo que la web ofrece excluir)
+ *  - TAO-O  enterTournament no revela la existencia de un bot privado (#247)
  *  - TAO-N  torneo sin created_by (creador borrado): sólo staff
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
@@ -325,6 +327,115 @@ describe("TAO-V · detalle: viewerCanManage (la web oculta lo que no se puede ha
     expect((await get(tok.admin)).body.viewerCanManage).toBe(true);
     expect((await get(tok.otherOrganizer)).body.viewerCanManage).toBe(false);
     expect((await get(tok.user)).body.viewerCanManage).toBe(false);
+  });
+});
+
+describe("TAO-L · detalle: inscripciones que no compiten, sólo para quien puede excluirlas", () => {
+  const detail = async (id: string, token?: string) => {
+    const r = request(app).get(`/tournaments/${id}`);
+    const res = await (token ? r.set(bearer(token)) : r);
+    expect(res.status).toBe(200);
+    return res.body as Record<string, unknown> & {
+      nonCompetingEntries?: { entryId: string; reason: string; botName: string | null; teamName: string | null }[];
+    };
+  };
+
+  it("TAO-L1 la lista coincide con el 409 del cierre; al excluir se vacía y el torneo cierra", async () => {
+    const id = await createTournament();
+    await enterBots(id, 2);
+    expect((await detail(id, tok.owner)).nonCompetingEntries).toEqual([]);
+    const { entryId } = await ineligibleEntry(id);
+    const listed = (await detail(id, tok.owner)).nonCompetingEntries!;
+    const c = await close(id, tok.owner);
+    expect(c.status).toBe(409);
+    expect(listed.map((e) => ({ entryId: e.entryId }))).toEqual(c.body.notEligibleEntries);
+    expect(listed.map((e) => e.reason)).toEqual([c.body.error]);
+    // El mensaje habla de la acción de la web, no de una ruta de la API.
+    expect(c.body.message).toContain("organizador puede excluirlas en la ficha del torneo (botón «Excluir»)");
+    expect(c.body.message).not.toMatch(/POST|\/actions\//);
+    expect((await exclude(id, entryId, tok.owner)).status).toBe(200);
+    expect((await detail(id, tok.owner)).nonCompetingEntries).toEqual([]);
+    expect((await close(id, tok.owner)).status).toBe(200);
+    // Cerrado: ya no se puede excluir nada, así que tampoco hay lista.
+    expect(await detail(id, tok.owner)).not.toHaveProperty("nonCompetingEntries");
+  });
+
+  it("TAO-L2 organizador ajeno, user, anónimo y creador degradado no reciben la lista; el staff sí", async () => {
+    const id = await createTournament();
+    const { entryId } = await ineligibleEntry(id);
+    for (const t of [tok.otherOrganizer, tok.user, undefined]) {
+      expect(await detail(id, t)).not.toHaveProperty("nonCompetingEntries");
+    }
+    for (const t of [tok.moderator, tok.admin]) {
+      expect((await detail(id, t)).nonCompetingEntries!.map((e) => e.entryId)).toEqual([entryId]);
+    }
+    // Quien creó el torneo y perdió el rol no puede excluir (TAO-X7): tampoco ve la lista.
+    const creator = await newUser("degradado-lista", "organizer");
+    const own = await createTournament(creator.token);
+    await ineligibleEntry(own);
+    await h.db("user_roles").where({ user_id: creator.id }).update({ role: "user" });
+    expect(await detail(own, creator.token)).not.toHaveProperty("nonCompetingEntries");
+  });
+
+  it("TAO-L3 un bot privado ajeno sale sin nombre para el organizador; ni él ni nadie recibe el detalle", async () => {
+    const id = await createTournament();
+    const pub = await ineligibleEntry(id);
+    const priv = await ineligibleEntry(id);
+    await h.db("bots").where({ id: priv.bot.botId }).update({ visibility: "private" });
+    const { name: pubName } = await h.db("bots").where({ id: pub.bot.botId }).first("name");
+    const { name: privName } = await h.db("bots").where({ id: priv.bot.botId }).first("name");
+    const body = await detail(id, tok.owner);
+    const by = new Map(body.nonCompetingEntries!.map((e) => [e.entryId, e]));
+    // Forma EXACTA: ni botId, ni versión, ni motivo detallado.
+    expect(by.get(pub.entryId)).toEqual({
+      entryId: pub.entryId,
+      reason: "entries_not_eligible",
+      botName: pubName,
+      teamName: null,
+    });
+    expect(by.get(priv.entryId)).toEqual({
+      entryId: priv.entryId,
+      reason: "entries_not_eligible",
+      botName: null,
+      teamName: null,
+    });
+    expect(JSON.stringify(body)).not.toContain(privName);
+    expect(JSON.stringify(body)).not.toContain(priv.bot.botId);
+  });
+});
+
+describe("TAO-O · #247 · inscribir no revela si existe un bot privado ajeno", () => {
+  const enter = (id: string, token: string, botId: unknown) =>
+    post(`/tournaments/${id}/entries`, token, { botId, version: 1 });
+  /** Todo lo que distingue dos respuestas para quien llama, salvo lo propio de cada petición. */
+  const seen = (r: request.Response) => {
+    const { correlationId: _c, requestId: _r, ...body } = r.body as Record<string, unknown>;
+    return { status: r.status, body, type: r.headers["content-type"] };
+  };
+
+  it("TAO-O1 inexistente, mal formado, privado ajeno y de un equipo ajeno: la MISMA respuesta 404", async () => {
+    const id = await createTournament();
+    const priv = await createPublishedBot(h.db, `tao247-${++botSeq}`);
+    await h.db("bots").where({ id: priv.botId }).update({ visibility: "private" });
+    const team = await createPublishedBot(h.db, `tao247-${++botSeq}`);
+    await h.db("bots").where({ id: team.botId }).update({ visibility: "team" });
+    const missing = seen(await enter(id, tok.user, randomUUID()));
+    expect(missing.status).toBe(404);
+    expect(missing.body.error).toBe("not_found");
+    for (const botId of [priv.botId, team.botId, "no-es-un-uuid"]) {
+      expect(seen(await enter(id, tok.user, botId)), botId).toEqual(missing);
+    }
+    expect(await h.db("entries").where({ tournament_id: id })).toHaveLength(0);
+  });
+
+  it("TAO-O2 un bot ajeno que SÍ se ve (público, o staff con uno privado) → 403; sin botId → 400", async () => {
+    const id = await createTournament();
+    const b = await createPublishedBot(h.db, `tao247-${++botSeq}`);
+    expect((await enter(id, tok.user, b.botId)).status).toBe(403);
+    await h.db("bots").where({ id: b.botId }).update({ visibility: "private" });
+    expect((await enter(id, tok.moderator, b.botId)).status).toBe(403);
+    for (const bad of [undefined, null, "", 7, {}]) expect((await enter(id, tok.user, bad)).status).toBe(400);
+    expect(await h.db("entries").where({ tournament_id: id })).toHaveLength(0);
   });
 });
 

@@ -836,8 +836,24 @@ export async function entryCompetitionIssues(
 }
 
 const ROSTER_ISSUES: ReadonlySet<EntryIssue> = new Set(["not_in_team", "bot_retired", "no_team", "consent_missing"]);
+
+/** Código del 409 del cierre que provoca una inscripción que no compite (motivo a grandes rasgos). */
+export type EntryBlockReason = "entries_not_eligible" | "team_roster_changed" | "rules_team_size";
+
+/**
+ * Clasificación ÚNICA de una inscripción por sus motivos: la usan el cierre (qué 409 sale) y la lista que
+ * ve quien organiza en la ficha, así que las dos dicen lo mismo. `null` si compite.
+ */
+export function entryBlockReason(issues: readonly EntryIssue[]): EntryBlockReason | null {
+  if (issues.some((i) => i === "version_not_competing" || i === "loadout_not_eligible" || i === "over_budget")) {
+    return "entries_not_eligible";
+  }
+  if (issues.some((i) => ROSTER_ISSUES.has(i))) return "team_roster_changed";
+  return issues.includes("team_incomplete") ? "rules_team_size" : null;
+}
+
 const UNBLOCK =
-  "Para cerrar, el organizador puede excluirlas (POST …/entries/{entryId}/actions/exclude), o sus dueños retirarlas o inscribir otra versión válida.";
+  "Para cerrar, el organizador puede excluirlas en la ficha del torneo (botón «Excluir»), o sus dueños retirarlas o inscribir otra versión válida.";
 
 /**
  * #287 (ronda 2) · Cierre: si alguna inscripción pendiente NO compite (predicado único de
@@ -855,11 +871,10 @@ export async function entryCompetitionGate(
   entries: Record<string, unknown>[],
 ): Promise<void> {
   const issues = await entryCompetitionIssues(db, tournament, entries);
-  const of = (e: Record<string, unknown>) => issues.get(String(e.id)) ?? [];
+  const blockedBy = (reason: EntryBlockReason) =>
+    entries.filter((e) => entryBlockReason(issues.get(String(e.id)) ?? []) === reason);
   const ids = (xs: Record<string, unknown>[]) => xs.map((e) => ({ entryId: e.id }));
-  const badVersion = entries.filter((e) =>
-    of(e).some((i) => i === "version_not_competing" || i === "loadout_not_eligible" || i === "over_budget"),
-  );
+  const badVersion = blockedBy("entries_not_eligible");
   if (badVersion.length > 0) {
     throw new ApiError(
       409,
@@ -868,7 +883,7 @@ export async function entryCompetitionGate(
       { notEligibleEntries: ids(badVersion) },
     );
   }
-  const badRoster = entries.filter((e) => of(e).some((i) => ROSTER_ISSUES.has(i)));
+  const badRoster = blockedBy("team_roster_changed");
   if (badRoster.length > 0) {
     throw new ApiError(
       409,
@@ -880,7 +895,7 @@ export async function entryCompetitionGate(
       },
     );
   }
-  const incomplete = entries.filter((e) => of(e).includes("team_incomplete"));
+  const incomplete = blockedBy("rules_team_size");
   if (incomplete.length > 0) {
     const n = teamSizeOf(tournament);
     throw new ApiError(
@@ -984,7 +999,7 @@ export async function entryEligibilityGate(db: Knex, entries: Record<string, unk
   throw new ApiError(
     409,
     "entries_not_eligible",
-    `${blocked.length} inscripción(es) usan una versión que se conserva para el histórico pero ya no es elegible para competición nueva. Sus dueños deben inscribir otra versión válida (la misma inscripción admite la nueva versión), o el organizador puede excluirlas (POST …/entries/{entryId}/actions/exclude), antes de cerrar.`,
+    `${blocked.length} inscripción(es) usan una versión que se conserva para el histórico pero ya no es elegible para competición nueva. Sus dueños deben inscribir otra versión válida (la misma inscripción admite la nueva versión), o el organizador puede excluirlas en la ficha del torneo (botón «Excluir»), antes de cerrar.`,
     { notEligibleEntries: blocked.map((e) => ({ entryId: e.id })) },
   );
 }
