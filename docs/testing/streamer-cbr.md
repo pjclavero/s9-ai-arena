@@ -25,9 +25,26 @@ En la primera emisión 4v4 real a 1080p30, YouTube avisó de lo siguiente: «La 
   - `STREAM_RATE_CONTROL=capped` restaura el comportamiento anterior al recrear el contenedor (no es un cambio en caliente); un valor no reconocido deja `cbr` y se avisa en el log. `/status` muestra `rateControl`.
 - **Lo que no cambia:** el modo `record` (MP4) y NVENC.
 
-## Mediciones (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
+## Validación en la imagen de producción (2026-12-23, ffmpeg 6.1.1)
 
-Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La prueba automatizada `CBR_REAL_ESTATICA` pasó en la CI con ffmpeg 8.0.1 (el del runner de Ubuntu). La imagen de producción (Alpine 3.20) trae ffmpeg 6.1.1 y **no se ha ejecutado** con esa versión: se propone comprobarlo con una codificación corta dentro de la imagen nueva antes de la primera emisión.
+La CI ejecuta `apps/streamer/src/cbr-selftest.ts` **dentro de la imagen del streamer** recién construida (Alpine, ffmpeg 6.1.1), con los límites de CPU, memoria, procesos y `/dev/shm` del compose y sin red. Captura en tiempo real una página a 1080p30 en Xvfb + Chromium que se mueve a pantalla completa y luego se queda quieta. Los argumentos son los de `buildFfmpegArgs`; sólo se añaden la duración y las estadísticas, y el fd 3 es un fichero en vez del relé.
+
+Resultado a 6800 kbit/s (commit `2ae312b7`, job `build-images (streamer)`):
+
+| Caso | Vídeo por segundo | Fotogramas (perdidos + repetidos) | CPU de ffmpeg | Memoria de ffmpeg |
+|---|---|---|---|---|
+| CBR, en movimiento | media 6873, mínimo 6604 kbit/s | 1200 en 40 s (0 + 0), los dos tramos | 0,83 | 118 MiB |
+| CBR, quieta | **6801 kbit/s en cada segundo** | (incluidos arriba) | (incluida) | (incluida) |
+| Control `capped`, en movimiento | de 6920 a 6981 kbit/s | 600 en 20 s (0 + 0) | 0,83 | 111 MiB |
+| Control `capped`, quieta | de 31 a 39 kbit/s | (incluidos arriba) | (incluida) | (incluida) |
+| `record` (MP4), quieta | de 30 a 37 kbit/s: sin relleno, como antes | 360 en 12 s (0 + 0) | 0,52 | 109 MiB |
+
+- **Cambio de escena:** al pasar de movimiento a quieto la tasa baja dos segundos (5537 y 5032 kbit/s) y se recupera. Son 3032 kbit de déficit, por debajo del búfer de 13 600. La prueba acota ese déficit.
+- **Qué no cubre:** NVENC, que exige GPU (sus argumentos son idénticos a los de antes, `CBR_ARGS_NVENC`); la contrapresión del relé y la ingesta real de YouTube; y 720p o 60 fps. La CPU y la memoria son sólo las de ffmpeg, en un runner de GitHub: no incluyen Chromium ni miden la máquina de producción.
+
+## Mediciones previas (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
+
+Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La prueba automatizada `CBR_REAL_ESTATICA` pasa además en la CI con ffmpeg 8.0.1 (el del runner de Ubuntu).
 
 | Escena | Variante | Vídeo por segundo (media / mín. / máx.) | CPU | RSS |
 |---|---|---|---|---|
@@ -48,7 +65,9 @@ Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La prueba automati
   - la conexión TCP con la ingesta de YouTube tarda 162 ms.
 
 ## Pruebas automatizadas
-Fichero: `apps/streamer/src/cbr.test.ts`.
+- **En la imagen:** `apps/streamer/src/cbr-selftest.ts` (arriba). Bloquea el semáforo de la CI.
+
+Fichero `apps/streamer/src/cbr.test.ts`:
 - **`CBR_ARGS_*`:** argumentos en cada combinación (rtmps o record, x264 o nvenc, cbr o capped), con el bitrate tomado de la sesión (6800 ⇒ `6800k`, búfer `13600k`).
 - **`CBR_CONFIG_ENV`:** lectura de `STREAM_RATE_CONTROL`.
 - **`CBR_REAL_ESTATICA`:** ffmpeg real con los mismos argumentos de `buildFfmpegArgs`. Sólo se sustituyen la captura (por una escena estática) y el fd 3 (por un fichero FLV).
@@ -57,5 +76,6 @@ Fichero: `apps/streamer/src/cbr.test.ts`.
   - En la CI es obligatoria porque `CI=true` (no se salta aunque falte ffmpeg); los jobs que la ejecutan instalan ffmpeg y ffprobe.
 
 ## Pendiente (fuera de este cambio)
+- En `main`, la imagen se publica en el mismo paso que se construye y la prueba corre después. Si fallara allí, la etiqueta `sha-…` ya existiría: no desplegar nunca un commit cuya CI no esté en verde.
 - La API recomienda 3000-6000 kbit/s para 1080p30 (`bitrateRecommendation`); 6800 produce un aviso de «fuera del rango recomendado» en la administración, no un error. No está comprobado si 4500 en CBR evita el aviso de YouTube.
 - `-minrate` probablemente no tiene efecto en el libx264 de ffmpeg (el relleno lo dan `nal-hrd=cbr` y `-b:v` = `-maxrate`); se mantiene por ser la receta habitual e inocua.
