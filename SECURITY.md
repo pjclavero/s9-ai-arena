@@ -3,11 +3,11 @@
 ## Versiones con soporte
 
 Mientras el proyecto no tenga versiones etiquetadas (semver), se da soporte de seguridad
-únicamente a la rama `main` y a la última versión publicada en el registro de imágenes.
+únicamente a la rama `main` y a la última versión del [CHANGELOG](CHANGELOG.md).
 
 | Versión | Soporte |
 |---|---|
-| `main` / última versión publicada | Sí |
+| `main` y última versión del CHANGELOG | Sí |
 | Anteriores | No |
 
 ## Cómo informar de una vulnerabilidad

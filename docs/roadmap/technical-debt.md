@@ -1577,7 +1577,7 @@ Estados posibles:
 - **Prioridad:** P2
 - **Área:** builds (`apps/bot-manager/src/build-worker.ts`, `build-worker-main.ts`)
 - **Detectado:** 2026-12-23, por seis reinicios automáticos en producción desde el 2026-12-16
-- **Evidencia:** `startBuildWorker` no captura los errores de la base de datos al reclamar trabajo; el primero llega a `process.exit(1)` y Docker relanza el contenedor. `tournament-worker` recibió los mismos errores en las mismas ventanas y siguió en marcha.
+- **Evidencia:** `startBuildWorker` no captura los errores de la base de datos al reclamar trabajo ni al registrar un fallo; el primero llega a `process.exit(1)` y Docker relanza el contenedor. `tournament-worker` recibió los mismos errores en las mismas ventanas y siguió en marcha.
 - **Qué lo dispara:** la base de datos estaba viva y sin reiniciarse, pero no completaba conexiones porque la máquina entera estaba bloqueada (incidencia de infraestructura en [current-status.md](current-status.md#incidencia-de-infraestructura-abierta)). El origen de cada bloqueo no está demostrado.
 - **Impacto:** los builds en cola esperan al reinicio. En los episodios con traza no se perdió ninguno, porque el worker no había reclamado trabajo.
 - **Defecto cercano, leído en el código y no observado:** guardar el resultado comparte `try` con el build. Si falla sólo ese guardado, un build correcto se repite o acaba en `failed`.

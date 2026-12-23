@@ -46,7 +46,7 @@ Requisito del operador: **toda la administración funcional se hace desde la web
 **La administración web no está terminada** mientras alguna operación funcional dependa sólo de consola, SQL o edición manual de la configuración. Un hueco se cierra cuando cumple su criterio y además:
 
 - permisos comprobados en la API, no sólo en la web, con prueba negativa;
-- las acciones que cambian algo piden confirmación y quedan en la auditoría;
+- las acciones destructivas o que afectan a otros piden confirmación, y los cambios de administración quedan en la auditoría;
 - hay pruebas de API y de web, y la ayuda y la documentación de usuario lo explican;
 - está desplegado y comprobado en producción.
 
@@ -66,7 +66,7 @@ La operación existe y no tiene pantalla.
 | W-06 | Historial de puntuación de un bot | `getBotRatingHistory` | Baja | Pendiente | La ficha del bot muestra su evolución por temporada, con estado vacío y de error |
 | W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja | Pendiente | El resultado de verificar se ve en el replay: correcto, alterado o no verificable |
 | W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja | Pendiente | Se lanza la simulación y se lee su informe en la web, sin crear batallas |
-| W-22 | Cambiar el nombre de un bot | `updateBot` | Baja | Pendiente | El dueño cambia el nombre; los duplicados e inválidos dan un error claro |
+| W-22 | Cambiar el nombre de un bot. Hay que tocar también la API: no trata los nombres duplicados | `updateBot` | Baja | Pendiente | El dueño cambia el nombre; los duplicados e inválidos dan un error claro |
 | W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays` | Baja | Pendiente | Con la capacidad activada, un visitante ve la lista; desactivada, no hay enlace ni datos |
 | W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja | Pendiente | Se recorre el plan completo antes de confirmar la limpieza |
 
@@ -76,10 +76,10 @@ La operación existe y no tiene pantalla.
 
 | Id | Qué | Cómo se hace hoy | Prioridad | Estado | Se acepta cuando |
 |---|---|---|---|---|---|
-| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Alta | En curso | Un administrador cierra el trabajo con reautenticación y auditoría; el aviso se apaga y el dueño puede volver a enviar su versión |
+| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Media | En curso | Un administrador cierra el trabajo con reautenticación y auditoría; el aviso se apaga y el dueño puede volver a enviar su versión |
 | W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API | Media | Pendiente | Se cambia sin recrear la API, queda auditado y afecta igual a crear y a reencolar. Con CTF deshabilitada no se ejecuta ninguna |
 | W-12 | Control de tasa de la emisión (constante o con techo) | `STREAM_RATE_CONTROL` y recrear el streamer | Media | Pendiente (la variable existe desde #372, sin desplegar) | Se elige en Streaming y se aplica en la siguiente emisión sin recrear el contenedor |
-| W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media | Pendiente | Con el registro cerrado, la API rechaza altas y la web lo explica; invitaciones y primer arranque siguen funcionando |
+| W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media | Pendiente | Con el registro cerrado, la API rechaza altas y la web lo explica; el primer arranque sigue funcionando. Hay que decidir cómo se da de alta a alguien entonces: hoy no existe ninguna vía |
 | W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS` | Media | Pendiente | Se cambian desde Copias, se ve la próxima ejecución y se aplican sin recrear el contenedor |
 | W-15 | Auditoría: filtros, detalle y más de 100 filas. Hay que tocar también la API: no devuelve `detail`, no filtra e ignora el cursor que declara el contrato | SQL | Media | Pendiente | Se filtra por acción, autor y fecha, se ve el detalle sin secretos y se recorre todo el historial |
 | W-17 | Resultado de readiness y del escáner de deriva, en sólo lectura | scripts en el host | Media | Pendiente | Se ve el último resultado y su fecha; si es antiguo o falta, se avisa |
@@ -101,7 +101,7 @@ No es administración funcional: activar la ejecución de batallas (configuraci�
 | **Retención de `audit_log` y de trabajos terminados** | no hay purga ni archivado; `audit_log` es de sólo inserción por diseño. Rescatado de #106: medir primero el tamaño | — |
 | **Reglas del torneo elegibles de una lista** | el campo de ruleset sigue siendo texto libre (`apps/web/src/pages/TournamentsPage.tsx`). Rescatado de #286 | — |
 | **Retransmitir un replay** y **buscar en Mis bots** | no existen. Rescatados de #286 | — |
-| **Casos extremos de interfaz sin prueba** | sin prueba equivalente en `tests/browser/specs`: bots superpuestos al inicio de una 4v4 en el visor, y el diálogo «Nuevo» del editor de mapas con teclado, cancelar y descartar. Rescatados de #205 (`review-ux.spec.ts`) | — |
+| **Casos extremos de interfaz sin prueba** | sin prueba equivalente en `tests/browser/specs`: bots superpuestos al inicio de una 4v4 en el visor, y el diálogo «Nuevo» del editor de mapas con teclado, Esc y descartar (cancelar ya está probado). Rescatados de #205 (`review-ux.spec.ts`) | — |
 | **SDK .NET** | `sdks/dotnet/` sólo contiene un `README.md` | — |
 | **SDK Java** | `sdks/java/` sólo contiene un `README.md` de plantilla («post-MVP») | — |
 

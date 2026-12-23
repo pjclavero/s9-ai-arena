@@ -28,10 +28,10 @@ Motor 0.5.0 · Contrato de API (OpenAPI) 0.38.0 · Migración 035.
 - Primer arranque en el navegador y kit de recuperación (#352); verificación en dos pasos (#351) y
   gestión de sesiones (#362).
 - Replays incrementales S9R/1 con cuota, retención, papelera y exportación
-  (#332, #333, #340, #345, #346, #357).
+  (#332, #333, #340, #345, #346, #355, #357).
 - Torneos por invitación (#350).
 - Torneos: cancelación segura (`cancelTournament`): `draft|open` pasan a `cancelled` de forma
-  terminal, idempotente y auditada; `closed|running|finished` devuelven 409 (#289).
+  terminal, idempotente y auditada; `closed` (salvo en modos excluidos), `running` y `finished` devuelven 409 (#289).
 - Torneos por equipos: inscripción atómica del equipo completo (`enterTournamentTeam`,
   migración 022 `entries.team_id`); o entran todos los miembros o ninguno (#290).
 - Exportación e importación portable de bots y equipos entre instalaciones
@@ -69,7 +69,7 @@ Motor 0.5.0 · Contrato de API (OpenAPI) 0.38.0 · Migración 035.
 - Espectador con retardo anti-coaching: latidos sin retardo y vigilancia coherente (#282);
   la emisión sigue la línea temporal pública retrasada (#284).
 - Emisión en blanco del streamer y destino de emisión inválido (#260, #278, #274).
-- Reutilización de versiones `frozen` en varios torneos (#285).
+- Reutilización de versiones `frozen` en varios torneos (#283).
 
 ### Seguridad
 - `POST /run` de `arena-engine` bloqueado y secreto interno retirado de la API (#344).
