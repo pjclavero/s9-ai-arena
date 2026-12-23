@@ -1,0 +1,34 @@
+# TEMPORAL · calibración de los mutantes nuevos contra PostgreSQL embebido. Se retira antes de la revisión.
+name: tmp-mutantes-cola
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mutantes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lote: ["--baseline", "N44 N45 N46 N47", "N48 N49 N50", "N51 N52 N55", "N56 N57", "N58 N59 N60", "N25 N53 N54"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci
+      - run: python3 scripts/adm4-mutants.py --check
+      - run: python3 scripts/adm4-mutants.py ${{ matrix.lote }}
+  formato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci
+      - run: npx prettier --write apps/tournament-worker/src/adm4-battles-queue.test.ts apps/bot-manager/src/build-worker.ts apps/api/src/services/bot-manager.ts && git diff --exit-code
