@@ -268,7 +268,7 @@ describe("R3 · catálogo / loadout malformado: falla cerrado", () => {
 });
 
 describe("R6 · torneos: terceros", () => {
-  it("un tercero no puede sustituir la inscripción no elegible de otro (403) ni se audita nada", async () => {
+  it("un tercero no puede sustituir la inscripción no elegible de otro (404) ni se audita nada", async () => {
     const t = (
       await request(app)
         .post("/tournaments")
@@ -277,7 +277,7 @@ describe("R6 · torneos: terceros", () => {
     ).body.id as string;
     await h.db("entries").insert({ tournament_id: t, bot_id: aDef, version: 1, loadout_revision: 1, frozen: false });
     const r = await request(app).post(`/tournaments/${t}/entries`).set(as(userTok)).send({ botId: aDef, version: 3 });
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(404); // #247 · privado: para un tercero no existe
     expect((await h.db("entries").where({ tournament_id: t, bot_id: aDef }).first()).version).toBe(1);
     expect(
       await h.db("audit_log").where({ action: "tournament.entry.version_replaced", target: `tournament:${t}` }),
