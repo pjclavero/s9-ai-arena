@@ -110,7 +110,7 @@ Estados posibles:
 | [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | ABIERTA |
 | [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | ABIERTA |
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
-| [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P2 | Pruebas / seguridad | ABIERTA |
+| [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
 
 ---
 
@@ -703,7 +703,7 @@ Estados posibles:
 ## TD-025 — Restauración limitada y sin ensayo reciente
 
 - **Estado:** MEJORADA
-- **Actualización 2026-12-23 (main `4e2fe305`):** la administración web verifica snapshots y ensaya la restauración (#359), y antes del despliegue de V1 (2026-12-04) se restauró una copia real con los checksums correctos. Los E2E de restauración van en la CI. Falta decidir la periodicidad del ensayo y registrar el siguiente.
+- **Actualización 2026-12-23 (main `4e2fe305`):** la administración web verifica snapshots y ensaya la restauración (#359), y antes del despliegue de V1 (2026-12-04) se restauró una copia real con los checksums correctos. Los E2E de restauración van en la CI. Para cerrar falta acreditar el arranque del sistema restaurado y un job programado de restauración en verde; aparte, fijar la periodicidad.
 - **Prioridad:** P1
 - **Área:** Operación (restore)
 - **Detectado:** 2026-10-15
@@ -1547,10 +1547,10 @@ Estados posibles:
 ## TD-079 — La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía
 
 - **Estado:** ABIERTA
-- **Prioridad:** P2
+- **Prioridad:** P1 (la fijada en la auditoría de #302)
 - **Área:** Pruebas / seguridad (`tests/sandbox-escape`)
 - **Detectado:** auditoría del PR #302 (REV-01); confirmado por lectura el 2026-12-23
-- **Evidencia:** `run-escape-suite.sh` crea una red interna propia sin otros contenedores, y `05_internal_network_scan` busca en ella servicios que no existen ahí.
+- **Evidencia:** `run-escape-suite.sh` crea por defecto una red interna propia sin otros contenedores (`ARENA_NETWORK` permite otra), y `05_internal_network_scan` busca en ella servicios que no existen ahí.
 - **Problema:** el bot nunca encuentra nada, haya segmentación o no, así que la prueba no puede ponerse en rojo. No demuestra una vulnerabilidad: demuestra que falta la prueba. Se relaciona con [TD-033](#td-033).
-- **Solución prevista:** ejecutar el escaneo en una red con la misma composición que `arena`.
+- **Solución prevista:** ejecutar el escaneo en una red con la misma composición que `arena` y corregir los nombres que busca (busca `arena-api`; el servicio se llama `api`).
 - **Condición de cierre:** la prueba corre en esa red y un control positivo (un servicio alcanzable a propósito) la pone en rojo.

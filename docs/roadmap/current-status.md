@@ -13,7 +13,7 @@ CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verd
 DESPLEGADO:      api y web en 4e2fe305; los otros 9 servicios propios en 966ba1b3 (medido el 2026-12-23)
 MAIN VS PROD:    sin diferencias de comportamiento conocidas pendientes de desplegar (ver más abajo)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
-P0 / P1 / P2:    3 P0, 7 P1 y 16 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    3 P0, 8 P1 y 15 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    20 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -51,7 +51,7 @@ El próximo despliegue **completo** debe quitar las etiquetas propias de `api` y
 
 ## Diferencia entre main y producción
 
-Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, la web, un fichero del `tournament-worker` y documentación. `api` y `web` ya están en `4e2fe305`. En el worker sigue la versión anterior; se alineará en el próximo despliegue completo.
+Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, la web, un test del `tournament-worker` y documentación. `api` y `web` ya están en `4e2fe305`; el código de ejecución de los demás servicios no cambia.
 
 El PR #372 (streaming) **no** está en `main` ni desplegado.
 
@@ -95,12 +95,12 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 7 P1, 16 P2, 20 P3 y 4 P4. Las prioridades vienen de la auditoría de octubre y no se han reordenado.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 20 P3 y 4 P4. Las prioridades vienen de la auditoría de octubre y no se han reordenado.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
 | [TD-006](technical-debt.md#td-006) | P0 | MEJORADA | un único commit en producción (próximo despliegue completo) |
-| [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; apagado limpio |
+| [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
 | [TD-012](technical-debt.md#td-012) | P1 | PARCIAL | registro configurable e IP real del cliente |
 | [TD-013](technical-debt.md#td-013) | P1 | PARCIAL | carreras de doble envío |
@@ -109,6 +109,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
 | [TD-033](technical-debt.md#td-033) | P1 | ABIERTA (aceptada) | credenciales de BD en la red de los bots |
+| [TD-079](technical-debt.md#td-079) | P1 | ABIERTA | la prueba de aislamiento de red no se ejerce sobre la red real |
 
 ## Blocked
 

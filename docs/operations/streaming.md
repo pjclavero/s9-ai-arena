@@ -6,8 +6,12 @@ Estado **verificado** de la retransmisión de S9 AI Arena (auditoría EQ5,
 2026-11-02, sobre `main` `a1a6c4e` y la rama `equipo5/streaming`). Distingue lo
 **implementado** de lo **verificado**, y lo verificado en un entorno **local
 aislado** de lo verificado en **producción** (de esto último, hasta el
-2026-11-20, sólo la instalación nueva del 19-nov con el servicio desplegado y la emisión desactivada; sin emisión real). Sustituye como runbook vigente al de E11,
+2026-11-20, sólo la instalación nueva del 19-nov con el servicio desplegado y la emisión desactivada). Sustituye como runbook vigente al de E11,
 que se conserva en [history/operaciones/streaming-runbook.md](../history/operaciones/streaming-runbook.md).
+
+**Actualización 2026-12-23:** el 2026-12-07 se emitió en YouTube una batalla 4v4 real desde producción, con
+la imagen correcta según el operador (issue #256, cerrada). Las menciones de este documento a YouTube como
+BLOCKED o sin probar son anteriores. El aviso de bitrate bajo de esa emisión se corrige en #372.
 
 **Actualización EQ5b (2026-11-02, rama `equipo5/streaming-admin`, PR #227):** la
 retransmisión se administra desde la web (**Administración → Streaming**), la clave de

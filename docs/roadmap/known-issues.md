@@ -80,7 +80,7 @@ Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/di
 | Filtro `aborted` sin `technical_limit` | CODE_VERIFIED | `apps/api/src/services/replay-list.ts` (rama `aborted`) |
 | `listBots` filtra la visibilidad en SQL (TD-068 resuelto) | CODE_VERIFIED | `apps/api/src/routes/bots.ts` (comentario TD-068 / D-OP-6) |
 | `runCursorQuery` convierte los errores de conversión en `CURSOR_INVALID` | CODE_VERIFIED | `apps/api/src/serialize.ts` |
-| Nightly en verde | RUNTIME_VERIFIED (GitHub) | `gh run list --workflow nightly.yml`: 5 de 5 `success` (29-nov a 1-dic) |
+| Nightly en verde | RUNTIME_VERIFIED (GitHub) | `gh run list --workflow nightly.yml`: 23 de 24 `success` a 2026-12-23 (falló el 19-dic) |
 | `notify()` sin llamadas | CODE_VERIFIED | `apps/tournament-worker/src/redis-signal.ts`; ninguna llamada fuera de tests |
 | `/healthz` estático en el gateway | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf` |
 | O-1 y O-2 | RUNTIME_VERIFIED en laboratorio (2026-11-30) | informe del LAB integral de cierre de V1 (no versionado) |

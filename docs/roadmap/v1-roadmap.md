@@ -109,7 +109,7 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 
 ### 4. Administración completa desde la web
 
-El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-20), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web).
+El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-22), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web).
 
 ### 5. Endurecimiento antes de abrir a terceros
 
@@ -121,7 +121,7 @@ TD-012 (registro e IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamien
 |---|---|
 | Decidir si se retiran `map-service`, `bot-manager` y `arena-engine` como servicios; en reposo ocupan unos 270 MiB entre los tres. Antes hay que demostrar que nada los usa | TD-017, TD-039, TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
-| Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | TD-070 |
+| Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | #331 |
 | Emisión y batalla 4v4 a la vez: medir el margen con el hardware actual, que es fijo | [worker-concurrency.md](../operations/worker-concurrency.md) |
 
 ## OLA 2
