@@ -21,3 +21,7 @@ pendientes o parciales, está en [la auditoría](../../audits/2026-11/PENDING-AU
 | Reglas oficiales de batalla con copia inmutable, desempates y CTF con prórroga (motor 0.4.0) | PR #201 | 2026-11-02 | `docs/adr/ADR-022-motor-0-4-0-reglas-ctf-prorroga.md`; migración `016_battle_rules` |
 | Batallas por equipos 4 contra 4 | PR #189 | 2026-10-29 | `apps/api/src/routes/battles.ts` (`MAX_PARTICIPANTS_PER_TEAM`); `tests/browser/specs/team-battle-4v4.spec.ts` |
 | Frontera de privilegio y ámbito del proxy de Docker | PR #164 (RC2) y PR #167 | 2026-10-21 | `infrastructure/scripts/install-docker-proxy.sh`; `functional-e2e / container-proxy-e2e` |
+| 2FA desde la web (alta, confirmación, códigos de recuperación, baja) | PR #351 | 2026-11-29 | `apps/web/src/pages/TwoFactorSection.tsx` |
+| Gestión de sesiones desde la web | PR #362 | 2026-11-30 | `apps/web/src/pages/SessionsSection.tsx` |
+| Recuperación de cuenta con token emitido por un administrador, sin correo | PR #347 | 2026-11-29 | `POST /admin/users/{id}/recovery-token`; `#/reset` |
+| Emisión real a YouTube con la imagen correcta | PR #260 | verificada el 2026-12-07 | puerta `BROADCAST_RENDER_READY`; issue #256 cerrada |

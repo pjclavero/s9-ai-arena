@@ -3,7 +3,7 @@
 ## Resumen
 
 Este documento recoge lo que **falta por construir o por terminar** en el producto. Cada elemento se ha
-comprobado contra `main` (`e3bf2fa`, revisión del 2026-11-02; actualizado el 2026-11-20 contra `80f4952` en las filas que han cambiado): código, contrato OpenAPI, migraciones,
+comprobado contra `main` (`e3bf2fa`, revisión del 2026-11-02; actualizado el 2026-12-23 contra `4e2fe305` en las filas que han cambiado): código, contrato OpenAPI, migraciones,
 tests y CI. La clasificación completa, con la evidencia de cada fila, está en
 [la auditoría del roadmap](../audits/2026-11/PENDING-AUDIT.md).
 
@@ -18,6 +18,7 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 ## Índice
 
 - [Parciales](#parciales)
+- [Administración desde la web](#administración-desde-la-web)
 - [Pendientes](#pendientes)
 - [Descartadas por decisión](#descartadas-por-decisión)
 - [Completadas (ya no son pendientes)](#completadas-ya-no-son-pendientes)
@@ -32,22 +33,62 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 | Espectador público | capability apagada por defecto (ajuste de runtime en `app_runtime_settings`; `S9_PUBLIC_SPECTATE_ENABLED` sólo siembra la fila), `#/live`, `GET /public/battles/live`, WebSocket con ticket de un uso | decidir su activación y cumplir las condiciones del gate: superficie de `/api/v1/` en el borde, `limit_conn`/`limit_req` en `/ws/`, cuota anónima calibrada | [TD-028](technical-debt.md#td-028) (cerrada) |
 | Replays públicos | capability apagada por defecto (ajuste de runtime en `app_runtime_settings`; `S9_PUBLIC_REPLAYS_ENABLED` sólo siembra la fila), rutas `/public/replays*` | activarla (decisión del operador) | [TD-004](technical-debt.md#td-004) (cerrada) |
 | Observabilidad con alertas | perfil compose `observability` (Prometheus, Alertmanager, Grafana, Loki, Promtail, exporters) con 16 alertas, entre ellas las del backup; métricas de la API tras `S9_METRICS_ENABLED` | desplegar el perfil y probar que la alerta del backup se dispara; alerta sobre `streamer_up` (la actual mira sólo la presencia del contenedor) | [TD-007](technical-debt.md#td-007) |
-| Streaming a plataformas (RTMPS) | servicio `streamer` (perfil `streaming`), `BroadcastPage`, cadena Chromium -> FFmpeg -> RTMPS y MP4 verificadas en local (2026-11-02) | emisión real a YouTube (BLOCKED: sin clave de prueba; imagen en blanco en la prueba real, issue #256); sin retención de MP4 ni alerta; sin E2E en CI. La clave de emisión ya no va en el argv (relé RTMP, ADR-023). El servicio está desplegado con la emisión desactivada. Streaming V2 y Broadcast Manager son sólo diseño (PR #275) | [TD-066](technical-debt.md#td-066), [streaming.md](../operations/streaming.md) |
-| 2FA en la web | operaciones `enable2fa`/`disable2fa` y TOTP en el inicio de sesión (la web pide el código) | pantallas para activarlo y desactivarlo | [TD-012](technical-debt.md#td-012) |
-| Recuperación de cuenta | token de un solo uso emitido por UN admin desde la web (`POST /admin/users/{id}/recovery-token`) para cualquier cuenta, canje en `#/reset`, CLI local `reset-password` como último recurso (ADM-3, PR en borrador; `POST /auth/recover` retirado) | sin correo (decisión de producto: entrega fuera de banda); el admin puede restablecer también la 2FA al emitir el token (D-OP-44); validar en laboratorio y en navegador real | [TD-012](technical-debt.md#td-012) |
-| Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | E2E con el motor para `double_elimination` y `league` (round robin, eliminación simple, suizo y TDM por equipos ya tienen ciclo completo en laboratorio, PR #317); CTF y control de zona en torneos fuera de V1 (se aceptan y no se pueden jugar) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
-| Administración web de operación (sólo lectura) | roles, auditoría, hallazgos de seguridad, catálogo y estado del sistema | backup, restore, readiness y drift siguen sólo por CLI | [TD-023](technical-debt.md#td-023) |
+| Streaming a plataformas (RTMPS) | servicio `streamer` y su administración web; emisión real en YouTube el 2026-12-07 con la imagen correcta; retención de MP4 y alertas con prueba | bitrate constante en la emisión (#372, sin fusionar); sin E2E en CI contra una plataforma real | issues #241 y #252 |
+| Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | E2E con el motor para `double_elimination` y `league` (round robin, eliminación simple, suizo y TDM por equipos ya tienen ciclo completo, PR #317); CTF y control de zona en torneos fuera de V1 (se aceptan y no se pueden jugar) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
+| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | los huecos W-01 a W-20 de [Administración desde la web](#administración-desde-la-web) | [TD-023](technical-debt.md#td-023) |
 | Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
 | Futuro de `map-service` | sigue en el compose; la API reutiliza su código como librería | decidir: retirarlo o hacerlo autoridad de mapas (ADR) | [TD-017](technical-debt.md#td-017) |
+
+## Administración desde la web
+
+Requisito del operador: **toda la administración funcional se hace desde la web**. Esta es la lista completa de lo que hoy no se puede, tras contrastar las 169 operaciones del contrato con las llamadas de `apps/web/src` y los procedimientos de consola documentados (2026-12-23, lectura de código).
+
+### Huecos entre la API y la web
+
+La operación existe y no tiene pantalla.
+
+| Id | Qué falta | Operación | Prioridad |
+|---|---|---|---|
+| W-01 | **Excluir una inscripción** que ya no puede competir. Hoy bloquea el cierre con un 409 cuyo mensaje remite a la API; el organizador sólo puede cancelar el torneo o esperar al dueño | `excludeTournamentEntry` | Alta |
+| W-02 | Retirar **una versión** de un bot; la web sólo retira el bot entero | `retireBotVersion` | Media |
+| W-03 | Inventario de versiones no elegibles de toda la plataforma | `getBotVersionEligibilityInventory` | Media |
+| W-04 | Clasificación por equipos de un torneo | `getTeamStandings` | Media |
+| W-05 | Cambiar el nombre visible de la cuenta | `updateMe` | Media |
+| W-06 | Historial de puntuación de un bot | `getBotRatingHistory` | Baja |
+| W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja |
+| W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja |
+| W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja |
+
+### Operaciones que todavía exigen consola
+
+| Id | Qué | Cómo se hace hoy | Prioridad |
+|---|---|---|---|
+| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Alta |
+| W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API | Media |
+| W-12 | Control de tasa de la emisión (constante o con techo) | `STREAM_RATE_CONTROL` y recrear el streamer; llega con #372 | Media |
+| W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media |
+| W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS` | Media |
+| W-15 | Auditoría: filtros, detalle y más de 100 filas | SQL | Media |
+| W-16 | Cola: más de 50 batallas o trabajos | SQL | Media |
+| W-17 | Resultado de readiness y del escáner de deriva, en sólo lectura | scripts en el host | Media |
+| W-18 | Exportar e importar bots y equipos | `scripts/portable/portable.mjs` | Baja |
+| W-19 | Reglas de plataforma: presupuesto y categorías prohibidas | `bootstrap` o SQL | Baja |
+| W-20 | Límites de registro, inicio de sesión, versiones por hora y espectadores | fijos en el código | Baja |
+
+### Lo que se queda en el host
+
+No es administración funcional: instalar, actualizar y volver atrás; migraciones; secretos y certificados; cortafuegos y proxy de Docker; montar un host nuevo; activar los perfiles de streaming y observabilidad; y recuperar el sistema cuando la base de datos o el worker no arrancan.
 
 ## Pendientes
 
 | Función | Comprobado que no existe | Diseño |
 |---|---|---|
-| **prepare-battle** (puente match de torneo -> batalla preparada) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` sin resultados; ninguna de las 106 operaciones de `apps/api/openapi.yaml` se llama así | [R12_PREPARE_BATTLE_MATCHMAKING](../history/disenos/R12_PREPARE_BATTLE_MATCHMAKING.md) §1 |
-| **Matchmaking** (tickets, estados, `#/matchmaking`) | misma búsqueda; ninguna tabla en `apps/api/src/db/migrations.ts` (001–022); ninguna página en `apps/web/src/pages/` | mismo documento, §2 |
+| **prepare-battle** (puente match de torneo -> batalla preparada) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` sin resultados; ninguna de las 169 operaciones de `apps/api/openapi.yaml` se llama así | [R12_PREPARE_BATTLE_MATCHMAKING](../history/disenos/R12_PREPARE_BATTLE_MATCHMAKING.md) §1 |
+| **Matchmaking** (tickets, estados, `#/matchmaking`) | misma búsqueda; ninguna tabla en `apps/api/src/db/migrations.ts` (001–035); ninguna página en `apps/web/src/pages/` | mismo documento, §2 |
 | **Auto-run** de torneos y batallas desde la UI | `git grep -niE "auto-?run" -- apps infrastructure scripts` sin resultados; no hay operación de «arrancar torneo» (el calendario se genera en `closeEntries`) | bloqueado: exige autorización del operador y validación en el host |
-| **Gestión de sesiones en la web** | `listSessions`/`revokeSession` existen en la API; `git grep "auth/sessions" -- apps/web/src` sin resultados | — |
+| **Retención de `audit_log` y de trabajos terminados** | no hay purga ni archivado; `audit_log` es de sólo inserción por diseño. Rescatado de #106: medir primero el tamaño | — |
+| **Reglas del torneo elegibles de una lista** | el campo de ruleset sigue siendo texto libre (`apps/web/src/pages/TournamentsPage.tsx`). Rescatado de #286 | — |
+| **Retransmitir un replay** y **buscar en Mis bots** | no existen. Rescatados de #286 | — |
 | **SDK .NET** | `sdks/dotnet/` sólo contiene un `README.md` | — |
 | **SDK Java** | `sdks/java/` sólo contiene un `README.md` de plantilla («post-MVP») | — |
 
@@ -74,6 +115,7 @@ Su evidencia está en [el registro de completadas](../history/status/completadas
 - Onboarding en la web con enlace a las plantillas y a la ayuda (PR #175, PR #210).
 - Pool de mapas de los torneos (PR #152).
 - Reglas oficiales de batalla con copia inmutable, motor 0.4.0 (PR #201).
+- 2FA y sesiones en la web, recuperación de cuenta con token de un administrador, y emisión real en YouTube (PR #351, #362, #347, #260).
 - OLA 2 del motor 0.5.0 (PR #272, #273, #276, #280, #281, #285, #293, #294), cancelación de torneos (PR #289), inscripción atómica de equipos (PR #290), export e import portable (PR #300), política de batalla `failed` definitiva (PR #299, #301) y ajustes de runtime del acceso público (migración 021).
 
 ## Reglas que siguen vigentes
@@ -97,9 +139,9 @@ Estas reglas vienen del roadmap anterior y siguen aplicándose a toda función n
 |---|---|---|
 | prepare-battle y matchmaking no existen | CODE_VERIFIED (`e3bf2fa`) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` (vacío) |
 | `/run` delega en la cola | CODE_VERIFIED | `apps/api/src/routes/battles.ts:827-847` |
-| Recuperación sin canal de entrega | CODE_VERIFIED | `apps/api/src/routes/auth.ts:386-398` (descarta el token), `:440` |
 | Seis formatos aceptados por la API | CODE_VERIFIED | `apps/api/src/routes/tournaments.ts:56` |
 | SDK .NET/Java vacíos | CODE_VERIFIED | `sdks/dotnet/README.md`, `sdks/java/README.md` |
 | Alertas del backup en el perfil de observabilidad | CODE_VERIFIED | `infrastructure/observability/prometheus/alerts.yml:74-100` |
 | Clave RTMPS fuera del argv de FFmpeg (RETIRADA la línea de octubre) | CODE_VERIFIED (2026-11-20) | `apps/streamer/src/ffmpeg.ts` (descriptor 3 y relé RTMP) |
+| Huecos W-01 a W-20 | CODE_VERIFIED (2026-12-23, `4e2fe305`; lectura, sin ejecutar) | `apps/api/openapi.yaml` frente a `apps/web/src`; `docs/operations/` |
 | Diseños citados | DESIGN_ONLY | documentos de diseño archivados |
