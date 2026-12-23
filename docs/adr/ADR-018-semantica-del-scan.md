@@ -237,3 +237,6 @@ Fail-closed adicional (misma ronda):
   informe lista, es `SCAN_ERROR`;
 - el GHSA se extrae sólo de URLs `https://github.com/advisories/GHSA-…`
   completas y ancladas.
+
+**2026-12-23:** el fichero queda vacío. La única excepción (picomatch) caducó el
+2026-12-17 y GitHub ha retirado ese aviso. El mecanismo se mantiene.
