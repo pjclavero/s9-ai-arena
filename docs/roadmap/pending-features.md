@@ -101,6 +101,7 @@ No es administración funcional: activar la ejecución de batallas (configuraci�
 | **Retención de `audit_log` y de trabajos terminados** | no hay purga ni archivado; `audit_log` es de sólo inserción por diseño. Rescatado de #106: medir primero el tamaño | — |
 | **Reglas del torneo elegibles de una lista** | el campo de ruleset sigue siendo texto libre (`apps/web/src/pages/TournamentsPage.tsx`). Rescatado de #286 | — |
 | **Retransmitir un replay** y **buscar en Mis bots** | no existen. Rescatados de #286 | — |
+| **Casos extremos de interfaz sin prueba** | sin prueba equivalente en `tests/browser/specs`: bots superpuestos al inicio de una 4v4 en el visor, y el diálogo «Nuevo» del editor de mapas con teclado, cancelar y descartar. Rescatados de #205 (`review-ux.spec.ts`) | — |
 | **SDK .NET** | `sdks/dotnet/` sólo contiene un `README.md` | — |
 | **SDK Java** | `sdks/java/` sólo contiene un `README.md` de plantilla («post-MVP») | — |
 
