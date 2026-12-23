@@ -9,6 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080 y TD-081. El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -37,26 +38,26 @@ Estados posibles:
 | [TD-003](#td-003) | Costura `rulesetId` web ↔ BD | P0 | Batallas | CERRADA |
 | [TD-004](#td-004) | Replays a anónimos por el gateway | P0 | Seguridad | CERRADA (PR #158) |
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
-| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | MEJORADA (producción reinstalada el 19-nov-2026 con identidad de build; sin re-medir aquí) |
+| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | MEJORADA (dos commits en producción por despliegues parciales) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
 | [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | ABIERTA |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
 | [TD-010](#td-010) | Editor de mapas sólo cliente | P1 | Mapas | CERRADA |
 | [TD-011](#td-011) | Equipos incompletos, listado anónimo | P1 | Equipos | CERRADA |
-| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | ABIERTA |
+| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | PARCIAL (faltan registro configurable e IP real del cliente) |
 | [TD-013](#td-013) | Carreras de doble envío e integridad | P1 | API | PARCIAL |
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
 | [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | PARCIAL (la batalla `failed` ya no bloquea el cierre, #299) |
 | [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | PARCIAL |
 | [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | PARCIAL |
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
-| [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | ABIERTA |
+| [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | ABIERTA |
 | [TD-021](#td-021) | Código muerto | P4 | Motor / ratings | ABIERTA |
 | [TD-022](#td-022) | Errores y estados de la web | P2 | Web | MEJORADA |
-| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | ABIERTA (cola y batallas ya en la web, ADM-4) |
+| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | PARCIAL (la mayor parte ya está en la web) |
 | [TD-024](#td-024) | Instalación no reproducible | P2 | Instalación | ABIERTA |
-| [TD-025](#td-025) | Restauración sin ensayo reciente | P1 | Operación | ABIERTA |
+| [TD-025](#td-025) | Restauración sin ensayo reciente | P1 | Operación | MEJORADA (ensayo real el 2026-12-04; sin periodicidad) |
 | [TD-026](#td-026) | Canal Redis sin productor | P4 | Cola | ABIERTA |
 | [TD-027](#td-027) | Artefactos de despliegue fuera del repo | P4 | Operación | ABIERTA |
 | [TD-028](#td-028) | Espectador en directo sin secreto en el worker | P1 | Espectador | CERRADA |
@@ -94,10 +95,11 @@ Estados posibles:
 | [TD-061](#td-061) | Seccomp de los bots sin `sendmmsg` (DNS roto) | P0 | Bots / sandbox | CERRADA (PR #164, RC2) |
 | [TD-062](#td-062) | El proxy ejecuta código de un árbol no sólo de root | P1 | Seguridad / operación | CERRADA en `main` (PR #167); migración de producción a cargo del operador |
 | [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (sin medir) |
+| [TD-064](#td-064) | `init-secrets.sh` seguía enlaces simbólicos al endurecer los secretos | P1 | Seguridad / operación | CERRADA (PR #169) |
 | [TD-065](#td-065) | `status=finished` no garantiza stats materializados | P3 | API / contrato de batallas | CERRADA (PR #178) |
-| [TD-066](#td-066) | Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar | P3 | Streaming / operación | MEJORADA (la clave ya no va en el argv; faltan retención, alerta y prueba real) |
+| [TD-066](#td-066) | Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar | P3 | Streaming / operación | CERRADA (emisión real verificada el 2026-12-07; el bitrate va en #372) |
 | [TD-067](#td-067) | `runCursorQuery` atribuye al cursor errores de conversión que vienen de los filtros | P3 | API | ABIERTA |
-| [TD-068](#td-068) | `listBots` puede devolver páginas más cortas que `limit` | P3 | API | ABIERTA (corrige el PR #316) |
+| [TD-068](#td-068) | `listBots` puede devolver páginas más cortas que `limit` | P3 | API | CERRADA (PR #316) |
 | [TD-069](#td-069) | El comparador del desempate por enfrentamientos directos no es transitivo | P3 | Torneos | ABIERTA |
 | [TD-070](#td-070) | CTF en torneos: bandos A/B frente a bases y banderas red/blue | P3 | Torneos / reglas | ABIERTA (fuera de V1: CTF y zona rechazados al crear torneos con 400 `tournament_mode_not_allowed`; sin soporte real) |
 | [TD-071](#td-071) | El filtro `result=aborted` de replays no incluye `technical_limit` | P3 | API / replays | ABIERTA |
@@ -105,6 +107,12 @@ Estados posibles:
 | [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | ABIERTA |
 | [TD-074](#td-074) | Retirar el lanzador HTTP legado y `POST /run` de arena-engine | P3 | Motor / API | ABIERTA (bloqueado en V1: `/run` apagado y API sin secreto) |
 | [TD-075](#td-075) | El latido del worker no informa de si el ejecutor de batallas está cableado | P3 | Observabilidad | ABIERTA (mitigada en el panel: «worker activo», no «operativa») |
+| [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | ABIERTA |
+| [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | ABIERTA |
+| [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
+| [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
+| [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
+| [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | ABIERTA |
 
 ---
 
@@ -250,7 +258,8 @@ Estados posibles:
 <a id="td-006"></a>
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
-- **Estado:** MEJORADA (producción reinstalada el 19-nov-2026 con identidad de build; sin re-medir aquí)
+- **Estado:** MEJORADA
+- **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** main tiene identidad de build (`/version` en `apps/api/src/server.ts:29`, ADR-016). La mezcla de commits que midió la auditoría de 2026-10-15 ya no describe producción: según el registro del operador, producción corre RC5.5 (`a1a6c4e`) tras varios despliegues completos. Este repositorio no puede comprobar el 12/12 de `/version` en producción; el cierre exige esa medición (`runtime-drift-scan`) y queda a cargo del operador.
 - **Prioridad:** P0 (auditoría P0-6)
 - **Área:** Runtime / despliegue
@@ -407,7 +416,8 @@ Estados posibles:
 <a id="td-012"></a>
 ## TD-012 — Autenticación: registro abierto, IP de cliente colapsada y gestión de cuenta incompleta
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL
+- **Actualización 2026-12-23 (main `4e2fe305`):** ya existen el cambio de contraseña (#315), la recuperación con token emitido por un administrador (#347), la 2FA (#351) y la gestión de sesiones (#362), todo desde la web, y el primer administrador se crea en el navegador (#352). Sigue abierto: el registro no es configurable (siempre abierto, con límite por IP) y no se ha comprobado que las sesiones externas registren la IP real (`TRUST_PROXY_HOPS`).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA. Verificado: (corregido en ADM-3: `POST /auth/recover` se retiró y el token lo emite un admin) la recuperación de cuenta era inoperante, porque `POST /auth/recover` creaba el token y lo descartaba (`apps/api/src/routes/auth.ts:392`, `:440`) y no existe ningún transporte (`git grep -niE "nodemailer|smtp|sendMail" -- apps packages` vacío); no hay pantallas de 2FA (activar/desactivar), de sesiones ni de recuperación en la web (`git grep -nE "auth/(2fa|sessions|recover|reset)" -- apps/web/src` vacío). El login sí pide TOTP (`LoginPage.tsx:61-97`).
 - **Prioridad:** P1 (auditoría P1-4)
 - **Área:** Seguridad (`api`)
@@ -574,7 +584,8 @@ Estados posibles:
 <a id="td-019"></a>
 ## TD-019 — CI: nightly en rojo crónico y deploy-staging con verde falso latente
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL
+- **Actualización 2026-12-23 (main `4e2fe305`):** el nightly está en verde: 23 de las 24 últimas ejecuciones (el 19-dic falló `slow-suites`, causa sin identificar, y las cuatro siguientes pasaron), y abre una issue cuando falla (#314, #324). Sigue abierto `deploy-staging`: con `STAGING_HOST` configurado declararía «desplegado» con el `ssh` comentado; sin él se declara omitido.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Verificado: el job `nightly.yml` sigue en rojo (5 de las últimas 5 ejecuciones, hasta 2026-11-02, `gh run list --workflow nightly.yml`).
 - **Prioridad:** P3
 - **Área:** CI
@@ -657,7 +668,8 @@ Estados posibles:
 <a id="td-023"></a>
 ## TD-023 — Administración operativa sólo por SSH
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL
+- **Actualización 2026-12-23 (main `4e2fe305`):** la administración funcional se hace desde la web: usuarios, 2FA y sesiones, ajustes del worker, batallas y cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas (#334, #347, #351, #354, #356, #357, #359, #361, #362, #364). Lo que aún exige consola está enumerado en [pending-features.md](pending-features.md#administración-desde-la-web).
 - **Actualización V1 (ADM-4):** batallas y cola desde la web (**Administración → Batallas y cola**): ver la cola y las batallas con filtros (estado, `needs_review`, tipo de fallo, torneo), cancelar una batalla, reencolar o descartar un trabajo `needs_review` y desatascar un torneo con calendario, con reautenticación, frase del servidor y auditoría. Deja de hacer falta SQL para la cola ([administration.md](../user/administration.md#batallas-y-cola)). Sigue abierto lo demás (backup, restore, readiness, drift, logs).
 - **Actualización V1 (carril B2):** el primer administrador ya se crea sin SQL con `cli.ts create-admin` (contraseña por stdin o fichero 0600; ver [first-run.md](../operations/first-run.md#3-primer-administrador)); el resto sigue abierto.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `GET /system/status` no expone backup, restore, readiness ni drift (`apps/api/src/routes/system.ts:49-85`).
@@ -692,7 +704,8 @@ Estados posibles:
 <a id="td-025"></a>
 ## TD-025 — Restauración limitada y sin ensayo reciente
 
-- **Estado:** ABIERTA
+- **Estado:** MEJORADA
+- **Actualización 2026-12-23 (main `4e2fe305`):** la administración web verifica snapshots y ensaya la restauración (#359), y antes del despliegue de V1 (2026-12-04) se restauró una copia real con los checksums correctos. Los E2E de restauración van en la CI. Para cerrar falta acreditar el arranque del sistema restaurado y un job programado de restauración en verde; aparte, fijar la periodicidad.
 - **Prioridad:** P1
 - **Área:** Operación (restore)
 - **Detectado:** 2026-10-15
@@ -1302,6 +1315,23 @@ Estados posibles:
 - **Solución prevista:** Inventario de escuchas y, para cada una, bind acotado o regla en `S9-HOST-GUARD`.
 - **Condición de cierre:** Sonda desde un contenedor de cada red ⇒ sólo los puertos justificados responden.
 
+<a id="td-064"></a>
+## TD-064 — `init-secrets.sh` seguía enlaces simbólicos al endurecer los secretos
+
+- **Estado:** CERRADA (PR #169, `main` `32954415`). Registro rescatado del PR #168 para que las referencias a «TD-064» del código y de los tests tengan su entrada.
+- **Prioridad:** P1
+- **Área:** Seguridad / operación
+- **Detectado:** 2026-10-22, RC3
+- **Evidencia (versión anterior del script):**
+  - `harden()` hacía `chown` y `chmod` sin `-h`, de modo que actuaban sobre el destino de un enlace simbólico.
+  - Las comprobaciones `-s` y las escrituras con `>` y `openssl -out` seguían también el enlace.
+  - El script lo ejecuta root, y el directorio de secretos pertenecía a un usuario sin privilegios.
+- **Problema:** un enlace plantado en ese directorio acababa en un cambio de dueño o modo, o en una escritura, sobre un fichero ajeno al directorio.
+- **Cierre:** `infrastructure/scripts/init-secrets.sh` fija el directorio con `cd -P`, mira cada nombre con `lstat` (sólo acepta inexistente, regular con un único enlace duro o un enlace admitido), escribe en un temporal nuevo (`mktemp`) que instala con `mv -T`, y usa `chown -h` sólo sobre regulares. Con root se niega a escribir en un directorio que no sea suyo (rc 3) salvo `S9_SECRETS_ADOPT=1`.
+- **Cobertura:** `infrastructure/tests/init-secrets-nofollow.test.ts` y los mutantes de `infrastructure/tests/init-secrets-mutations.sh`.
+- **Operación:** ejecutar siempre el script desde un fichero, nunca por la entrada estándar: calcula su directorio a partir de su propia ruta (o de `S9_SECRETS_DIR`).
+- **Ajuste posterior (#367):** un secreto ya seguro (regular, 0400 y del usuario del runtime) no se toca, y `tls/` sólo se crea cuando hace falta.
+
 <a id="td-065"></a>
 ## TD-065 — `status=finished` no garantiza que existan los stats de la batalla
 
@@ -1351,7 +1381,8 @@ Estados posibles:
 <a id="td-066"></a>
 ## TD-066 — Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar
 
-- **Estado:** MEJORADA
+- **Estado:** CERRADA
+- **Actualización 2026-12-23 (main `4e2fe305`):** la clave no va en el argv (#227); la retención de MP4 se configura en la web y tiene pruebas; las alertas del streamer se evalúan en la CI con `promtool` (`alerts-streamer.test.yml`); y el 2026-12-07 se emitió en YouTube una batalla 4v4 real, con la imagen correcta según el operador. El aviso de bitrate bajo de esa emisión se corrige aparte, en #372.
 - **Actualización 2026-11-20 (main `80f4952`):** la clave RTMPS YA NO va en el argv: FFmpeg escribe FLV por el descriptor 3 y el relé RTMP del propio streamer la publica (`apps/streamer/src/ffmpeg.ts`, EQ5b, [ADR-023](../adr/ADR-023-streaming-rele-rtmp-y-credenciales-selladas.md)). La «Evidencia» y el «Problema» de abajo describen la medición original. Siguen abiertas la retención de MP4, la alerta sobre `streamer_up` y la prueba real contra YouTube.
 - **Prioridad:** P3
 - **Área:** Streaming / operación (`apps/streamer`)
@@ -1380,7 +1411,8 @@ Estados posibles:
 <a id="td-068"></a>
 ## TD-068 — `listBots` puede devolver páginas más cortas que `limit`
 
-- **Estado:** ABIERTA hasta el merge del PR #316 (rama `fix/v1-bots-pagination`, V1, D-OP-6), que la corrige.
+- **Estado:** CERRADA (PR #316)
+- **Actualización 2026-12-23 (main `4e2fe305`):** fusionado el 2026-11-20, con `apps/api/src/v1b-bots-pagination.test.ts`.
 - **Prioridad:** P3
 - **Área:** API (`apps/api/src/routes/bots.ts`, `apps/api/src/services/bots.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1475,3 +1507,79 @@ Estados posibles:
 - **Mitigación (DIAG-1):** «Estado del sistema» dice «worker de torneos activo», no «operativa», y remite a «Estado y avisos», que detecta la cola sin consumir (`QUEUE_STALL_S`).
 - **Solución prevista:** que el latido publique si el ejecutor está cableado (columna nueva en `service_heartbeats`, con migración) y que ambos paneles lo muestren.
 - **Condición de cierre:** un worker arrancado sin ejecutor aparece en los dos paneles como «sin ejecutor», con un test que lo cubra.
+
+<a id="td-076"></a>
+## TD-076 — Reencolar una batalla no comprueba si su modo está deshabilitado
+
+- **Estado:** ABIERTA
+- **Prioridad:** P2
+- **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`)
+- **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
+- **Evidencia:** el bloqueo de captura de bandera (`S9_CTF_PRACTICE_ENABLED`) sólo se comprueba al crear la batalla y en `rules-check` (`apps/api/src/ctf-practice.ts`). `requeueJob` no lo consulta y el worker tampoco.
+- **Problema:** un administrador puede volver a ejecutar desde la cola una batalla CTF que hoy no se podría crear. La fila del trabajo no muestra el modo, así que tampoco lo ve venir.
+- **Mitigación:** descartar esos trabajos en vez de reencolarlos.
+- **Solución prevista:** que `requeueJob` y `reviewBlockers` rechacen los modos deshabilitados con el mismo motivo que la creación, y que la fila muestre el modo.
+- **Condición de cierre:** un test reencola una batalla CTF con el modo deshabilitado y recibe 409; el descarte del mismo trabajo sigue funcionando.
+
+<a id="td-077"></a>
+## TD-077 — Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio
+
+- **Estado:** ABIERTA
+- **Prioridad:** P2
+- **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`, `admin-overview.ts`)
+- **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
+- **Evidencia:** `WORKER_JOB_KINDS` no incluye `bot_build`, así que reencolar o descartar responde 409 `job_kind_not_supported`. El recuento de `needs_review` de «Estado y avisos» sí lo cuenta (`queueBlock`).
+- **Problema:** el dueño puede reenviar la versión, pero el trabajo antiguo queda aparcado y mantiene el aviso encendido. Sólo se cierra con SQL.
+- **Solución prevista:** permitir al menos «Descartar» para `bot_build`, con la misma reautenticación y auditoría.
+- **Condición de cierre:** un `bot_build` en `needs_review` se descarta desde la web, queda auditado y el aviso se apaga.
+
+<a id="td-078"></a>
+## TD-078 — `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** Pruebas (`apps/replay-service/tests/r361-leaks.test.ts`)
+- **Detectado:** 2026-12-18, fallo de `acceptance` programado; analizado el 2026-12-23
+- **Evidencia:** la prueba exige que el identificador opaco (hexadecimal aleatorio) no contenga `String(process.pid)`. El 18-dic el hash contenía por azar las cuatro cifras del pid.
+- **Problema:** rojo esporádico sin defecto real.
+- **Solución prevista:** comprobar que el identificador no depende del pid (misma sal ⇒ mismo valor con otro pid) en lugar de buscar una subcadena.
+- **Condición de cierre:** la prueba pasa con un pid forzado a coincidir con el hash y sigue fallando si el pid se publica.
+
+<a id="td-079"></a>
+## TD-079 — La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía
+
+- **Estado:** ABIERTA
+- **Prioridad:** P1 (la fijada en la auditoría de #302)
+- **Área:** Pruebas / seguridad (`tests/sandbox-escape`)
+- **Detectado:** auditoría del PR #302 (REV-01); confirmado por lectura el 2026-12-23
+- **Evidencia:** `run-escape-suite.sh` crea por defecto una red interna propia sin otros contenedores (`ARENA_NETWORK` permite otra), y `05_internal_network_scan` busca en ella servicios que no existen ahí.
+- **Problema:** el bot nunca encuentra nada, haya segmentación o no, así que la prueba no puede ponerse en rojo. No demuestra una vulnerabilidad: demuestra que falta la prueba. Se relaciona con [TD-033](#td-033).
+- **Solución prevista:** ejecutar el escaneo en una red con la misma composición que `arena` y corregir los nombres que busca (busca `arena-api`; el servicio se llama `api`).
+- **Condición de cierre:** la prueba corre en esa red y un control positivo (un servicio alcanzable a propósito) la pone en rojo.
+
+<a id="td-080"></a>
+## TD-080 — En `main`, las imágenes se publican antes de probarlas
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** CI (`build-images` en `.github/workflows/ci.yml`)
+- **Detectado:** 2026-12-23, revisión de #372
+- **Evidencia:** el build y el push a GHCR van en el mismo paso; `scan` y las pruebas que usan la imagen (`backup` y `streamer`) corren después.
+- **Problema:** si una prueba falla en `main`, `sha-<commit>` ya está publicada y la etiqueta móvil `v<versión>` ya apunta a ella. El semáforo rojo no las retira.
+- **Mitigación:** no desplegar nunca un commit cuya CI de `main` no esté entera en verde.
+- **Solución prevista:** construir y cargar la imagen, probarla y publicar después.
+- **Condición de cierre:** una prueba que falla a propósito impide que aparezca `sha-<commit>` y que se mueva `v<versión>`.
+
+<a id="td-081"></a>
+## TD-081 — `bot-build-worker` termina ante cualquier corte de la base de datos
+
+- **Estado:** ABIERTA
+- **Prioridad:** P2
+- **Área:** builds (`apps/bot-manager/src/build-worker.ts`, `build-worker-main.ts`)
+- **Detectado:** 2026-12-23, por seis reinicios automáticos en producción desde el 2026-12-16
+- **Evidencia:** `startBuildWorker` no captura los errores de la base de datos al reclamar trabajo ni al registrar un fallo; el primero llega a `process.exit(1)` y Docker relanza el contenedor. `tournament-worker` recibió los mismos errores en las mismas ventanas y siguió en marcha.
+- **Qué lo dispara:** la base de datos estaba viva y sin reiniciarse, pero no completaba conexiones porque la máquina entera estaba bloqueada (incidencia de infraestructura en [current-status.md](current-status.md#incidencia-de-infraestructura-abierta)). El origen de cada bloqueo no está demostrado.
+- **Impacto:** los builds en cola esperan al reinicio. En los episodios con traza no se perdió ninguno, porque el worker no había reclamado trabajo.
+- **Defecto cercano, leído en el código y no observado:** guardar el resultado comparte `try` con el build. Si falla sólo ese guardado, un build correcto se repite o acaba en `failed`.
+- **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado, con comprobación del titular; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
+- **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.

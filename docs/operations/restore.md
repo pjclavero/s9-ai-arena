@@ -260,7 +260,7 @@ criterio ([TD-020](../roadmap/technical-debt.md#td-020)). Lanza después una cop
 El ensayo se hace en un **host aislado**, nunca sobre la instalación productiva, y se registra con
 fecha, snapshot restaurado, tiempos por fase y resultado de `--verify`. El último ensayo completo
 documentado es de agosto de 2026 (citado en [../recuperacion.md](../recuperacion.md) y en la cabecera de `restore.sh`);
-no hay uno posterior ([TD-025](../roadmap/technical-debt.md#td-025)).
+antes de desplegar V1 (2026-12-04) se restauró además una copia real y se verificaron sus checksums, sin arrancar el sistema restaurado ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 ## Errores / limitaciones
 
@@ -281,7 +281,7 @@ no hay uno posterior ([TD-025](../roadmap/technical-debt.md#td-025)).
 - **FUNCIONA (V1 0.5.0, en `main`):** copia, verificación, ensayo aislado y restauración viva desde la web
   (`admin-executor.sh`), probados con PostgreSQL real y dobles fieles de restic/pg_dump/pg_restore
   (`infrastructure/tests/admin-executor.test.ts`), con la imagen `backup` real, postgres 16 y restic local en el E2E de CI (`infrastructure/tests/admin-executor-e2e.test.ts`: copia, ensayo, restauración viva y vuelta atrás), y validados en laboratorio el 2026-11-30 sobre una copia anonimizada de una instalación real: restauración viva por la web en 7 fases y 25 s, 0 diferencias en 41 tablas, salida del mantenimiento y sin secretos en el log.
-- **PARCIAL:** en un host nuevo, la colocación en BD y volúmenes sigue siendo manual; el último ensayo completo es de agosto.
+- **PARCIAL:** en un host nuevo, la colocación en BD y volúmenes sigue siendo manual; el último ensayo completo, con arranque, es de agosto.
 - **PENDIENTE:** ensayo periódico registrado ([TD-025](../roadmap/technical-debt.md#td-025)).
 
 ## Documentación relacionada

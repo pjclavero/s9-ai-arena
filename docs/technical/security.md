@@ -246,8 +246,8 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 |---|---|---|
 | Lectura anónima de replays a través del borde, al margen de la política de visibilidad | CERRADO (PR #158, incluida en el commit de producción RC5.5) | [TD-004](../roadmap/technical-debt.md#td-004) |
 | Autorización de participantes en batallas y lectura de datos de bots privados ajenos | CERRADO (PR #152 y PR #178) | [TD-005](../roadmap/technical-debt.md#td-005) |
-| Runtime con versiones anteriores a parches de seguridad y a los gates I/J | MEJORADO (producción en RC5.5; falta confirmarlo con `runtime-drift-scan`) | [TD-006](../roadmap/technical-debt.md#td-006) |
-| Registro abierto con rol de desarrollador; límites por IP debilitados; sin cambio de contraseña | ABIERTO | [TD-012](../roadmap/technical-debt.md#td-012) |
+| Runtime con versiones anteriores a parches de seguridad y a los gates I/J | MEJORADO (V1 0.5.0 en producción, en dos commits por despliegues parciales) | [TD-006](../roadmap/technical-debt.md#td-006) |
+| Registro abierto con rol de desarrollador; límites por IP debilitados | ABIERTO | [TD-012](../roadmap/technical-debt.md#td-012) |
 | Listado anónimo de equipos con identificadores de usuarios | CERRADO | [TD-011](../roadmap/technical-debt.md#td-011) |
 | Información de infraestructura en el repositorio público | ABIERTO | [TD-008](../roadmap/technical-debt.md#td-008) |
 | Garantías documentadas no cableadas (verificación de firma y suspensiones) | PARCIAL: `artifactGuard` cableado en el worker (`apps/tournament-worker/src/main.ts:90`) | [TD-015](../roadmap/technical-debt.md#td-015) |

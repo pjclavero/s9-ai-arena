@@ -272,12 +272,12 @@ Los contadores se guardan en la tabla `api_usage`, compartidos entre réplicas.
 
 ## Endpoints sin pantalla en la web
 
-`PATCH /users/me`, sesiones, 2FA, `recover` y `reset`, `GET /users/{id}`, código fuente, `suspend`, `retire`, `GET /builds/{id}`, `PUT /maps/{id}/versions/{v}`, `POST /catalog/versions`, `dry-run`, `team-standings`, `GET /replays/{id}`, `POST /replays/{id}/verify`, **`/bots/{id}/rating-history`** y `/public/replays*`. Mapa completo de páginas a endpoints en [frontend.md](frontend.md#mapa-de-páginas--endpoints).
+La lista vigente, con lo que falta y lo que no necesita pantalla, está en [pending-features.md](../roadmap/pending-features.md#administración-desde-la-web). Mapa completo de páginas a endpoints en [frontend.md](frontend.md#mapa-de-páginas--endpoints).
 
 ## Estado actual
 
 - **FUNCIONA ACTUALMENTE**: contrato con RBAC, autenticación con rotación de refresh, paginación y validaciones.
-- **PARCIAL**: falta cambio de contraseña y transporte de correo. Hay carreras que devuelven 500 ([TD-013](../roadmap/technical-debt.md#td-013)). Hay huecos de autorización por recurso ([TD-005](../roadmap/technical-debt.md#td-005)) y listados anónimos con identificadores ([TD-011](../roadmap/technical-debt.md#td-011)).
+- **PARCIAL**: no hay transporte de correo (decisión de producto: la recuperación usa un token que entrega el administrador). Hay carreras que devuelven 500 ([TD-013](../roadmap/technical-debt.md#td-013)).
 - **PENDIENTE**: incorporar las extensiones al contrato. La costura `rulesetId` está cerrada ([TD-003](../roadmap/technical-debt.md#td-003)).
 
 ## Documentación relacionada
