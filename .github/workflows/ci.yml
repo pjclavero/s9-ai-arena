@@ -297,6 +297,8 @@ jobs:
       contents: read
       packages: write
     strategy:
+      # Un fallo de un servicio no cancela los demás: en main dejaría publicadas sólo parte de las imágenes.
+      fail-fast: false
       matrix:
         # H4 (issue #8): TODAS las imágenes que construye el Compose. gateway,
         # arena-engine, web, streamer, backup y bot-runtime tienen Dockerfile
@@ -409,7 +411,8 @@ jobs:
         if: matrix.service == 'streamer'
         timeout-minutes: 6
         run: |
-          docker run --rm --network none --cpus 3 --memory 4g --pids-limit 512 \
+          docker run --rm --init --network none --cpus 3 --memory 4g --pids-limit 512 --shm-size 256m \
+            --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
             --security-opt no-new-privileges:true \
             --entrypoint /data-dir-entrypoint.sh \
             "${{ env.IMAGE_PREFIX }}/streamer:sha-${{ github.sha }}" \

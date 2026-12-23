@@ -9,16 +9,19 @@
  *
  *  1. cbr    · rtmps: cada segundo quieto a 6800 ±3 %, el tramo en movimiento a 6800 de media ±5 % y
  *              ningún segundo por debajo del 90 %; 30 fps, ≤ 2 % de fotogramas perdidos o
- *              repetidos, en tiempo real y con la memoria acotada.
- *  2. capped · CONTROL: la misma página, en su tramo quieto, tiene que caer muy por debajo de la tasa.
- *              Si no cae, la escena no es quieta y el caso 1 no demuestra el relleno.
- *  3. record · MP4: sigue con techo (quieta ⇒ muy por debajo) y el fichero es legible.
+ *              repetidos, en tiempo real y con la memoria acotada. En el cambio de escena la tasa
+ *              baja un par de segundos: el déficit acumulado no puede pasar del búfer (2 s).
+ *  2. capped · CONTROL: la misma página, con el mismo cambio, sin relleno. En movimiento tiene que pedir
+ *              mucha tasa y quieta caer muy por debajo. Si no, la escena no se mueve o no se para, y el
+ *              caso 1 no demuestra nada (con relleno, todo da 6800).
+ *  3. record · MP4: sigue con techo (quieta ⇒ muy por debajo) y se decodifica entero sin errores.
+ *  En los tres, Chromium tiene que seguir vivo al acabar.
  *
  *   tsx apps/streamer/src/cbr-selftest.ts   (rc 0 = los tres correctos)
  *
  * No cubre NVENC (exige GPU; sus argumentos los fija `cbr.test.ts`) ni la ingesta real de YouTube.
  */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CONFIG, type StreamerConfig } from "./config.js";
@@ -85,6 +88,7 @@ function videoKbps(file: string): number[] {
 }
 
 interface Sample {
+  file: string;
   kbps: number[];
   frames: number;
   dropped: number;
@@ -111,9 +115,9 @@ async function capture(
   const x = await startDisplay(display);
   const chromium = spawn(CHROMIUM, buildChromiumArgs(cfg, `file://${page}`), { env, stdio: "ignore" });
   try {
-    const end = Date.now() + 60_000;
+    const end = Date.now() + 30_000;
     while (classifyFrame(await grabDisplayLuma(FFMPEG, display, cfg.width, cfg.height)) !== "visible") {
-      if (Date.now() > end) throw new Error(`${name}: Chromium no pintó la página en 60 s`);
+      if (Date.now() > end) throw new Error(`${name}: Chromium no pintó la página en 30 s`);
       await sleep(200);
     }
     const plan = buildFfmpegArgs(cfg);
@@ -131,7 +135,7 @@ async function capture(
       const stdio: Array<"ignore" | "pipe" | number> = ["ignore", "pipe", "pipe"];
       if (fd !== null) stdio[MEDIA_FD] = fd;
       const p = spawn(FFMPEG, args, { env, stdio });
-      const t = setTimeout(() => p.kill("SIGKILL"), (seconds + 60) * 1000);
+      const t = setTimeout(() => p.kill("SIGKILL"), (seconds + 30) * 1000);
       p.stdout!.on("data", (b: Buffer) => {
         progress.push(b);
         for (const d of b.toString().matchAll(/dup_frames=(\d+)\n/g)) repeated = Number(d[1]);
@@ -149,8 +153,12 @@ async function capture(
     const b = /bench: utime=([\d.]+)s stime=([\d.]+)s/.exec(err);
     const m = /maxrss=(\d+)\s*Ki?B/i.exec(err);
     if (!b || !m) throw new Error(`${name}: ffmpeg no informó de CPU y memoria: ${err.slice(-400)}`);
+    // Muerto Chromium, Xvfb se queda con la última imagen y la medida no valdría.
+    if (chromium.exitCode !== null || chromium.signalCode !== null)
+      throw new Error(`${name}: Chromium terminó durante la captura`);
     const st = progress.snapshot();
     return {
+      file,
       kbps: videoKbps(file),
       frames: st.frames,
       dropped: st.droppedFrames,
@@ -169,6 +177,10 @@ const failures: string[] = [];
 function check(ok: boolean, what: string): void {
   log(`${ok ? "OK   " : "FALLO"} ${what}`);
   if (!ok) failures.push(what);
+}
+
+function checkFrames(name: string, s: Sample, seconds: number): void {
+  check(Math.abs(s.frames - seconds * 30) <= 3, `${name} · 30 fps: ${s.frames} fotogramas en ${seconds} s`);
 }
 
 function report(name: string, s: Sample): void {
@@ -195,7 +207,14 @@ async function selftest(): Promise<void> {
     moving.length >= 10 && Math.abs(mean(moving) - KBPS) <= KBPS * 0.05 && moving.every((k) => k >= KBPS * 0.9),
     `cbr · en movimiento: media ${Math.round(mean(moving))} (±5 %) y ningún segundo bajo el 90 % (${fmt(moving)})`,
   );
-  check(Math.abs(cbr.frames - total * 30) <= 3, `cbr · 30 fps: ${cbr.frames} fotogramas en ${total} s`);
+  const deficit = cbr.kbps
+    .slice(MOVING_S - EDGE_S, MOVING_S + EDGE_S)
+    .reduce((sum, k) => sum + Math.max(0, KBPS - k), 0);
+  check(
+    deficit <= 2 * KBPS,
+    `cbr · cambio de escena: déficit de ${Math.round(deficit)} kbit, dentro del búfer (${2 * KBPS})`,
+  );
+  checkFrames("cbr", cbr, total);
   check(
     cbr.dropped + cbr.repeated <= cbr.frames * MAX_IRREGULAR,
     `cbr · perdidos (${cbr.dropped}) + repetidos (${cbr.repeated}) ≤ ${MAX_IRREGULAR * 100} %`,
@@ -203,20 +222,35 @@ async function selftest(): Promise<void> {
   check(cbr.wallS <= total + 5, `cbr · codifica en tiempo real (${cbr.wallS.toFixed(1)} s para ${total} s)`);
   check(cbr.rssMiB <= MAX_RSS_MIB, `cbr · memoria de ffmpeg ≤ ${MAX_RSS_MIB} MiB (${Math.round(cbr.rssMiB)})`);
 
-  const capped = await capture("capped", { rateControl: "capped" }, ":92", 0, 12);
+  const capped = await capture("capped", { rateControl: "capped" }, ":92", 10_000, 20);
   report("capped", capped);
-  const cappedStill = capped.kbps.slice(EDGE_S, 11);
+  const cappedMoving = capped.kbps.slice(EDGE_S, 10 - EDGE_S);
+  const cappedStill = capped.kbps.slice(10 + EDGE_S, 19);
   check(
-    cappedStill.length >= 6 && mean(cappedStill) < KBPS * 0.2,
-    `control capped · quieta: muy por debajo de la tasa (media ${Math.round(mean(cappedStill))})`,
+    cappedMoving.length >= 4 && cappedMoving.every((k) => k > KBPS * 0.5),
+    `control capped · en movimiento: la escena pide más de la mitad de la tasa (${fmt(cappedMoving)})`,
   );
+  check(
+    cappedStill.length >= 6 && cappedStill.every((k) => k < KBPS * 0.2),
+    `control capped · quieta: muy por debajo de la tasa (${fmt(cappedStill)})`,
+  );
+  checkFrames("capped", capped, 20);
 
   const record = await capture("record", { mode: "record" }, ":93", 0, 12);
   report("record", record);
   const recordStill = record.kbps.slice(EDGE_S, 11);
   check(
-    recordStill.length >= 6 && mean(recordStill) < KBPS * 0.2,
-    `record · MP4 legible y sin relleno: quieta muy por debajo de la tasa (media ${Math.round(mean(recordStill))})`,
+    recordStill.length >= 6 && recordStill.every((k) => k < KBPS * 0.2),
+    `record · sin relleno: quieta muy por debajo de la tasa (${fmt(recordStill)})`,
+  );
+  checkFrames("record", record, 12);
+  const decode = spawnSync(FFMPEG, ["-v", "error", "-i", record.file, "-f", "null", "-"], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  check(
+    decode.status === 0 && decode.stderr.trim() === "",
+    `record · el MP4 (vídeo y audio) se decodifica entero sin errores ${decode.stderr.trim().slice(0, 300)}`,
   );
 }
 
