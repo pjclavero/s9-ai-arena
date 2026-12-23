@@ -4,17 +4,17 @@
 
 Esta es la **fuente única del estado actual del proyecto**. Solo contiene el estado de hoy; los estados anteriores están archivados en [../history/status/](../history/status/) y no son vigentes.
 
-**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan cuatro cosas, y ninguna es desarrollo nuevo: la corrección del bitrate de streaming (#372), la decisión sobre cuatro batallas antiguas aparcadas, la fusión de esta documentación y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
+**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan cinco cosas, y ninguna es desarrollo nuevo: unas dependencias por actualizar (#375), la corrección del bitrate de streaming (#372), la decisión sobre cuatro batallas antiguas aparcadas, la fusión de esta documentación y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
 MAIN_SHA:        4e2fe305f2c04417ab81e846c9cc8dc8ea5dcddd  (origin/main, merge del PR #371)
 REVISADO:        2026-12-23
-CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
+CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde (6-dic, antes de los avisos de #375)
 DESPLEGADO:      api y web en 4e2fe305; los otros 9 servicios propios en 966ba1b3 (medido el 2026-12-23)
 MAIN VS PROD:    sin diferencias de comportamiento conocidas pendientes de desplegar (ver más abajo)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.38.0 (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 15 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    20 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    21 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -77,10 +77,11 @@ El PR #372 (streaming) **no** está en `main` ni desplegado.
 
 | # | Qué | Quién | Estado |
 |---|---|---|---|
-| 1 | Bitrate constante en la emisión (#372): fusionar y desplegar **sólo** el streamer | operador autoriza | en revisión, sin fusionar |
-| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador | aparcadas por decisión |
-| 3 | Fusionar esta actualización documental | operador autoriza | en revisión |
-| 4 | Dar V1 por cerrada | operador | pendiente |
+| 1 | Dependencias con avisos de seguridad nuevos (#375); sin esto ningún PR pasa la CI | operador autoriza | revisado, sin fusionar |
+| 2 | Bitrate constante en la emisión (#372): fusionar y desplegar **sólo** el streamer. Validado en la imagen de producción | operador autoriza | revisado, sin fusionar |
+| 3 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas, [TD-076](technical-debt.md#td-076)) | operador | aparcadas por decisión |
+| 4 | Fusionar esta actualización documental | operador autoriza | en revisión |
+| 5 | Dar V1 por cerrada | operador | pendiente |
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
 
@@ -95,7 +96,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 20 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 15 P2, 21 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
@@ -143,7 +144,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 |---|---|---|
 | `MAIN_SHA` y diferencia de 10 commits | CODE_VERIFIED (2026-12-23) | `git rev-parse origin/main`; `git rev-list --count 966ba1b3..4e2fe305` |
 | Checks obligatorios y administradores incluidos | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/branches/main/protection` |
-| CI de `4e2fe305`: 96 `success`, 1 `neutral` y 2 `failure` | RUNTIME_VERIFIED (GitHub, 2026-12-23) | los dos fallos son de ejecuciones programadas: `acceptance` del 18-dic ([TD-078](technical-debt.md#td-078)) y `nightly` del 19-dic (causa sin identificar); las siguientes pasaron |
+| CI de `4e2fe305` (su `scan` es del 6-dic, anterior a los avisos que corrige #375): 96 `success`, 1 `neutral` y 2 `failure` | RUNTIME_VERIFIED (GitHub, 2026-12-23) | los dos fallos son de ejecuciones programadas: `acceptance` del 18-dic ([TD-078](technical-debt.md#td-078)) y `nightly` del 19-dic (causa sin identificar); las siguientes pasaron |
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |

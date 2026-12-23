@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078 y TD-079. El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079 y TD-080. El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -111,6 +111,7 @@ Estados posibles:
 | [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | ABIERTA |
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
 | [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
+| [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
 
 ---
 
@@ -1554,3 +1555,16 @@ Estados posibles:
 - **Problema:** el bot nunca encuentra nada, haya segmentación o no, así que la prueba no puede ponerse en rojo. No demuestra una vulnerabilidad: demuestra que falta la prueba. Se relaciona con [TD-033](#td-033).
 - **Solución prevista:** ejecutar el escaneo en una red con la misma composición que `arena` y corregir los nombres que busca (busca `arena-api`; el servicio se llama `api`).
 - **Condición de cierre:** la prueba corre en esa red y un control positivo (un servicio alcanzable a propósito) la pone en rojo.
+
+<a id="td-080"></a>
+## TD-080 — En `main`, las imágenes se publican antes de probarlas
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** CI (`build-images` en `.github/workflows/ci.yml`)
+- **Detectado:** 2026-12-23, revisión de #372
+- **Evidencia:** el build y el push a GHCR van en el mismo paso; el escaneo y las pruebas dentro de la imagen corren después.
+- **Problema:** si una prueba falla en `main`, `sha-<commit>` ya está publicada. El semáforo rojo no la retira.
+- **Mitigación:** no desplegar nunca un commit cuya CI de `main` no esté entera en verde.
+- **Solución prevista:** construir y cargar la imagen, probarla y publicar después.
+- **Condición de cierre:** una prueba que falla a propósito impide que la etiqueta aparezca en el registro.

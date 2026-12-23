@@ -84,6 +84,7 @@ Lista única a 2026-12-23. Los bloques van en el orden propuesto; dentro de cada
 
 | Qué | Depende de | Referencias |
 |---|---|---|
+| Actualizar dependencias con avisos nuevos (vite, parse5, semver); va primero | autorización del operador | #375 |
 | Bitrate constante en la emisión; desplegar sólo el streamer | autorización del operador | #372 |
 | Descartar desde la web las cuatro batallas CTF en `needs_review` | decisión del operador | TD-076 |
 | Fusionar la documentación de cierre y decidir la limpieza de PR antiguos | decisión del operador | — |
