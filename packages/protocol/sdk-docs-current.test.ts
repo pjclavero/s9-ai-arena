@@ -65,6 +65,24 @@ describe("SDK_DOCS_CURRENT · el contrato arena/1 está documentado, sin inventa
     expect(comandos).toContain("0 a 300");
   });
 
+  it("ADR-026 · lo que hoy no existe se dice en el contrato, los SDK, los ejemplos y la guía", () => {
+    const generated = read("sdks/javascript/src/generated-types.ts");
+    const utility: string = schema("command").properties.utility.description;
+    const vision: string = schema("welcome").properties.rules.properties.sharedTeamVision.description;
+    expect(utility).toContain("hoy no hay utilidades");
+    expect(utility).toContain("utility_unavailable");
+    expect(vision).toContain("No está implementada");
+    // Los tipos de JavaScript se regeneran desde el esquema: si uno cambia solo, esto falla.
+    for (const d of [utility, vision, schema("event").properties.reason.description]) expect(generated).toContain(d);
+    expect(read("sdks/python/arena_sdk/types.py")).toContain("utility_unavailable");
+    expect(comandos).toMatch(/\| `utility` \| .*hoy no hay utilidades.*`utility_unavailable`/);
+    for (const dir of ["packages/protocol/examples/valid", "sdks/shared-contract-tests/cases"]) {
+      for (const f of readdirSync(join(root, dir))) {
+        expect(read(`${dir}/${f}`), `${dir}/${f}`).not.toMatch(/"sharedTeamVision":\s*true/);
+      }
+    }
+  });
+
   it("cada campo de la observación y de self está explicado en observaciones.md", () => {
     const o = schema("observation").properties;
     for (const k of Object.keys(o))

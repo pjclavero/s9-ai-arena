@@ -158,7 +158,7 @@ const valid = {
     selfId: "v_2",
     team: "blue",
     timing: { tickHz: 30, decisionEveryNTicks: 3, decisionDeadlineMs: 80, maxConsecutiveTimeouts: 20 },
-    rules: { mode: "zone_control", rulesetId: "zc_blind@1", sharedTeamVision: true },
+    rules: { mode: "zone_control", rulesetId: "zc_blind@1", sharedTeamVision: false },
     vehicle: {
       chassis: { moduleId: "chassis.heavy@1", hullHp: 500, radiusM: 2.1 },
       modules: [{ slot: "drive", moduleId: "movement.wheels@1", category: "movement" }],

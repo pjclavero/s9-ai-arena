@@ -60,7 +60,11 @@
             }
           }
         },
-        "sharedTeamVision": { "type": "boolean", "default": false },
+        "sharedTeamVision": {
+          "type": "boolean",
+          "default": false,
+          "description": "Visión compartida de equipo. No está implementada: el motor anuncia siempre false y cada bot ve sólo con sus sensores."
+        },
         "radio": {
           "type": "object",
           "additionalProperties": false,

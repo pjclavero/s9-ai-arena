@@ -15,6 +15,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   puede cerrar acaba pendiente de revisión en lugar de reclamarse sin fin (#376).
 - Torneos: quien administra el torneo ve en la ficha qué inscripciones no compiten y por qué, y puede excluirlas
   para cerrar; los mensajes del cierre ya no remiten a la API (#377).
+- Bots: el WELCOME ya no puede anunciar una visión compartida que no existe (`sharedTeamVision` es siempre `false`,
+  y un ruleset nuevo que la pida se rechaza) (#232).
+- Bots: pedir una utilidad (`utility`) ya no se ignora en silencio: se rechaza con `utility_unavailable` y el resto
+  de la orden se aplica. Los replays ya grabados se verifican igual (#233).
 
 ### Cambiado
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).

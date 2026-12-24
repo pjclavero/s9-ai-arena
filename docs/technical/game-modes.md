@@ -39,7 +39,7 @@ Ruleset base que heredan todos (`packages/game-rules/index.ts:124-133`):
 | `respawn` | `{enabled:true, delayTicks:150, rearmPolicy:"all_alive_participants"}` | Sí (paso 7 del bucle; ver «Rearme al reaparecer») |
 | `maxConsecutiveTimeouts` | 20 | Sí (descalifica) |
 | `budgetCredits` | 1000 | Lo valida el validador de loadout. El motor sólo lo propaga |
-| `sharedTeamVision` | false | **No lo aplica la simulación**. Sólo se pasa al protocolo de bots (`protocol-server.ts:444`) |
+| `sharedTeamVision` | false | **No implementado**. `loadRuleset` rechaza cualquier valor que no sea `false`, y el WELCOME anuncia siempre `false` (`EFFECTIVE_SHARED_TEAM_VISION`). Los replays y copias de reglas ya guardados no se comprueban: se cargan igual ([ADR-026](../adr/ADR-026-anuncios-sin-efecto.md)) |
 | `disconnectGraceTicks` | 60 | **Ningún código lo lee** |
 | `spectator` | — | Lo usa el gateway de espectador (niebla y retardo) |
 | `match` | — | Sólo lo lee `MatchRunner` (`match.ts`), que **no usa la plataforma** |
@@ -272,7 +272,8 @@ Verificado contra `27f70bb`. Las filas FC-C, la integración del cierre funciona
 | Validador de mapas: 4 modos | CODE_VERIFIED | `apps/map-service/src/validate/mode.ts:13-63`; `apps/map-service/src/types.ts:11` |
 | Worker: modo → ruleset, sin leer `rulesets.config` | CODE_VERIFIED | `apps/tournament-worker/src/engine-executor.ts:101-117` |
 | `MatchRunner` sólo lo usa el banco de balance | CODE_VERIFIED | búsqueda de `runMatch`: `apps/arena-engine/src/match.ts`, `packages/module-catalog/balance/run.ts` |
-| `disconnectGraceTicks` sin lector; `sharedTeamVision` sólo en protocolo | CODE_VERIFIED | búsqueda en `apps/` y `packages/`; `apps/arena-engine/src/protocol-server.ts:444` |
+| `disconnectGraceTicks` sin lector | CODE_VERIFIED | búsqueda en `apps/` y `packages/` |
+| `sharedTeamVision` se anuncia siempre `false` y se rechaza a `true` al crear un ruleset | CODE_VERIFIED | `apps/arena-engine/tests/announced-without-effect.test.ts` |
 | `mvp-arena-01` tiene banderas/bases y 0 zonas capture | CODE_VERIFIED | `maps/mvp-arena-01.json` (`layers.flags`, `layers.bases`, `layers.zones[].zoneType`) |
 | `supported_modes` del seed derivado de `meta` (corregido) | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/api/src/db/seeds/dev.ts:150,158`; `fc-c-content.test.ts:276` |
 | CTF en mvp-arena-01 termina en empate por tiempo | RUNTIME_VERIFIED | Auditoría 2026-10-15, B pasada 1 §B6 (entorno aislado) |

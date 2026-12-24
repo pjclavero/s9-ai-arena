@@ -152,6 +152,7 @@ Esquemas JSON en `packages/protocol/schemas/*.schema.json` (`hello`, `welcome`, 
 
   Todo valor recibido se sanea: un `NaN`, un `Infinity` o un texto no mueven nada.
 - **Rechazos**: `canFire` y `canDeployMine` devuelven el motivo (`cooldown`, `no_ammo`, `no_energy`, `out_of_arc`, `critical_failure`, `limit_exceeded`…). El bot lo recibe como evento `rejected_action`.
+- **Utilidades**: no hay. `utility` se rechaza con `utility_unavailable`, una vez por ranura y orden, sin invalidar el resto. El aviso va directo al agente (`Battle.rejectUtility`) y no por `pendingEvents`, que entra en el `stateHash`: así los replays ya grabados siguen verificándose ([ADR-026](../adr/ADR-026-anuncios-sin-efecto.md)).
 
 ## Determinismo
 

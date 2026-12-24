@@ -93,6 +93,9 @@ export interface WELCOMEMotorBot {
        */
       rearmPolicy?: "self" | "all_alive_participants";
     };
+    /**
+     * Visión compartida de equipo. No está implementada: el motor anuncia siempre false y cada bot ve sólo con sus sensores.
+     */
     sharedTeamVision?: boolean;
     radio?: {
       maxMessageBytes?: number;
@@ -1417,7 +1420,7 @@ export interface COMMANDBotMotor {
         },
       ];
   /**
-   * Activación de utilidades (humo, reparación, jammer...). Fuera del catálogo MVP salvo las declaradas en WELCOME.
+   * RESERVADO: hoy no hay utilidades (humo, reparación, jammer...). Se acepta por compatibilidad y no invalida el resto del COMMAND, pero cada ranura pedida se rechaza con un EVENT rejected_action de motivo utility_unavailable.
    *
    * @maxItems 8
    */
@@ -1816,7 +1819,7 @@ export interface EVENTMotorBot {
     [k: string]: number;
   };
   /**
-   * Código legible para rejected_action y radio_dropped: no_ammo, no_energy, cooldown, out_of_arc, module_destroyed, invalid_position, rate_limited, too_large, no_radio, out_of_range, extra_command_discarded.
+   * Código legible para rejected_action y radio_dropped: no_ammo, no_energy, cooldown, out_of_arc, module_destroyed, invalid_position, rate_limited, too_large, no_radio, out_of_range, extra_command_discarded, utility_unavailable.
    */
   reason?: string;
   ticksRemaining?: number;
