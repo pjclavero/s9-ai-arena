@@ -39,7 +39,8 @@ Resultado a 6800 kbit/s (commit `2ae312b7`, job `build-images (streamer)`):
 | Control `capped`, quieta | de 31 a 39 kbit/s | (incluidos arriba) | (incluida) | (incluida) |
 | `record` (MP4), quieta | de 30 a 37 kbit/s: sin relleno, como antes | 360 en 12 s (0 + 0) | 0,52 | 109 MiB |
 
-- **Cambio de escena:** al pasar de movimiento a quieto la tasa baja dos segundos (5537 y 5032 kbit/s) y se recupera. Son 3032 kbit de déficit, por debajo del búfer de 13 600. La prueba acota ese déficit.
+- **Cambio de escena:** al pasar de movimiento a quieto la tasa baja dos segundos (5537 y 5032 kbit/s) y se recupera. Son 3032 kbit de déficit, por debajo del búfer de 13 600.
+- **Criterio (corregido el 2026-12-24):** la prueba exige el tramo quieto a 6800 ±3 % en cada segundo, la media en movimiento a 6800 ±5 % y que en ningún intervalo falten más kbit de los que caben en el búfer (13 600). Los excesos anteriores no compensan una caída posterior. Antes exigía además que ningún segundo en movimiento bajara del 90 %, y eso falló una vez sin defecto: un segundo a 6061 kbit/s con una media de 6801 y 1790 kbit de déficit (run 51469649921). Con búfer, la tasa de un segundo suelto oscila.
 - **Qué no cubre:** NVENC, que exige GPU (sus argumentos son idénticos a los de antes, `CBR_ARGS_NVENC`); la contrapresión del relé y la ingesta real de YouTube; y 720p o 60 fps. La CPU y la memoria son sólo las de ffmpeg, en un runner de GitHub: no incluyen Chromium ni miden la máquina de producción.
 
 ## Mediciones previas (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
@@ -66,6 +67,7 @@ Medido con el ffmpeg 7.1.5 del equipo de desarrollo (Debian). La prueba automati
 
 ## Pruebas automatizadas
 - **En la imagen:** `apps/streamer/src/cbr-selftest.ts` (arriba). Bloquea el semáforo de la CI.
+- **El criterio:** `apps/streamer/src/cbr-criteria.test.ts` lo prueba con la serie que falló y con caídas sostenidas, compensadas, leves, en el cambio de escena y sin relleno.
 
 Fichero `apps/streamer/src/cbr.test.ts`:
 - **`CBR_ARGS_*`:** argumentos en cada combinación (rtmps o record, x264 o nvenc, cbr o capped), con el bitrate tomado de la sesión (6800 ⇒ `6800k`, búfer `13600k`).
