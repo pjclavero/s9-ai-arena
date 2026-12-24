@@ -271,7 +271,9 @@ describe("W-02 · retirar una versión desde el bot", () => {
     };
     show();
     fireEvent.click(await screen.findByTestId("retire-version-2"));
-    expect((await screen.findByRole("alert")).textContent).toContain("No se pudo retirar v2: La versión está congelada");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "No se pudo retirar v2: La versión está congelada",
+    );
     await screen.findByTestId("frozen-badge-2");
     expect(screen.queryByTestId("bot-notice")).toBeNull();
   });
@@ -279,7 +281,8 @@ describe("W-02 · retirar una versión desde el bot", () => {
   it("W02_WEB_TEXTO la confirmación explica torneos, equipos, batallas programadas y lo que no cambia", () => {
     const last = retireVersionConfirmText(2, 2, undefined);
     expect(last).toMatch(/no queda otra publicada/);
-    for (const t of [/No se puede deshacer/, /torneo/, /equipo/, /descalificado/, /ya jugadas/]) expect(last).toMatch(t);
+    for (const t of [/No se puede deshacer/, /torneo/, /equipo/, /descalificado/, /ya jugadas/])
+      expect(last).toMatch(t);
     expect(retireVersionConfirmText(1, 2, 2)).toContain("seguirán usando v2");
   });
 });

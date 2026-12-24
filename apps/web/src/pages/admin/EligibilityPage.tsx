@@ -85,8 +85,8 @@ export function EligibilityPage() {
               <Button onClick={() => reload()}>Actualizar</Button>
             </p>
             <p role="status" data-testid="eligibility-count">
-              {shown.length} de {all.length} no elegibles, sobre {inv.summary.totalPublishedVersions} versiones revisadas
-              el {new Date(inv.generatedAt).toLocaleString()}.
+              {shown.length} de {all.length} no elegibles, sobre {inv.summary.totalPublishedVersions} versiones
+              revisadas el {new Date(inv.generatedAt).toLocaleString()}.
             </p>
             {shown.length === 0 ? (
               <EmptyState

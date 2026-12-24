@@ -40,7 +40,7 @@ const integer = (s: string): number => (/^\d+$/.test(s) ? Number(s) : NaN);
 /** Valida como la API y devuelve sólo los campos rellenados. */
 export function tournamentOptionsBody(
   o: TournamentOptions,
-): { body: TournamentOptionsBody; error?: undefined } | { error: TournamentOptionsError } {
+): { body: TournamentOptionsBody; error?: undefined } | { error: TournamentOptionsError; body?: undefined } {
   const body: TournamentOptionsBody = {};
   if (o.mapPool.length > 0) body.mapPool = o.mapPool;
   if (o.budget.trim()) {

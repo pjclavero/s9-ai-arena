@@ -83,9 +83,9 @@ export function TournamentsHelp() {
       <h4>Cómo funciona</h4>
       <ol>
         <li>
-          Un organizador (rol «organizer») crea el torneo con su formato y su modo; nace con inscripciones abiertas. Puede
-          elegir también los mapas, el presupuesto por bot, las partidas por enfrentamiento y la fecha prevista de cierre
-          (informativa: las inscripciones se cierran a mano).
+          Un organizador (rol «organizer») crea el torneo con su formato y su modo; nace con inscripciones abiertas.
+          Puede elegir también los mapas, el presupuesto por bot, las partidas por enfrentamiento y la fecha prevista de
+          cierre (informativa: las inscripciones se cierran a mano).
         </li>
         <li>
           El dueño de cada bot lo inscribe con una de sus versiones publicadas o congeladas (Frozen / Inmutable) que
