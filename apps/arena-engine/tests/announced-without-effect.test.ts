@@ -52,6 +52,8 @@ class UtilityBot implements BotAgent {
 
 /** Misma batalla que el ancla `dm_1v1` de rules-respawn-tiebreak.test.ts (motor anterior a este cambio). */
 const DM_1V1 = { hash: "7b1b74e3c8b05e4e87aef8b56b10c44f4dc4139a6b4f94218448c802b226161f", ticks: 469 };
+/** La misma batalla con `utility` y latencia simulada, medida con el motor de 8aa2f9db (anterior a este cambio). */
+const LATENCY_BEFORE = { hash: "467c145a557f861acf48341ceffc06da5603ace05df52db206c479c778218371", ticks: 1912 };
 
 function config(over: Partial<BattleConfig> = {}): BattleConfig {
   return {
@@ -73,7 +75,13 @@ function play(utility: unknown, over: Partial<BattleConfig> = {}) {
   const bots = config().participants.map((p) => new UtilityBot(new HunterBot(p.botId), utility));
   bots.forEach((bot, i) => b.attachBot(`veh_${i + 1}`, bot));
   const result = b.run();
-  const out = { result, bots, hashes: [...b.stateHashes], checkpoints: [...b.checkpoints], events: [...b.publicEvents] };
+  const out = {
+    result,
+    bots,
+    hashes: [...b.stateHashes],
+    checkpoints: [...b.checkpoints],
+    events: [...b.publicEvents],
+  };
   b.free();
   return out;
 }
@@ -159,9 +167,6 @@ describe("#233 · utility se rechaza sin alterar la batalla", () => {
   });
 });
 
-/** Medido con el motor de 8aa2f9db (el anterior a este cambio) y esta misma batalla. */
-const LATENCY_BEFORE = { hash: "PENDIENTE", ticks: 0 };
-
 describe("#232 · sharedTeamVision nunca se anuncia a true", () => {
   /** Ruleset ya guardado con la opción a true: no pasa por loadRuleset (copia de reglas, cabecera). */
   const stored = (): Ruleset => ({ ...loadRuleset("dm_practice@1"), sharedTeamVision: true });
@@ -188,8 +193,9 @@ describe("#232 · sharedTeamVision nunca se anuncia a true", () => {
   });
 
   it("el WELCOME anuncia false aunque la batalla juegue un ruleset guardado con true", async () => {
-    const battle = await Battle.create(config({ ruleset: stored() }));
-    const expected = { botId: "b1", vehicleId: "veh_1", battleToken: "t".repeat(16) };
+    const participants = config().participants.map((p) => ({ ...p, botId: `bot_${p.botId}` }));
+    const battle = await Battle.create(config({ ruleset: stored(), participants }));
+    const expected = { botId: "bot_b1", vehicleId: "veh_1", battleToken: "t".repeat(16) };
     const server = new ProtocolServer({ battle, catalogVersion: "mvp@1", expected: [expected] });
     try {
       const welcome = (server as any).buildWelcome(expected);
