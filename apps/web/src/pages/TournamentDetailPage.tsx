@@ -24,6 +24,8 @@ import {
   type EntryChoices,
   type EntryVersion,
 } from "../tournament-entry.js";
+import { TeamStandings } from "./TeamStandings.js";
+import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
 import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
@@ -389,6 +391,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   </>
                 )}
               </p>
+              <TournamentSettings tournament={t} />
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (
                 <TournamentInvitationPanel
@@ -562,6 +565,8 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
           )}
         </ResourceView>
       </div>
+
+      {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
 
       <div className="card">
         <h3>Batallas</h3>

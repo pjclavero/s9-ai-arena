@@ -127,6 +127,7 @@ const scene = await waitForViewerScene(game); // READY del juego + CREATE de la 
 | En directo | `#/live` | `GET /public/battles/live` |
 | Ranking | `#/ranking` | `GET /standings?mode=` (la API resuelve la temporada activa, TD-029) |
 | Mapas / editor | `#/maps`, `#/maps/editor` | (C) |
+| Versiones no elegibles (admin) | `#/eligibility` | `GET /admin/bot-version-eligibility` |
 | Administración, Sistema, Auditoría, Roles | `#/admin`, `#/system`, `#/audit`, `#/roles` | `GET /admin/*`, `GET /system/status`, `GET /system/rbac`, `PUT /users/{id}/roles` |
 | 404 | cualquier otro hash | — |
 

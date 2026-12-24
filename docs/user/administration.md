@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -108,6 +108,8 @@ y la operación en [streaming.md](../operations/streaming.md).
 Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo administrador**, sin consola ni consultas a mano a la base de datos, y sin que otro admin apruebe nada.
 
 **Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (redactado por el servidor, ver abajo), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar. En la fila de una batalla de torneo, **«Diagnosticar torneo»** abre el diagnóstico de su torneo sin tener que copiar su identificador.
+
+**Más de 50.** Cada lista muestra las 50 filas más recientes y cuántas hay cargadas; **«Cargar más batallas»** y **«Cargar más trabajos»** traen las siguientes hasta el final. Lo que entre mientras tanto no repite ni salta filas: aparece arriba al volver a filtrar. Tras una acción se conservan las páginas cargadas.
 
 **Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye, en este orden:
 
@@ -272,6 +274,10 @@ Para **moderadores y administradores**. Lista los bots (todos, también los priv
 - **Reactivar** una versión suspendida (motivo, contraseña y frase en la web): vuelve al estado que tenía al suspenderla. Si estaba validándose, queda **rechazada** para que su dueño la reenvíe (su validación se perdió mientras estaba suspendida). Lo que se excluyó mientras tanto sigue excluido.
 
 Auditoría: `bot.version.suspend` y `bot.version.reinstate`, con el motivo.
+
+## Versiones no elegibles
+
+Sólo **administrador**, y sólo lectura. Lista **todas** las versiones publicadas o congeladas de la plataforma que ya no pueden entrar en batallas nuevas, con el motivo (por ejemplo, munición incompatible con el arma), el bot y el identificador de su dueño. Se filtra por **motivo** y por **bot o dueño** (nombre del bot o identificador). El nombre del bot abre su ficha. No hay que hacer nada en la plataforma: lo resuelve su dueño publicando una versión nueva.
 
 ## Catálogo y mapas
 

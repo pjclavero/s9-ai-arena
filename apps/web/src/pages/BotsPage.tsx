@@ -61,7 +61,7 @@ import { FormError, LiveStatus } from "../ui/primitives.js";
 import { BOT_PANEL_SECTIONS, botHref, parseBotsRoute, sectionLabel, type BotSection } from "./bot-nav.js";
 import { BotVisibilityCard, botVisibilityLabel } from "../visibility.js";
 import { isBattleEligible, VersionEligibilityNote, type BattleEligibilityInfo } from "../version-eligibility.js";
-import { FROZEN_LABEL } from "../tournament-entry.js";
+import { FROZEN_LABEL, TOURNAMENT_ENTRY_STATES } from "../tournament-entry.js";
 import { slotName } from "../help/names.js";
 import { BotBattlesSection, BotReplaysSection } from "./BotActivity.js";
 import { useSessionDraft } from "../ui/draft.js";
@@ -184,10 +184,34 @@ export function botNameProblem(raw: string, existing: string[] = []): string | n
   return null;
 }
 
-/** UX-B · B6 · versión que usan las batallas NUEVAS: la publicada más alta (G-18). */
+/**
+ * UX-B · B6 · versión que usan las batallas NUEVAS: la más alta publicada o congelada (G-18). Una congelada sigue
+ * jugando: es la misma regla que aplican la API y el formulario de batalla nueva.
+ */
 export function versionInBattles(versions: { version: number; state: string }[]): number | undefined {
-  const published = versions.filter((v) => v.state === "published").map((v) => v.version);
-  return published.length ? Math.max(...published) : undefined;
+  const usable = versions.filter((v) => TOURNAMENT_ENTRY_STATES.includes(v.state)).map((v) => v.version);
+  return usable.length ? Math.max(...usable) : undefined;
+}
+
+/**
+ * W-02 · qué pasa al retirar vN, antes de confirmar. `current` es la versión que usan hoy las batallas nuevas y
+ * `after` la que usarían después. La API no dice en qué torneos está inscrita, así que ese caso se explica siempre.
+ */
+export function retireVersionConfirmText(v: number, current: number | undefined, after: number | undefined): string {
+  const battles =
+    current !== v
+      ? current === undefined
+        ? "Las batallas nuevas no la están usando."
+        : `Las batallas nuevas seguirán usando v${current}.`
+      : after !== undefined
+        ? `Es la que usan las batallas nuevas: a partir de ahora usarán v${after}.`
+        : "Es la que usan las batallas nuevas y no queda otra que pueda jugar: tendrás que publicar otra versión.";
+  return [
+    `¿Retirar v${v}? No se puede deshacer: dejará de poder elegirse en batallas, equipos y torneos.`,
+    battles,
+    "Si está inscrita en un torneo con las inscripciones abiertas, sola o con un equipo, esa inscripción deja de competir hasta que la cambies por otra versión. Si ya tiene batallas programadas sin empezar, el bot quedará descalificado en ellas.",
+    "Las batallas ya jugadas, sus resultados y sus replays no cambian, y puedes crear una versión nueva a partir de ella.",
+  ].join("\n\n");
 }
 
 /** DEV-A · A9.19 · `#/bots/<botId>` → bot elegido en el panel único (#255; ver bot-nav.ts). */
@@ -635,6 +659,9 @@ function BotsWorkspace(props: {
   const [codeVersion, setCodeVersion] = useState<number | null>(null);
   const [diffAgainst, setDiffAgainst] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** W-02 · versión que se está retirando (evita un segundo envío) y título de la tabla, que recibe el foco al acabar. */
+  const [retiringVersion, setRetiringVersion] = useState<number | null>(null);
+  const versionsTitleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     setCodeVersion(null);
     setDiffAgainst(null);
@@ -796,6 +823,32 @@ function BotsWorkspace(props: {
     }
   }
 
+  /** W-02 · retira UNA versión publicada (irreversible). Si su estado cambió entre medias (409), se dice y se recarga. */
+  async function retireVersion(v: number, vs: BotVersion[]) {
+    if (!selected || retiringVersion !== null) return;
+    const playable = vs.filter((x) => isBattleEligible(x));
+    const after = versionInBattles(playable.filter((x) => x.version !== v));
+    if (!window.confirm(retireVersionConfirmText(v, versionInBattles(playable), after))) return;
+    setError("");
+    setNotice(null);
+    setRetiringVersion(v);
+    try {
+      await api("POST", `/bots/${selected.id}/versions/${v}/actions/retire`, {});
+      setNotice(
+        `v${v} retirada: ya no se puede elegir. ` +
+          (after === undefined ? "No queda ninguna versión que pueda jugar." : `En batallas: v${after}.`),
+      );
+      // El botón pulsado desaparece: el foco pasa al título de la tabla en lugar de perderse.
+      versionsTitleRef.current?.focus();
+    } catch (e) {
+      setError(`No se pudo retirar v${v}: ${(e as Error).message}`);
+    } finally {
+      setRetiringVersion(null);
+      reloadVersions({ silent: true });
+      reloadBots({ silent: true });
+    }
+  }
+
   /** DEV-A · copia exacta de una versión como borrador nuevo (sirve también para paquetes). */
   async function cloneFrom(v: number) {
     if (!selected) return;
@@ -873,7 +926,7 @@ function BotsWorkspace(props: {
                     <dt>En batallas</dt>
                     <dd data-testid="in-battles">
                       {eligible
-                        ? `Las batallas nuevas usan la v${eligible} (la publicada elegible más reciente). Una versión rechazada o en borrador nunca entra en batalla.`
+                        ? `Las batallas nuevas usan la v${eligible} (la más reciente que puede jugar). Una versión rechazada o en borrador nunca entra en batalla.`
                         : "Ninguna versión publicada y elegible: este bot todavía no puede entrar en batallas."}
                     </dd>
                     <dt>Versiones</dt>
@@ -1267,6 +1320,7 @@ function BotsWorkspace(props: {
             diagnosis={diagnosis}
             version={focused.version}
             publishedVersion={inBattles}
+            publishedVersionFrozen={vs.some((v) => v.version === inBattles && v.state === "frozen")}
             {...(isOwner
               ? { onFix: () => void loadCodeForFix(focused), onRetry: () => void submitVersion(focused.version) }
               : {})}
@@ -1274,7 +1328,9 @@ function BotsWorkspace(props: {
         )}
 
         <div className="card table-wide" data-testid="versions-card">
-          <h4>Versiones de {selected.name}</h4>
+          <h4 ref={versionsTitleRef} tabIndex={-1}>
+            Versiones de {selected.name}
+          </h4>
           {vs.length === 0 && (
             <p>
               Todavía no hay versiones: sube código en{" "}
@@ -1344,6 +1400,16 @@ function BotsWorkspace(props: {
                         {isOwner && v.state === "validated" && (
                           <button type="button" onClick={() => publishVersion(v.version)}>
                             Publicar v{v.version}
+                          </button>
+                        )}
+                        {isOwner && v.state === "published" && (
+                          <button
+                            type="button"
+                            data-testid={`retire-version-${v.version}`}
+                            disabled={retiringVersion !== null}
+                            onClick={() => void retireVersion(v.version, vs)}
+                          >
+                            Retirar v{v.version}
                           </button>
                         )}
                         {v.version !== focusedVersion && (

@@ -150,8 +150,10 @@ export function diagnoseBuild(input: {
 export function BuildDiagnosisView(props: {
   diagnosis: BuildDiagnosis;
   version: number;
-  /** Versión publicada más reciente del bot, si la hay (sigue en juego). */
+  /** Versión que usan las batallas nuevas, si la hay: publicada o congelada. */
   publishedVersion?: number;
+  /** Esa versión está congelada: no se la llama «publicada». */
+  publishedVersionFrozen?: boolean;
   onFix?: () => void;
   onRetry?: () => void;
 }) {
@@ -187,7 +189,7 @@ export function BuildDiagnosisView(props: {
       <p data-testid="build-diagnosis-not-published">
         <strong>v{props.version} NO está publicada</strong> y no puede usarse en batallas.{" "}
         {props.publishedVersion
-          ? `Sigue en juego la v${props.publishedVersion} publicada.`
+          ? `Sigue en juego la v${props.publishedVersion} ${props.publishedVersionFrozen ? "congelada" : "publicada"}.`
           : "Este bot aún no tiene ninguna versión publicada."}
       </p>
       <p>{d.advice}</p>

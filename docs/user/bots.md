@@ -11,7 +11,7 @@ Cómo se **programa** un bot (ciclo, observaciones, órdenes, sensores, radio) e
 
 Pulsa el nombre del bot para abrirlo a la derecha de la lista (ver [Navegación del bot](#navegación-del-bot)). Un bot recién creado se abre directamente en **Equipamiento**, que es el siguiente paso.
 
-**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. No hay forma de borrar un bot ni de cambiar su nombre desde la web. La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
+**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. Para retirar sólo una versión, ver [Retirar una versión](#retirar-una-versión). No hay forma de borrar un bot ni de cambiar su nombre desde la web. La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
 
 ## Navegación del bot
 
@@ -64,7 +64,7 @@ La tabla de versiones (sección **Versiones y build**) muestra para cada una su 
 | `validated` | Superó la validación. | «pendiente de publicar» y el botón «Publicar vN» |
 | `published` | Jugable. | `vN publicada` junto al nombre del bot |
 | `frozen` | Congelada al cerrarse las inscripciones de un torneo: inmutable para siempre. Sigue pudiendo jugar y puedes inscribirla en otros torneos. | «Frozen / Inmutable» |
-| `suspended`, `retired` | Suspendida por moderación / retirada. | — |
+| `suspended`, `retired` | Suspendida por moderación / retirada por su dueño. | — |
 
 La tarjeta **«Mirando vN · estado»** resume la versión que estás mirando; cambia con «Ver vN» y refresca con **«Actualizar estado»**.
 
@@ -81,7 +81,7 @@ Si la versión no supera la validación, la tarjeta **«vN: Tu bot no ha superad
 - el **origen**: tu código, o la plataforma («tu código no tiene la culpa»);
 - la **fase** en la que falló y **dónde**: el fichero y la línea de tu código;
 - el **motivo**, que es la última línea del error;
-- que **vN NO está publicada**, y qué versión publicada sigue en juego, si la hay;
+- que **vN NO está publicada**, y qué versión sigue en juego, si la hay;
 - qué hacer: el botón **«Corregir el código de vN»** lo carga en el editor para guardarlo como versión nueva, o **«Reenviar vN a validación sin cambios»** si el fallo fue de la plataforma.
 
 El **pipeline de build** de la versión que miras muestra cada etapa con su mensaje, su registro y sus métricas (tiempo de arranque, tiempo de decisión, órdenes válidas y CPU) y la huella del artefacto firmado. Si la validación no responde, tras unos 30 sondeos verás «El pipeline sigue sin dar un resultado… Pulsa «Actualizar estado»».
@@ -91,6 +91,17 @@ El **pipeline de build** de la versión que miras muestra cada etapa con su mens
 El botón **«Publicar vN»** sólo aparece en versiones `validated`. Al publicar, el código **no** se hace público: la web siempre publica con el código privado. Para hacerlo público (o volver a ocultarlo) usa «Código de vN [Privado][Público]» en la sección **Visibilidad** ([Visibilidad](visibility.md)). Una versión publicada antigua **sigue pudiendo jugar** aunque la última esté rechazada o en validación.
 
 **«Publicada · No elegible».** Si el equipamiento de una versión publicada ya no cumple la validación actual (por ejemplo, un cañón con munición que no puede disparar), aparece así, deshabilitada y con el motivo. Se conserva con su historia y sus replays se siguen viendo, pero no puede entrar en batallas ni torneos nuevos: usa otra versión o crea una nueva con el equipamiento corregido.
+
+## Retirar una versión
+
+En **Versiones y build**, el botón **«Retirar vN»** de una versión `published` la quita de la circulación. Sólo lo ve el dueño del bot, pide confirmación y **no se puede deshacer**.
+
+- Deja de poder elegirse en batallas, equipos y torneos. Las batallas nuevas usan tu versión más alta que pueda jugar, `published` o `frozen`; si no queda ninguna, el bot no puede entrar en batallas nuevas hasta que publiques otra.
+- Si está inscrita en un torneo con las **inscripciones abiertas**, sola o con un equipo, esa inscripción **deja de competir**: cámbiala por otra versión en la ficha del torneo ([Torneos](tournaments.md)). Mientras tanto, el torneo no se puede cerrar con ella.
+- Si ya tiene **batallas programadas** que no han empezado, el bot queda descalificado en ellas.
+- Las batallas ya jugadas, sus resultados y sus replays **no cambian**, y puedes crear una versión nueva a partir de ella.
+- Si su código era público, los demás dejan de poder verlo.
+- Una versión `frozen` (congelada por un torneo) no se puede retirar.
 
 ## Historial, comparación y clonado
 

@@ -3,7 +3,7 @@
 S9 AI Arena es una arena de programación: escribes el código de un bot en Python o JavaScript, eliges el equipamiento de su vehículo y lo enfrentas a otros bots en batallas y torneos. Elige tu entrada.
 
 ```
-MAIN_SHA:   6e89abadbaff30490488c264d9b05581b9246504  (main a 2026-12-24)
+MAIN_SHA:   a5b5e8855c06ffa576e3fd0e15a0ef9d52901432  (main a 2026-12-24)
 ```
 
 ## Elige tu entrada
