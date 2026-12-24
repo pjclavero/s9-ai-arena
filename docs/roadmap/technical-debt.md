@@ -497,7 +497,7 @@ Estados posibles:
 
 - **Estado:** PARCIAL
 - **Actualización 2026-11-20 (main `80f4952`):** la batalla `failed` ya NO bloquea el cierre: la política definitiva (#299/#301, `apps/tournament-worker/src/results.ts`, `settleMatch`) cierra el match con todos los juegos terminales y el torneo llega siempre a `finished` (test `tournament-lifecycle-failed.test.ts`). El «Problema» y la «Evidencia» de abajo describen la medición original. Sigue abierto: `double_elimination` y `league` sin prueba de ciclo completo; el resto del registro de la política está en [TD-070](#td-070).
-- **Actualización 2026-12-24 (#PRNUM):** la web ya ofrece el selector de `mapPool` al crear un torneo; sin elegir mapas sigue enviándose vacío y se juega en `mvp-arena-01`.
+- **Actualización 2026-12-24 (#382):** la web ya ofrece el selector de `mapPool` al crear un torneo; sin elegir mapas sigue enviándose vacío y se juega en `mvp-arena-01`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Cambios desde la medición: `artifactGuard` ya está cableado en el worker (`apps/tournament-worker/src/main.ts:75,90,129`); el pool de mapas funciona en el scheduler (`scheduler.ts:108-134,168`) y la API (`routes/tournaments.ts:155,191`). Sigue pendiente: el cierre de match/torneo exige batallas `finished` (`results.ts:378,408`, una `failed` bloquea) y la web no ofrece selector de `mapPool` (`git grep mapPool -- apps/web/src` vacío).
 - **Prioridad:** P1 (auditoría P1-7)
 - **Área:** Torneos (`tournament-worker`, `web`)
