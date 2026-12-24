@@ -7,12 +7,12 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        8aa2f9dbc98b1ac8d4bb764206d0f585e3d6b898  (merge del PR #377; después entra #378, sólo una prueba)
+MAIN_SHA:        90f3db7f4dfb63fefdebaaea015ec2765c97201b  (merge del PR #379)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web), #377 (api y web, juntos) y #380 (replay-service, tournament-worker, api y web)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.40.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; y #380 (replay-service, tournament-worker, api y web)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.41.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 14 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
 ```
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `8aa2f9db`; después entra #378, que sólo cambia una prueba. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
+| `main` | `90f3db7f` (merge del PR #379). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -58,6 +58,8 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 #376 (cola de batallas y builds, contrato 0.39.0) tampoco está desplegado. Afecta a `bot-build-worker`, `api` y `web`, en ese orden: primero el worker, después la API y la web. No trae migraciones.
 
 #377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
+
+Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas se publican al terminar), contrato 0.41.0, tampoco. Afectan a `api` y `web`, que se despliegan juntos. No traen migraciones.
 
 #380 (el motor no anuncia ni acepta en silencio lo que no aplica, y las estadísticas sólo restan de los disparos los disparos rechazados) tampoco. Afecta a `replay-service`, `tournament-worker`, `api` y `web`, en ese orden. El motor sigue en 0.5.0, los replays existentes se verifican igual y no trae migraciones ([ADR-026](../adr/ADR-026-anuncios-sin-efecto.md)).
 
@@ -154,5 +156,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 169 operaciones, contrato 0.40.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 169 operaciones, contrato 0.41.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

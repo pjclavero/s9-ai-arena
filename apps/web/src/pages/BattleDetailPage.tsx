@@ -206,6 +206,11 @@ interface StatsResponse {
 interface AuditView {
   versions?: Record<string, string>;
   map?: { checksum?: string };
+  /** #264 · la API sólo la entrega con la batalla terminada. */
+  seed?: string;
+  seedCommitment?: string;
+  /** #264 · en un torneo, sólo con el torneo terminado (lleva dentro todas sus semillas). */
+  seedRevealProof?: string;
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -225,6 +230,9 @@ const VERSION_KEYS: [string, string][] = [
 
 const REFRESH_MS = 5000;
 
+/** Las semillas y los compromisos son 64 caracteres sin espacios: que no ensanchen la página en el móvil. */
+const WRAP = { overflowWrap: "anywhere" } as const;
+
 const pct = (x: number | null | undefined) => (typeof x === "number" ? `${Math.round(x * 100)} %` : "—");
 const n0 = (x: number | null | undefined) => (typeof x === "number" ? String(Math.round(x)) : "no medido");
 
@@ -232,11 +240,16 @@ export function BattleDetailPage(props: { id: string; me?: Me | null }) {
   const id = encodeURIComponent(props.id);
   const [battle, reloadBattle] = useResource(() => api<BattleDetail>("GET", `/battles/${id}`), [id]);
   const [stats, reloadStats] = useResource(() => api<StatsResponse>("GET", `/battles/${id}/stats`), [id]);
-  const [audit] = useResource(() => api<AuditView>("GET", `/battles/${id}/audit`).catch(() => null), [id]);
 
   // En cola / en curso / estadísticas pendientes: se vuelve a preguntar SIN
   // desmontar nada (revalidación silenciosa). Se para sola al quedar firme.
   const live = battle.status === "ready" && (battle.data.status === "scheduled" || battle.data.status === "running");
+  // #264 · la semilla llega al terminar: la auditoría se pide sabiendo el estado y otra vez cuando acaba.
+  const auditPhase = battle.status !== "ready" ? "wait" : live ? "live" : "over";
+  const [audit] = useResource(async () => {
+    if (auditPhase === "wait") return null;
+    return api<AuditView>("GET", `/battles/${id}/audit`).catch(() => null);
+  }, [id, auditPhase]);
   const statsPending = stats.status === "ready" && stats.data.status === "pending";
   useEffect(() => {
     if (!live && !statsPending) return;
@@ -310,6 +323,34 @@ function BattleHeader({ b }: { b: BattleDetail }) {
   );
 }
 
+/**
+ * #264 · La semilla, o por qué no se enseña todavía. La decide el servidor (seed-disclosure.ts): aquí sólo se explica.
+ * El compromiso es la huella publicada antes del sorteo: sirve para comprobar después que las semillas no cambiaron.
+ */
+function SeedInfo({ b, audit }: { b: BattleDetail; audit: AuditView }) {
+  const over = b.status === "finished" || b.status === "failed";
+  return (
+    <>
+      {audit.seed ? (
+        <code style={WRAP}>{audit.seed}</code>
+      ) : over ? (
+        "no se registró en esta batalla"
+      ) : (
+        "se mostrará cuando termine la batalla, para que nadie la conozca antes"
+      )}
+      {audit.seedCommitment && (
+        <>
+          {" "}
+          · compromiso del torneo: <code style={WRAP}>{audit.seedCommitment}</code>
+        </>
+      )}
+      {over && audit.seedCommitment && !audit.seedRevealProof && (
+        <> · la prueba se publicará al terminar el torneo, porque contiene las semillas de las batallas que faltan</>
+      )}
+    </>
+  );
+}
+
 function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null }) {
   const v = summarizeBattle(b);
   const r = (b.result && typeof b.result === "object" ? b.result : {}) as { ticks?: number };
@@ -359,6 +400,14 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
               {VERSION_KEYS.filter(([k]) => audit.versions![k])
                 .map(([k, label]) => `${label} ${audit.versions![k]}`)
                 .join(" · ") || "—"}
+            </dd>
+          </>
+        )}
+        {audit && (
+          <>
+            <dt>Semilla</dt>
+            <dd data-testid="battle-seed">
+              <SeedInfo b={b} audit={audit} />
             </dd>
           </>
         )}

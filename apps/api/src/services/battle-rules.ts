@@ -353,7 +353,7 @@ export interface TournamentRulesInput {
   mode: string;
   rulesetId: string;
   format: string;
-  /** Cuerpo `rules` de POST /tournaments; ausente = reglas clásicas del ruleset de plataforma. */
+  /** Cuerpo `rules` de POST /tournaments; ausente = reglas clásicas del ruleset (en `teams` es obligatorio). */
   rules: unknown;
   budgetCredits: number | null;
   catalogVersion: string | null;
@@ -368,10 +368,21 @@ export interface TournamentRulesInput {
  * todavía topes de composición por bot/equipo (el presupuesto del torneo sigue siendo
  * `budgetCredits`, validado en la inscripción como siempre); el tamaño de bando del preset
  * se comprueba al cerrar inscripciones.
+ *
+ * #310 · un torneo `teams` exige `rules` (400 rules_required): sin ellas nacía sin tamaño de equipo y admitía bots
+ * sueltos. Los creados antes siguen como estaban.
  */
 export async function buildTournamentRules(db: Db, input: TournamentRulesInput): Promise<BattleRulesSnapshot | null> {
   const isTeams = input.format === "teams";
   if (input.rules === undefined || input.rules === null) {
+    if (isTeams) {
+      throw new RulesRejected(
+        400,
+        "rules_required",
+        "un torneo por equipos necesita reglas con el tamaño de equipo: envía `rules` con `teamSize` 2, 3 o 4",
+        { format: input.format },
+      );
+    }
     const engineRuleset = await classicEngineRuleset(db, input.mode, input.rulesetId);
     if (!engineRuleset) return null;
     return {

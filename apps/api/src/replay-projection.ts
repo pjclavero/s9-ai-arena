@@ -30,7 +30,8 @@
  * segmento usa los mismos ids que el documento completo. Nunca: semilla, ruleset completo,
  * comandos (la capa `debugOpen` está retirada), `radio[].data`, `deployMine`, `participants[].spec`,
  * hashes por tick, ni metadatos del almacén (sha, algoritmo, caducidad, ruta).
- * Sin semilla ni comandos la batalla NO se puede re-simular con lo publicado.
+ * Lo publicado NO permite re-simular la batalla porque no lleva los COMANDOS privados de los
+ * bots. No depende de ocultar la semilla: la auditoría la revela al terminar (#264).
  */
 import { createHash } from "node:crypto";
 import type { Request } from "express";
@@ -49,6 +50,7 @@ import {
 } from "../../../packages/projection/index.js";
 import type { Db } from "./db/connection.js";
 import { ROLE_RANK } from "./openapi.js";
+import { battleSeedRevealed } from "./seed-disclosure.js";
 
 type Auth = Request["auth"];
 
@@ -64,12 +66,18 @@ export function isRawReplayRole(auth: Auth): boolean {
  * ¿Puede ESTE solicitante recibir el replay CRUDO de la batalla? Sólo se llama
  * DESPUÉS de comprobar que la puede leer (replay-access.ts); aquí se decide la
  * representación. Fail-closed: cualquier error ⇒ false (proyección).
+ *
+ * #264 · el crudo lleva la semilla: nadie lo recibe con la batalla sin terminar, tampoco el
+ * staff (misma regla que la auditoría, seed-disclosure.ts). Hoy no hay replay antes del
+ * final; esto lo mantiene cierto aunque eso cambie.
  */
 export async function rawReplayAllowed(db: Db, battleId: string, auth: Auth): Promise<boolean> {
-  if (isRawReplayRole(auth)) return true;
   const userId = auth?.userId;
-  if (!userId) return false;
+  if (!isRawReplayRole(auth) && !userId) return false;
   try {
+    const battle = await db("battles").where({ id: battleId }).first("status");
+    if (!battleSeedRevealed(battle)) return false;
+    if (isRawReplayRole(auth)) return true;
     const rows = (await db("participants")
       .leftJoin("bots", "bots.id", "participants.bot_id")
       .where("participants.battle_id", battleId)

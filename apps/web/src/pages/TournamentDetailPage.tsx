@@ -309,7 +309,10 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
     setCloseBlocked(false);
     try {
       await api("POST", `/tournaments/${encodeURIComponent(props.id)}/actions/close-entries`, {});
-      setEntryMsg({ kind: "ok", text: "Inscripciones cerradas: versiones congeladas y semillas reveladas" });
+      setEntryMsg({
+        kind: "ok",
+        text: "Inscripciones cerradas: versiones congeladas y semillas fijadas. Se publicarán al terminar el torneo.",
+      });
       reloadDetail();
     } catch (err) {
       setEntryMsg({ kind: "error", text: (err as Error).message || "no se pudo cerrar inscripciones" });

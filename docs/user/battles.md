@@ -35,7 +35,7 @@ Después:
 | **Modo** | Deathmatch, Deathmatch por equipos, Captura la bandera o Control de zona. |
 | **Ruleset** | Las reglas de ese modo, con su presupuesto en créditos. |
 | **Mapa publicado** | Sólo los mapas publicados que soportan el modo elegido. Si no hay ninguno, la pantalla dice qué modos sí tienen mapas. |
-| **Semilla (opcional)** | La misma semilla repite la misma batalla. |
+| **Semilla (opcional)** | La misma semilla repite la misma batalla. Si la dejas vacía se elige una al azar. El detalle de la batalla la enseña cuando termina, no antes. |
 | **Bando rojo / Bando azul** | En cada bando: un filtro opcional por equipo, el **bot** y la **versión publicada** que juega. |
 
 En el desplegable de bots:

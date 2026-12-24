@@ -343,7 +343,7 @@ describe("T7.5 caché de clasificaciones (DoD: nunca obsoleta >60 s)", () => {
 });
 
 describe("T7.5 torneos (cap. 17.2) y batallas de práctica", () => {
-  it("crear torneo (budget por competición, D7) → inscribir → cerrar congela versiones y revela semillas", async () => {
+  it("crear torneo (budget por competición, D7) → inscribir → cerrar congela versiones y publica sólo el compromiso", async () => {
     const t = await request(app).post("/tournaments").set("Authorization", `Bearer ${organizer}`).send({
       name: "liga-skirmish",
       format: "round_robin",
@@ -386,7 +386,11 @@ describe("T7.5 torneos (cap. 17.2) y batallas de práctica", () => {
       .set("Authorization", `Bearer ${organizer}`);
     expect(closed.status).toBe(200);
     expect(closed.body.state).toBe("closed");
-    expect(closed.body.seedsRevealed.length).toBeGreaterThan(0);
+    // #264 · el lote existe en la BD, pero hasta que el torneo termine sólo sale su compromiso.
+    expect(closed.body.seedCommitment).toMatch(/^[0-9a-f]{64}$/);
+    expect(closed.body.seedsRevealed).toBeUndefined();
+    const closedRow = await h.db("tournaments").where({ id: t.body.id }).first();
+    expect(closedRow.seeds_revealed.length).toBeGreaterThan(0);
 
     const frozenEntry = await h.db("entries").where({ tournament_id: t.body.id }).first();
     expect(frozenEntry.frozen).toBe(true);

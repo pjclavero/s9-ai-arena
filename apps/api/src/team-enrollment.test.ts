@@ -554,9 +554,11 @@ describe("#287 · torneos individuales sin regresión", () => {
     const r0 = await request(app)
       .post("/tournaments")
       .set(as(orgTok))
-      .send({ name: `T287-cl-${++seq}`, format: "teams", mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" });
+      .send({ name: `T287-cl-${++seq}`, format: "league", mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" });
     expect(r0.status).toBe(201);
     const t = r0.body.id as string;
+    // #310 · la API ya no crea torneos `teams` sin reglas: la fila es la que dejaba antes (histórico).
+    await h.db("tournaments").where({ id: t }).update({ format: "teams" });
     const team = await enterTeam(devTok, t, A.teamId, members(A.bots));
     expect(team.status).toBe(409);
     expect(team.body.error).toBe("team_size_undefined");

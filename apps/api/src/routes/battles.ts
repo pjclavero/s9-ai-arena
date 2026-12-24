@@ -6,7 +6,7 @@
  * ticket firmado — pendiente de reconciliación con E8 para el consumo del ticket.
  */
 import { Router } from "express";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { audit } from "../audit.js";
@@ -43,6 +43,7 @@ import { loadRuleset } from "../../../../packages/game-rules/index.js";
 import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
+import { battleSeedFields } from "../seed-disclosure.js";
 import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfPracticeEnabledFromEnv } from "../ctf-practice.js";
 import type { Request } from "express";
 
@@ -688,7 +689,8 @@ export function battleRoutes(
           ruleset_id: rulesetId,
           map_id: map.map_id,
           map_version: map.version,
-          seed: seed ?? null,
+          // #264 · sin semilla pedida se sortea una: el worker usaría el id de la batalla, que es público desde que se crea.
+          seed: seed ?? randomBytes(16).toString("hex"),
           rules: rulesBuild.snapshot ? JSON.stringify(rulesBuild.snapshot) : null,
         })
         .returning("*");
@@ -759,6 +761,9 @@ export function battleRoutes(
     const battle = await getReadableBattleOr404(db, pathParam(req, "battleId"), req.auth, vis());
     const map = await db("map_versions").where({ map_id: battle.map_id, version: battle.map_version }).first();
     const participants = await db("participants").where({ battle_id: battle.id });
+    const tournament = battle.tournament_id
+      ? ((await db("tournaments").where({ id: battle.tournament_id }).first("state")) ?? null)
+      : null;
     const artifacts = [];
     for (const p of participants) {
       const v = await db("bot_versions").where({ bot_id: p.bot_id, version: p.version }).first();
@@ -774,9 +779,8 @@ export function battleRoutes(
     res.setHeader("Cache-Control", NO_STORE);
     res.json({
       battleId: battle.id,
-      seed: battle.seed ?? undefined,
-      seedCommitment: battle.seed_commitment ?? undefined,
-      seedRevealProof: battle.seed_reveal_proof ?? undefined,
+      // #264 · semilla y prueba, sólo cuando ya no queda nada en juego (seed-disclosure.ts).
+      ...battleSeedFields(battle, tournament),
       versions: battle.engine_versions ?? {},
       map: { mapId: battle.map_id, version: battle.map_version, checksum: map?.checksum ?? undefined },
       artifacts,

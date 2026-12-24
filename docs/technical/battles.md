@@ -144,6 +144,8 @@ La web muestra el detalle en `#/battles/<id>` (`apps/web/src/pages/BattleDetailP
 
 Una sola política (`apps/api/src/battle-access.ts`) para `GET /battles`, `GET /battles/{id}`, `/stats`, `/audit`, `POST /spectate-ticket` y `POST /run`. Reutiliza la de replays (`whereReplayReadable`, `replay-access.ts`): lo que puedes ver de una batalla es lo que podrías ver de su replay, más el directo público.
 
+`/audit` no lleva la semilla hasta que la batalla termina, ni la prueba del commit-reveal hasta que termina su torneo, para ningún rol ([regla](tournaments.md#cuándo-se-publican-las-semillas), #264). Sin `seed` en `POST /battles`, el servidor sortea una.
+
 Puede leer la batalla:
 
 1. el staff;

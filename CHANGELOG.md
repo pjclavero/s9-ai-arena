@@ -15,6 +15,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   puede cerrar acaba pendiente de revisión en lugar de reclamarse sin fin (#376).
 - Torneos: quien administra el torneo ve en la ficha qué inscripciones no compiten y por qué, y puede excluirlas
   para cerrar; los mensajes del cierre ya no remiten a la API (#377).
+- Torneos: crear uno por equipos sin reglas responde 400 `rules_required`; antes nacía sin tamaño de equipo y admitía
+  bots sueltos. Los que ya existen siguen igual (#310).
 - Bots: el WELCOME ya no puede anunciar una visión compartida que no existe (`sharedTeamVision` es siempre `false`,
   y un ruleset nuevo que la pida se rechaza) (#232).
 - Bots: pedir una utilidad (`utility`) ya no se ignora en silencio: se rechaza con `utility_unavailable` y el resto
@@ -26,9 +28,13 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 - Contrato de API (OpenAPI) 0.40.0: `enterTournament` responde 404 a un bot inexistente, con id mal formado o que
   quien pide no puede ver (antes 400 o 403) (#377).
+- Contrato de API (OpenAPI) 0.41.0: `rules` es obligatorio al crear un torneo por equipos, y la auditoría de batalla y
+  los torneos no llevan las semillas hasta el final (#310, #264).
 
 ### Seguridad
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
+- La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
+  veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
 
