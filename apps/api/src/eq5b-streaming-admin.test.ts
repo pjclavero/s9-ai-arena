@@ -38,6 +38,8 @@ class FakeStreamer implements StreamerClient {
   retention: Record<string, unknown> = { dryRun: false, deleted: [], errors: [], keptCount: 0, keptBytes: 0 };
   down = false;
   freeBytes = 1e11;
+  /** W-12 · `undefined` = streamer anterior, que no admite `rateControl` en la orden. */
+  defaultRateControl: string | undefined = undefined;
   async call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<StreamerCallResult<T>> {
     this.calls.push({ method, path, body });
     if (this.down) {
@@ -51,6 +53,7 @@ class FakeStreamer implements StreamerClient {
         desired: this.state === "streaming",
         capabilities: { nvenc: this.nvenc, sealedCredentials: true },
         lastError: null,
+        defaultRateControl: this.defaultRateControl,
         // EQ5d · como el streamer real: con la emisión en marcha, el relé publica.
         relay: { state: this.state === "streaming" ? "publishing" : null, bytesOut: 0 },
         stats: { frames: 1 },
@@ -422,6 +425,53 @@ describe("EQ5b · controles", () => {
     const hot = await put({ retention: { enabled: true, maxAgeDays: 7 } });
     expect(hot.body.impact).toEqual({ retention: "hot" });
     expect(hot.body.pendingRestart).toBe(false);
+  });
+
+  it("LOTEB_W12_SIGUIENTE_EMISION: el control de tasa guardado va en el próximo inicio o reinicio, no en la emisión en curso", async () => {
+    const KEY_RC = "streaming.rate_control";
+    const restart = async () => {
+      const rs = await request(app).post("/admin/streaming/restart").set(auth(admin)).send({});
+      expect(rs.status).toBe(200);
+      return fake.starts().at(-1)!.body as Record<string, unknown>;
+    };
+    const save = (value: string, expectedVersion: number) =>
+      request(app)
+        .patch("/admin/settings")
+        .set(auth(admin))
+        .send({ changes: [{ key: KEY_RC, value, expectedVersion }] });
+
+    // Sin valor guardado no se manda nada: rige el del despliegue, como antes.
+    fake.defaultRateControl = "cbr";
+    expect(await restart()).not.toHaveProperty("rateControl");
+
+    const n = fake.starts().length;
+    expect((await save("capped", 0)).status).toBe(200);
+    expect(fake.starts().length).toBe(n); // guardar no toca la emisión en curso
+    expect((await state()).streamer).toMatchObject({ defaultRateControl: "cbr" });
+    expect((await restart()).rateControl).toBe("capped");
+
+    // Y en una emisión nueva.
+    expect((await request(app).post("/admin/streaming/stop").set(auth(admin)).send({})).status).toBe(200);
+    const st = await request(app)
+      .post("/admin/streaming/start")
+      .set(auth(admin))
+      .send({ target: { kind: "battle", id: publicBattle } });
+    expect(st.status, JSON.stringify(st.body)).toBe(201);
+    expect((fake.starts().at(-1)!.body as Record<string, unknown>).rateControl).toBe("capped");
+
+    // Un streamer anterior rechazaría la orden entera por el campo nuevo: no se le manda.
+    fake.defaultRateControl = undefined;
+    expect(await restart()).not.toHaveProperty("rateControl");
+    expect((await state()).streamer.defaultRateControl).toBeNull();
+    // Un valor corrupto cuenta como «sin guardar».
+    fake.defaultRateControl = "cbr";
+    await h
+      .db("system_settings")
+      .where({ key: KEY_RC })
+      .update({ value: JSON.stringify("turbo") });
+    expect(await restart()).not.toHaveProperty("rateControl");
+    await h.db("system_settings").where({ key: KEY_RC }).delete();
+    fake.defaultRateControl = undefined;
   });
 
   it("desactivar con emisión activa exige confirmStop y la para", async () => {

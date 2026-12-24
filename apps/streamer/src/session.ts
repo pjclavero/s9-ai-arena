@@ -83,6 +83,7 @@ export function parseStartRequest(
     "preset",
     "fps",
     "videoBitrateKbps",
+    "rateControl",
     "ingestUrl",
     "credential",
     "backupIngestUrl",
@@ -125,6 +126,12 @@ export function parseStartRequest(
       ok: false,
       error: `videoBitrateKbps debe ser un entero entre ${BITRATE_LIMITS.min} y ${BITRATE_LIMITS.max}`,
     };
+  }
+
+  // W-12 · control de tasa de ESTA emisión (Administración → Streaming). Sin él, el del despliegue (STREAM_RATE_CONTROL).
+  const rateControl = b.rateControl ?? base.rateControl;
+  if (rateControl !== "cbr" && rateControl !== "capped") {
+    return { ok: false, error: "rateControl debe ser cbr o capped" };
   }
 
   let platform: string | null = null;
@@ -180,6 +187,7 @@ export function parseStartRequest(
     encoder,
     fps,
     videoBitrateKbps: bitrate as number,
+    rateControl,
     outputWidth: size.width,
     outputHeight: size.height,
     rtmpsUrl: ingest ? `${ingest.protocol}://${ingest.host}:${ingest.port}/${ingest.app}` : base.rtmpsUrl,
@@ -201,6 +209,7 @@ export function sessionFingerprint(p: SessionPlan): string {
     p.preset,
     c.fps,
     c.videoBitrateKbps,
+    c.rateControl,
     p.ingest?.display ?? null,
     p.platform,
     p.credential?.ct ?? null,

@@ -784,6 +784,42 @@ export async function getBackupOperation(db: Db, id: string, now: Date = new Dat
   return backupOperationView(r, now);
 }
 
+/**
+ * W-14 · Horario y retención que el servicio de copias APLICA, tal como los publica en `last_run.settings` (sin
+ * migración). `null` = servicio anterior a W-14: sigue sólo sus variables de entorno. La fila no es de fiar: se valida.
+ */
+export function appliedSchedule(raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const from = typeof o.nextFrom === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.nextFrom) ? o.nextFrom : null;
+  const cron = str(o.activeCron, 100);
+  if (cron === null) return null;
+  return {
+    cron,
+    /** Cambio de hora pendiente: rige desde el comienzo de ese día UTC. */
+    next: from !== null && typeof o.nextCron === "string" ? { cron: o.nextCron.slice(0, 100), from } : null,
+    replayRetentionDays: num(o.replayRetentionDays),
+    timeSource: o.timeFromWeb === true ? "web" : "environment",
+    retentionSource: o.retentionFromWeb === true ? "web" : "environment",
+    status: o.status === "invalid" || o.status === "unreadable" ? o.status : "ok",
+  };
+}
+
+/** Próxima copia programada teniendo en cuenta un cambio de hora pendiente (cada día UTC lo rige UN solo horario). */
+export function nextScheduledRun(
+  cron: string | null,
+  next: { cron: string; from: string } | null,
+  now: Date,
+): Date | null {
+  const today = nextCronRun(cron, now);
+  if (!next) return today;
+  const start = new Date(`${next.from}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return today;
+  if (today && now < start && today < start) return today;
+  // El minuto anterior: una copia a las 00:00 del primer día también cuenta.
+  return nextCronRun(next.cron, new Date(Math.max(now.getTime(), start.getTime() - 60_000)));
+}
+
 /** Pantalla «Backups»: estado del ejecutor y del repositorio, última copia, próxima programada, snapshots y órdenes. */
 export async function backupsOverview(db: Db, now: Date = new Date()) {
   await expireMaintenanceIfDue(db).catch(() => false);
@@ -805,6 +841,7 @@ export async function backupsOverview(db: Db, now: Date = new Date()) {
   }
   const lastRun = (st?.last_run ?? {}) as Record<string, unknown>;
   const repo = (st?.repo ?? {}) as Record<string, unknown>;
+  const applied = appliedSchedule(lastRun.settings);
   const snapshots = snapshotViews(st?.snapshots).map((s) => ({
     ...s,
     restorable: s.tags.includes("s9-arena-data"),
@@ -821,8 +858,9 @@ export async function backupsOverview(db: Db, now: Date = new Date()) {
     schedule: {
       cron: st?.schedule ?? null,
       timezone: "UTC",
-      nextRunAt: iso(nextCronRun(st?.schedule ?? null, now)),
+      nextRunAt: iso(nextScheduledRun(st?.schedule ?? null, applied?.next ?? null, now)),
       retention: st?.retention ?? null,
+      applied,
     },
     repository: {
       ok: typeof repo.ok === "boolean" ? repo.ok : null,

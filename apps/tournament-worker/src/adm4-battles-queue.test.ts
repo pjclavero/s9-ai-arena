@@ -1103,6 +1103,75 @@ describe("Reencolar respeta los modos deshabilitados", () => {
     expect((await battleOf(b)).status).toBe("finished");
   }, 60_000);
 
+  /** W-11 · Batalla CTF recién encolada (no aparcada). */
+  async function queuedCtf(): Promise<string> {
+    const b = await practiceBattle();
+    await h.db("battles").where({ id: b }).update({ mode: "capture_the_flag" });
+    executed.delete(b);
+    return b;
+  }
+  const saveCtf = (value: unknown) =>
+    h
+      .db("system_settings")
+      .insert({ key: "battles.ctf_enabled", value: JSON.stringify(value) })
+      .onConflict("key")
+      .merge();
+  afterEach(async () => {
+    await h.db("system_settings").where({ key: "battles.ctf_enabled" }).delete();
+  });
+
+  it("LOTEB_W11_RETENIDA: deshabilitada, la ya encolada no se ejecuta, no cambia y no frena a las demás; al habilitarla se juega sola", async () => {
+    process.env[ENV] = "1"; // el entorno la habilita: manda lo guardado
+    await saveCtf(false);
+    const b = await queuedCtf();
+    const other = await practiceBattle();
+    const jobBefore = await jobOf(b);
+    await drainAll(makeWorker());
+    expect((await battleOf(other)).status).toBe("finished");
+    expect(executed.get(b)).toBeUndefined();
+    expect(await jobOf(b)).toEqual(jobBefore); // sigue en cola, sin gastar intentos
+    expect((await battleOf(b)).status).toBe("scheduled");
+    const view = await request(app).get(`/admin/jobs/${jobBefore.id}`).set(auth(admin));
+    expect(view.body.heldBy).toMatchObject({ code: "mode_disabled" });
+
+    await saveCtf(true);
+    expect((await request(app).get(`/admin/jobs/${jobBefore.id}`).set(auth(admin))).body.heldBy).toBeNull();
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBe(1);
+    expect((await battleOf(b)).status).toBe("finished");
+  }, 60_000);
+
+  it("LOTEB_W11_WORKER_DEFECTO: sin valor guardado (o corrupto) el worker sigue la variable de entorno", async () => {
+    const b = await queuedCtf();
+    await saveCtf("true"); // cadena, no booleano: no vale
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBeUndefined();
+    process.env[ENV] = "1";
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBe(1);
+  }, 60_000);
+
+  it("LOTEB_W11_CANCELABLE: una batalla retenida se puede cancelar desde la web", async () => {
+    const b = await queuedCtf();
+    const r = await cancel(admin, b);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    process.env[ENV] = "1";
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBeUndefined();
+  }, 60_000);
+
+  it("LOTEB_W11_PAYLOAD_ROTO: un trabajo con un id que no es UUID no tumba la cola", async () => {
+    await h.db("jobs").insert({
+      kind: "run_battle",
+      payload: JSON.stringify({ battleId: "no-es-un-uuid" }),
+      dedupe_key: `run_battle:roto-${++n}`,
+      created_at: new Date(Date.now() - 3600_000),
+    });
+    const ok = await practiceBattle();
+    await drainAll(makeWorker({ onExhausted: "none" }));
+    expect((await battleOf(ok)).status).toBe("finished");
+  }, 60_000);
+
   it("COLA_OTROS_MODOS: con CTF deshabilitado, los demás modos se reencolan como siempre", async () => {
     for (const mode of ["deathmatch", "team_deathmatch", "zone_control"]) {
       const j = await jobOf(await parkedBattle(mode));

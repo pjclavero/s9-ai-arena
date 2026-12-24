@@ -114,6 +114,10 @@ export function StreamingHelp() {
           Bitrate recomendado: 1080p30 {r30.recommended} kbit/s ({r30.min}-{r30.max}), 1080p60 {r60.recommended} kbit/s
           ({r60.min}-{r60.max}), 720p30 {r720.recommended} kbit/s ({r720.min}-{r720.max}).
         </li>
+        <li>
+          Control de tasa (Configuración avanzada): constante, lo que recomienda YouTube, o con techo, que gasta menos con
+          la imagen quieta. Vale desde la siguiente emisión o al reiniciar la actual.
+        </li>
         <li>NVENC (GPU) sólo aparece disponible si el servidor lo confirma de verdad; si no, x264 (CPU).</li>
       </ul>
       <h4>Cambios con una emisión en curso</h4>

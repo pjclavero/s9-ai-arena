@@ -21,6 +21,7 @@ PRODGUARD = os.environ.get("PRODGUARD", "prodguard.sh")  # ruta del script de gu
 API_T = "apps/api/src/ctf-temporary-block.test.ts"
 WEB_T = "apps/web/tests/ctf-temporary-block.test.tsx"
 PRACTICE = "apps/api/src/ctf-practice.ts"
+REGISTRY = "packages/system-settings/registry.ts"
 BATTLES = "apps/api/src/routes/battles.ts"
 NEWPAGE = "apps/web/src/pages/BattleNewPage.tsx"
 RULES_CHECK = "apps/api/src/routes/battle-rules.ts"
@@ -28,17 +29,17 @@ PICKER = "apps/web/src/pages/BattleRulesPicker.tsx"
 
 # (id, fichero, ancla, sustituto, test, fragmento del test que debe fallar)
 MUTANTS = [
-    ("M1", BATTLES, "if (mode === CTF_MODE && !ctfPracticeEnabledFromEnv()) {", "if (false) {", API_T,
+    ("M1", BATTLES, "if (mode === CTF_MODE && !(await ctfEnabled(db))) {", "if (false) {", API_T,
      "preset ctf ⇒ 400 mode_disabled"),
-    ("M2", PRACTICE, "return ctfPracticeEnabledFromEnv(env) ? [] : [", "return true ? [] : [", API_T,
+    ("M2", PRACTICE, "return ctfOn ? [] : [", "return true ? [] : [", API_T,
      "declara CTF bloqueado con motivo"),
-    ("M3", PRACTICE, 'return raw === "1" || raw === "true";', 'return raw !== "0";', API_T,
+    ("M3", REGISTRY, 'raw === "" ? null : raw === "1" || raw === "true"', 'raw !== "0"', API_T,
      "valores que no son 1/true siguen bloqueando"),
     ("M4", BATTLES,
      'defineOperation(router, "getBattle", async (req, res) => {\n',
-     'defineOperation(router, "getBattle", async (req, res) => {\n    if (!ctfPracticeEnabledFromEnv()) { const b0 = await db("battles").where({ id: pathParam(req, "battleId") }).first(); if (b0?.mode === CTF_MODE) throw notFound(); }\n',
+     'defineOperation(router, "getBattle", async (req, res) => {\n    if (!(await ctfEnabled(db))) { const b0 = await db("battles").where({ id: pathParam(req, "battleId") }).first(); if (b0?.mode === CTF_MODE) throw notFound(); }\n',
      API_T, "una CTF fallida sigue visible"),
-    ("M8", RULES_CHECK, "if (mode === CTF_MODE && !ctfPracticeEnabledFromEnv()) {", "if (false) {", API_T,
+    ("M8", RULES_CHECK, "if (mode === CTF_MODE && !(await ctfEnabled(db))) {", "if (false) {", API_T,
      "responde 400 mode_disabled como la creación"),
     ("M5", NEWPAGE, "const offered = (r.modes ?? []).filter((x) => !off.has(x));", "const offered = r.modes ?? [];", WEB_T,
      "el selector de modo no ofrece capture_the_flag"),

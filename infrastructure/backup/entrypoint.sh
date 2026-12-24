@@ -1,5 +1,6 @@
 #!/bin/bash
-# Entrypoint del servicio backup: programa el cron diario (BACKUP_CRON) y
+# Entrypoint del servicio backup: programa el cron diario (BACKUP_CRON o, si hay
+# una hora guardada en la web, ésa: ver lib/schedule.sh) y
 # ejecuta un dry-run inicial para validar la configuración al arrancar.
 set -euo pipefail
 
@@ -14,6 +15,7 @@ set -euo pipefail
 # defecto (el real, instalado por el Dockerfile).
 : "${BACKUP_SH:=/usr/local/bin/backup.sh}"
 
+# Lo PRIMERO es la línea de siempre: pase lo que pase con lo de abajo, crond copia.
 echo "$BACKUP_CRON /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1" > "$CRONTAB_FILE"
 
 # CARRIL E: marca de arranque para healthcheck.sh. Sin ella, un contenedor
@@ -27,7 +29,18 @@ echo "$BACKUP_CRON /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1" > "$CRONTAB_FI
 : "${BACKUP_BOOT_MARKER:=$METRICS_DIR/.container_started}"
 mkdir -p "$METRICS_DIR" 2>/dev/null || true
 date +%s > "$BACKUP_BOOT_MARKER" 2>/dev/null || true
-printf '{"level":"info","service":"backup","msg":"cron programado: %s"}\n' "$BACKUP_CRON"
+# W-14 · Si hay una hora o una retención guardadas en la web, el fichero de estado del volumen las conserva al recrear
+# el contenedor, también con la BD caída.
+: "${SCHEDULE_LIB:=/usr/local/bin/lib/schedule.sh}"
+if [ -r "$SCHEDULE_LIB" ]; then
+  # shellcheck source=lib/schedule.sh
+  source "$SCHEDULE_LIB"
+  sched_load
+  sched_install || printf '{"level":"warn","service":"backup","msg":"no se pudo aplicar el horario guardado en la web: sigue BACKUP_CRON"}\n'
+  printf '{"level":"info","service":"backup","msg":"cron programado: %s"}\n' "$(sched_cron_of "$SCHED_ACTIVE")"
+else
+  printf '{"level":"info","service":"backup","msg":"cron programado: %s"}\n' "$BACKUP_CRON"
+fi
 
 # Validación temprana de arranque.
 # fix/backup-sftp-scheduled-runtime: este dry-run comprueba que 'ssh' esté

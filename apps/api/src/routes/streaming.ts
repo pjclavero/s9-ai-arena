@@ -46,6 +46,9 @@ import { audit } from "../audit.js";
 import { parseLimit } from "../serialize.js";
 import { isSealedSecret, sealSecret } from "../../../../packages/stream-secrets/index.js";
 import { StreamerUnavailable, type StreamerClient } from "../services/streamer-client.js";
+import { effectiveValue, SYSTEM_SETTINGS_REGISTRY } from "../../../../packages/system-settings/registry.js";
+import { STREAM_RATE_CONTROL } from "../../../../packages/system-settings/operation-settings.js";
+import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 import { isMaintenanceActive } from "../services/admin-backups.js";
 import type { BattleVisibility } from "../battle-access.js";
 import {
@@ -145,6 +148,9 @@ function publicStatus(s: StreamerStatus | null) {
     preset: pick("preset"),
     fps: pick("fps"),
     videoBitrateKbps: pick("videoBitrateKbps"),
+    // W-12 · el que usa la emisión (null = no aplica: sólo grabar o NVENC) y el del despliegue (null = streamer antiguo).
+    rateControl: pick("rateControl") ?? null,
+    defaultRateControl: pick("defaultRateControl") ?? null,
     target: pick("target"),
     session: s.session ?? null,
     restarts: pick("restarts"),
@@ -334,12 +340,25 @@ export function streamingRoutes(db: Db, deps: StreamingDeps): Router {
     return r ? `${r.key_id}:${new Date(r.updated_at).toISOString()}` : null;
   }
 
+  /**
+   * W-12 · Control de tasa GUARDADO para mandarlo en la orden de inicio. `null` = no se manda y vale el del despliegue:
+   * sin valor guardado (o corrupto), o con un streamer anterior a W-12, que rechazaría la orden entera por el campo
+   * nuevo (así, volver atrás sólo el streamer no impide emitir; la pantalla avisa).
+   */
+  async function rateControlToSend(): Promise<string | null> {
+    const row = (await db(SYSTEM_SETTINGS_TABLE).where({ key: STREAM_RATE_CONTROL }).first("value")) as
+      { value: unknown } | undefined;
+    const e = effectiveValue(SYSTEM_SETTINGS_REGISTRY.get(STREAM_RATE_CONTROL)!, row?.value);
+    if (e.source !== "database") return null;
+    return (await streamerStatus()).status?.defaultRateControl === undefined ? null : String(e.value);
+  }
+
   /** Orden de arranque para el streamer (la credencial va SELLADA). */
   async function buildStartBody(
     s: StreamingSettings,
     sessionId: string,
     t: { kind: "battle" | "tournament"; id: string },
-    opts: { waitScheduled?: boolean } = {},
+    opts: { waitScheduled?: boolean; rateControl?: string | null } = {},
   ) {
     const body: Record<string, unknown> = {
       sessionId,
@@ -349,6 +368,7 @@ export function streamingRoutes(db: Db, deps: StreamingDeps): Router {
       preset: s.preset,
       fps: s.fps,
       videoBitrateKbps: s.videoBitrateKbps,
+      ...(opts.rateControl ? { rateControl: opts.rateControl } : {}),
     };
     if (s.mode === "rtmps") {
       const rows = await loadIngestRows(db);
@@ -982,7 +1002,8 @@ export function streamingRoutes(db: Db, deps: StreamingDeps): Router {
     // Si el modo pasó a «record» después de la comprobación previa, se mide aquí.
     if (s.mode === "record" && pre.diskCheckedFor !== "record") await checkDisk();
     const sessionId = randomUUID();
-    const body = await buildStartBody(s, sessionId, t, { waitScheduled: pre.waitScheduled });
+    const rateControl = await rateControlToSend();
+    const body = await buildStartBody(s, sessionId, t, { waitScheduled: pre.waitScheduled, rateControl });
     try {
       await db("streaming_sessions").insert({
         id: sessionId,
@@ -1075,7 +1096,10 @@ export function streamingRoutes(db: Db, deps: StreamingDeps): Router {
     // terminado sin contenido, una batalla fallida/revertida o un destino ya no emitible.
     const info = await emittableTarget(t);
     const body = {
-      ...(await buildStartBody(s, session.id, t, { waitScheduled: waitsScheduled(info) })),
+      ...(await buildStartBody(s, session.id, t, {
+        waitScheduled: waitsScheduled(info),
+        rateControl: await rateControlToSend(),
+      })),
       replace: true,
     };
     const r = await callStreamer("POST", "/control/start", body);

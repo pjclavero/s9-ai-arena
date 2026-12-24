@@ -441,7 +441,7 @@ Resumen de lo que cambia al pasar de una instalación con las migraciones hasta 
    `arena_engine_internal_secret`, monta `setup_token` y recibe `REPLAYS_DIR` (mide el espacio del
    volumen de replays, que ya montaba en sólo lectura) y la concurrencia del worker
    (`TOURNAMENT_WORKER_CONCURRENCY` y `TOURNAMENT_WORKER_CONCURRENCY_MAX`);
-   `S9_CTF_PRACTICE_ENABLED` sin valor deja bloqueada la creación de batallas CTF. El
+   `S9_CTF_PRACTICE_ENABLED` sin valor deja bloqueadas las batallas CTF (se cambia en Administración → Ajustes). El
    `tournament-worker` recibe `NODE_OPTIONS=--max-old-space-size=640`,
    `TOURNAMENT_WORKER_CONCURRENCY_MAX`, `S9_METRICS_ENABLED` (vacío = sin métricas) y
    `WORKER_METRICS_PORT=8086`, y su concurrencia por defecto pasa a 1. El `streamer` pasa a

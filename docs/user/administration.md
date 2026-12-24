@@ -50,6 +50,15 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 
 Debajo están los recuentos de batallas, builds y versiones por estado.
 
+### Captura de bandera (en Ajustes del sistema)
+
+En **Ajustes**, la tarjeta **«Captura de bandera»** habilita o deshabilita las batallas de este modo. El cambio vale al momento, sin reiniciar nada, y queda en la auditoría.
+
+- **Deshabilitadas** (así viene): no se pueden crear ni volver a poner en cola. Las que ya estaban en la cola **esperan sin ejecutarse**: no se pierden ni gastan intentos, y **Batallas y cola** dice por qué esperan. Puedes cancelarlas. Si una ya se está jugando, termina.
+- **Habilitadas:** se pueden crear otra vez, y las que esperaban se juegan solas.
+
+Los torneos no admiten este modo.
+
 ### Servicio de batallas (en Ajustes del sistema)
 
 En **Ajustes del sistema**, la sección **«Servicio de batallas»** agrupa los límites del servicio que ejecuta las batallas. Todos se aplican **en caliente**, sin reiniciar nada:
@@ -100,6 +109,10 @@ y la operación en [streaming.md](../operations/streaming.md).
 - **Errores habituales:** «ya hay una emisión activa», «el streaming está desactivado», «no hay clave
   de emisión configurada», «la clave se guardó para otra URL de ingesta» y «servicio de emisión no
   disponible». El último error del servicio se muestra redactado: nunca aparece la clave.
+- **Control de tasa:** en **Configuración avanzada**. *Constante* envía siempre el mismo caudal, que es lo que
+  recomienda YouTube. *Con techo* gasta menos cuando la imagen casi no cambia, pero puede provocar avisos de caudal
+  bajo. Se usa desde la **siguiente emisión** (o al reiniciar la actual); la tarjeta enseña lo guardado y lo que usa
+  la emisión en curso.
 - **La clave:** se escribe una vez en **Credenciales** y después sólo se ve «configurada (****ABCD)».
   Para cambiarla, escribe la nueva; se aplica en el siguiente inicio o reinicio.
 
@@ -168,12 +181,19 @@ La plataforma no da a la web las credenciales del repositorio de copias: la web 
 - Si el servicio de copias responde y cuándo dio el último latido.
 - La salud del repositorio.
 - La última copia: resultado, cuándo, cuánto tardó y el último éxito.
-- La **próxima copia programada** (hora UTC).
+- La **próxima copia programada**, en tu hora y en UTC.
 - La retención.
 - Los **snapshots**, cada uno con su fecha, tamaño y la última vez que se verificó y se ensayó.
 - El historial de operaciones.
 
 Mientras haya algo en marcha, la pantalla se refresca sola.
+
+**Horario y retención.** Cada valor se guarda por separado, sin reiniciar nada:
+
+- **Hora de la copia diaria**, en **UTC**. El cambio vale **desde el día UTC siguiente**: la copia de hoy ni se repite ni se pierde. Mientras tanto la pantalla enseña el horario de hoy y el que viene. Si retrasas la hora más de dos horas, ese día pasan más de 26 entre dos copias y **Estado y avisos** puede avisar de copia atrasada hasta que se haga la nueva.
+- **Días de replays en cada copia**, desde la próxima copia. Los oficiales y los protegidos entran siempre. No borra replays del servidor, pero si bajas los días los más antiguos dejan de estar en las copias nuevas.
+
+Si el servicio de copias no puede leer estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa.
 
 **Una operación a la vez.** Mientras haya una copia, una verificación, un ensayo o una restauración en marcha, los botones se desactivan y la API responde 409 `backup_busy`. La web y la copia programada comparten un cerrojo, así que nunca hay dos copias a la vez. Si el servicio de copias no responde, no se encarga nada (409 `executor_unavailable`).
 

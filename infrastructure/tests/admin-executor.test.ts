@@ -20,6 +20,8 @@
  *  [ADM6_EXEC_CERROJO]                 con otra copia en marcha (cerrojo del cron) no se ejecuta nada a la vez.
  *  [ADM6_EXEC_LEASE_HUERFANO]          si el ejecutor muere, el lease caduca y la web sale (REV359-F1).
  *  [ADM6_EXEC_SIN_CREDENCIALES]        ninguna credencial en argv, salidas, resultados, auditoría ni estado.
+ *  [LOTEB_W14_EJECUTOR]                W-14 · la hora y la retención guardadas en la web llegan al crontab, a la copia y a lo
+ *                                     publicado; un valor inválido o unos ajustes ilegibles dejan el último horario válido.
  *  [ADM6_EXEC_LATIDO_VOLATIL]         R361 · con el worker vivo (latido tras el COMMIT), restaurar un snapshot SIN latido
  *                                     termina en `done`: el latido es volátil y no cuenta en la verificación.
  */
@@ -99,6 +101,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     EXEC_SNAPSHOTS_EVERY: "0",
     EXEC_QUIESCE_TIMEOUT: "5",
     BACKUP_CRON: "15 4 * * *",
+    CRONTAB_FILE: join(root, "crontab"),
     ...extra,
   };
 }
@@ -636,6 +639,73 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
       }
     }
   });
+
+  it("[LOTEB_W14_EJECUTOR] aplica lo guardado en la web; con valores inválidos o ilegibles sigue el último válido", async () => {
+    const crontab = () => readFileSync(join(root, "crontab"), "utf8");
+    const save = (key: string, value: unknown) =>
+      h
+        .db("system_settings")
+        .insert({ key, value: JSON.stringify(value) })
+        .onConflict("key")
+        .merge();
+    const applied = async () => (await h.db("backup_executor_state").first()).last_run.settings;
+    try {
+      runExec();
+      expect(crontab()).toBe("15 4 * * * /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1\n");
+      expect(await applied()).toMatchObject({ nextFrom: null, timeFromWeb: false, status: "ok" });
+
+      await save("backup.daily_time_utc", "05:30");
+      await save("backup.replay_retention_days", 45);
+      // Hora fija: los dos últimos minutos del día no programan relevos y la prueba no puede depender del reloj.
+      const noon = `sched_now() { printf '%s 1200' "$(date -u +%Y%m%d)"; }`;
+      runExecWith(noon);
+      const changed = crontab();
+      expect(changed.trim().split("\n")).toHaveLength(2);
+      expect(changed).toMatch(/^15 4 \* \* \* .* -lt \d{8} \] && REPLAY_RETENTION_DAYS=45 /m);
+      expect(changed).toMatch(/^30 5 \* \* \* .* -ge \d{8} \] && REPLAY_RETENTION_DAYS=45 /m);
+      expect(await applied()).toMatchObject({
+        activeCron: "15 4 * * *",
+        nextCron: "30 5 * * *",
+        nextFrom: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        replayRetentionDays: 45,
+        timeFromWeb: true,
+        retentionFromWeb: true,
+      });
+
+      // La copia encargada desde la web lleva la misma retención.
+      const spy = join(root, "backup-retencion.sh");
+      writeFileSync(spy, `#!/bin/sh\necho "$REPLAY_RETENTION_DAYS" > "${join(root, "retencion")}"\nexit 1\n`, {
+        mode: 0o755,
+      });
+      await heartbeatFresh();
+      await requestBackupOperation(h.db, { actorId: adminId }, "backup.run", {});
+      runExecWith(noon, { BACKUP_SH: spy });
+      expect(readFileSync(join(root, "retencion"), "utf8").trim()).toBe("45");
+
+      await save("backup.daily_time_utc", "25:99");
+      await save("backup.replay_retention_days", -1);
+      runExecWith(noon);
+      expect(crontab()).toBe(changed);
+      expect((await applied()).status).toBe("invalid");
+
+      // Ajustes ilegibles: ni se vuelve a BACKUP_CRON ni se queda sin horario.
+      await h.db.raw("ALTER TABLE system_settings RENAME TO system_settings_oculta");
+      try {
+        const r = runExecWith(noon);
+        expect(r.status, r.stderr).toBe(0);
+      } finally {
+        await h.db.raw("ALTER TABLE system_settings_oculta RENAME TO system_settings");
+      }
+      expect(crontab()).toBe(changed);
+      expect((await applied()).status).toBe("unreadable");
+      // Con la base de datos entera caída, igual.
+      runExecWith(noon, { FAKE_PG_URL: "postgres://nadie:nada@127.0.0.1:1/nada" });
+      expect(crontab()).toBe(changed);
+    } finally {
+      await h.db("system_settings").where("key", "like", "backup.%").delete();
+      rmSync(join(root, "metrics", ".s9-backup-schedule"), { force: true });
+    }
+  }, 120_000);
 
   it("[ADM6_EXEC_SIN_CREDENCIALES] ninguna credencial en argv, salidas, resultados, auditoría ni estado publicado", async () => {
     const texts: string[] = [...outputs];
