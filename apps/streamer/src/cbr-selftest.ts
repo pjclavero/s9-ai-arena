@@ -7,10 +7,10 @@
  * Xvfb + Chromium: una página con movimiento a pantalla completa que a mitad se queda quieta, como al
  * pasar de la batalla a la pantalla final. Sólo se añade `-t`, y el fd 3 es un fichero en vez del relé.
  *
- *  1. cbr    · rtmps: cada segundo quieto a 6800 ±3 %, el tramo en movimiento a 6800 de media ±5 % y
- *              ningún segundo por debajo del 90 %; 30 fps, ≤ 2 % de fotogramas perdidos o
- *              repetidos, en tiempo real y con la memoria acotada. En el cambio de escena la tasa
- *              baja un par de segundos: el déficit acumulado no puede pasar del búfer (2 s).
+ *  1. cbr    · rtmps: cada segundo quieto a 6800 ±3 % y el tramo en movimiento a 6800 de media ±5 %. En
+ *              ningún intervalo, cambio de escena incluido, puede faltar más de lo que cabe en el
+ *              búfer (2 s); el criterio está en `cbr-criteria.ts`. Además, 30 fps, ≤ 2 % de fotogramas
+ *              perdidos o repetidos, en tiempo real y con la memoria acotada.
  *  2. capped · CONTROL: la misma página, con el mismo cambio, sin relleno. En movimiento tiene que pedir
  *              mucha tasa y quieta caer muy por debajo. Si no, la escena no se mueve o no se para, y el
  *              caso 1 no demuestra nada (con relleno, todo da 6800).
@@ -24,6 +24,7 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { judgeCbr } from "./cbr-criteria.js";
 import { DEFAULT_CONFIG, type StreamerConfig } from "./config.js";
 import { buildChromiumArgs, buildFfmpegArgs, MEDIA_FD } from "./ffmpeg.js";
 import { classifyFrame, grabDisplayLuma } from "./frame-check.js";
@@ -57,7 +58,6 @@ requestAnimationFrame(d)})()</script></body></html>`;
 const log = (m: string) => console.log(`cbr-selftest: ${m}`);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const fmt = (v: number[]) => v.map((n) => Math.round(n)).join(" ");
-const mean = (v: number[]) => v.reduce((s, n) => s + n, 0) / v.length;
 
 function stopChild(p: ChildProcess): Promise<void> {
   if (p.exitCode !== null || p.signalCode !== null) return Promise.resolve();
@@ -197,23 +197,8 @@ async function selftest(): Promise<void> {
   const total = MOVING_S + STILL_S;
   const cbr = await capture("cbr", {}, ":91", MOVING_S * 1000, total);
   report("cbr", cbr);
-  const moving = cbr.kbps.slice(EDGE_S, MOVING_S - EDGE_S);
-  const still = cbr.kbps.slice(MOVING_S + EDGE_S, total - 1);
-  check(
-    still.length >= 10 && still.every((k) => Math.abs(k - KBPS) <= KBPS * 0.03),
-    `cbr · quieta: cada segundo a ${KBPS} ±3 % (${fmt(still)})`,
-  );
-  check(
-    moving.length >= 10 && Math.abs(mean(moving) - KBPS) <= KBPS * 0.05 && moving.every((k) => k >= KBPS * 0.9),
-    `cbr · en movimiento: media ${Math.round(mean(moving))} (±5 %) y ningún segundo bajo el 90 % (${fmt(moving)})`,
-  );
-  const deficit = cbr.kbps
-    .slice(MOVING_S - EDGE_S, MOVING_S + EDGE_S)
-    .reduce((sum, k) => sum + Math.max(0, KBPS - k), 0);
-  check(
-    deficit <= 2 * KBPS,
-    `cbr · cambio de escena: déficit de ${Math.round(deficit)} kbit, dentro del búfer (${2 * KBPS})`,
-  );
+  const shape = { rateKbps: KBPS, bufferKbit: 2 * KBPS, movingS: MOVING_S, stillS: STILL_S, edgeS: EDGE_S };
+  for (const v of judgeCbr(cbr.kbps, shape)) check(v.ok, `cbr · ${v.what}`);
   checkFrames("cbr", cbr, total);
   check(
     cbr.dropped + cbr.repeated <= cbr.frames * MAX_IRREGULAR,

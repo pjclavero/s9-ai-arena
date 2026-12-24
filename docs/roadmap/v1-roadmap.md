@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `60acf35d` (2026-12-23). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `8aa2f9db` (2026-12-24). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
