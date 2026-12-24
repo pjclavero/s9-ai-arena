@@ -95,16 +95,16 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 
 | Prioridad | Qué | Referencias |
 |---|---|---|
-| Media | El worker de builds termina y se reinicia ante un corte de la base de datos | TD-081 |
 | Media | Crear un torneo `teams` sin reglas por la API | #310 |
 | Media | `sharedTeamVision` se anuncia y no se aplica; `utility` se acepta y se ignora | #232, #233, TD-016 |
 | Media | Cuándo y a quién se revela la semilla de una batalla | #264, TD-038 |
 | Baja | La ayuda de Streaming dice «el bitrate se ajusta solo» y sí es configurable | `apps/web/src/help/sections/streaming.tsx` |
 | Baja | Enviar una versión a validación no es transaccional: un corte a mitad puede dejarla `validating` sin build | TD-082 |
+| Baja | El worker de batallas no registra los cortes de la base de datos | TD-083 |
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247).
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081).
 
 ### 4. Administración completa desde la web
 

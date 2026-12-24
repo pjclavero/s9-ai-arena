@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -112,8 +112,9 @@ Estados posibles:
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
 | [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
 | [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
-| [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | ABIERTA |
+| [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | CERRADA |
 | [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | ABIERTA |
+| [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | ABIERTA |
 
 ---
 
@@ -1576,7 +1577,7 @@ Estados posibles:
 <a id="td-081"></a>
 ## TD-081 — `bot-build-worker` termina ante cualquier corte de la base de datos
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #381); sin desplegar
 - **Prioridad:** P2
 - **Área:** builds (`apps/bot-manager/src/build-worker.ts`, `build-worker-main.ts`)
 - **Detectado:** 2026-12-23, por seis reinicios automáticos en producción desde el 2026-12-16
@@ -1588,6 +1589,13 @@ Estados posibles:
 - **Otros dos huecos, leídos en el código y no observados (revisión de #376):** reclamar un `bot_build` no tiene tope de intentos si el proceso muere dentro del ejecutor, así que el trabajo se puede volver a reclamar sin límite; y el registro de un cierre fallido puede quedar con `code: null`, sin nada que identifique el error (registrar también `name`).
 - **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
 - **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.
+- **Cierre (#381):**
+  - Un corte se registra una vez, se reintenta con espera creciente (de 1 a 30 s, con azar) y se registra la recuperación. Los demás errores siguen terminando el proceso.
+  - Guardar el resultado se repite aparte: no repite el build ni gasta un intento. Un corte dentro del build tampoco lo gasta, hasta 8 entregas.
+  - Un `bot_build` cuyo proceso muere tres veces se aparca en `needs_review` sin volver a ejecutarse, y el registro de un cierre fallido incluye `name`.
+  - El latido depende de que la base de datos conteste: tras más de 120 s caída, el servicio pasa a `unhealthy` y se recupera solo. SIGTERM llega al proceso y lo para limpio.
+  - Tests `TD081_*` (`build-worker-db-outage.test.ts`, con PostgreSQL real y cortes reales, y `db-outage.test.ts`) y `BUILD_MUERTO`; mutantes de `scripts/td081-mutants.py`.
+- **Lo que no cubre:** la web no muestra el estado de este worker, sólo la base de datos caída y la cola sin consumir (la tabla de latidos sólo admite `tournament-worker`; ampliarla exige una migración). Si el corte cae entre guardar el resultado y anotar la auditoría, esa línea de auditoría se pierde, como antes.
 
 <a id="td-082"></a>
 ## TD-082 — Enviar una versión a validación no es transaccional
@@ -1601,3 +1609,16 @@ Estados posibles:
 - **Mitigación:** suspender y reactivar la versión desde Moderación la devuelve a `rejected`.
 - **Solución prevista:** hacer las tres escrituras en una transacción.
 - **Condición de cierre:** un test que falla al encolar deja la versión en su estado anterior y sin build.
+
+<a id="td-083"></a>
+## TD-083 — `tournament-worker` calla los cortes de la base de datos y late aunque esté parado
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** batallas / operación (`apps/tournament-worker/src/worker.ts`, `main.ts`)
+- **Detectado:** 2026-12-24, al cerrar TD-081 (lectura de código; no observado)
+- **Evidencia:** `loop()` descarta con un `catch` vacío cualquier error al reclamar trabajo; la conexión no tiene plazo de consulta; y `/tmp/heartbeat` lo escribe un temporizador ajeno al bucle.
+- **Problema:** sobrevive a los cortes, pero no los registra y reintenta a ritmo fijo. Un error que no es un corte (esquema ausente, SQL incorrecto) queda igual de callado. Con una base de datos que acepta la conexión y no contesta, el bucle se queda esperando y el contenedor sigue `healthy`.
+- **Mitigación:** la web sí lo delata, porque su latido en la base de datos caduca.
+- **Solución prevista:** reutilizar `apps/bot-manager/src/db-outage.ts` y los plazos de `createDb`.
+- **Condición de cierre:** un test con la base de datos sin respuesta: el worker lo registra una vez, deja de latir y se recupera; un error de esquema es visible.

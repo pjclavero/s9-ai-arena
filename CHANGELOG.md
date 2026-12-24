@@ -15,6 +15,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   puede cerrar acaba pendiente de revisión en lugar de reclamarse sin fin (#376).
 - Torneos: quien administra el torneo ve en la ficha qué inscripciones no compiten y por qué, y puede excluirlas
   para cerrar; los mensajes del cierre ya no remiten a la API (#377).
+- Builds de bots: un corte de la base de datos ya no termina el worker, que espera, se recupera y no repite el
+  trabajo ni gasta un intento. Un build que mata al proceso deja de repetirse al agotar sus intentos y queda
+  pendiente de revisión. El servicio atiende la señal de parada (TD-081, #381).
 
 ### Cambiado
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).

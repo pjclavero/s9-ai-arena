@@ -11,10 +11,10 @@ MAIN_SHA:        60acf35d7a5c53caef25affb59cae38508dda20c  (merge del PR #374; d
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos)
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); TD-081 (#381: bot-manager y bot-build-worker)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.40.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
-P0 / P1 / P2:    3 P0, 8 P1 y 14 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
+P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
+P3 CONOCIDOS:    23 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -59,6 +59,8 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 
 #377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
 
+#381 (cortes de la base de datos en el worker de builds, TD-081) tampoco. Afecta a `bot-manager` y `bot-build-worker`, que comparten imagen (`BOT_MANAGER_TAG`). No trae migraciones ni variables nuevas.
+
 ## Estado por área
 
 | Área | Integrado | Probado | Desplegado | Verificado en producción |
@@ -91,7 +93,7 @@ Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pend
 
 La máquina de producción se **congela** a ratos: varios segundos, hasta unos 30, en los que nada avanza. Afecta también a otras máquinas del mismo hipervisor.
 
-- **Lo que sí es nuestro:** `bot-build-worker` se reinicia cuando un bloqueo corta la base de datos ([TD-081](technical-debt.md#td-081)).
+- **Lo que sí es nuestro:** en producción, `bot-build-worker` se reinicia cuando un bloqueo corta la base de datos. Corregido en `main`, sin desplegar ([TD-081](technical-debt.md#td-081), #381).
 - **El bloqueo no es un defecto de la arena.** En esos episodios el hipervisor muestra presión de memoria muy alta aun con memoria disponible. El disparador **no está identificado**.
 - **Efecto en el producto:** cortes en el directo y en la emisión y, en el peor caso, trabajos que agotan su tiempo y se reintentan.
 - **Estado:** pendiente de resolución, con vigilancia activa. Se sigue aparte y no bloquea el código de V1.
@@ -99,7 +101,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 14 P2, 22 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 23 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

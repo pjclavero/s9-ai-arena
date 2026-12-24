@@ -140,9 +140,9 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Redes | `platform`, `build`, `data`, `arena` (sandbox del build), `bot-control` (única ruta al proxy) |
 | Configuración | BD común; `ARTIFACT_SIGNING_KEY_FILE`, `HEARTBEAT_PATH`, `DOCKER_PROXY_URL` (por defecto `http://docker-proxy.internal:2375` → `10.89.250.1`), `BUILD_SANDBOX_HOST` |
 | Secretos montados | `postgres_password`, `artifact_signing_key` (sin clave de firma **no arranca**) |
-| Healthcheck | latido `/tmp/heartbeat` con menos de 120 s |
+| Healthcheck | latido `/tmp/heartbeat` con menos de 120 s; sólo late si la BD contesta ([workers.md](workers.md#señales-de-vida-e-identidad)) |
 | Errores | sin sandbox configurado (`DOCKER_PROXY_URL`, `BUILD_SANDBOX_HOST`) las etapas de ejecución son «no verificables» ⇒ versión `rejected`, build `failed`; con el sandbox, se ejecutan ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
-| Tests | `pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `r25-cola-builds.test.ts` |
+| Tests | `pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `r25-cola-builds.test.ts`, `db-outage.test.ts`, `build-worker-db-outage.test.ts` |
 | Detalle | [workers.md](workers.md), [bots.md](bots.md) |
 
 ## map-service

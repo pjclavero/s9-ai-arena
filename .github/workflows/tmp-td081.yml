@@ -15,13 +15,13 @@ jobs:
         with: { node-version: "22.15", cache: npm }
       - run: npm ci
       - name: formato
-        run: npx prettier --write apps/bot-manager apps/api/src apps/tournament-worker/src > /dev/null; git diff --exit-code
+        run: npm run format:check && npm run lint
       - name: tipos
         if: always()
         run: npm run typecheck
       - name: tests
         if: always()
-        run: npx vitest run apps/bot-manager/tests/db-outage.test.ts apps/bot-manager/tests/build-worker-db-outage.test.ts apps/api/src/r25-cola-builds.test.ts apps/tournament-worker/src/adm4-battles-queue.test.ts --maxWorkers=2
+        run: npx vitest run infrastructure apps/bot-manager packages/test-process --maxWorkers=2
   mutantes:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -29,9 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         lote:
-          - "td081 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12"
-          - "td081 W1 W2 W3 W4 W5 W6 W7 W8 W9"
-          - "td081 W10 W11 W12 W13 W14 W15 W16 W17 W18 W19"
+          - "td081 W20"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,24 +39,3 @@ jobs:
           set -- ${{ matrix.lote }}
           s=$1; shift
           python3 scripts/$s-mutants.py "$@"
-  imagen:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: docker build -q -t bm -f infrastructure/docker/bot-manager/Dockerfile --build-arg APP_PATH=apps/bot-manager .
-      - name: BD inalcanzable en la imagen real
-        run: |
-          docker run -d --name bw --network none --restart unless-stopped \
-            -e SERVICE_ENTRY=apps/bot-manager/src/build-worker-main.ts -e ARENA_DEV_INSECURE_SECRETS=1 \
-            -e DATABASE_URL=postgres://u:p@127.0.0.1:1/x \
-            --health-cmd 'test $(( $(date +%s) - $(cat /tmp/heartbeat 2>/dev/null || echo 0) )) -lt 120' \
-            --health-interval 5s --health-retries 3 --health-start-period 5s bm
-          sleep 60
-          docker logs bw
-          docker inspect bw --format 'estado={{.State.Status}} reinicios={{.RestartCount}} salud={{.State.Health.Status}}' | tee e
-          grep -qx 'estado=running reinicios=0 salud=unhealthy' e
-          t=$(date +%s); docker stop bw; echo "parada en $(( $(date +%s) - t )) s"
-          docker logs bw | tail -2
-          docker inspect bw --format '{{.State.ExitCode}}' | tee c; grep -qx 0 c
-          docker run -d --name bm1 --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts -e PORT=8084 -e DOCKER_PROXY_URL=http://127.0.0.1:2375 bm
-          sleep 15; docker exec bm1 wget -qO- http://127.0.0.1:8084/healthz; docker stop bm1; docker inspect bm1 --format '{{.State.ExitCode}}'

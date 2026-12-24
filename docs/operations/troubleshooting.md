@@ -52,6 +52,7 @@ procedimiento que corresponde.
 | Errores tras actualizar: columna/tabla inexistente | faltan migraciones | `cli.ts migrate` ([upgrades.md](upgrades.md#migraciones)) |
 | `tournament-worker` «Redis no disponible: degrada a polling» | Redis reiniciado o caído | autocorrige al volver Redis; la cola no es autoridad |
 | `tournament-worker`/`bot-build-worker` `unhealthy` | latido parado (>120 s) | logs del worker; reinicio del servicio con `$DC restart <svc>` |
+| `bot-build-worker` `unhealthy` con «base de datos no disponible» en el log | PostgreSQL no contesta desde hace más de 2 min | recuperar PostgreSQL; el worker vuelve solo y reiniciarlo no ayuda |
 
 ## Copias y restauración
 

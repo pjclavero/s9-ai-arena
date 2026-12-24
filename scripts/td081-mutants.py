@@ -20,6 +20,7 @@ BW = "apps/bot-manager/src/build-worker.ts"
 MAIN = "apps/bot-manager/src/build-worker-main.ts"
 WIRING = "apps/bot-manager/src/build-worker-wiring.ts"
 CONN = "apps/api/src/db/connection.ts"
+BM = "apps/api/src/services/bot-manager.ts"
 DOCKERFILE = "infrastructure/docker/bot-manager/Dockerfile"
 
 harness.M = [
@@ -93,6 +94,8 @@ harness.M = [
      [(MAIN, "process.on(\"SIGTERM\", () => shutdown(\"SIGTERM\"));\n", "")], T, "TD081_PROCESO"),
     ("W19 knex avisa de cada intento de conexión",
      [(CONN, "/^Acquire connection error/", "/^$/")], T, "TD081_PROCESO"),
+    ("W20 repetir el guardado publica otra vez un build ya cerrado",
+     [(BM, "      .whereIn(\"status\", [\"queued\", \"running\"])\n", "")], T, "TD081_COMMIT_PERDIDO"),
 ]
 
 if __name__ == "__main__":
