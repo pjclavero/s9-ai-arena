@@ -95,7 +95,9 @@ harness.M = [
     ("W19 knex avisa de cada intento de conexión",
      [(CONN, "/^Acquire connection error/", "/^$/")], T, "TD081_PROCESO"),
     ("W20 repetir el guardado publica otra vez un build ya cerrado",
-     [(BM, "      .whereIn(\"status\", [\"queued\", \"running\"])\n", "")], T, "TD081_COMMIT_PERDIDO"),
+     # Dos barreras: el build abierto y la versión `validating`. Quitar sólo una no publica dos veces.
+     [(BM, "      .whereIn(\"status\", [\"queued\", \"running\"])\n", ""),
+      (BM, "if (version?.state !== \"validating\") return true;", "")], T, "TD081_COMMIT_PERDIDO"),
 ]
 
 if __name__ == "__main__":

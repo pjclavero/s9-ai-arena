@@ -7,21 +7,6 @@ concurrency:
   group: tmp-td081
   cancel-in-progress: true
 jobs:
-  base:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: "22.15", cache: npm }
-      - run: npm ci
-      - name: formato
-        run: npm run format:check && npm run lint
-      - name: tipos
-        if: always()
-        run: npm run typecheck
-      - name: tests
-        if: always()
-        run: npx vitest run infrastructure apps/bot-manager packages/test-process --maxWorkers=2
   mutantes:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -29,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         lote:
-          - "td081 W20"
+          - "td081 W20 W11"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
