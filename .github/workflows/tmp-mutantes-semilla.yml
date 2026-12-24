@@ -1,0 +1,47 @@
+# TEMPORAL · calibración de scripts/seed-team-rules-mutants.py y formato. Se retira antes de la revisión.
+name: tmp-mutantes-semilla
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mutantes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        lote:
+          - "--baseline"
+          - "S1 S2 S3 S4 S5 S6 S7"
+          - "S8 S9 S10 S11 S12 S13"
+          - "S14 S15 R6"
+          - "W1 W2 W3 W4 W5"
+          - "R1 R2 R3 R4 R5"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci
+      - run: python3 scripts/seed-team-rules-mutants.py --check
+      - run: python3 scripts/seed-team-rules-mutants.py ${{ matrix.lote }}
+      - if: failure()
+        run: |
+          for t in apps/api/src/seed-disclosure.test.ts apps/api/src/team-tournament-norules.test.ts apps/tournament-worker/src/justice.test.ts apps/tournament-worker/src/tournament-lifecycle-failed.test.ts apps/web/tests/battle-detail-page.test.tsx; do
+            npx --no-install vitest run --maxWorkers=1 "$t" 2>&1 | tail -120 || true
+          done
+  formato:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci
+      - run: git diff --name-only --diff-filter=d origin/main...HEAD -- '*.ts' '*.tsx' '*.yaml' '*.md' | xargs npx prettier --write --ignore-unknown && git diff --exit-code

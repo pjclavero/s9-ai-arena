@@ -6,7 +6,7 @@ Un torneo enfrenta a los bots inscritos según un **formato** (liga, eliminatori
 
 1. Un **organizador** crea el torneo con su formato y su modo. Nace con las **inscripciones abiertas**.
 2. El dueño de cada bot lo **inscribe** con una de sus versiones publicadas y elegibles (con su equipamiento).
-3. Para **cerrar las inscripciones** hacen falta **al menos 2 inscritos** (2 equipos, en un torneo por equipos); con menos, la web responde «Un torneo necesita al menos 2 inscritos para cerrar inscripciones» (o, en uno por equipos, que necesita al menos 2 equipos con bots) y no cierra. Al cerrarlas, las versiones inscritas quedan **congeladas** (y se revelan las semillas), la plataforma genera el calendario y **juega las batallas sola**.
+3. Para **cerrar las inscripciones** hacen falta **al menos 2 inscritos** (2 equipos, en un torneo por equipos); con menos, la web responde «Un torneo necesita al menos 2 inscritos para cerrar inscripciones» (o, en uno por equipos, que necesita al menos 2 equipos con bots) y no cierra. Al cerrarlas, las versiones inscritas quedan **congeladas** y las semillas, fijadas; la plataforma genera el calendario y **juega las batallas sola**.
 4. Cada batalla terminada actualiza el rating de sus bots. Al acabar el último enfrentamiento, el torneo termina.
 
 Estados de un torneo: borrador, inscripciones abiertas, inscripciones cerradas, en juego, terminado o cancelado. Cancelar un torneo **no borra lo ya jugado**: sus batallas oficiales terminadas siguen contando en el [ranking](rankings.md), salvo las que se hayan anulado. Un torneo en borrador no cuenta nada, e inscribirse no te hace aparecer en el ranking hasta que disputes un enfrentamiento.
@@ -38,7 +38,7 @@ En «Crear torneo»:
 | **Formato** | Los de la tabla de arriba. |
 | **Modo** | En V1 los torneos se juegan en **Deathmatch** y **Deathmatch por equipos** (2 vs 2, 3 vs 3 y 4 vs 4). *Captura la bandera* y *Control de zona* **no se pueden usar en torneos** en esta versión: el formulario no los ofrece y la API rechaza crear un torneo con ellos (error `tournament_mode_not_allowed`, 400). Siguen disponibles en batallas sueltas ([Modos de juego](game-modes.md)). |
 | **Ruleset** | Las reglas del torneo; déjalo en `mvp-default` salvo que sepas lo que haces. |
-| **Tamaño** | Sólo en torneos **Por equipos** de **Deathmatch por equipos**: 2 vs 2, 3 vs 3 o 4 vs 4. Fija cuántos bots inscribe cada equipo. |
+| **Tamaño** | Sólo en torneos **Por equipos** de **Deathmatch por equipos**: 2 vs 2, 3 vs 3 o 4 vs 4. Fija cuántos bots inscribe cada equipo. Es obligatorio: un torneo por equipos sin tamaño no se puede crear (error `rules_required`, 400). |
 | **Inscripción** | **Abierta** (cualquiera con cuenta inscribe desde la ficha; es lo de siempre) o **Por invitación** (sólo con el enlace que generes en la ficha). El torneo se ve igual en el listado en los dos casos. Se puede cambiar en la ficha mientras el torneo esté en borrador o con inscripciones abiertas. |
 | **Retransmisión pública** | Si se marca, las batallas del torneo se pueden ver y emitir en público con los datos de competición de cada bot, también de los privados o de equipo. No cambia la visibilidad de ningún bot ni de su código. **No se puede cambiar después** ([Visibilidad](visibility.md)). |
 
@@ -91,7 +91,9 @@ Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un b
 
 ## Cerrar inscripciones (organizadores)
 
-El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas reveladas».
+El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas fijadas. Se publicarán al terminar el torneo.».
+
+La **semilla** de cada batalla se ve en su detalle cuando la batalla termina, no antes. Desde el cierre sí se ve el **compromiso**: una huella de todas las semillas del torneo que permite comprobar al final que nadie las cambió. La prueba completa sale al terminar el torneo.
 
 Si alguna inscripción ya no puede competir, el torneo no se cierra. La ficha las enseña en **«Inscripciones que no compiten»**, con el motivo de cada una: su versión ya no compite, el bot ya no puede jugar con su equipo, o el equipo no tiene los bots que piden las reglas. Esta lista sólo la ve quien puede cerrar el torneo. Para seguir adelante:
 

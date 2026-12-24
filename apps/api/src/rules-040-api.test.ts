@@ -238,8 +238,8 @@ describe("POST /tournaments · copia inmutable de reglas", () => {
     expect(row.rules.engineRuleset.spectator).toEqual({ delaySeconds: 30 });
   });
 
-  it("sin reglas: copia CLÁSICA congelada al crear (cambiar después la fila de rulesets no la toca)", async () => {
-    const r = await create(tbody({ budgetCredits: 900 }));
+  it("sin reglas (formato individual): copia CLÁSICA congelada al crear (cambiar la fila de rulesets no la toca)", async () => {
+    const r = await create(tbody({ format: "league", budgetCredits: 900 }));
     expect(r.status, JSON.stringify(r.body)).toBe(201);
     const before = (await h.db("tournaments").where({ id: r.body.id }).first()).rules;
     expect(before.source).toBe("classic");

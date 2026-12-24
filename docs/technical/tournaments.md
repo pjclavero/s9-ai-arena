@@ -6,7 +6,7 @@ Un torneo pasa por estos pasos:
 
 1. Un usuario con rol `organizer` lo crea.
 2. Los dueños inscriben versiones `published` de sus bots. Cada inscripción congela la pareja código+loadout.
-3. El organizador cierra las inscripciones: las versiones pasan a `frozen` y se revelan las semillas.
+3. El organizador cierra las inscripciones: las versiones pasan a `frozen` y quedan fijadas las semillas (se publica su compromiso; las semillas, al terminar el torneo).
 4. El `tournament-worker` genera el calendario, juega las batallas (oficiales), resuelve las series y el cuadro, y actualiza el rating Elo y la clasificación.
 
 Las batallas de un torneo las juega el `tournament-worker` con el ruleset elegido al crearlo y, desde el PR #201, con una copia inmutable de las reglas (ADR-022). Notas vigentes:
@@ -49,16 +49,31 @@ Datos principales de `tournaments`:
 
 ## Ciclo de vida
 
-1. **Crear** (`POST /tournaments`, `organizer`). Se valida formato, modo, que `rulesetId` exista en la BD y el rango del presupuesto. Se inserta con `state='open'` (no pasa por `draft`).
+1. **Crear** (`POST /tournaments`, `organizer`). Se valida formato, modo, que `rulesetId` exista en la BD y el rango del presupuesto. Con formato `teams`, `rules` es obligatorio (400 `rules_required`, #310) y debe fijar un `teamSize` de 2 o más (400 `rules_invalid` si falta, `rules_team_size` si es 1). Los torneos por equipos antiguos sin tamaño no se migran: se leen, admiten bots sueltos, se cierran, se juegan y se cancelan como antes. No hay edición de torneos, así que no existe otra forma de llegar a ese estado. Se inserta con `state='open'` (no pasa por `draft`).
 2. **Inscribir** (`POST /tournaments/{id}/entries`, `user`). Sólo el dueño del bot: un bot inexistente, con id mal formado o que quien pide no puede ver da el **mismo** `404 not_found` que `GET /bots/{id}` (#247, `getVisibleBot`); uno que sí ve y no es suyo (público, de su equipo, o staff) da `403 Solo el dueño inscribe su bot`. Sólo versiones `published` **o `frozen`** (`409 bot_not_published` con `currentState` si su estado es otro) y **elegibles** (`409 bot_version_not_eligible`, ELIG) y una inscripción por bot (`409 already_entered`). En un torneo **por invitación** (`enrollment: invitation`, V1 D-OP-43) hace falta además el `invitationToken` del enlace vigente (403 `invitation_required` / `invitation_invalid`); la modalidad no cambia la visibilidad del torneo ([tournament-invitations.md](tournament-invitations.md)). Se copia `loadout_revision` de la versión. Si el bot ya tenía una inscripción **pendiente** con una versión que hoy no es elegible, inscribir otra versión elegible la sustituye (`200`, `replacedVersion`, auditado como `tournament.entry.version_replaced`); nunca se sustituye sola.
 3. **Cerrar inscripciones** (`POST …/actions/close-entries`, `organizer` **y** quien creó el torneo o staff; si no, `403` sin efectos, #291). Si alguna inscripción pendiente usa una versión no elegible → `409 entries_not_eligible` con sus `entryId` (sin motivo: es del dueño) y no se congela ni se cierra nada. Quien organiza las excluye en la ficha (ver `nonCompetingEntries`, [más abajo](#exclusión-desde-la-ficha)). Si no:
    - marca `entries.frozen=true` y pasa cada versión inscrita de `published` a `frozen`; una versión que ya llegó `frozen` (de un torneo anterior) no se toca: ni transición ni auditoría;
-   - aplica el commit-reveal de semillas: si el torneo publicó `seed_commitment`, el cierre debe traer `seeds` cuyo `sha256(seeds.join("|"))` coincida (`409 seeds_required` / `seed_reveal_mismatch`); si no, el servidor genera 8 semillas y su compromiso;
+   - aplica el commit-reveal de semillas: si el torneo publicó `seed_commitment`, el cierre debe traer `seeds` cuyo `sha256(seeds.join("|"))` coincida (`409 seeds_required` / `seed_reveal_mismatch`); si no, el servidor genera 8 semillas y su compromiso. La respuesta lleva el compromiso, no las semillas ([cuándo se publican](#cuándo-se-publican-las-semillas));
    - pone `state='closed'` y encola `generate_schedule`.
 4. **Calendario** (worker, `scheduler.ts`): ver [abajo](#calendario-y-batallas). Al terminar, `state='running'`.
 5. **Resultados** (worker, `results.ts`): `process_result` por batalla y `update_standings`. Al final, campeón y `finished`.
 6. **Dry-run** (`POST …/actions/dry-run`, `organizer` y quien creó el torneo o staff, #291): encola `tournament_dry_run` con bots de ejemplo. Sin pantalla en la web.
 7. **Cancelar** (`POST …/actions/cancel`, `organizer` + dueño del torneo —`created_by`— o staff, `moderator`+; #289, mismo predicado `canManageTournament` de #291). Ver [abajo](#cancelación).
+
+### Cuándo se publican las semillas
+
+Regla única en `apps/api/src/seed-disclosure.ts`, igual para todos los roles, también staff y quien organiza ([ADR-026](../adr/ADR-026-cuando-se-revela-la-semilla.md), #264):
+
+| Dato | Dónde sale | Cuándo |
+|---|---|---|
+| `seedCommitment` | torneo y auditoría de sus batallas | siempre |
+| `seed` | `GET /battles/{id}/audit` | con la batalla `finished` o `failed` |
+| `seedRevealProof` | `GET /battles/{id}/audit` | con la batalla terminada **y** el torneo `finished` o `cancelled` |
+| `seedsRevealed` | `GET /tournaments`, `GET /tournaments/{id}` y las acciones del torneo | con el torneo `finished` o `cancelled` |
+
+La prueba lleva dentro el lote entero, y con el lote se derivan las semillas de las batallas que faltan: por eso espera al final del torneo. El worker y el motor leen las semillas de la BD, sin pasar por esta regla. Para verificar un torneo terminado: `sha256(seedsRevealed.join("|"))` tiene que dar `seedCommitment`, y la semilla de cada batalla, `sha256(lote|slot|juego)` con los datos de su prueba.
+
+Tests: `seed-disclosure.test.ts` (`SEED264_*`), `justice.test.ts` (`SEED264_WORKER`).
 
 ### Cancelación
 
@@ -107,7 +122,7 @@ Las series de varios juegos (`rounds_per_pairing`) se desempatan así: victorias
 2. Genera los emparejamientos y persiste `matches` (`round`, `slot`, `pairing`, `final`).
 3. Crea las batallas con:
    - `official=true`, `tournament_id`, `match_id` y `ruleset_id`;
-   - una semilla por batalla `sha256(lote|slot|juego)`, verificable públicamente;
+   - una semilla por batalla `sha256(lote|slot|juego)`, verificable públicamente al terminar el torneo;
    - cambio de lado en los juegos de una serie;
    - la final con `spectator_mode='visible'` (sin retardo anti-*coaching*).
 4. Encola `run_battle` con `dedupe_key` por batalla.
@@ -231,6 +246,8 @@ Verificado contra `27f70bb`.
 | Formatos, modos, validaciones y `state='open'` al crear | CODE_VERIFIED | `apps/api/src/routes/tournaments.ts:18-19,72-127` |
 | Reglas de inscripción | CODE_VERIFIED | `routes/tournaments.ts:170-209` |
 | Congelado, commit-reveal y encolado de `generate_schedule` | CODE_VERIFIED | `routes/tournaments.ts:211-270` |
+| `teams` sin `rules` se rechaza y los históricos siguen funcionando (#310) | CODE_VERIFIED + test | `services/battle-rules.ts` (`buildTournamentRules`); `team-tournament-norules.test.ts`, `tournament-lifecycle-failed.test.ts` |
+| Publicación de semillas (#264) | CODE_VERIFIED + test | `seed-disclosure.ts`; `seed-disclosure.test.ts`, `justice.test.ts` |
 | Pool por defecto `mvp-arena-01` | CODE_VERIFIED | `apps/tournament-worker/src/scheduler.ts:107-108` |
 | Batallas oficiales con semilla derivada | CODE_VERIFIED | `scheduler.ts:51-56,160-195` |
 | `process_result` no hace nada en práctica | CODE_VERIFIED | `apps/tournament-worker/src/results.ts:328-333` |

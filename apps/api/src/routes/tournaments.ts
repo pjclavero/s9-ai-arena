@@ -1,6 +1,6 @@
 /**
  * T7.5 · Torneos: creación (organizador), inscripción que congela código+loadout
- * juntos (cap. 17.2) y cierre de inscripciones (congela versiones y revela semillas).
+ * juntos (cap. 17.2) y cierre de inscripciones (congela versiones y fija las semillas).
  * La generación del calendario y la ejecución son de E9 — pendiente de reconciliación.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
@@ -43,6 +43,7 @@ import { leagueTable } from "../../../tournament-worker/src/results.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
+import { tournamentSeedFields } from "../seed-disclosure.js";
 import { sharedRateLimit, type RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import {
   ENROLLMENT_EDITABLE_STATES,
@@ -137,8 +138,8 @@ export function tournamentToJson(t: Record<string, unknown>) {
     mapPool: t.map_pool ?? [],
     roundsPerPairing: t.rounds_per_pairing ?? undefined,
     entriesCloseAt: t.entries_close_at ? (t.entries_close_at as Date).toISOString() : undefined,
-    seedCommitment: t.seed_commitment ?? undefined,
-    seedsRevealed: t.seeds_revealed ?? undefined,
+    // #264 · el compromiso siempre; el lote, sólo con el torneo terminado o cancelado (seed-disclosure.ts).
+    ...tournamentSeedFields(t),
     state: t.state,
     // VISIBILIDAD · el torneo autoriza su retransmisión pública (fijado al crearlo).
     broadcast: t.broadcast === true,
@@ -994,9 +995,10 @@ export function tournamentRoutes(
       }
       // Commit-reveal de semillas (E9/T9.4): si el organizador publicó el hash
       // del lote ANTES del cierre (seedCommitment al crear el torneo), ahora
-      // debe revelar las semillas que casan con él; ambos quedan en la BD y son
-      // verificables públicamente (endpoint de auditoría). Sin compromiso
-      // previo, el servidor genera lote y compromiso juntos (auto-commit).
+      // debe ENTREGAR las semillas que casan con él; ambos quedan en la BD. El
+      // compromiso es público desde ya; el lote se publica al terminar el torneo
+      // (#264, seed-disclosure.ts). Sin compromiso previo, el servidor genera lote
+      // y compromiso juntos (auto-commit).
       const revealed: string[] | null = Array.isArray(req.body?.seeds) ? req.body.seeds.map(String) : null;
       let seeds: string[];
       let commitment: string;

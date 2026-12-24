@@ -1,7 +1,8 @@
 /**
  * E9 · T9.4 — DoD de justicia competitiva y auditoría:
  *  - Commit-reveal verificable: el hash publicado ANTES del cierre coincide
- *    con las semillas reveladas (y un reveal falso se rechaza).
+ *    con las semillas entregadas (y unas falsas se rechazan). La API no las publica
+ *    hasta que ya no queda nada en juego (#264).
  *  - El endpoint público de auditoría contiene todos los artefactos y
  *    versiones, y `verify` (re-simulación del replay) reproduce la batalla.
  *  - Cada emparejamiento juega el mismo número de veces por lado.
@@ -93,7 +94,7 @@ describe("T9.4 · commit-reveal de semillas", () => {
   const SEEDS = ["batch-1", "batch-2", "batch-3", "batch-4"];
   let tournamentId: string;
 
-  it("el organizador publica el hash ANTES del cierre y revela después; todo queda en la BD", async () => {
+  it("el organizador publica el hash ANTES del cierre y las entrega después; todo queda en la BD", async () => {
     tournamentId = await createTournament({
       name: "cr-liga",
       format: "round_robin",
@@ -120,7 +121,42 @@ describe("T9.4 · commit-reveal de semillas", () => {
       .send({ seeds: SEEDS });
     expect(closed.status).toBe(200);
     expect(closed.body.seedCommitment).toBe(commitSeedBatch(SEEDS));
-    expect(closed.body.seedsRevealed).toEqual(SEEDS);
+    // #264 · el lote queda en la BD y no se publica hasta que el torneo termine.
+    expect(closed.body.seedsRevealed).toBeUndefined();
+    expect((await h.db("tournaments").where({ id: tournamentId }).first()).seeds_revealed).toEqual(SEEDS);
+  });
+
+  /** Lo que ve quien organiza, con sesión: la regla es la misma para todos los roles. */
+  const get = async (path: string) => {
+    const r = await request(app).get(path).set("Authorization", `Bearer ${organizer}`);
+    expect(r.status, path).toBe(200);
+    return r.body;
+  };
+
+  it("SEED264_WORKER · con el calendario hecho y batallas por jugar no sale nada; al terminar, todo se verifica", async () => {
+    expect(await worker.runOnce()).toBe(true); // sólo generate_schedule
+    const before = await h.db("battles").where({ tournament_id: tournamentId }).orderBy("game_index", "asc");
+    expect(before.map((b: { status: string }) => b.status)).toEqual(["scheduled", "scheduled"]);
+    for (const b of before) {
+      const a = await get(`/battles/${b.id}/audit`);
+      expect(a.seedCommitment).toBe(commitSeedBatch(SEEDS));
+      expect(a).not.toHaveProperty("seed");
+      expect(a).not.toHaveProperty("seedRevealProof");
+    }
+    expect(await get(`/tournaments/${tournamentId}`)).not.toHaveProperty("seedsRevealed");
+
+    await drainAll();
+
+    // Verificación externa completa, SÓLO con lo que publica la API.
+    const t = await get(`/tournaments/${tournamentId}`);
+    expect(t.state).toBe("finished");
+    expect(commitSeedBatch(t.seedsRevealed)).toBe(t.seedCommitment);
+    for (const b of before) {
+      const a = await get(`/battles/${b.id}/audit`);
+      const proof = JSON.parse(a.seedRevealProof);
+      expect(commitSeedBatch(proof.batch)).toBe(a.seedCommitment);
+      expect(a.seed).toBe(deriveBattleSeed(proof.batch, proof.slot, proof.gameIndex));
+    }
   });
 
   it("cada batalla usa una semilla DERIVABLE públicamente del lote revelado", async () => {
