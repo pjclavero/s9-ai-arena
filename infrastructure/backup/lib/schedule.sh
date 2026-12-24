@@ -74,7 +74,8 @@ sched_render() {
 }
 
 # Deja el crontab como dice el estado (sin tocarlo si ya lo está). Escritura atómica: crond ignora los nombres con punto
-# y relee el directorio y `cron.update` al empezar cada minuto, ANTES de decidir qué toca ejecutar.
+# y relee al empezar cada minuto, ANTES de decidir qué toca, si cambió el directorio o existe `cron.update` (por si el
+# cambio cae en el mismo segundo que su última lectura).
 sched_install() {
   local want dir
   want="$(sched_render)"

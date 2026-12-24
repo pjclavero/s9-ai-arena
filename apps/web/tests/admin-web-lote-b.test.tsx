@@ -120,7 +120,7 @@ describe("W-11 · Ajustes → Captura de bandera", () => {
   it("LOTEB_WEB_FOCO: mientras guarda, el botón conserva el foco y un segundo clic no repite la orden", async () => {
     let release: () => void = () => undefined;
     const st = server(ALL);
-    const base = apiMock.getMockImplementation()!;
+    const base = apiMock.getMockImplementation() as (m: string, p: string, b?: unknown) => Promise<unknown>;
     apiMock.mockImplementation(async (m: string, p: string, b?: unknown) => {
       if (m === "PATCH") await new Promise<void>((r) => (release = r));
       return base(m, p, b);
@@ -132,6 +132,7 @@ describe("W-11 · Ajustes → Captura de bandera", () => {
     expect(saveBtn(CTF.key).getAttribute("aria-disabled")).toBe("true");
     expect((saveBtn(CTF.key) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(saveBtn(CTF.key));
+    expect(apiMock.mock.calls.filter((c) => c[0] === "PATCH")).toHaveLength(1);
     await act(async () => release());
     await waitFor(() => expect(saveBtn(CTF.key).getAttribute("aria-disabled")).toBe("false"));
     expect(document.activeElement).toBe(saveBtn(CTF.key));

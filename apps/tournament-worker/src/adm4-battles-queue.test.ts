@@ -1052,8 +1052,9 @@ describe("Reencolar respeta los modos deshabilitados", () => {
   /** Batalla del modo dado ya `failed`/`infrastructure` con su trabajo aparcado: el caso real. */
   async function parkedBattle(mode: string): Promise<string> {
     const b = await practiceBattle();
-    await h.db("battles").where({ id: b }).update({ mode });
+    // El modo, DESPUÉS de fallar: con CTF deshabilitado el worker ya no ejecuta la batalla (LOTEB_W11_RETENIDA).
     await toReview(b);
+    await h.db("battles").where({ id: b }).update({ mode });
     expect(await battleOf(b)).toMatchObject({ status: "failed", failure_kind: "infrastructure", mode });
     return b;
   }
@@ -1167,6 +1168,7 @@ describe("Reencolar respeta los modos deshabilitados", () => {
       dedupe_key: `run_battle:roto-${++n}`,
       created_at: new Date(Date.now() - 3600_000),
     });
+    await queuedCtf(); // sin ninguna batalla CTF, Postgres puede no llegar a mirar el id
     const ok = await practiceBattle();
     await drainAll(makeWorker({ onExhausted: "none" }));
     expect((await battleOf(ok)).status).toBe("finished");
