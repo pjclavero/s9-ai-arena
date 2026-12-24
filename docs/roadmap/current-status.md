@@ -59,7 +59,7 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 
 #377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
 
-#381 (cortes de la base de datos en el worker de builds, TD-081) tampoco. Afecta a `bot-manager` y `bot-build-worker`, que comparten imagen (`BOT_MANAGER_TAG`). No trae migraciones ni variables nuevas.
+#381 (cortes de la base de datos en el worker de builds, TD-081) tampoco. Afecta a `bot-manager` y `bot-build-worker`, que comparten imagen (`BOT_MANAGER_TAG`). No trae migraciones ni variables nuevas. Esa imagen incluye también el worker de #376. Un build que agota sus intentos se ve en la cola con la web actual, pero **descartarlo** exige desplegar `api` y `web` con #376.
 
 ## Estado por área
 

@@ -107,15 +107,16 @@ envía una versión a validación (`QueueBotManager`).
 
 `apps/bot-manager/src/db-outage.ts` distingue un corte (conexión rechazada o cortada, pool agotado, consulta que vence su plazo) de cualquier otro error, que sigue terminando el proceso.
 
-- **Espera:** reintenta con una espera creciente de 1 a 30 s, con azar. Registra una línea al empezar el corte y otra al recuperarse.
+- **Espera:** reintenta con una espera creciente de 1 a 30 s, con azar. Registra una línea al empezar el corte, otra cada 10 min mientras dure y otra al recuperarse.
+- **Consulta atascada:** si una consulta vence su plazo pero la BD contesta a un `select 1`, no es un corte. Se repite una vez y se abandona: la cola sigue. Si guardaba un build, el trabajo gasta su intento; agotados, acaba en `needs_review`, que se descarta desde la web.
 - **Plazos** (`build-worker-main.ts`): 10 s para conectar, 15 s para obtener conexión, 25 s por consulta en el servidor y 30 s en el cliente.
-- **Sin duplicados:** si se pierde la respuesta del claim, el worker retoma ese mismo trabajo. Si se pierde al guardar, repite sólo el guardado; un build ya cerrado no se vuelve a publicar.
+- **Sin duplicados:** si se pierde la respuesta del claim, el worker retoma ese mismo trabajo, también si PostgreSQL lo aplica más tarde. Si se pierde al guardar, repite sólo el guardado; un build ya cerrado no se vuelve a publicar.
 - **Intentos:** un corte durante el build no gasta intento, con un máximo de 8 entregas.
 - **Corte más largo que el bloqueo (10 min):** otro worker puede tomar el trabajo. El primero, al volver, ya no es el titular y no escribe nada.
 
 ### Parada
 
-SIGTERM y SIGINT interrumpen la espera y el proceso sale con código 0. Con un build en curso espera hasta 8 s; si no termina, el trabajo queda `running` y se reclama al vencer su bloqueo.
+SIGTERM y SIGINT interrumpen la espera y el proceso sale con código 0. Con un build en curso espera hasta 8 s; si no termina, el trabajo queda `running` y se reclama al vencer su bloqueo. En la imagen, el shell es el PID 1: pasa la señal y recoge los procesos huérfanos, así que no hace falta `init: true` en el compose.
 
 ### Fail-closed
 

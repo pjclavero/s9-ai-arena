@@ -87,7 +87,14 @@ export interface BuildResult {
  * Sólo cierra un build ABIERTO: el resultado tardío de un build ya cerrado (por otra
  * entrega o descartado por un administrador) se ignora, sin tocar versión ni auditoría.
  */
-export async function completeBuild(db: Db, buildId: string, result: BuildResult): Promise<void> {
+export async function completeBuild(
+  db: Db,
+  buildId: string,
+  result: BuildResult,
+  /** `retry`: repetición de un guardado cuya respuesta se perdió; si ya se aplicó, no hay nada que avisar. */
+  opts: { retry?: boolean } = {},
+): Promise<void> {
+  let applied = false;
   const closed = await db.transaction(async (trx) => {
     const build = await trx("builds").where({ id: buildId }).first();
     if (!build) throw new Error(`Build desconocido: ${buildId}`);
@@ -101,7 +108,11 @@ export async function completeBuild(db: Db, buildId: string, result: BuildResult
         artifact_hash: result.artifactHash ?? null,
         updated_at: trx.fn.now(),
       });
-    if (n === 0) return false;
+    if (n === 0) {
+      const same = build.status === result.status && build.artifact_hash === (result.artifactHash ?? null);
+      applied = !!opts.retry && same;
+      return false;
+    }
 
     const version = await trx("bot_versions").where({ bot_id: build.bot_id, version: build.version }).first();
     if (version?.state !== "validating") return true; // p. ej. suspendida durante el build
@@ -136,6 +147,7 @@ export async function completeBuild(db: Db, buildId: string, result: BuildResult
     }
     return true;
   });
+  if (applied) return;
   if (!closed) {
     console.warn(
       JSON.stringify({

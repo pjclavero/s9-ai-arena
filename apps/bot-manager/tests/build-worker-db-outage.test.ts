@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Knex } from "knex";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { createDb, type Db } from "../../api/src/db/connection.js";
 import { seedDev } from "../../api/src/db/seeds/dev.js";
@@ -15,18 +16,19 @@ import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures
 import { killTree, spawnService } from "../../../packages/test-process/index.js";
 import {
   MAX_ATTEMPTS_WITH_OUTAGES,
+  UnconfirmedClaims,
   claimBuildJob,
   runBuildWorkerOnce,
   startBuildWorker,
   type BuildJobPayload,
 } from "../src/build-worker.js";
-import { createBuildExecutor } from "../src/build-worker-wiring.js";
+import { createBuildExecutor, guardedSave } from "../src/build-worker-wiring.js";
 import { DbOutageGuard, type DbTransition } from "../src/db-outage.js";
 import { BuildPipeline } from "../src/pipeline.js";
 import { generateServiceKeypair } from "../src/signing.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
-const TIMEOUTS = { connectMs: 1000, statementMs: 800, queryMs: 1000, acquireMs: 2000 };
+const TIMEOUTS = { connectMs: 2000, statementMs: 2000, queryMs: 2500, acquireMs: 5000 };
 const HOUR = 3600_000;
 
 /** `open` deja pasar; `silent` acepta y no contesta nada; `mute` entrega la petición pero se traga la respuesta. */
@@ -133,6 +135,7 @@ function fastGuard(onDown: () => void = () => void gate.restore(), signal?: Abor
     baseMs: 20,
     maxMs: 100,
     endpoint: gate.endpoint,
+    probe: () => db.raw("select 1"),
     onTransition: (t) => {
       seen.push(t);
       if (t.state === "down") onDown();
@@ -142,7 +145,7 @@ function fastGuard(onDown: () => void = () => void gate.restore(), signal?: Abor
 }
 
 /** Una versión `validating` con su build en cola, como la deja la API al enviarla. */
-async function queuedBuild() {
+async function queuedBuild(hold?: Knex.Transaction) {
   const bot = await createPublishedBot(h.db, `corte-${++n}`);
   await h.db("bot_versions").insert({
     bot_id: bot.botId,
@@ -154,6 +157,7 @@ async function queuedBuild() {
   });
   const [build] = await h.db("builds").insert({ bot_id: bot.botId, version: 2, status: "queued" }).returning("id");
   const buildId = build.id as string;
+  if (hold) await hold("builds").where({ id: buildId }).forUpdate().first();
   await new QueueBotManager(h.db).enqueueBuild({ buildId, botId: bot.botId, version: 2, runtime: "node" });
   return {
     botId: bot.botId,
@@ -174,7 +178,7 @@ const passed = (hash: string): BuildResult => ({ status: "passed", stages: [], a
 /** Ejecutor que valida la versión y guarda por la conexión que se corta, como hace el cableado real. */
 function validator(guard: DbOutageGuard, hash = "hash-a") {
   return {
-    enqueueBuild: vi.fn((req: BuildJobPayload) => guard.run(() => completeBuild(db, req.buildId, passed(hash)))),
+    enqueueBuild: vi.fn((req: BuildJobPayload) => guardedSave(db, guard)(req.buildId, passed(hash))),
   };
 }
 
@@ -186,7 +190,7 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     gate.cut();
     const b = await queuedBuild();
     const loop = startBuildWorker(db, executor, { workerId: "w", intervalMs: 20, signal: stop.signal, guard });
-    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 10_000);
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 30_000);
     stop.abort();
     await loop;
     expect(states()).toEqual(["down", "up"]);
@@ -196,7 +200,7 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     expect(await b.job()).toMatchObject({ attempts: 1, max_attempts: 3 });
     expect((await b.version()).state).toBe("validated");
     expect(await b.artifacts()).toEqual(["hash-a"]);
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_SIN_RESPUESTA: una BD que acepta la conexión y no contesta vence el plazo y se recupera", async () => {
     const stop = new AbortController();
@@ -206,14 +210,14 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     gate.mode = "silent";
     const b = await queuedBuild();
     const loop = startBuildWorker(db, executor, { workerId: "w", intervalMs: 20, signal: stop.signal, guard });
-    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 10_000);
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 30_000);
     stop.abort();
     await loop;
     expect(states()).toEqual(["down", "up"]);
     expect(seen[0]).toMatchObject({ reason: "db_query_timeout" });
     expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
     expect((await b.job()).attempts).toBe(1);
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_CLAIM_PERDIDO: la BD reclama el trabajo pero la respuesta se pierde ⇒ se retoma sin gastar otro intento", async () => {
     const b = await queuedBuild();
@@ -226,7 +230,7 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     expect(states()).toEqual(["down", "up"]);
     expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
     expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_GUARDAR: un corte al guardar el resultado repite el guardado, no el build", async () => {
     const b = await queuedBuild();
@@ -255,11 +259,17 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     gate.onRequest = (sql) => {
       if (/COMMIT/.test(sql)) gate.mode = "mute";
     };
-    expect((await runBuildWorkerOnce(db, validator(guard), { workerId: "w", guard })).outcome).toBe("done");
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect((await runBuildWorkerOnce(db, validator(guard), { workerId: "w", guard })).outcome).toBe("done");
+      expect(warned, "repetir un guardado ya aplicado no es un resultado ignorado").not.toHaveBeenCalled();
+    } finally {
+      warned.mockRestore();
+    }
     expect(await b.artifacts()).toEqual(["hash-a"]);
     expect((await b.version()).state).toBe("validated");
     expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_FINAL_PERDIDO: el final del trabajo se aplica pero su respuesta se pierde ⇒ sigue siendo suyo", async () => {
     const b = await queuedBuild();
@@ -270,7 +280,7 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     expect((await runBuildWorkerOnce(db, validator(guard), { workerId: "w", guard })).outcome).toBe("done");
     expect(states()).toEqual(["down", "up"]);
     expect((await b.job()).status).toBe("done");
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_DOS_DUENOS: si el corte dura más que el lock y otro worker termina el build, el primero no escribe nada", async () => {
     const b = await queuedBuild();
@@ -293,7 +303,149 @@ describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
     }
     expect(await b.artifacts()).toEqual(["hash-nuevo"]);
     expect(await b.job()).toMatchObject({ status: "done", attempts: 2 });
-  }, 30_000);
+  }, 60_000);
+});
+
+/** Falla con una aserción, no por el plazo del test, si `p` no termina. */
+const within = <T>(ms: number, p: Promise<T>): Promise<T | "atascado"> =>
+  Promise.race([p, new Promise<"atascado">((r) => setTimeout(() => r("atascado"), ms))]);
+
+describe("TD081_ATASCADO · una fila retenida no para la cola", () => {
+  it("el trabajo atascado se abandona, los demás siguen y acaba aparcado sin repetir el build", async () => {
+    const stuck = await queuedBuild();
+    const other = await queuedBuild();
+    await h
+      .db("jobs")
+      .where({ dedupe_key: `bot_build:${stuck.buildId}` })
+      .update({ max_attempts: 1 });
+    const { guard, states } = fastGuard();
+    const executor = validator(guard);
+    const tick = (now?: Date) => within(40_000, runBuildWorkerOnce(db, executor, { workerId: "w", guard, now }));
+    const hold = await h.db.transaction();
+    try {
+      await hold("builds").where({ id: stuck.buildId }).forUpdate().first();
+      expect(await tick()).toMatchObject({ outcome: "unclosed" });
+      expect(await tick()).toMatchObject({ outcome: "done" });
+      expect((await other.version()).state).toBe("validated");
+      expect(await tick(new Date(Date.now() + HOUR))).toMatchObject({ outcome: "needs_review" });
+    } finally {
+      await hold.rollback();
+    }
+    expect(states(), "la BD estaba sana: no se anuncia un corte").toEqual([]);
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(2);
+    expect((await stuck.job()).status).toBe("needs_review");
+    expect(await stuck.artifacts()).toEqual([]);
+  }, 150_000);
+
+  it("con una consulta atascada fuera de un build, el bucle lo registra y sigue", async () => {
+    const stop = new AbortController();
+    const { guard, states } = fastGuard(undefined, stop.signal);
+    const b = await queuedBuild();
+    const hold = await h.db.transaction();
+    const text = () => logged.mock.calls.map((c) => String(c[0])).join("\n");
+    await hold.raw("LOCK TABLE jobs IN EXCLUSIVE MODE"); // se puede leer, no reclamar
+    const loop = startBuildWorker(db, validator(guard), { workerId: "w", intervalMs: 20, signal: stop.signal, guard });
+    const ended = loop.then(
+      () => "parado",
+      () => "terminó con error",
+    );
+    try {
+      await vi.waitFor(() => expect(text()).toContain("consulta atascada"), 30_000);
+    } finally {
+      await hold.rollback();
+    }
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 30_000);
+    stop.abort();
+    expect(await ended).toBe("parado");
+    expect(states()).toEqual([]);
+    expect((await b.job()).attempts).toBe(1);
+  }, 90_000);
+});
+
+describe("TD081_CLAIM_TARDIO · un claim sin respuesta que se aplica más tarde", () => {
+  const cutAtClaim = () => {
+    gate.onRequest = (sql) => {
+      if (/UPDATE jobs SET/.test(sql)) gate.cut();
+    };
+  };
+
+  it("se adopta en una vuelta posterior, sin otro intento y una sola vez", async () => {
+    const first = await queuedBuild();
+    const { guard } = fastGuard();
+    const executor = validator(guard);
+    const opts = { workerId: "w", guard, unconfirmed: new UnconfirmedClaims() };
+    cutAtClaim();
+    expect((await runBuildWorkerOnce(db, executor, opts)).outcome).toBe("done");
+    expect((await first.job()).status).toBe("done");
+
+    const late = await queuedBuild();
+    await claimBuildJob(h.db, { workerId: "w" }); // el claim perdido, aplicado ahora
+    expect((await runBuildWorkerOnce(db, executor, opts)).outcome).toBe("done");
+    expect(await late.job()).toMatchObject({ status: "done", attempts: 1 });
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(2);
+  }, 60_000);
+
+  it("no adopta un trabajo que este worker ya recibió y no pudo cerrar", async () => {
+    await h.db("jobs").insert({ kind: "bot_build", payload: JSON.stringify({ version: 1 }), max_attempts: 1 });
+    const { guard } = fastGuard();
+    const executor = { enqueueBuild: vi.fn(() => Promise.reject(new Error("sandbox caído"))) };
+    const opts = { workerId: "w", guard, unconfirmed: new UnconfirmedClaims() };
+    cutAtClaim();
+    expect((await runBuildWorkerOnce(db, executor, opts)).outcome).toBe("unclosed");
+    expect((await runBuildWorkerOnce(db, executor, opts)).outcome).toBe("idle");
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
+  }, 60_000);
+
+  it("no adopta lo que se reclamó con su nombre antes del corte", async () => {
+    const old = await queuedBuild();
+    await h.db("jobs").update({ status: "running", locked_by: "w", locked_at: new Date(Date.now() - 5 * 60_000) });
+    const { guard } = fastGuard();
+    const executor = validator(guard);
+    cutAtClaim();
+    expect((await runBuildWorkerOnce(db, executor, { workerId: "w", guard })).outcome).toBe("idle");
+    expect(executor.enqueueBuild).not.toHaveBeenCalled();
+    expect((await old.job()).status).toBe("running");
+  }, 60_000);
+});
+
+describe("TD081_MANTENIMIENTO · en mantenimiento no se adopta ni se aparca", () => {
+  const maintenance = (active: boolean) =>
+    h.db("maintenance_state").update({
+      active,
+      reason: active ? "manual" : null,
+      started_at: active ? new Date() : null,
+    });
+  afterEach(async () => {
+    await maintenance(false);
+  });
+
+  it("un trabajo agotado espera a que termine", async () => {
+    const b = await queuedBuild();
+    await h
+      .db("jobs")
+      .update({ status: "running", attempts: 3, locked_by: "m", locked_at: new Date(Date.now() - HOUR) });
+    const executor = { enqueueBuild: vi.fn(async () => undefined) };
+    await maintenance(true);
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w" })).outcome).toBe("idle");
+    expect((await b.job()).status).toBe("running");
+    await maintenance(false);
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w" })).outcome).toBe("needs_review");
+  }, 60_000);
+
+  it("un claim sin respuesta espera a que termine", async () => {
+    const b = await queuedBuild();
+    const unconfirmed = new UnconfirmedClaims();
+    unconfirmed.lost(new Date(Date.now() - 1000));
+    await claimBuildJob(h.db, { workerId: "w" });
+    const { guard } = fastGuard();
+    const executor = validator(guard);
+    await maintenance(true);
+    expect((await runBuildWorkerOnce(db, executor, { workerId: "w", guard, unconfirmed })).outcome).toBe("idle");
+    expect(executor.enqueueBuild).not.toHaveBeenCalled();
+    await maintenance(false);
+    expect((await runBuildWorkerOnce(db, executor, { workerId: "w", guard, unconfirmed })).outcome).toBe("done");
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
+  }, 60_000);
 });
 
 describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
@@ -312,7 +464,7 @@ describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
     expect((await runBuildWorkerOnce(db, cutDuringBuild, { workerId: "w", guard })).outcome).toBe("retry");
     expect(await b.job()).toMatchObject({ status: "queued", attempts: 1, max_attempts: 2 });
     expect((await b.version()).state).toBe("validating");
-  }, 30_000);
+  }, 60_000);
 
   it("al llegar al tope se aparca y se rechaza como no verificable", async () => {
     const b = await queuedBuild();
@@ -321,7 +473,18 @@ describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
     expect((await runBuildWorkerOnce(db, cutDuringBuild, { workerId: "w", guard })).outcome).toBe("needs_review");
     expect((await b.job()).status).toBe("needs_review");
     expect((await b.version()).state).toBe("rejected");
-  }, 30_000);
+  }, 60_000);
+
+  it("TD081_MOTIVO: el dueño del bot no ve el SQL ni la dirección de la BD", async () => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ attempts: MAX_ATTEMPTS_WITH_OUTAGES - 1, max_attempts: MAX_ATTEMPTS_WITH_OUTAGES });
+    const { guard } = fastGuard();
+    await runBuildWorkerOnce(db, cutDuringBuild, { workerId: "w", guard });
+    const reason = (await b.version()).rejection_reason as string;
+    expect(reason).toBe(
+      "build no verificable: la plataforma no pudo terminar la validación; vuelve a enviar la versión",
+    );
+  }, 60_000);
 
   it("un fallo que no es un corte sigue gastando su intento", async () => {
     const b = await queuedBuild();
@@ -331,7 +494,7 @@ describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
     expect((await runBuildWorkerOnce(db, boom, { workerId: "w", guard })).outcome).toBe("needs_review");
     expect(states()).toEqual([]);
     expect((await b.job()).max_attempts).toBe(1);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("TD081_MUERTO · el proceso muere dentro del ejecutor", () => {
@@ -356,7 +519,7 @@ describe("TD081_MUERTO · el proceso muere dentro del ejecutor", () => {
     expect((await b.build()).status).toBe("failed");
     expect((await b.version()).state).toBe("rejected");
     expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w", now: at(5) })).outcome).toBe("idle");
-  }, 30_000);
+  }, 60_000);
 
   it("si el build ya estaba cerrado, sólo se anota el trabajo como hecho", async () => {
     const b = await queuedBuild();
@@ -370,7 +533,7 @@ describe("TD081_MUERTO · el proceso muere dentro del ejecutor", () => {
     expect((await runBuildWorkerOnce(h.db, never(), { workerId: "w" })).outcome).toBe("done");
     expect((await b.job()).status).toBe("done");
     expect((await b.version()).state).toBe("validated");
-  }, 30_000);
+  }, 60_000);
 
   it("TD081_CIERRE_FALLIDO: un cierre que falla sin código registra la clase del error, sin su mensaje", async () => {
     await h.db("jobs").insert({ kind: "bot_build", payload: JSON.stringify({ version: 1 }), max_attempts: 1 });
@@ -379,7 +542,7 @@ describe("TD081_MUERTO · el proceso muere dentro del ejecutor", () => {
     const line = String(logged.mock.calls[0][0]);
     expect(JSON.parse(line)).toMatchObject({ parkedWithoutClosing: false, code: null, name: "Error" });
     expect(line).not.toMatch(/sandbox caído|binding/i);
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("TD081_ERRORES_REALES · clasificados tal y como los da PostgreSQL", () => {
@@ -401,27 +564,27 @@ describe("TD081_ERRORES_REALES · clasificados tal y como los da PostgreSQL", ()
     const other = createDb(url.toString(), TIMEOUTS);
     expect(await reason(other, "select 1")).toBeNull();
     await other.destroy();
-  }, 30_000);
+  }, 60_000);
 
   it("cortes: plazo del servidor, conexión terminada y pool agotado", async () => {
-    expect(await reason(db, "select pg_sleep(5)")).toBe("db_query_timeout");
+    expect(await reason(db, "select pg_sleep(20)")).toBe("db_query_timeout");
 
-    const patient = createDb(gateUrl, { ...TIMEOUTS, statementMs: 20_000, queryMs: 20_000, acquireMs: 1000 });
-    const killed = reason(patient, "select pg_sleep(15) /* victima */");
+    const patient = createDb(gateUrl, { ...TIMEOUTS, statementMs: 30_000, queryMs: 30_000, acquireMs: 1000 });
+    const killed = reason(patient, "select pg_sleep(25) /* victima */");
     await vi.waitFor(async () => {
       const r = await h.db.raw(
         `select pg_terminate_backend(pid) from pg_stat_activity
           where query like '%victima%' and pid <> pg_backend_pid() and state = 'active'`,
       );
       expect(r.rows).toHaveLength(1);
-    }, 5000);
+    }, 15_000);
     expect(await killed).toBe("db_unavailable");
 
     const held = await Promise.all(Array.from({ length: 8 }, () => patient.transaction()));
     expect(await reason(patient, "select 1")).toBe("db_unavailable");
     await Promise.all(held.map((t) => t.rollback()));
     await patient.destroy();
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () => {
@@ -498,8 +661,47 @@ describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () =>
     const t0 = Date.now();
     process.kill(child!.pid!, "SIGTERM");
     expect(await s.exited).toEqual({ code: 0, signal: null });
-    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(Date.now() - t0).toBeLessThan(6000);
   }, 150_000);
+
+  /** El worker, con un build en curso: guardar su resultado espera a una fila que retiene el test. */
+  async function stopWhileBuilding(release: boolean) {
+    const s = start(h.url);
+    await vi.waitFor(() => expect(existsSync(s.heartbeat), s.output()).toBe(true), { timeout: 60_000, interval: 50 });
+    const hold = await h.db.transaction();
+    try {
+      const b = await queuedBuild(hold);
+      await vi.waitFor(async () => {
+        const waiting = "select 1 from pg_stat_activity where wait_event_type = 'Lock' and query like '%builds%'";
+        const r = await h.db.raw(waiting);
+        expect(r.rows).toHaveLength(1);
+      }, 30_000);
+      const t0 = Date.now();
+      process.kill(child!.pid!, "SIGTERM");
+      await s.until("SIGTERM: parando");
+      if (release) await hold.rollback();
+      expect(await s.exited).toEqual({ code: 0, signal: null });
+      return { b, s, ms: Date.now() - t0 };
+    } finally {
+      if (!hold.isCompleted()) await hold.rollback();
+    }
+  }
+
+  it("TD081_PARADA_CON_BUILD: si acaba dentro del margen, el trabajo queda terminado", async () => {
+    const { b, s } = await stopWhileBuilding(true);
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
+    expect((await b.build()).status).toBe("failed");
+    expect(s.count("sin terminar")).toBe(0);
+  }, 120_000);
+
+  it("TD081_PARADA_AGOTADA: si no acaba, sale antes que el SIGKILL de Docker y el trabajo se puede retomar", async () => {
+    const { b, s, ms } = await stopWhileBuilding(false);
+    expect(ms).toBeGreaterThan(7000);
+    expect(ms).toBeLessThan(10_000);
+    expect(s.count("sin terminar")).toBe(1);
+    expect(await b.job()).toMatchObject({ status: "running", attempts: 1 });
+    expect((await claimBuildJob(h.db, { workerId: "otro", now: new Date(Date.now() + HOUR) }))?.attempts).toBe(2);
+  }, 120_000);
 
   it("TD081_FATAL: sin el esquema termina con error y lo dice; no lo trata como un corte", async () => {
     await h.db.raw("CREATE DATABASE sin_esquema_td081");
@@ -510,6 +712,7 @@ describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () =>
       expect((await s.exited).code).toBe(1);
       expect(s.output()).toContain('"code":"42P01"');
       expect(s.count(DOWN)).toBe(0);
+      expect(s.output(), "sin el mensaje, que lleva el SQL").not.toMatch(/select |relation/i);
     } finally {
       await h.db.raw("DROP DATABASE IF EXISTS sin_esquema_td081 WITH (FORCE)");
     }

@@ -1,0 +1,66 @@
+# TEMPORAL (TD-081): se retira antes de cerrar el PR.
+name: tmp-td081
+on:
+  push:
+    branches: [fix/td-081-worker-bd]
+concurrency:
+  group: tmp-td081
+  cancel-in-progress: true
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.15", cache: npm }
+      - run: npm ci
+      - name: formato
+        run: npx prettier --write apps/bot-manager apps/api/src apps/tournament-worker/src > /dev/null; git diff --exit-code
+      - if: always()
+        run: npm run typecheck
+      - if: always()
+        run: npm run lint; npx vitest run apps/bot-manager/tests/db-outage.test.ts apps/bot-manager/tests/build-worker-db-outage.test.ts apps/api/src/r25-cola-builds.test.ts apps/tournament-worker/src/adm4-battles-queue.test.ts --maxWorkers=2
+  mutantes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        lote:
+          - "td081 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12 S2 S3 S5 S6 S7"
+          - "td081 W1 W2 W3 W4 W5 W6 W7"
+          - "td081 W8 W9 W10 W11 W12 W13 W14"
+          - "td081 W15 W16 W17 W18 W19 W20 P1"
+          - "td081 S1 S4 C1 C2 C3 C4 C5"
+          - "td081 P2 P3 G1 G2"
+          - "adm4 N55 N56 N57 N58 N59 N60"
+          - "adm6 M35"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.15", cache: npm }
+      - run: npm ci
+      - run: |
+          set -- ${{ matrix.lote }}
+          s=$1; shift
+          python3 scripts/$s-mutants.py "$@"
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -t bm -f infrastructure/docker/bot-manager/Dockerfile --build-arg APP_PATH=apps/bot-manager .
+      - run: |
+          E="-e SERVICE_ENTRY=apps/bot-manager/src/build-worker-main.ts -e ARENA_DEV_INSECURE_SECRETS=1 -e DATABASE_URL=postgres://u:p@127.0.0.1:1/x"
+          docker run -d --name bw --network none $E bm
+          docker run -d --name control --network none $E bm sh -c 'exec node --import tsx "$SERVICE_ENTRY"'
+          sleep 12
+          for c in control bw; do
+            for i in 1 2 3; do docker exec $c sh -c 'sleep 1 & exit 0'; done
+          done
+          sleep 4
+          for c in control bw; do docker exec $c ps -o pid,ppid,stat,args; echo "zombis $c: $(docker exec $c ps -o stat | grep -c Z)"; done
+          t=$(date +%s); docker stop bw; echo "parada en $(( $(date +%s) - t )) s, codigo $(docker inspect bw --format '{{.State.ExitCode}}')"
+          docker logs bw
+          docker run -d --name bm1 --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts -e PORT=8084 -e DOCKER_PROXY_URL=http://127.0.0.1:2375 bm
+          sleep 12; docker exec bm1 wget -qO- http://127.0.0.1:8084/healthz; docker stop bm1; echo "bot-manager codigo $(docker inspect bm1 --format '{{.State.ExitCode}}')"
+          docker run --name mal --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts bm || echo "fatal codigo $?"

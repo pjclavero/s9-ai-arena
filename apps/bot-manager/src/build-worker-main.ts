@@ -18,12 +18,12 @@
  * healthcheck queda `unhealthy` y vuelve solo al recuperarse; Docker no reinicia un contenedor por eso.
  */
 import { hostname } from "node:os";
-import { writeFileSync } from "node:fs";
 import { createDb } from "../../api/src/db/connection.js";
 import { createBuildExecutor } from "./build-worker-wiring.js";
 import { loadServiceKeypair } from "./signing.js";
 import { logDbTransition, startBuildWorker } from "./build-worker.js";
 import { DbOutageGuard, errorIdentity } from "./db-outage.js";
+import { createHeartbeat } from "./heartbeat.js";
 
 const HEARTBEAT_PATH = process.env.HEARTBEAT_PATH ?? "/tmp/heartbeat";
 const HEARTBEAT_EVERY_MS = 5000;
@@ -36,16 +36,15 @@ function log(msg: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ level: "info", service: "bot-build-worker", msg, ...extra }));
 }
 
-let lastBeat = 0;
-function beat(): void {
-  if (Date.now() - lastBeat < HEARTBEAT_EVERY_MS) return;
-  lastBeat = Date.now();
-  writeFileSync(HEARTBEAT_PATH, String(Math.floor(lastBeat / 1000)));
-}
-
+const beat = createHeartbeat(HEARTBEAT_PATH, HEARTBEAT_EVERY_MS);
 const stop = new AbortController();
-const guard = new DbOutageGuard({ signal: stop.signal, onContact: beat, onTransition: logDbTransition });
 const db = createDb(undefined, DB_TIMEOUTS);
+const guard = new DbOutageGuard({
+  signal: stop.signal,
+  probe: () => db.raw("select 1"),
+  onContact: beat,
+  onTransition: logDbTransition,
+});
 const workerId = `build-worker:${hostname()}:${process.pid}`;
 // Fallar cerrado en el arranque: sin clave de firma no hay pipeline que firmar.
 const signer = loadServiceKeypair();
@@ -64,7 +63,9 @@ log("worker de builds arrancado", { workerId, sandbox: sandbox ? "container" : "
 startBuildWorker(db, executor, { workerId, signal: stop.signal, guard, onBuilding: beat }).then(
   () => process.exit(0),
   (e) => {
-    console.error(JSON.stringify({ level: "error", service: "bot-build-worker", msg: String(e), ...errorIdentity(e) }));
+    // Sin el mensaje: el de un error de la BD lleva el SQL y puede llevar la dirección del servidor.
+    const msg = "error fatal: el worker termina";
+    console.error(JSON.stringify({ level: "error", service: "bot-build-worker", msg, ...errorIdentity(e) }));
     process.exit(1);
   },
 );

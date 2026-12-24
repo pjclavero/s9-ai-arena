@@ -17,7 +17,14 @@
  */
 import { setTimeout as delay } from "node:timers/promises";
 import type { Knex } from "knex";
-import { DbOutageGuard, WorkerStopping, dbOutageReason, errorIdentity, type DbTransition } from "./db-outage.js";
+import {
+  DbOutageGuard,
+  StuckQuery,
+  WorkerStopping,
+  dbOutageReason,
+  errorIdentity,
+  type DbTransition,
+} from "./db-outage.js";
 
 export const BOT_BUILD_JOB_KIND = "bot_build";
 
@@ -56,6 +63,35 @@ export interface BuildWorkerOptions extends ClaimBuildOptions {
   guard?: DbOutageGuard;
   /** El build en curso sigue dentro de su plazo: alimenta el latido mientras no se habla con la BD. */
   onBuilding?: () => void;
+  /** Claims sin respuesta de vueltas anteriores. El bucle conserva el mismo entre vueltas. */
+  unconfirmed?: UnconfirmedClaims;
+}
+
+/**
+ * Claims cuya respuesta se perdió. PostgreSQL puede aplicarlos TARDE, con el worker ya en otra vuelta, así que se
+ * buscan hasta que su lock venza (después los reclama cualquiera).
+ */
+export class UnconfirmedClaims {
+  /** Hora del primero: lo reclamado antes no es suyo. */
+  since: Date | null = null;
+  private last = 0;
+  /** Entregas que este worker sí recibió desde entonces: no se ejecutan otra vez. */
+  readonly delivered = new Set<string>();
+
+  lost(at: Date): void {
+    this.since ??= at;
+    this.last = Date.now();
+  }
+
+  received(job: BuildJobRow): void {
+    if (this.since) this.delivered.add(`${job.id}:${job.attempts}`);
+  }
+
+  expire(lockTimeoutMs: number): void {
+    if (!this.since || Date.now() - this.last <= lockTimeoutMs) return;
+    this.since = null;
+    this.delivered.clear();
+  }
 }
 
 const DEFAULT_LOCK_TIMEOUT_MS = 10 * 60_000;
@@ -121,13 +157,19 @@ function toJob(row: BuildJobRow): BuildJobRow {
 /**
  * TD-081 · Recupera un claim cuya respuesta se perdió en un corte: PostgreSQL lo aplicó y el trabajo quedó `running` a
  * nombre de este worker sin que nadie lo ejecute. Es la MISMA entrega (no gasta otro intento) y se renueva su lock. El
- * worker procesa los trabajos de uno en uno, así que uno suyo reclamado desde `since` sólo puede ser ése. Si su lock
- * venció y otro lo reclamó, `locked_by` ya no casa.
+ * worker procesa los trabajos de uno en uno, así que uno suyo reclamado desde entonces y que no recibió sólo puede ser
+ * ése. Si su lock venció y otro lo reclamó, `locked_by` ya no casa.
  */
-async function adoptUnconfirmedClaim(db: Knex, workerId: string, since: Date): Promise<BuildJobRow | null> {
+async function adoptUnconfirmedClaim(
+  db: Knex,
+  workerId: string,
+  unconfirmed: UnconfirmedClaims,
+): Promise<BuildJobRow | null> {
+  if (!unconfirmed.since) return null;
   const rows = await db("jobs")
     .where({ kind: BOT_BUILD_JOB_KIND, status: "running", locked_by: workerId })
-    .where("locked_at", ">=", since)
+    .where("locked_at", ">=", unconfirmed.since)
+    .whereRaw("NOT (id::text || ':' || attempts = ANY(?))", [[...unconfirmed.delivered]])
     .whereRaw(NOT_IN_MAINTENANCE)
     .update({ locked_at: new Date(), updated_at: db.fn.now() })
     .returning("*");
@@ -169,11 +211,18 @@ function logLine(level: "info" | "warn" | "error", msg: string, extra: Record<st
   console.error(JSON.stringify({ level, service: "bot-build-worker", msg, ...extra }));
 }
 
-/** Una línea al empezar un corte de la BD y otra al recuperarse, no una por intento. */
+/** Una línea al empezar un corte de la BD, otra cada 10 min mientras dure y otra al recuperarse. */
 export function logDbTransition(t: DbTransition): void {
   if (t.state === "down") {
     logLine("warn", "base de datos no disponible: se espera y se reintenta", {
       reason: t.reason,
+      ...errorIdentity(t.error),
+    });
+  } else if (t.state === "still") {
+    logLine("warn", "la base de datos sigue sin responder", {
+      reason: t.reason,
+      outageMs: t.outageMs,
+      failures: t.failures,
       ...errorIdentity(t.error),
     });
   } else {
@@ -225,14 +274,14 @@ async function finishJob(db: Knex, job: BuildJobRow, changes: { status: string; 
  * estaba cerrado, sólo faltaba anotar el trabajo, que queda `done`. Si cerrar falla, se aparca el trabajo solo: un
  * administrador lo descarta desde Batallas y cola, lo que cierra su build.
  */
-async function parkExhaustedBuildJob(db: Knex, opts: BuildWorkerOptions): Promise<WorkerTick | null> {
+async function parkExhaustedBuildJob(db: Knex, opts: BuildWorkerOptions, run: Retry): Promise<WorkerTick | null> {
   const exhausted = (conn: Knex) =>
     conn("jobs")
       .where({ kind: BOT_BUILD_JOB_KIND, status: "running" })
       .where("locked_at", "<", staleBefore(opts))
       .whereRaw("attempts >= max_attempts")
       .whereRaw(NOT_IN_MAINTENANCE);
-  const found = await exhausted(db).orderBy(["created_at", "id"]).first("*");
+  const found = await run(async () => exhausted(db).orderBy(["created_at", "id"]).first("*"));
   if (!found) return null;
   const job = toJob(found);
   const reason = "intentos agotados sin terminar el build (worker caído o reiniciado)";
@@ -243,18 +292,21 @@ async function parkExhaustedBuildJob(db: Knex, opts: BuildWorkerOptions): Promis
   });
   let status: string | null;
   try {
-    status = await db.transaction(async (trx) => {
-      if (!(await exhausted(trx).where({ id: job.id }).forUpdate().skipLocked().first("id"))) return null;
-      const build = await trx("builds").where({ id: job.payload.buildId }).first("status");
-      const closed = build && !["queued", "running"].includes(build.status);
-      if (!closed) await rejectUnverifiable(trx, job.payload, reason);
-      const changes = closed ? { status: "done" } : parked();
-      return (await finishJob(trx, job, changes)) === "lost" ? null : changes.status;
-    });
+    status = await run(() =>
+      db.transaction(async (trx) => {
+        if (!(await exhausted(trx).where({ id: job.id }).forUpdate().skipLocked().first("id"))) return null;
+        const build = await trx("builds").where({ id: job.payload.buildId }).first("status");
+        const closed = build && !["queued", "running"].includes(build.status);
+        if (!closed) await rejectUnverifiable(trx, job.payload, reason);
+        const changes = closed ? { status: "done" } : parked();
+        return (await finishJob(trx, job, changes)) === "lost" ? null : changes.status;
+      }),
+    );
   } catch (closeError) {
-    if (isOutage(closeError, opts)) throw closeError;
+    if (closeError instanceof WorkerStopping || isOutage(closeError, opts)) throw closeError;
     logUnclosed(job, true, closeError);
-    status = (await finishJob(db, job, parked("(build sin cerrar) "))) === "lost" ? null : "needs_review";
+    const end = await run(() => finishJob(db, job, parked("(build sin cerrar) ")));
+    status = end === "lost" ? null : "needs_review";
   }
   if (status === null) return null;
   logLine("warn", "trabajo con los intentos agotados: no se vuelve a ejecutar", {
@@ -282,6 +334,19 @@ export async function executeBuild(executor: BuildExecutor, job: BuildJobRow, op
   }
 }
 
+/** Ejecuta una operación de la BD con la política de reintentos del worker. */
+type Retry = <T>(fn: () => Promise<T>) => Promise<T>;
+
+/** SQLSTATE de PostgreSQL. */
+const SQLSTATE = /^[0-9A-Z]{5}$/;
+
+/** Motivo que verá el DUEÑO del bot: el mensaje de un error de la BD lleva SQL y direcciones internas. */
+function publicReason(e: unknown, message: string, outage: boolean): string {
+  const { code } = errorIdentity(e);
+  const fromDb = outage || e instanceof StuckQuery || dbOutageReason(e) !== null || SQLSTATE.test(code ?? "");
+  return fromDb ? "la plataforma no pudo terminar la validación; vuelve a enviar la versión" : message;
+}
+
 /**
  * Procesa COMO MUCHO un trabajo `bot_build`. Un fallo del executor se trata como
  * fallo de infraestructura: reintento con backoff hasta max_attempts; agotados,
@@ -298,21 +363,26 @@ export async function runBuildWorkerOnce(
   opts: BuildWorkerOptions,
 ): Promise<WorkerTick> {
   const { guard } = opts;
-  const run = <T>(fn: () => Promise<T>): Promise<T> => (guard ? guard.run(fn) : fn());
+  const run: Retry = (fn) => (guard ? guard.run(fn) : fn());
 
-  const parked = await run(() => parkExhaustedBuildJob(db, opts));
+  const parked = await parkExhaustedBuildJob(db, opts, run);
   if (parked) return parked;
 
-  /** Hora del primer claim sin respuesta: pudo aplicarse. */
-  let unconfirmedSince: Date | null = null;
+  const unconfirmed = opts.unconfirmed ?? new UnconfirmedClaims();
+  unconfirmed.expire(opts.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
   const job = await run(async () => {
-    const adopted = unconfirmedSince && (await adoptUnconfirmedClaim(db, opts.workerId, unconfirmedSince));
+    const adopted = await adoptUnconfirmedClaim(db, opts.workerId, unconfirmed);
     if (adopted) return adopted;
     const now = opts.now ?? new Date();
-    unconfirmedSince ??= now;
-    return claimBuildJob(db, { ...opts, now });
+    try {
+      return await claimBuildJob(db, { ...opts, now });
+    } catch (e) {
+      unconfirmed.lost(now);
+      throw e;
+    }
   });
   if (!job) return { outcome: "idle" };
+  unconfirmed.received(job);
 
   try {
     await executeBuild(executor, job, opts);
@@ -329,11 +399,11 @@ async function buildFailed(
   job: BuildJobRow,
   e: unknown,
   opts: BuildWorkerOptions,
-  run: <T>(fn: () => Promise<T>) => Promise<T>,
+  run: Retry,
 ): Promise<WorkerTick> {
   const message = e instanceof Error ? e.message : String(e);
   // Un corte de la BD no gasta intento: sube el tope en vez de bajar `attempts`, que identifica la entrega.
-  const outage = opts.guard?.failed(e) ?? false;
+  const outage = (await opts.guard?.isOutage(e)) ?? false;
   const spared = outage && job.max_attempts < MAX_ATTEMPTS_WITH_OUTAGES;
   const maxAttempts = job.max_attempts + (spared ? 1 : 0);
   const exhausted = job.attempts >= maxAttempts;
@@ -352,7 +422,9 @@ async function buildFailed(
     const end = await run(() =>
       db.transaction(async (trx) => {
         const written = await release(trx);
-        if (written === "written" && exhausted) await rejectUnverifiable(trx, job.payload, message);
+        if (written === "written" && exhausted) {
+          await rejectUnverifiable(trx, job.payload, publicReason(e, message, outage));
+        }
         return written;
       }),
     );
@@ -380,7 +452,9 @@ export async function startBuildWorker(
   },
 ): Promise<void> {
   const { signal, intervalMs = 1000 } = opts;
-  const guard = opts.guard ?? new DbOutageGuard({ signal, onTransition: logDbTransition });
+  const guard =
+    opts.guard ?? new DbOutageGuard({ signal, probe: () => db.raw("select 1"), onTransition: logDbTransition });
+  const unconfirmed = new UnconfirmedClaims();
   while (!signal?.aborted) {
     let tick: WorkerTick;
     try {
@@ -389,10 +463,14 @@ export async function startBuildWorker(
         lockTimeoutMs: opts.lockTimeoutMs,
         guard,
         onBuilding: opts.onBuilding,
+        unconfirmed,
       });
     } catch (e) {
       if (e instanceof WorkerStopping) return;
-      throw e;
+      if (!(e instanceof StuckQuery)) throw e;
+      // La cola sigue: si había un trabajo a medias, queda `running` y se reclama al vencer su lock.
+      logLine("error", "consulta atascada con la base de datos disponible: se sigue con la cola", errorIdentity(e));
+      tick = { outcome: "idle" };
     }
     if (tick.outcome === "idle") await delay(intervalMs, undefined, { signal }).catch(() => undefined);
   }
