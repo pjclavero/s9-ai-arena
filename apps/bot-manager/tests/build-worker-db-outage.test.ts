@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { createDb, type Db } from "../../api/src/db/connection.js";
+import { seedDev } from "../../api/src/db/seed.js";
 import { completeBuild, QueueBotManager, type BuildResult } from "../../api/src/services/bot-manager.js";
 import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
 import { killTree, spawnService } from "../../../packages/test-process/index.js";
@@ -98,6 +99,7 @@ let n = 0;
 
 beforeAll(async () => {
   h = await startTestDb();
+  await seedDev(h.db);
   const url = new URL(h.url);
   gate = new Gate({ host: url.hostname, port: Number(url.port) });
   await gate.listen();

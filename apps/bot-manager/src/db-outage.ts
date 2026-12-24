@@ -51,8 +51,7 @@ export interface DbOutageOptions {
 }
 
 export type DbTransition =
-  | { state: "down"; reason: DbOutageReason; error: unknown }
-  | { state: "up"; outageMs: number; failures: number };
+  { state: "down"; reason: DbOutageReason; error: unknown } | { state: "up"; outageMs: number; failures: number };
 
 export class DbOutageGuard {
   private downSince: number | null = null;
