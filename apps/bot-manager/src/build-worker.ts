@@ -447,7 +447,14 @@ async function buildFailed(
       }),
     );
     if (end === "lost") return lost(job);
-    if (end === "closed") return { outcome: "done", jobId: job.id };
+    if (end === "closed") {
+      logLine("warn", "el build falló después de guardar su resultado: el trabajo se da por hecho", {
+        jobId: job.id,
+        attempts: job.attempts,
+        ...errorIdentity(e),
+      });
+      return { outcome: "done", jobId: job.id };
+    }
   } catch (closeError) {
     if (!exhausted || closeError instanceof WorkerStopping || isOutage(closeError, opts)) throw closeError;
     // El trabajo sigue `running`: al vencer su lock se vuelve a intentar el cierre, sin repetir el build.

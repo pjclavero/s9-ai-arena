@@ -360,6 +360,18 @@ describe("TD081_ATASCADO · una fila retenida no para la cola", () => {
       if (!hold.isCompleted()) await hold.rollback();
     }
     expect(abandoned).toBeInstanceOf(StuckQuery);
+    const lines = logged.mock.calls.map((c) => JSON.parse(String(c[0])));
+    expect(lines).toEqual([
+      {
+        level: "warn",
+        service: "bot-build-worker",
+        msg: "el build falló después de guardar su resultado: el trabajo se da por hecho",
+        jobId: (await b.job()).id,
+        attempts: 1,
+        code: (abandoned as StuckQuery).code,
+        name: "StuckQuery",
+      },
+    ]);
     expect(states()).toEqual([]);
     expect(await b.job()).toMatchObject({ status: "done", attempts: 1, last_error: null });
     expect((await b.version()).state).toBe("validated");
