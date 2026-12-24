@@ -18,7 +18,7 @@
       "rules": {
         "mode": "zone_control",
         "rulesetId": "zc_blind@1",
-        "sharedTeamVision": true
+        "sharedTeamVision": false
       },
       "vehicle": {
         "chassis": {

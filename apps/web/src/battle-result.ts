@@ -250,6 +250,7 @@ const REJECTION_TEXT: Record<string, string> = {
   no_radio: "sin módulo de radio",
   out_of_range: "fuera de alcance",
   extra_command_discarded: "más de un COMMAND en el mismo ciclo",
+  utility_unavailable: "utilidad pedida: hoy no hay utilidades",
   unknown: "motivo no informado",
 };
 

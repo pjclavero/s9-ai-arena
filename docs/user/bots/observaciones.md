@@ -66,4 +66,4 @@ Si tu vehículo muere y las reglas te dejan reaparecer, seguirás recibiendo obs
 - Dónde están tus compañeros, salvo que los vea tu radar o te lo diga la radio.
 - Los muros: llegan como impactos del lidar, no como una lista.
 - Las minas enemigas, salvo que las detecte el sensor de proximidad.
-- La visión compartida del equipo: el campo `sharedTeamVision` existe en las reglas del contrato, pero hoy la simulación no lo aplica. Cada bot ve únicamente con sus propios sensores (para compartir lo que ves, usa la [radio](radio.md)).
+- La visión compartida del equipo: no existe. El campo `sharedTeamVision` del WELCOME vale siempre `false`. Cada bot ve únicamente con sus propios sensores (para compartir lo que ves, usa la [radio](radio.md)).

@@ -81,7 +81,7 @@
 
     "utility": {
       "type": "array",
-      "description": "Activación de utilidades (humo, reparación, jammer...). Fuera del catálogo MVP salvo las declaradas en WELCOME.",
+      "description": "RESERVADO: hoy no hay utilidades (humo, reparación, jammer...). Se acepta por compatibilidad y no invalida el resto del COMMAND, pero cada ranura pedida se rechaza con un EVENT rejected_action de motivo utility_unavailable.",
       "maxItems": 8,
       "items": {
         "type": "object",

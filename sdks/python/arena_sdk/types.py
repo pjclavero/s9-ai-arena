@@ -117,6 +117,8 @@ class Command(TypedDict, total=False):
     fire: list[str]
     deployMine: dict
     modules: list[dict]
+    # Reservado: hoy no hay utilidades. Cada ranura pedida se rechaza con un evento
+    # rejected_action (reason "utility_unavailable"); el resto de la orden se aplica.
     utility: list[dict]
     radio: list[dict]
     debug: dict

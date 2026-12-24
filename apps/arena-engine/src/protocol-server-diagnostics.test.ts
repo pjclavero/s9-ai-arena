@@ -124,6 +124,38 @@ describe("UX-06 · ProtocolServer cuenta y explica lo que descarta", () => {
     expect(d.veh_9).toMatchObject({ helloOk: false, helloTick: null, invalidCommands: 0 });
   }, 15000);
 
+  it("#233 · COMMAND con utility: válido, se aplica el resto y el bot recibe utility_unavailable", async () => {
+    const { battle, server, ws, waitFor } = await setup();
+    send(ws, "HELLO", {
+      botId: "bot_ws1",
+      botVersion: "1.0.0",
+      sdk: { name: "custom", version: "0" },
+      battleToken: "t".repeat(16),
+    });
+    const welcome = await waitFor((m) => m.type === "WELCOME");
+    expect(welcome.payload.rules.sharedTeamVision).toBe(false);
+    // Contesta a TODAS las observaciones: que un COMMAND llegue tarde en un runner lento no decide el test.
+    const forTicks: number[] = [];
+    ws.on("message", (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.type !== "OBSERVATION") return;
+      const forTick = m.payload.tick + 3;
+      forTicks.push(forTick);
+      send(ws, "COMMAND", { forTick, move: { throttle: 0.5, steer: 0 }, utility: [{ slot: "util_a" }] });
+    });
+    server.start();
+    const ev = await waitFor((m) => m.type === "EVENT" && m.payload.reason === "utility_unavailable");
+    expect(ev.payload).toEqual({
+      tick: expect.any(Number),
+      kind: "rejected_action",
+      slot: "util_a",
+      reason: "utility_unavailable",
+    });
+    expect(forTicks).toContain(ev.payload.tick);
+    expect(battle.getVehicle("veh_1")!.lastMove.throttle).toBe(0.5);
+    expect(server.protocolDiagnostics().veh_1.invalidCommands).toBe(0);
+  }, 15000);
+
   it("COMMAND válido tardío, JSON roto y desconexión en mitad de la batalla quedan contados", async () => {
     const { battle, server, ws, waitFor } = await setup(600);
     send(ws, "HELLO", {

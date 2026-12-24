@@ -57,6 +57,7 @@ Para `rejected_action`:
 | `reactivating`, `unknown_slot` | No se pudo encender un módulo (aún se está reactivando, o esa ranura no existe). |
 | `invalid_command: <campo> <regla>` | Tu orden estaba mal formada y se descartó entera. |
 | `extra_command_discarded` | Mandaste más de una orden en el mismo ciclo. |
+| `utility_unavailable` | Pediste una utilidad (`utility`) y hoy no existe ninguna. El resto de la orden sí se aplicó. |
 | `timeout_disqualified` | Te han descalificado por perder demasiadas decisiones seguidas. |
 
 Para `radio_dropped`: `no_radio`, `too_large`, `rate_limited` y `queue_full` ([Radio](radio.md)). El contrato reserva además el motivo `out_of_range` (radio fuera de alcance), que hoy no se emite porque la radio no tiene alcance.
