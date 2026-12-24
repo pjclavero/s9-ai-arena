@@ -55,7 +55,7 @@ export const JOURNEY: ReadonlyArray<JourneyStep> = [
   {
     id: "account",
     title: "Crea tu cuenta",
-    how: "Email, contraseña de al menos 12 caracteres y un nombre visible (el que verán los demás). Entras directamente.",
+    how: "Email, contraseña de al menos 12 caracteres y un nombre visible (el que verán los demás; se cambia en «Mi cuenta»). Entras directamente.",
     href: "#/",
     linkLabel: "Ir al registro",
   },
@@ -143,7 +143,8 @@ export const GLOSSARY: ReadonlyArray<GlossaryEntry> = [
     definition:
       "draft (subida, sin enviar) → validating (en validación) → validated (aprobada) o rejected (rechazada, con motivo) → published (puede combatir). " +
       "Una versión publicada antigua sigue pudiendo combatir aunque la última esté rechazada. " +
-      "Al cerrar las inscripciones de un torneo, sus versiones pasan a frozen (Frozen / Inmutable): ya no cambian nunca, pero siguen pudiendo combatir e inscribirse en otros torneos si son elegibles.",
+      "Al cerrar las inscripciones de un torneo, sus versiones pasan a frozen (Frozen / Inmutable): ya no cambian nunca, pero siguen pudiendo combatir e inscribirse en otros torneos si son elegibles. " +
+      "El dueño puede retirar una versión publicada (retired): deja de poder elegirse, no se puede deshacer y las batallas ya jugadas no cambian.",
   },
   {
     term: "Runtime",

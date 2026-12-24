@@ -84,6 +84,8 @@ export function TournamentsHelp() {
       <ol>
         <li>
           Un organizador (rol «organizer») crea el torneo con su formato y su modo; nace con inscripciones abiertas.
+          Puede elegir también los mapas, el presupuesto por bot, las partidas por enfrentamiento y la fecha prevista de
+          cierre (informativa: las inscripciones se cierran a mano).
         </li>
         <li>
           El dueño de cada bot lo inscribe con una de sus versiones publicadas o congeladas (Frozen / Inmutable) que
@@ -97,6 +99,7 @@ export function TournamentsHelp() {
           excluya en la ficha del torneo.
         </li>
         <li>Cada batalla terminada actualiza el rating de sus bots en el ranking de ese modo.</li>
+        <li>En un torneo por equipos, la ficha enseña la clasificación por equipos.</li>
       </ol>
       <p>
         Ver <a href={helpHref("torneos", "ranking")}>Ranking</a>.

@@ -23,6 +23,7 @@
  */
 import type { Db } from "../db/connection.js";
 import { MIGRATIONS } from "../db/migrations.js";
+import { CTF_ENABLED_SQL, CTF_JOB_SQL, ctfDefault } from "../../../tournament-worker/src/ctf-gate.js";
 import { readBuildInfo } from "../../../../packages/build-info/index.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../../packages/system-settings/registry.js";
 import { getJanitorStatus } from "../replay-cleanup.js";
@@ -243,15 +244,24 @@ const STUCK_BATTLES_SQL = `
    AND NOT (b.status = 'running' AND b.claimed_by IS NOT NULL AND b.lease_expires_at >= now())
    AND (j.id IS NULL OR j.status NOT IN ('queued', 'running'))`;
 
-async function queueBlock(db: Db) {
+/**
+ * W-11 · Trabajos en cola RETENIDOS a propósito (captura de bandera deshabilitada): el worker no los reclama, así que no
+ * cuentan como «cola sin consumir». Van dentro de `queued` y, aparte, en `heldByMode`. La MISMA condición del claim.
+ */
+const HELD_JOB_SQL = `(NOT ${CTF_ENABLED_SQL} AND ${CTF_JOB_SQL})`;
+
+async function queueBlock(db: Db, env: NodeJS.ProcessEnv) {
   const q = (await db.raw(
     `SELECT
        count(*) FILTER (WHERE status = 'needs_review')::int AS needs_review,
        count(*) FILTER (WHERE status = 'needs_review' AND updated_at >= now() - interval '${NEEDS_REVIEW_NEW_WINDOW_H} hours')::int AS needs_review_new,
        count(*) FILTER (WHERE status = 'queued')::int AS queued,
        count(*) FILTER (WHERE status = 'running')::int AS running,
-       EXTRACT(EPOCH FROM now() - min(run_after) FILTER (WHERE status = 'queued' AND run_after <= now()))::int AS oldest_ready_s
+       EXTRACT(EPOCH FROM now() - min(run_after) FILTER (WHERE status = 'queued' AND run_after <= now()
+         AND NOT ${HELD_JOB_SQL}))::int AS oldest_ready_s,
+       count(*) FILTER (WHERE status = 'queued' AND ${HELD_JOB_SQL})::int AS held_by_mode
      FROM jobs`,
+    { ctfDefault: ctfDefault(env) },
   )) as { rows: Record<string, unknown>[] };
   const b = (await db.raw(
     `SELECT count(*)::int AS stuck,
@@ -264,6 +274,7 @@ async function queueBlock(db: Db) {
     needsReviewNew24h: n(r.needs_review_new),
     queued: n(r.queued),
     running: n(r.running),
+    heldByMode: n(r.held_by_mode),
     oldestReadySeconds: r.oldest_ready_s === null || r.oldest_ready_s === undefined ? null : n(r.oldest_ready_s),
     stuckBattles: n(b.rows[0]?.stuck),
     leaseExpiredBattles: n(b.rows[0]?.lease_expired),
@@ -431,7 +442,7 @@ async function dbSection(db: Db, o: DbSectionOptions) {
       // En SERIE y en la MISMA conexión: un panel ocupa como mucho una conexión del pool.
       const blocks = {
         mig: await dbBlock(t, (x) => migrationsBlock(x)),
-        queue: await dbBlock(t, (x) => queueBlock(x)),
+        queue: await dbBlock(t, (x) => queueBlock(x, o.env)),
         tours: await dbBlock(t, (x) => tournamentsBlock(x)),
         storage: await dbBlock(t, (x) =>
           storageBlock(x, { registry: o.registry, env: o.env, replaysDir: o.replaysDir }, o.storageTimeoutMs),

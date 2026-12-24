@@ -6,14 +6,15 @@
  */
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { api, type Me } from "../../api.js";
-import { TOTP_REUSED_MESSAGE, isTotpReusedError } from "../../errors.js";
+import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, FormError, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { OperationSetting, StaleSettings } from "./OperationSetting.js";
 
 export type SettingValue = number | boolean | string;
 
 export interface SystemSetting {
   key: string;
-  type: "integer" | "number" | "boolean" | "enum";
+  type: "integer" | "number" | "boolean" | "enum" | "time";
   min: number | null;
   max: number | null;
   options: string[] | null;
@@ -48,6 +49,39 @@ export function settingSection(key: string): string {
   if (key.startsWith("worker.")) return "Servicio de batallas: batallas simultáneas, tope de tiempo, bots y reintentos";
   if (key.startsWith("replays.")) return "Replays: almacenamiento y limpieza";
   return "Otros";
+}
+
+const CTF_KEY = "battles.ctf_enabled";
+/** W-11, W-12, W-14 · ajustes que se cambian en su propia pantalla (o en su tarjeta): no salen en la tabla general. */
+const OWN_PLACE = [CTF_KEY, "streaming.rate_control", "backup.daily_time_utc", "backup.replay_retention_days"];
+
+/** W-11 · Habilitar o deshabilitar las batallas de captura de bandera. */
+function CtfCard(props: { setting: SystemSetting; onSaved: (s: SystemSetting[]) => void; onReload: () => void }) {
+  return (
+    <section data-testid="ctf-setting">
+      <h3>Captura de bandera</h3>
+      <OperationSetting
+        setting={props.setting}
+        label="Batallas de captura de bandera"
+        hint={
+          "Deshabilitadas, no se pueden crear ni volver a poner en cola, y las que ya estaban en la cola esperan sin " +
+          "ejecutarse. No se borra nada: se jugarán solas al habilitarlas, o puedes cancelarlas en Batallas y cola. " +
+          "Una batalla que ya se esté jugando termina."
+        }
+        options={[
+          { value: "false", label: "Deshabilitadas" },
+          { value: "true", label: "Habilitadas" },
+        ]}
+        savedText={(v) =>
+          v === true
+            ? "Habilitadas: ya se pueden crear, y las que esperaban en la cola se jugarán."
+            : "Deshabilitadas: no se crean ni se ejecutan más. Las que estaban en la cola se quedan esperando."
+        }
+        onSaved={props.onSaved}
+        onReload={props.onReload}
+      />
+    </section>
+  );
 }
 
 /** Por qué una clave sensible exige reautenticación (lo que puede salir mal). */
@@ -222,13 +256,25 @@ export function SettingsPage(_props: { me: Me }) {
   if (loadError && !settings) return <ErrorState label="los ajustes del sistema" error={loadError} onRetry={load} />;
   if (!settings) return <LoadingState label="los ajustes del sistema" />;
 
+  const ctf = settings.find((s) => s.key === CTF_KEY);
+  const general = settings.filter((s) => !OWN_PLACE.includes(s.key));
   return (
     <Panel data-testid="system-settings-page">
       <h2>Ajustes del sistema</h2>
+      {loadError !== null && <StaleSettings message={describeApiError(loadError).detail} onRetry={load} />}
+      {ctf && <CtfCard setting={ctf} onSaved={setSettings} onReload={load} />}
+      {ctf && <h3>Otros ajustes</h3>}
       <p>
         <small>
           Las claves «en caliente» las aplica cada servicio en unos 5 segundos sin reiniciar. Las que requieren reinicio
           sólo surten efecto cuando se reinicia el servicio indicado. El entorno del despliegue es siempre el techo.
+          {general.length < settings.length && (
+            <>
+              {" "}
+              La hora y la retención de las copias se cambian en <a href="#/backups">Backups</a>, y el control de tasa
+              de la emisión en <a href="#/streaming?tab=advanced">Streaming → Configuración avanzada</a>.
+            </>
+          )}
         </small>
       </p>
       {pendingRestart.length > 0 && (
@@ -282,7 +328,7 @@ export function SettingsPage(_props: { me: Me }) {
           </Button>
         </form>
       )}
-      {settings.length === 0 ? (
+      {general.length === 0 ? (
         <EmptyState message="No hay ajustes registrados todavía." data-testid="settings-empty" />
       ) : (
         <table data-testid="settings-table">
@@ -295,9 +341,9 @@ export function SettingsPage(_props: { me: Me }) {
             </tr>
           </thead>
           <tbody>
-            {settings.map((s, i) => {
+            {general.map((s, i) => {
               const section = settingSection(s.key);
-              const first = i === 0 || settingSection(settings[i - 1].key) !== section;
+              const first = i === 0 || settingSection(general[i - 1].key) !== section;
               return (
                 <Fragment key={s.key}>
                   {first && (

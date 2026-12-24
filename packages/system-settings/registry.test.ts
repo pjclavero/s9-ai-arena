@@ -107,6 +107,36 @@ describe("registro de ajustes: valor efectivo", () => {
   });
 });
 
+describe("registro de ajustes: hora del día y defecto por entorno (lote B)", () => {
+  const T: SettingDef = { ...INT, key: "test.at", type: "time", default: "04:15", env: undefined };
+  const F: SettingDef = { ...INT, key: "t.on", type: "boolean", default: false, env: undefined, envDefault: "S9_ON" };
+
+  it("HORA_ESTRICTA: sólo HH:MM de 24 horas", () => {
+    for (const ok of ["00:00", "04:15", "23:59"]) expect(validateSettingValue(T, ok, {}).ok, ok).toBe(true);
+    for (const bad of ["24:00", "4:15", "04:60", "04:15:00", " 04:15", "04:15\n", "* * * * *", 415, null]) {
+      expect(validateSettingValue(T, bad, {}).ok, String(bad)).toBe(false);
+    }
+    expect(effectiveValue(T, "99:99", {})).toMatchObject({ value: "04:15", source: "default", invalid: true });
+  });
+
+  it("DEFECTO_ENTORNO: sin fila vale la variable; con fila manda la fila en los dos sentidos", () => {
+    expect(effectiveValue(F, undefined, {})).toMatchObject({ value: false, source: "default" });
+    expect(effectiveValue(F, undefined, { S9_ON: " " })).toMatchObject({ value: false, source: "default" });
+    for (const raw of ["1", "true", "TRUE"]) {
+      expect(effectiveValue(F, undefined, { S9_ON: raw }), raw).toMatchObject({ value: true, source: "environment" });
+    }
+    expect(effectiveValue(F, undefined, { S9_ON: "0" })).toMatchObject({ value: false, source: "environment" });
+    expect(effectiveValue(F, false, { S9_ON: "1" })).toMatchObject({ value: false, source: "database" });
+    expect(effectiveValue(F, true, { S9_ON: "0" })).toMatchObject({ value: true, source: "database" });
+    // Fila corrupta: como si no hubiera, y marcada.
+    expect(effectiveValue(F, "true", {})).toMatchObject({ value: false, source: "default", invalid: true });
+  });
+
+  it("DEFECTO_ENTORNO_SOLO_BOOLEANO: en otro tipo el registro no se construye", () => {
+    expect(() => createSettingsRegistry([{ ...INT, envDefault: "X" }])).toThrow(/envDefault/);
+  });
+});
+
 describe("registro de ajustes: construcción", () => {
   it("rechaza claves mal formadas, duplicadas, sin rango y defectos inválidos", () => {
     expect(() => createSettingsRegistry([{ ...INT, key: "Mala Clave" }])).toThrow(/clave de ajuste inválida/);
@@ -117,6 +147,9 @@ describe("registro de ajustes: construcción", () => {
 
   it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: replays.*; ADM-2: worker.*)", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
+      "backup.daily_time_utc",
+      "backup.replay_retention_days",
+      "battles.ctf_enabled",
       "replays.janitor.enabled",
       "replays.janitor.interval_minutes",
       "replays.janitor.max_deletes_per_run",
@@ -131,6 +164,7 @@ describe("registro de ajustes: construcción", () => {
       "replays.retention.practice_days",
       "replays.retention.tournament_days",
       "replays.retention.trash_days",
+      "streaming.rate_control",
       "worker.battle.guard_factor",
       "worker.bots.cpus",
       "worker.bots.memory_mib",
@@ -138,14 +172,20 @@ describe("registro de ajustes: construcción", () => {
       "worker.retry.battle_timeout_max_failures",
       "worker.retry.storage_max_failures",
     ]);
+    const LOTE_B: Record<string, string> = {
+      "battles.ctf_enabled": "api y tournament-worker",
+      "streaming.rate_control": "streamer",
+      "backup.daily_time_utc": "backup",
+      "backup.replay_retention_days": "backup",
+    };
     for (const d of SYSTEM_SETTINGS_REGISTRY.defs) {
-      expect(d.key.startsWith("replays.") || d.key.startsWith("worker.")).toBe(true);
       // PR-5: el grabador (worker); PR-6: el janitor (replay-service); ADM-2: el worker (WorkerLimits). Ninguna clave
       // sin consumidor real.
       expect(d.consumer).toBe(
-        d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.")
-          ? "replay-service"
-          : "tournament-worker",
+        LOTE_B[d.key] ??
+          (d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.")
+            ? "replay-service"
+            : "tournament-worker"),
       );
       // El janitor nace APAGADO: nunca borra publicados hasta que un admin lo active.
       if (d.key === "replays.janitor.enabled") expect(d.default).toBe(false);

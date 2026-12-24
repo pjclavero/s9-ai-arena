@@ -125,6 +125,23 @@ describe("EQ5b · autenticación de la API interna", () => {
   });
 });
 
+describe("W-12 · control de tasa por emisión", () => {
+  it("LOTEB_W12_STREAMER: la orden decide el modo de ESA emisión; sin él, el del despliegue; otro valor, 400", async () => {
+    const status = async (base: string) =>
+      (await (await fetch(`${base}/status`, { headers: H })).json()) as Record<string, unknown>;
+    await withServer(async (base) => {
+      expect((await status(base)).defaultRateControl).toBe("cbr");
+      expect((await post(base, "/control/start", startBody({ rateControl: "turbo" }))).status).toBe(400);
+      expect((await post(base, "/control/start", startBody({ rateControl: "capped" }))).status).toBe(200);
+      expect(await status(base)).toMatchObject({ rateControl: "capped", defaultRateControl: "cbr" });
+      // La misma sesión con otro modo NO es la misma emisión: exige `replace`.
+      expect((await post(base, "/control/start", startBody({ rateControl: "cbr" }))).status).toBe(409);
+      expect((await post(base, "/control/start", startBody({ replace: true }))).status).toBe(200);
+      expect(await status(base)).toMatchObject({ rateControl: "cbr" });
+    });
+  });
+});
+
 describe("EQ5b · orden de arranque", () => {
   it("validaciones: SSRF de /broadcast, rangos, NVENC no confirmado, credencial en claro, campos extra", async () => {
     await withServer(async (base) => {

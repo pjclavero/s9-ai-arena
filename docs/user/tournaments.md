@@ -41,8 +41,12 @@ En «Crear torneo»:
 | **Tamaño** | Sólo en torneos **Por equipos** de **Deathmatch por equipos**: 2 vs 2, 3 vs 3 o 4 vs 4. Fija cuántos bots inscribe cada equipo. Es obligatorio: un torneo por equipos sin tamaño no se puede crear (error `rules_required`, 400). |
 | **Inscripción** | **Abierta** (cualquiera con cuenta inscribe desde la ficha; es lo de siempre) o **Por invitación** (sólo con el enlace que generes en la ficha). El torneo se ve igual en el listado en los dos casos. Se puede cambiar en la ficha mientras el torneo esté en borrador o con inscripciones abiertas. |
 | **Retransmisión pública** | Si se marca, las batallas del torneo se pueden ver y emitir en público con los datos de competición de cada bot, también de los privados o de equipo. No cambia la visibilidad de ningún bot ni de su código. **No se puede cambiar después** ([Visibilidad](visibility.md)). |
+| **Conjunto de mapas** | Opcional. Marca los mapas publicados en los que se jugará; las partidas se reparten entre ellos. Sin marcar ninguno se juega en `mvp-arena-01`. |
+| **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el del ruleset. |
+| **Partidas por enfrentamiento** | Opcional. Un entero de 1 o más; los bandos se alternan en cada partida. Vacío: 1. |
+| **Cierre de inscripciones previsto** | Opcional. La fecha que verán los jugadores en la ficha. Es **informativa**: las inscripciones **no se cierran solas**, hay que pulsar «Cerrar inscripciones». |
 
-El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. Desde la web no se configuran el conjunto de mapas, el presupuesto, las fechas ni el número de partidas por enfrentamiento; por defecto el torneo se juega en el mapa de serie `mvp-arena-01`. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
+El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. Los cuatro últimos campos se ven después en la ficha del torneo y no se pueden cambiar. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
 
 ## Inscribir un bot
 
@@ -113,6 +117,7 @@ Un bot privado de otra persona sale como «Bot privado», con el principio del i
 ## Seguir el torneo
 
 - **Detalle**: la sección «Batallas» se refresca sola. Tiene el **cuadro** por rondas y el **historial**, con enlaces «Ver en directo» o «Ver replay». Los bots aparecen por su nombre y la versión que juega.
+- **«Clasificación por equipos»** (torneos por equipos): puesto, puntos (3 por victoria, 1 por empate), V-D-E, enfrentamientos jugados, descansos, enfrentamientos sin resultado por un problema técnico y diferencia de puntuación. Los empates a puntos se resuelven por el enfrentamiento directo, la diferencia y el orden de inscripción. Se actualiza sola, con un retraso de hasta un par de minutos, y se ve sin cuenta.
 - **«Ver cuadro»**: por ronda, cada partido con su estado (pendiente, en juego, terminado, falló) y el ganador. Es de sólo lectura.
 - **Directo y replay**: los enlaces llevan al [visor](viewer.md) y al [reproductor](replays.md). El directo de un torneo va con un retardo de 30 segundos, salvo las batallas marcadas como visibles (la final).
 - **Clasificación**: el [ranking](rankings.md) suma los resultados de todos los torneos de la temporada en cada modo.

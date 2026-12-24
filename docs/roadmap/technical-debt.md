@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -115,6 +115,8 @@ Estados posibles:
 | [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | CERRADA |
 | [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | ABIERTA |
 | [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | ABIERTA |
+| [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | ABIERTA |
+| [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
 
 ---
 
@@ -497,6 +499,7 @@ Estados posibles:
 
 - **Estado:** PARCIAL
 - **Actualización 2026-11-20 (main `80f4952`):** la batalla `failed` ya NO bloquea el cierre: la política definitiva (#299/#301, `apps/tournament-worker/src/results.ts`, `settleMatch`) cierra el match con todos los juegos terminales y el torneo llega siempre a `finished` (test `tournament-lifecycle-failed.test.ts`). El «Problema» y la «Evidencia» de abajo describen la medición original. Sigue abierto: `double_elimination` y `league` sin prueba de ciclo completo; el resto del registro de la política está en [TD-070](#td-070).
+- **Actualización 2026-12-24 (#382):** la web ya ofrece el selector de `mapPool` al crear un torneo; sin elegir mapas sigue enviándose vacío y se juega en `mvp-arena-01`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Cambios desde la medición: `artifactGuard` ya está cableado en el worker (`apps/tournament-worker/src/main.ts:75,90,129`); el pool de mapas funciona en el scheduler (`scheduler.ts:108-134,168`) y la API (`routes/tournaments.ts:155,191`). Sigue pendiente: el cierre de match/torneo exige batallas `finished` (`results.ts:378,408`, una `failed` bloquea) y la web no ofrece selector de `mapPool` (`git grep mapPool -- apps/web/src` vacío).
 - **Prioridad:** P1 (auditoría P1-7)
 - **Área:** Torneos (`tournament-worker`, `web`)
@@ -1522,7 +1525,7 @@ Estados posibles:
 - **Mitigación:** descartar esos trabajos en vez de reencolarlos.
 - **Solución prevista:** que `requeueJob` y `reviewBlockers` rechacen los modos deshabilitados con el mismo motivo que la creación, y que la fila muestre el modo.
 - **Condición de cierre:** un test reencola una batalla CTF con el modo deshabilitado y recibe 409; el descarte del mismo trabajo sigue funcionando.
-- **Cierre (#376):** `requeueJob` responde 409 `mode_disabled` con el mensaje de la creación, `blockedBy.requeue` lo anticipa y la fila muestra el modo. Tests `COLA_CTF_DESHABILITADO`, `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` (`adm4-battles-queue.test.ts`) y `WEB_MODO_DESHABILITADO`; mutantes N44 a N47 y N53 de `scripts/adm4-mutants.py`.
+- **Cierre (#376):** `requeueJob` responde 409 `mode_disabled` con el mensaje de la creación, `blockedBy.requeue` lo anticipa y la fila muestra el modo. Tests `COLA_CTF_DESHABILITADO`, `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` (`adm4-battles-queue.test.ts`) y `WEB_MODO_DESHABILITADO`; mutantes N44 a N47 y N53 de `scripts/adm4-mutants.py`. Desde #383 el worker también lo comprueba: con el modo deshabilitado no reclama las ya encoladas.
 
 <a id="td-077"></a>
 ## TD-077 — Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio
@@ -1622,3 +1625,29 @@ Estados posibles:
 - **Mitigación:** la web sí lo delata, porque su latido en la base de datos caduca.
 - **Solución prevista:** reutilizar `apps/bot-manager/src/db-outage.ts` y los plazos de `createDb`.
 - **Condición de cierre:** un test con la base de datos sin respuesta: el worker lo registra una vez, deja de latir y se recupera; un error de esquema es visible.
+
+<a id="td-084"></a>
+## TD-084 — El cursor de `GET /admin/replays` puede saltarse filas
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** API / replays (`encodeCursor`, `decodeCursor` y `listAdminReplays` en `apps/api/src/replay-admin.ts`)
+- **Detectado:** 2026-12-24, al corregir el mismo fallo en la cola (#382); confirmado en su revisión independiente
+- **Evidencia:** el cursor guarda `created_at` en milisegundos y PostgreSQL guarda microsegundos.
+- **Problema:** al pasar de página en **Administración → Replays** se pueden perder filas creadas en el mismo milisegundo que la última mostrada.
+- **Mitigación:** buscar el replay por el identificador de su batalla.
+- **Solución prevista:** usar el cursor compartido de `apps/api/src/serialize.ts`, como la cola.
+- **Condición de cierre:** un test con PostgreSQL real recorre todas las páginas con filas del mismo milisegundo sin saltar ni repetir ninguna.
+
+<a id="td-085"></a>
+## TD-085 — `roundsPerPairing` no tiene límite práctico
+
+- **Estado:** ABIERTA (el límite lo decide el operador)
+- **Prioridad:** P3
+- **Área:** torneos (`createTournament` en `apps/api/src/routes/tournaments.ts`, `materializeBattles` en `apps/tournament-worker/src/scheduler.ts`)
+- **Detectado:** 2026-12-24, revisión independiente de #382 (lectura de código; no observado)
+- **Evidencia:** al crear un torneo se acepta cualquier entero desde 1 hasta 2147483647, y el calendario crea esa cantidad de batallas por enfrentamiento.
+- **Problema:** un valor enorme genera muchísimas batallas en una sola transacción.
+- **Mitigación:** sólo un organizador o un administrador crea torneos.
+- **Solución prevista:** la que decida el operador.
+- **Condición de cierre:** hay una decisión registrada y, si fija un límite, la API lo aplica con su prueba.

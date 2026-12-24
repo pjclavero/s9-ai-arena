@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -49,6 +49,15 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 - **Pruebas automáticas**: el «runner real de pruebas E2E» y el digest del smoke bot son configuración de las pruebas automáticas del proyecto; en producción es normal que estén desactivados y **no** indican si las batallas se ejecutan.
 
 Debajo están los recuentos de batallas, builds y versiones por estado.
+
+### Captura de bandera (en Ajustes del sistema)
+
+En **Ajustes**, la tarjeta **«Captura de bandera»** habilita o deshabilita las batallas de este modo. El cambio vale al momento, sin reiniciar nada, y queda en la auditoría.
+
+- **Deshabilitadas** (así viene): no se pueden crear ni volver a poner en cola. Las que ya estaban en la cola **esperan sin ejecutarse**: no se pierden ni gastan intentos, y **Batallas y cola** dice por qué esperan. Puedes cancelarlas. Si una ya se está jugando, termina.
+- **Habilitadas:** se pueden crear otra vez, y las que esperaban se juegan solas.
+
+Los torneos no admiten este modo.
 
 ### Servicio de batallas (en Ajustes del sistema)
 
@@ -100,6 +109,10 @@ y la operación en [streaming.md](../operations/streaming.md).
 - **Errores habituales:** «ya hay una emisión activa», «el streaming está desactivado», «no hay clave
   de emisión configurada», «la clave se guardó para otra URL de ingesta» y «servicio de emisión no
   disponible». El último error del servicio se muestra redactado: nunca aparece la clave.
+- **Control de tasa:** en **Configuración avanzada**. *Constante* envía siempre el mismo caudal, que es lo que
+  recomienda YouTube. *Con techo* gasta menos cuando la imagen casi no cambia, pero puede provocar avisos de caudal
+  bajo. Se usa desde la **siguiente emisión** (o al reiniciar la actual); la tarjeta enseña lo guardado y lo que usa
+  la emisión en curso.
 - **La clave:** se escribe una vez en **Credenciales** y después sólo se ve «configurada (****ABCD)».
   Para cambiarla, escribe la nueva; se aplica en el siguiente inicio o reinicio.
 
@@ -108,6 +121,8 @@ y la operación en [streaming.md](../operations/streaming.md).
 Pantalla **Administración → Batallas y cola** (`#/queue`). Lo hace **un solo administrador**, sin consola ni consultas a mano a la base de datos, y sin que otro admin apruebe nada.
 
 **Ver.** Arriba, las batallas con su trabajo de la cola, filtrables por **estado** (programada, en juego, terminada, fallida), **tipo de fallo** (incluida *cancelada*), **sólo pendientes de revisión** (`needs_review`) y **torneo**. Debajo, la **cola de trabajos** (por defecto, los pendientes de revisión). **«Detalle»** muestra intentos y máximo, el **último error** (redactado por el servidor, ver abajo), la clase de fallo, los fallos por tipo, el lock, el estado del lease de la batalla y las fechas. Sólo aparecen los botones que el servidor permite en ese momento; la API lo vuelve a comprobar al confirmar. En la fila de una batalla de torneo, **«Diagnosticar torneo»** abre el diagnóstico de su torneo sin tener que copiar su identificador.
+
+**Más de 50.** Cada lista muestra las 50 filas más recientes y cuántas hay cargadas; **«Cargar más batallas»** y **«Cargar más trabajos»** traen las siguientes hasta el final. Lo que entre mientras tanto no repite ni salta filas: aparece arriba al volver a filtrar. Tras una acción se conservan las páginas cargadas.
 
 **Qué se redacta del último error.** Antes de enviarlo a la pantalla, el servidor sustituye, en este orden:
 
@@ -166,12 +181,19 @@ La plataforma no da a la web las credenciales del repositorio de copias: la web 
 - Si el servicio de copias responde y cuándo dio el último latido.
 - La salud del repositorio.
 - La última copia: resultado, cuándo, cuánto tardó y el último éxito.
-- La **próxima copia programada** (hora UTC).
+- La **próxima copia programada**, en tu hora y en UTC.
 - La retención.
 - Los **snapshots**, cada uno con su fecha, tamaño y la última vez que se verificó y se ensayó.
 - El historial de operaciones.
 
 Mientras haya algo en marcha, la pantalla se refresca sola.
+
+**Horario y retención.** Cada valor se guarda por separado, sin reiniciar nada:
+
+- **Hora de la copia diaria**, en **UTC**. El cambio vale **desde el día UTC siguiente**: la copia de hoy ni se repite ni se pierde. Mientras tanto la pantalla enseña el horario de hoy y el que viene. Si retrasas la hora más de dos horas, ese día pasan más de 26 entre dos copias y **Estado y avisos** puede avisar de copia atrasada hasta que se haga la nueva.
+- **Días de replays en cada copia**, desde la próxima copia. Los oficiales y los protegidos entran siempre. No borra replays del servidor, pero si bajas los días los más antiguos dejan de estar en las copias nuevas.
+
+Si el servicio de copias no puede leer estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa.
 
 **Una operación a la vez.** Mientras haya una copia, una verificación, un ensayo o una restauración en marcha, los botones se desactivan y la API responde 409 `backup_busy`. La web y la copia programada comparten un cerrojo, así que nunca hay dos copias a la vez. Si el servicio de copias no responde, no se encarga nada (409 `executor_unavailable`).
 
@@ -272,6 +294,10 @@ Para **moderadores y administradores**. Lista los bots (todos, también los priv
 - **Reactivar** una versión suspendida (motivo, contraseña y frase en la web): vuelve al estado que tenía al suspenderla. Si estaba validándose, queda **rechazada** para que su dueño la reenvíe (su validación se perdió mientras estaba suspendida). Lo que se excluyó mientras tanto sigue excluido.
 
 Auditoría: `bot.version.suspend` y `bot.version.reinstate`, con el motivo.
+
+## Versiones no elegibles
+
+Sólo **administrador**, y sólo lectura. Lista **todas** las versiones publicadas o congeladas de la plataforma que ya no pueden entrar en batallas nuevas, con el motivo (por ejemplo, munición incompatible con el arma), el bot y el identificador de su dueño. Se filtra por **motivo** y por **bot o dueño** (nombre del bot o identificador). El nombre del bot abre su ficha. No hay que hacer nada en la plataforma: lo resuelve su dueño publicando una versión nueva.
 
 ## Catálogo y mapas
 

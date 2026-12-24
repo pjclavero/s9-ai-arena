@@ -33,6 +33,7 @@ import { api, type Me } from "../api.js";
 import { broadcastReasonText } from "./PublicAccessSettings.js";
 import { ErrorState, FormError, LoadingState, LiveStatus, StatusBadge, type StatusVariant } from "../ui/primitives.js";
 import { helpHref } from "../help/tree.js";
+import { OperationSetting, OperationSettings } from "./admin/OperationSetting.js";
 
 // ── tipos del contrato (apps/api/openapi.yaml, tag streaming) ───────────────
 interface Branding {
@@ -96,6 +97,9 @@ interface StreamerView {
   recording?: string | null;
   stats?: { frames: number; fps: number; bitrateKbps: number; droppedFrames: number; outTimeSeconds: number };
   legacyKeyConfigured?: boolean;
+  /** W-12 · control de tasa de la emisión (null = no aplica) y el del despliegue (null = streamer anterior a W-12). */
+  rateControl?: "cbr" | "capped" | null;
+  defaultRateControl?: "cbr" | "capped" | null;
   session?: { sessionId?: string | null } | null;
 }
 export type UxState =
@@ -741,6 +745,7 @@ export function StreamingPage(props: { me: Me; route: string }) {
           <>
             <ManualTargetCard st={st} route={props.route} busy={busy} act={act} />
             <SettingsCard key={`s${st.settings.version}`} st={st} busy={busy} act={act} />
+            <RateControlCard st={st} />
             <IngestsCard
               key={`i${st.settings.version}-${JSON.stringify(st.ingests ?? [])}`}
               st={st}
@@ -1335,6 +1340,72 @@ function MonitorCard({ st }: { st: StreamingAdminState }) {
     <div className="card" data-testid="streaming-monitor">
       <h3>Diagnóstico</h3>
       <MonitorTable st={st} />
+    </div>
+  );
+}
+
+const RATE_TEXT = { cbr: "constante", capped: "con techo" } as const;
+const RATE_KEY = "streaming.rate_control";
+
+/** W-12 · Avanzada → Control de tasa: lo guardado, lo que vale sin guardar y lo que usa la emisión en curso. */
+export function RateControlCard({ st }: { st: StreamingAdminState }) {
+  const s = st.streamer;
+  const active = isActive(st) && s !== null;
+  return (
+    <div className="card" data-testid="streaming-rate-control">
+      <h3>Control de tasa</h3>
+      <p data-testid="rate-in-use">
+        Emisión en curso:{" "}
+        {!active
+          ? "ninguna"
+          : s.rateControl
+            ? RATE_TEXT[s.rateControl]
+            : "no aplica (sólo se usa al emitir con el codificador x264)"}
+        .
+      </p>
+      <OperationSettings keys={[RATE_KEY]}>
+        {(get, reload) => {
+          const setting = get(RATE_KEY);
+          return (
+            <>
+              <p data-testid="rate-saved">
+                {setting.version > 0
+                  ? `Guardado: ${RATE_TEXT[setting.value as "cbr" | "capped"] ?? "un valor que no es válido"}.`
+                  : `Sin valor guardado: se usa el de la instalación${
+                      s?.defaultRateControl ? ` (${RATE_TEXT[s.defaultRateControl]})` : ""
+                    }.`}
+              </p>
+              {s !== null && !s.defaultRateControl && (
+                <p className="warn" role="status" data-testid="rate-unsupported">
+                  El servicio de streaming instalado es anterior a este ajuste: puedes guardarlo, pero no se usará hasta
+                  que se actualice.
+                </p>
+              )}
+              <OperationSetting
+                setting={setting}
+                fallback={s?.defaultRateControl ?? null}
+                label="Control de tasa de la emisión"
+                hint={
+                  "Constante: la emisión envía siempre el mismo caudal, que es lo que recomienda YouTube. Con techo: " +
+                  "baja cuando la imagen casi no cambia, gasta menos y puede provocar avisos de caudal bajo. El caudal " +
+                  "se elige arriba, en la configuración."
+                }
+                options={[
+                  { value: "cbr", label: "Constante" },
+                  { value: "capped", label: "Con techo" },
+                ]}
+                savedText={() =>
+                  active
+                    ? "Guardado: se usará en la próxima emisión o si reinicias la que está en curso."
+                    : "Guardado: se usará en la próxima emisión."
+                }
+                onSaved={reload}
+                onReload={reload}
+              />
+            </>
+          );
+        }}
+      </OperationSettings>
     </div>
   );
 }

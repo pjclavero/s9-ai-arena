@@ -19,8 +19,10 @@
 import { REPLAY_SETTING_DEFS } from "./replay-settings.js";
 import { REPLAY_JANITOR_SETTING_DEFS } from "./replay-janitor-settings.js";
 import { WORKER_SETTING_DEFS } from "./worker-settings.js";
+import { OPERATION_SETTING_DEFS } from "./operation-settings.js";
 
-export type SettingType = "integer" | "number" | "boolean" | "enum";
+/** `time`: hora del día `HH:MM` de 24 horas, como texto. */
+export type SettingType = "integer" | "number" | "boolean" | "enum" | "time";
 /** `hot`: el consumidor lo aplica al sondear (≈5 s). `restart`: sólo tras reiniciar el consumidor. */
 export type ApplyClass = "hot" | "restart";
 export type SettingValue = number | boolean | string;
@@ -44,6 +46,11 @@ export interface SettingDef {
    * fila en BD. Debe estar dentro del rango y ser válida; si no, se ignora.
    */
   env?: string;
+  /**
+   * Sólo boolean · Variable de entorno que da el valor por DEFECTO cuando no hay fila en BD (`1` o `true` ⇒ sí; otro
+   * valor ⇒ no; ausente o vacía ⇒ `default`). NO es un techo: un valor guardado manda sobre ella en los dos sentidos.
+   */
+  envDefault?: string;
   description: string;
   /**
    * V1 REPLAYS PR-6 (R355-01, D-OP-44) · Cambiarla es una operación CRÍTICA (puede acabar borrando datos): la API
@@ -53,6 +60,9 @@ export interface SettingDef {
 }
 
 export const KEY_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
+
+/** Hora del día `HH:MM` (24 horas). La MISMA regla que aplica el servicio de copias (infrastructure/backup/lib/schedule.sh). */
+export const TIME_PATTERN = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
 export type Validation =
   { ok: true; value: SettingValue; error?: undefined } | { ok: false; error: string; value?: undefined };
@@ -66,6 +76,10 @@ function validateRaw(d: SettingDef, v: unknown): Validation {
       return typeof v === "string" && d.options!.includes(v)
         ? { ok: true, value: v }
         : { ok: false, error: `${d.key} debe ser uno de: ${d.options!.join(", ")}` };
+    case "time":
+      return typeof v === "string" && TIME_PATTERN.test(v)
+        ? { ok: true, value: v }
+        : { ok: false, error: `${d.key} debe ser una hora HH:MM de 24 horas` };
     case "integer":
     case "number": {
       if (typeof v !== "number" || !Number.isFinite(v)) return { ok: false, error: `${d.key} debe ser un número` };
@@ -86,6 +100,7 @@ function assertDef(d: SettingDef): void {
     throw new Error(`${d.key}: las claves numéricas exigen min y max coherentes`);
   }
   if (d.type === "enum" && (!d.options || d.options.length === 0)) throw new Error(`${d.key}: enum sin opciones`);
+  if (d.envDefault && d.type !== "boolean") throw new Error(`${d.key}: envDefault sólo se admite en booleanos`);
   const r = validateRaw(d, d.default);
   if (!r.ok) throw new Error(`${d.key}: el valor por defecto no valida (${r.error})`);
 }
@@ -146,6 +161,12 @@ export function envCeiling(d: SettingDef, env: NodeJS.ProcessEnv = process.env):
   return c.state === "ok" ? c.value : null;
 }
 
+/** Valor por defecto que fija `envDefault` (null = sin variable, ausente o vacía). */
+export function envDefaultValue(d: SettingDef, env: NodeJS.ProcessEnv = process.env): boolean | null {
+  const raw = d.envDefault ? (env[d.envDefault] ?? "").trim().toLowerCase() : "";
+  return raw === "" ? null : raw === "1" || raw === "true";
+}
+
 /** Valida un valor a ESCRIBIR: tipo, rango del registro y techo del entorno (inválido ⇒ clave bloqueada). */
 export function validateSettingValue(d: SettingDef, v: unknown, env: NodeJS.ProcessEnv = process.env): Validation {
   const r = validateRaw(d, v);
@@ -177,8 +198,10 @@ export function effectiveValue(
   const cs = envCeilingState(d, env);
   if (cs.state === "invalid") return { value: d.default, source: "default", invalid: true };
   const ceil = cs.state === "ok" ? cs.value : null;
-  const fallback = (): { value: SettingValue; source: "environment" | "default" } =>
-    ceil !== null ? { value: ceil, source: "environment" } : { value: d.default, source: "default" };
+  const fallback = (): { value: SettingValue; source: "environment" | "default" } => {
+    const byEnv = ceil ?? envDefaultValue(d, env);
+    return byEnv !== null ? { value: byEnv, source: "environment" } : { value: d.default, source: "default" };
+  };
   if (dbValue === undefined) return { ...fallback(), invalid: false };
   const r = validateRaw(d, dbValue);
   if (!r.ok) return { ...fallback(), invalid: true };
@@ -193,10 +216,12 @@ export function effectiveValue(
  * y los demás PR de replays añaden AQUÍ las suyas. PR-5: cuota, reserva y tope por batalla del grabador
  * (`replay-settings.ts`). PR-6: retención, papelera, frecuencia, topes y ventana del janitor
  * (`replay-janitor-settings.ts`). ADM-2: concurrencia, tope de tiempo, límites de bots y reintentos del worker
- * (`worker-settings.ts`), todas en caliente. Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
+ * (`worker-settings.ts`), todas en caliente. Lote B de administración web: CTF, control de tasa y copias
+ * (`operation-settings.ts`). Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
  */
 export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry([
   ...REPLAY_SETTING_DEFS,
   ...REPLAY_JANITOR_SETTING_DEFS,
   ...WORKER_SETTING_DEFS,
+  ...OPERATION_SETTING_DEFS,
 ]);

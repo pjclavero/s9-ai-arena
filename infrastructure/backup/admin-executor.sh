@@ -6,7 +6,9 @@
 # ya usaba para `pg_dump`; no abre puertos. Ver apps/api/src/services/admin-backups.ts para el lado de la API.
 #
 # BUCLE (cada EXEC_POLL_SECONDS):
-#   1. Publica su latido y lo que la web enseña en `backup_executor_state`: horario (BACKUP_CRON), retención, última
+#   0. W-14 · Lee en `system_settings` la hora de la copia y la retención de replays guardadas en la web y, si han
+#      cambiado, actualiza el crontab (lib/schedule.sh). Si no puede leerlas o no valen, sigue lo último válido.
+#   1. Publica su latido y lo que la web enseña en `backup_executor_state`: horario vigente, retención, última
 #      copia (de las métricas de backup.sh) y, cada EXEC_SNAPSHOTS_EVERY s o tras cada orden, la lista de snapshots y la
 #      salud del repositorio. NUNCA credenciales, rutas ni contenido del dump.
 #   2. Reclama UNA orden `pending` de sus tipos (UPDATE … FOR UPDATE SKIP LOCKED, lease renovado en segundo plano),
@@ -89,6 +91,8 @@ _dir="${BASH_SOURCE[0]%/*}"
 [ "$_dir" = "${BASH_SOURCE[0]}" ] && _dir="."
 # shellcheck source=lib/setup-ssh.sh
 source "$_dir/lib/setup-ssh.sh"
+# shellcheck source=lib/schedule.sh
+source "$_dir/lib/schedule.sh"
 unset _dir
 
 OWNER="backup-executor:$(hostname 2>/dev/null | tr -cd 'A-Za-z0-9._-' | cut -c1-60):$$"
@@ -222,10 +226,77 @@ metrics_json() {
       | del(.lastSuccessEpoch)' 2>/dev/null || printf '{}'
 }
 
+# W-14 · Ajustes de la web. SCHED_STATUS: ok | invalid (hay un valor guardado que no vale) | unreadable (la consulta falló).
+# Sólo se escribe en el log al cambiar de situación: el bucle pasa por aquí cada pocos segundos.
+SCHED_STATUS=ok
+SCHED_LOGGED=""
+sched_note() { # $1 clave de la situación $2 nivel $3 mensaje
+  [ "$SCHED_LOGGED" = "$1" ] && return 0
+  SCHED_LOGGED="$1"
+  [ -z "$3" ] || log "$2" "$3"
+}
+
+sync_schedule() {
+  local rows line want_time=env want_ret=env
+  SCHED_STATUS=ok
+  if ! rows="$(pq -f - 2>/dev/null <<'SQL'
+SELECT key || '=' || left(value::text, 64) FROM system_settings
+ WHERE key IN ('backup.daily_time_utc', 'backup.replay_retention_days');
+SQL
+  )"; then
+    # Ilegible NO es «sin valor guardado»: sigue lo que hubiera (el crontab ya lo lleva).
+    SCHED_STATUS=unreadable
+    sched_load
+    sched_note unreadable warn "no se pueden leer los ajustes de copias: sigue el último horario válido"
+    return 0
+  fi
+  sched_load
+  while IFS= read -r line; do
+    case "$line" in
+      backup.daily_time_utc=*)
+        want_time="${line#*=}"
+        want_time="${want_time#\"}"
+        want_time="${want_time%\"}"
+        # Inválido: el último que valía (el pendiente, si lo hay; si no, el vigente).
+        sched_valid_time "$want_time" || { want_time="$SCHED_NEXT"; SCHED_STATUS=invalid; }
+        ;;
+      backup.replay_retention_days=*)
+        want_ret="${line#*=}"
+        sched_valid_retention "$want_ret" || { want_ret="$SCHED_RETENTION"; SCHED_STATUS=invalid; }
+        ;;
+    esac
+  done <<<"$rows"
+  if ! sched_apply "$want_time" "$want_ret"; then
+    sched_note failed error "no se pudo aplicar el horario de copias guardado: sigue el anterior y se reintenta"
+  elif [ "$SCHED_STATUS" = invalid ]; then
+    sched_note invalid warn "hay un ajuste de copias guardado que no es válido: se ignora y sigue el último válido"
+  else
+    sched_note "ok|$SCHED_ACTIVE|$SCHED_NEXT|$SCHED_FROM|$SCHED_RETENTION" info \
+      "horario de copias: $(sched_cron_of "$SCHED_ACTIVE")$([ "$SCHED_FROM" = 0 ] || printf ' y desde %s, %s' "$SCHED_FROM" "$(sched_cron_of "$SCHED_NEXT")")"
+  fi
+}
+
+# Retención de replays que usará la siguiente copia.
+retention_days() { if [ "$SCHED_RETENTION" = env ]; then printf '%s' "${REPLAY_RETENTION_DAYS:-180}"; else printf '%s' "$SCHED_RETENTION"; fi; }
+
+# Lo que la web enseña del horario, dentro de `last_run` (sin columnas nuevas).
+schedule_json() {
+  jq -cn --arg active "$(sched_cron_of "$SCHED_ACTIVE")" --arg next "$(sched_cron_of "$SCHED_NEXT")" --arg from "$SCHED_FROM" \
+    --arg ret "$(retention_days)" --arg status "$SCHED_STATUS" \
+    --argjson savedTime "$([ "$SCHED_NEXT" = env ] && printf false || printf true)" \
+    --argjson savedRet "$([ "$SCHED_RETENTION" = env ] && printf false || printf true)" '
+    {activeCron: $active, nextCron: (if $from == "0" then null else $next end),
+     nextFrom: (if $from == "0" then null else $from[0:4] + "-" + $from[4:6] + "-" + $from[6:8] end),
+     replayRetentionDays: ($ret | tonumber? // null), timeFromWeb: $savedTime, retentionFromWeb: $savedRet, status: $status}'
+}
+
 publish_heartbeat() {
-  pq -v owner="$OWNER" -v schedule="$BACKUP_CRON" \
-     -v retention="restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12; replays ${REPLAY_RETENTION_DAYS:-180} días" \
-     -v last_run="$(metrics_json)" -f - <<'SQL' >/dev/null 2>&1 || log warn "no se pudo publicar el latido en backup_executor_state"
+  local run
+  run="$(metrics_json)"
+  run="$(jq -c --argjson s "$(schedule_json)" '. + {settings: $s}' <<<"$run" 2>/dev/null)" || run="$(metrics_json)"
+  pq -v owner="$OWNER" -v schedule="$(sched_cron_of "$SCHED_ACTIVE")" \
+     -v retention="restic forget --keep-daily 14 --keep-weekly 8 --keep-monthly 12; replays $(retention_days) días" \
+     -v last_run="$run" -f - <<'SQL' >/dev/null 2>&1 || log warn "no se pudo publicar el latido en backup_executor_state"
 UPDATE backup_executor_state
    SET executor = :'owner', heartbeat_at = now(), schedule = :'schedule', retention = :'retention',
        last_run = :'last_run'::jsonb, updated_at = now();
@@ -267,7 +338,8 @@ latest_data_snapshot() {
 run_backup() {
   local before
   before="$(latest_data_snapshot)"
-  S9_BACKUP_LOCK_HELD=1 "$BACKUP_SH" >"$EXEC_WORK_DIR/backup.log" 2>&1
+  # W-14 · la misma retención que la copia programada (la guardada en la web o la del entorno).
+  REPLAY_RETENTION_DAYS="$(retention_days)" S9_BACKUP_LOCK_HELD=1 "$BACKUP_SH" >"$EXEC_WORK_DIR/backup.log" 2>&1
   BK_RC=$?
   BK_SNAPSHOT="$(latest_data_snapshot)"
   if [ -n "$BK_SNAPSHOT" ] && [ "$BK_SNAPSHOT" = "$before" ]; then BK_SNAPSHOT=""; fi
@@ -816,6 +888,7 @@ main() {
   local last_snap=0 now
   while :; do
     reap_expired
+    sync_schedule
     publish_heartbeat
     now=$(date +%s)
     if [ $((now - last_snap)) -ge "$EXEC_SNAPSHOTS_EVERY" ]; then publish_snapshots; last_snap=$now; fi

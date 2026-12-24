@@ -16,6 +16,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, Field, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { OperationSetting, OperationSettings } from "./OperationSetting.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
 
 export interface BackupOperation {
@@ -50,9 +51,25 @@ export interface MaintenanceView {
   /** V1 ADM-7 · caducidad del mantenimiento manual (null = no caduca). */
   expiresAt?: string | null;
 }
+export interface AppliedSchedule {
+  cron: string;
+  /** Cambio de hora pendiente: rige desde el comienzo de ese día UTC (AAAA-MM-DD). */
+  next: { cron: string; from: string } | null;
+  replayRetentionDays: number | null;
+  timeSource: "web" | "environment";
+  retentionSource: "web" | "environment";
+  status: "ok" | "invalid" | "unreadable";
+}
 export interface BackupsOverview {
   executor: { alive: boolean; heartbeatAt: string | null };
-  schedule: { cron: string | null; timezone: string; nextRunAt: string | null; retention: string | null };
+  schedule: {
+    cron: string | null;
+    timezone: string;
+    nextRunAt: string | null;
+    retention: string | null;
+    /** W-14 · lo que APLICA el servicio de copias; null o ausente si es anterior a W-14. */
+    applied?: AppliedSchedule | null;
+  };
   repository: { ok: boolean | null; checkedAt: string | null; error: string | null };
   lastBackup: {
     exitCode: number | null;
@@ -74,6 +91,8 @@ export const KIND_LABEL: Record<BackupOperation["kind"], string> = {
   "restore.live": "Restauración viva",
 };
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+/** Fecha y hora UTC legibles: `2026-11-30 04:15`. */
+const utcText = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");
 const size = (b: number | null) =>
   b === null ? "—" : b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MiB` : `${Math.round(b / 1024)} KiB`;
 
@@ -240,6 +259,94 @@ export function ReauthForm(props: {
   );
 }
 
+const TIME_KEY = "backup.daily_time_utc";
+const RETENTION_KEY = "backup.replay_retention_days";
+
+/** `15 4 * * *` ⇒ `04:15`; null si no es una hora diaria fija (sólo puede venir de la instalación). */
+export function dailyTimeOf(cron: string | null | undefined): string | null {
+  const m = /^\s*(\d{1,2}) +(\d{1,2}) +\* +\* +\*\s*$/.exec(cron ?? "");
+  if (!m || Number(m[1]) > 59 || Number(m[2]) > 23) return null;
+  return `${m[2]!.padStart(2, "0")}:${m[1]!.padStart(2, "0")}`;
+}
+/** Un horario en palabras: «todos los días a las 04:15 UTC» o la expresión, si no es diario. */
+export function scheduleText(cron: string | null | undefined): string {
+  const t = dailyTimeOf(cron);
+  return t ? `todos los días a las ${t} UTC` : (cron ?? "—");
+}
+
+/** W-14 · Hora de la copia diaria y días de replays que entran en ella. */
+function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; alive: boolean; onSaved: () => void }) {
+  const a = props.schedule.applied ?? null;
+  const planned = a?.next?.cron ?? props.schedule.cron;
+  return (
+    <section data-testid="backup-schedule">
+      <h3>Horario y retención</h3>
+      {a?.next && (
+        <p role="status" data-testid="schedule-pending">
+          Cambio de hora pendiente: hasta el {a.next.from} (UTC) sigue {scheduleText(a.cron)}; desde ese día,{" "}
+          {scheduleText(a.next.cron)}.
+        </p>
+      )}
+      {a && a.status !== "ok" && (
+        <p role="alert" className="warn" data-testid="schedule-problem">
+          {a.status === "invalid"
+            ? "Uno de los valores guardados no es válido: el servicio de copias lo ignora y sigue con el último que valía. Guárdalo de nuevo para corregirlo."
+            : "El servicio de copias no pudo leer los ajustes: sigue copiando con el último horario que valía."}
+        </p>
+      )}
+      {!a && (
+        <p className="warn" role="status" data-testid="schedule-unsupported">
+          El servicio de copias instalado es anterior a estos ajustes: puedes guardarlos, pero no se usarán hasta que se
+          actualice. Mientras tanto sigue copiando como hasta ahora.
+        </p>
+      )}
+      {!props.alive && (
+        <p className="warn" role="status" data-testid="schedule-executor-down">
+          El servicio de copias no responde: lo que guardes se aplicará cuando vuelva.
+        </p>
+      )}
+      <OperationSettings keys={[TIME_KEY, RETENTION_KEY]}>
+        {(get, reload) => {
+          const saved = () => {
+            reload();
+            props.onSaved();
+          };
+          return (
+            <>
+              <OperationSetting
+                setting={get(TIME_KEY)}
+                fallback={dailyTimeOf(planned)}
+                label="Hora de la copia diaria (UTC)"
+                hint={
+                  "En hora UTC, no en la tuya. El cambio empieza a valer el día UTC siguiente: hoy no se repite ni se " +
+                  "pierde la copia. Si retrasas la hora más de dos horas, ese día pasarán más de 26 horas entre dos " +
+                  "copias y «Estado y avisos» puede avisar de copia atrasada hasta que se haga la nueva."
+                }
+                savedText={(v) => `Guardado: desde el próximo día UTC, la copia se hará a las ${String(v)} UTC.`}
+                onSaved={saved}
+                onReload={reload}
+              />
+              <OperationSetting
+                setting={get(RETENTION_KEY)}
+                fallback={a?.replayRetentionDays ?? null}
+                label="Días de replays en cada copia"
+                hint={
+                  "Los replays oficiales y los protegidos entran siempre; del resto, los de estos últimos días. No borra " +
+                  "ningún replay del servidor: sólo decide qué entra en la copia. Si bajas los días, los más antiguos " +
+                  "dejan de estar en las copias nuevas."
+                }
+                savedText={(v) => `Guardado: la próxima copia llevará ${String(v)} días de replays.`}
+                onSaved={saved}
+                onReload={reload}
+              />
+            </>
+          );
+        }}
+      </OperationSettings>
+    </section>
+  );
+}
+
 export function BackupsPage(props: { me: Me }) {
   const [data, setData] = useState<BackupsOverview | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -250,6 +357,9 @@ export function BackupsPage(props: { me: Me }) {
   const [maintForm, setMaintForm] = useState<null | "enter" | "exit">(null);
   const [busy, setBusy] = useState(false);
   const [readPct, setReadPct] = useState("5");
+
+  /** W-14 · relecturas tras guardar un ajuste: el servicio de copias tarda unos segundos en publicarlo. */
+  const [settle, setSettle] = useState(0);
 
   const reload = useCallback(async () => {
     try {
@@ -270,6 +380,14 @@ export function BackupsPage(props: { me: Me }) {
     const t = setInterval(() => void reload(), 5000);
     return () => clearInterval(t);
   }, [live, reload]);
+  useEffect(() => {
+    if (settle === 0) return;
+    const t = setTimeout(() => {
+      setSettle((n) => n - 1);
+      void reload();
+    }, 5000);
+    return () => clearTimeout(t);
+  }, [settle, reload]);
 
   async function order(path: string, body: unknown, ok: string) {
     setBusy(true);
@@ -382,12 +500,30 @@ export function BackupsPage(props: { me: Me }) {
             {when(data.lastBackup.lastSuccessAt)}
           </li>
           <li data-testid="next-backup">
-            Próxima copia programada: {when(data.schedule.nextRunAt)} ({data.schedule.cron ?? "—"},{" "}
-            {data.schedule.timezone})
+            Próxima copia programada:{" "}
+            {data.schedule.nextRunAt
+              ? `${when(data.schedule.nextRunAt)} en tu hora (${utcText(data.schedule.nextRunAt)} UTC)`
+              : "—"}
+            . Horario vigente: {scheduleText(data.schedule.cron)}
+            {dailyTimeOf(data.schedule.cron) ? ` (${data.schedule.cron})` : ""}.
           </li>
           {data.schedule.retention && <li>Retención: {data.schedule.retention}</li>}
         </ul>
+        {loadError !== null && (
+          <p role="alert" className="warn" data-testid="backups-stale">
+            No se pudo actualizar: {describeApiError(loadError).detail}. Lo que ves puede estar desfasado.
+          </p>
+        )}
       </section>
+
+      <BackupScheduleCard
+        schedule={data.schedule}
+        alive={data.executor.alive}
+        onSaved={() => {
+          setSettle(4);
+          void reload();
+        }}
+      />
 
       <section data-testid="maintenance-section">
         <h3>Modo mantenimiento</h3>

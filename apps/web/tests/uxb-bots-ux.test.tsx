@@ -272,6 +272,13 @@ describe("B6 · versionado", () => {
       ]),
     ).toBe(3);
     expect(versionInBattles([{ version: 1, state: "rejected" }])).toBeUndefined();
+    // Una congelada sigue jugando.
+    expect(
+      versionInBattles([
+        { version: 1, state: "published" },
+        { version: 2, state: "frozen" },
+      ]),
+    ).toBe(2);
   });
 });
 

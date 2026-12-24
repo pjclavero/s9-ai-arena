@@ -252,6 +252,9 @@ export function createControlServer(opts: ControlOptions): Server {
         videoBitrateKbps: cfg.videoBitrateKbps,
         // El modo EFECTIVO: null en record o nvenc, donde el CBR de x264 no se aplica.
         rateControl: effectiveRateControl(cfg),
+        // W-12 · el del despliegue (STREAM_RATE_CONTROL), que rige sin valor guardado en la web. Su presencia le dice
+        // además a la API que este streamer admite `rateControl` en la orden de inicio.
+        defaultRateControl: config.rateControl,
         broadcastUrl: supervisor.currentBroadcastUrl,
         target: supervisor.describeTarget(),
         session: supervisor.session(),

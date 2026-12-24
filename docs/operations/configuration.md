@@ -46,7 +46,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | Retención automática de grabaciones MP4 del streamer | **apagada** | Administración → Streaming → Grabaciones |
 | Streaming (perfil `streaming`, opcional) | servicio arriba si se activa el perfil; **desactivado** en la web y sin arranque automático (`STREAM_AUTOSTART=0`) | Administración → Streaming |
 | Espectador público y replays públicos | **apagados** (valor inicial del entorno; después manda la fila de la BD) | Administración → Acceso público |
-| Creación de batallas de captura de bandera (CTF) | **bloqueada** (temporal) | `S9_CTF_PRACTICE_ENABLED=1` y reiniciar la API |
+| Creación de batallas de captura de bandera (CTF) | **bloqueada** (temporal) | Administración → Ajustes → Captura de bandera (en caliente) o `S9_CTF_PRACTICE_ENABLED=1` en `api` y `tournament-worker` mientras no haya valor guardado. Bloqueada, las que ya estaban en la cola esperan sin ejecutarse |
 | CTF y control de zona en torneos | **fuera de V1** (400 `tournament_mode_not_allowed`) | no configurable |
 | `POST /run` de arena-engine y ejecución por la API (vías legadas) | **apagados** | no encender en producción (`ARENA_ENGINE_RUN_ENABLED`, `S9_ENABLE_REAL_BATTLE_RUNS`) |
 | Métricas Prometheus de la API y del worker | **apagadas** | `S9_METRICS_ENABLED`; el perfil `observability` es aparte |
@@ -91,10 +91,10 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `MAP_SERVICE_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
 | `RESTIC_REPOSITORY` | `backup` | vacío | **sí** para tener copias | `sftp:usuario@host:/ruta` (ruta dentro del chroot) o ruta montada |
 | `RESTIC_HOSTNAME` | `backup` | un nombre lógico fijo | **sí** (vacío aborta el arranque) | agrupa la retención; no cambiarlo en producción |
-| `BACKUP_CRON` | `backup` | `15 4 * * *` | no | hora del contenedor (UTC) |
-| `REPLAY_RETENTION_DAYS` | `backup` | `180` | no | entero 1-36500 (validado antes del `pg_dump`); replays publicados de más edad no se copian; oficiales y protegidos (`replay_artifacts`) siempre |
+| `BACKUP_CRON` | `backup` | `15 4 * * *` | no | hora del contenedor (UTC); **valor por defecto**: manda la hora guardada en Administración → Backups ([backup.md](backup.md#horario-y-retención)) |
+| `REPLAY_RETENTION_DAYS` | `backup` | `180` | no | entero 1-36500 (validado antes del `pg_dump`); replays publicados de más edad no se copian; oficiales y protegidos (`replay_artifacts`) siempre. **Valor por defecto**: manda el guardado en Administración → Backups |
 | `BUILD_COMMIT` / `BUILD_DATE` | `build.args` de todas las imágenes propias | `unknown` | **sí al construir** | identidad ADR-016; sólo afecta a `build` |
-| `BROADCAST_URL`, `RTMPS_URL`, `STREAM_MODE`, `STREAM_ENCODER`, `STREAM_RATE_CONTROL`, `STREAM_AUTOSTART` | `streamer` (perfil `streaming`) | ver compose | no | fuera del perfil `production` |
+| `BROADCAST_URL`, `RTMPS_URL`, `STREAM_MODE`, `STREAM_ENCODER`, `STREAM_RATE_CONTROL`, `STREAM_AUTOSTART` | `streamer` (perfil `streaming`) | ver compose | no | fuera del perfil `production`. `STREAM_RATE_CONTROL` es el valor por defecto: manda el guardado en Administración → Streaming |
 | `ALERT_WEBHOOK_URL`, `ALERT_EMAIL`, `PG_EXPORTER_URI` | perfil `observability` | — | no | observabilidad no desplegada en producción |
 
 > **Una sola autoridad de ejecución.** Toda batalla la ejecuta `tournament-worker` (reserva

@@ -11,7 +11,15 @@ import { battleToJson, loadParticipants } from "./battles.js";
 import { audit } from "../audit.js";
 import { assertCatalogSelectable, assertMapPoolSelectable } from "../services/moderation.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
+import {
+  applyCursor,
+  cursorTsSql,
+  decodeCursor,
+  encodeCursor,
+  parseIsoDateTime,
+  parseLimit,
+  runCursorQuery,
+} from "../serialize.js";
 import {
   assertTournamentEligible,
   assertVersionsEligible,
@@ -205,6 +213,8 @@ function botIdsOfMatch(m: Record<string, unknown>): unknown[] {
 }
 
 const NO_STORE = "private, no-store";
+/** Máximo de `integer` en PostgreSQL (`tournaments.rounds_per_pairing`). */
+const MAX_INT4 = 2_147_483_647;
 
 export function tournamentRoutes(
   db: Db,
@@ -285,6 +295,20 @@ export function tournamentRoutes(
     ) {
       throw badRequest("budgetCredits debe ser un entero en [200, 5000]");
     }
+    // Lo que el contrato ya exige: sin esto, un valor inválido llegaba a PostgreSQL y respondía 500.
+    if (mapPool != null && !(Array.isArray(mapPool) && mapPool.every((m) => typeof m === "string"))) {
+      throw badRequest("mapPool debe ser una lista de identificadores de mapa");
+    }
+    if (
+      roundsPerPairing != null &&
+      !(Number.isInteger(roundsPerPairing) && roundsPerPairing >= 1 && roundsPerPairing <= MAX_INT4)
+    ) {
+      throw badRequest("roundsPerPairing debe ser un entero de 1 o más");
+    }
+    const entriesCloseDate = entriesCloseAt != null ? parseIsoDateTime(entriesCloseAt) : null;
+    if (entriesCloseAt != null && !entriesCloseDate) {
+      throw badRequest("entriesCloseAt debe ser una fecha y hora ISO 8601 que exista, con zona horaria");
+    }
     // VISIBILIDAD · autorización de retransmisión: del TORNEO, nunca del bot. Se fija aquí y
     // no cambia (no hay edición de torneos): quien inscribe un bot lo sabe de antemano.
     if (broadcast !== undefined && typeof broadcast !== "boolean") throw badRequest("broadcast debe ser true o false");
@@ -316,7 +340,7 @@ export function tournamentRoutes(
         catalog_version: catalogVersion ?? null,
         map_pool: JSON.stringify(mapPool ?? []),
         rounds_per_pairing: roundsPerPairing ?? null,
-        entries_close_at: entriesCloseAt ?? null,
+        entries_close_at: entriesCloseDate,
         seed_commitment: seedCommitment ?? null,
         state: "open",
         broadcast: broadcast === true,

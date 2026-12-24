@@ -62,6 +62,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Replays", // V1 REPLAYS PR-8 / ADM-5
       "Backups", // ADM-6
       "Moderación", // V1 MOD-WEB
+      "Versiones no elegibles", // W-03
       "Catálogo y mapas", // V1 MOD-WEB
       "Mantenimiento", // ADM-7
     ]);

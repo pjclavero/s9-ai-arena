@@ -13,7 +13,8 @@ Las batallas de un torneo las juega el `tournament-worker` con el ruleset elegid
 
 - necesita bots publicados y elegibles (el build en el sandbox real los produce: [TD-001](../roadmap/technical-debt.md#td-001), cerrada);
 - sus batallas las ejecuta el worker con el código de cada bot en contenedores ([TD-002](../roadmap/technical-debt.md#td-002), cerrada);
-- sin pool de mapas se juega en `mvp-arena-01`: la API y el scheduler soportan el `mapPool` (`apps/tournament-worker/src/scheduler.ts:108-134`), pero la web no lo envía ([TD-015](../roadmap/technical-debt.md#td-015));
+- sin pool de mapas se juega en `mvp-arena-01`: la API y el scheduler soportan el `mapPool` (`apps/tournament-worker/src/scheduler.ts`) y la web lo envía si se marcan mapas al crear el torneo (`apps/web/src/pages/TournamentOptions.tsx`);
+- `entries_close_at` es informativo: se guarda y se enseña, pero nada cierra las inscripciones al llegar esa fecha. Al crear exige una fecha y hora ISO 8601 que exista, con zona horaria y año de cuatro cifras (400 si no);
 - la temporada de la clasificación tiene ya una sola fuente (`STAT_SEASON`, ver [abajo](#clasificación-y-rating)).
 
 ## Índice

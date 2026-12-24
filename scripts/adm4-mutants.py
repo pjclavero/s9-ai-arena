@@ -200,7 +200,7 @@ M = [
      [(SVC, "    else if (modeDisabled !== null) requeue =", "    else if (false) requeue =")],
      T, "COLA_CTF_DESHABILITADO"),
     ("N46 el bloqueo ignora el interruptor de CTF",
-     [(CTF, "return ctfPracticeEnabledFromEnv(env) ? [] :", "return false ? [] :")],
+     [(CTF, "return ctfOn ? [] :", "return false ? [] :")],
      T, "COLA_CTF_HABILITADO"),
     ("N47 el bloqueo alcanza a otros modos",
      [(CTF, ".find((m) => m.mode === mode)", ".find(() => mode !== \"deathmatch\")")],

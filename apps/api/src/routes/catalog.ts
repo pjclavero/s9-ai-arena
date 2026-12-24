@@ -13,7 +13,7 @@ import { pathParam } from "../params.js";
 import { ApiError, badRequest, notFound } from "../errors.js";
 import { getCatalog, listCatalogVersions } from "../services/catalog.js";
 import { safeLookup } from "../../../../packages/game-rules/safe-lookup.js";
-import { disabledModes } from "../ctf-practice.js";
+import { ctfEnabled, disabledModes } from "../ctf-practice.js";
 import { mapModeProblems, teamMapProblems, type MapCompatInput } from "../../../../packages/game-rules/map-compat.js";
 import {
   OVERTIME_TECHNICAL_LIMIT_MINUTES,
@@ -204,7 +204,7 @@ export function catalogRoutes(db: Db): Router {
     res.json({
       modes: [...PLATFORM_MODES],
       // V1 · modos cuya CREACIÓN está bloqueada temporalmente (siguen en `modes`).
-      disabledModes: disabledModes(),
+      disabledModes: disabledModes(await ctfEnabled(db)),
       items,
       // ADR-022 · sólo la versión VIGENTE de cada preset (las anteriores siguen en las
       // copias de las batallas y torneos que las usaron; nunca se editan).

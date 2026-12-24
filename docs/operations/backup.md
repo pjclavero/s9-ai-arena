@@ -30,10 +30,21 @@ web** (Administración → Backups): copia, verificación, ensayo y restauració
 |---|---|
 | Servicio | `backup` (imagen `…/backup:${BACKUP_TAG}`, Alpine + restic + `pg_dump`), perfiles `production` y `external-db` |
 | Scripts | `infrastructure/backup/{entrypoint,backup,restore,healthcheck,evidence}.sh` (copiados a `/usr/local/bin/` en la imagen) |
-| Programación | `crond` dentro del contenedor, `BACKUP_CRON` (por defecto `15 4 * * *`, hora del contenedor = UTC) |
+| Programación | `crond` dentro del contenedor, a la hora UTC guardada en **Administración → Backups** y, sin valor guardado, `BACKUP_CRON` (por defecto `15 4 * * *`, hora del contenedor = UTC). Ver [Horario y retención](#horario-y-retención) |
 | Destino | `RESTIC_REPOSITORY` (SFTP con cuenta confinada por `ChrootDirectory`, o ruta montada) |
 | Métricas | `s9_backup_*` en el volumen `infrastructure_backup_metrics` (`/textfile/s9_backup.prom`) |
 | Decisión | [ADR-010](../adr/ADR-010-devops-ci-observabilidad-backup.md) |
+
+## Horario y retención
+
+Se cambian en **Administración → Backups → Horario y retención**, sin recrear el contenedor ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). `BACKUP_CRON` y `REPLAY_RETENTION_DAYS` valen mientras no haya valor guardado.
+
+- **La hora** rige desde el día UTC siguiente. Hasta entonces el crontab lleva dos líneas, cada una con su guarda de fecha, para que cada día haya una copia programada y sólo una. Si la hora se retrasa más de dos horas, ese día pasan más de 26 horas entre copias y el healthcheck y «Estado y avisos» pueden dar la copia por atrasada hasta que se haga la nueva.
+- **La retención** vale desde la siguiente copia, programada o encargada desde la web. No borra replays del servidor.
+- **Cómo se aplica:** el ejecutor (`admin-executor.sh`) lee los dos ajustes cada 5 segundos, con la misma conexión que ya usaba, y actualiza el crontab (`lib/schedule.sh`). El estado aplicado se guarda en el volumen de métricas (`.s9-backup-schedule`) y `entrypoint.sh` lo recupera al recrear el contenedor.
+- **Si algo falla, se sigue copiando:** con la base de datos caída o un valor inválido sigue el último horario válido; sin fichero de estado o con uno corrupto, `BACKUP_CRON`. La web lo avisa.
+- **Comprobar:** `docker compose exec backup cat /etc/crontabs/root`.
+- **Volver al valor de la instalación:** guarda en la web la hora y los días de siempre. Para dejar de tener valor guardado habría que borrar las filas `backup.*` de `system_settings`.
 
 ## Cómo funciona
 
@@ -42,7 +53,7 @@ Cada ejecución de `backup.sh`:
 1. `pg_dump -Fc` de la base `arena` con el usuario `arena` (**fuente crítica**).
 2. Copia al staging de `arena_maps`, `arena_bot_sources`, `arena_assets` y `arena_replays`
    (replays **seleccionados por `replay_artifacts`**, V1 REPLAYS PR-6/D-13: oficiales y protegidos publicados
-   siempre; el resto de publicados creados en los últimos `REPLAY_RETENTION_DAYS` días; consulta en
+   siempre; el resto de publicados creados en los últimos días que fija la retención (la guardada en la web o `REPLAY_RETENTION_DAYS`); consulta en
    `infrastructure/backup/lib/replay-selection.sql`. Sólo se copian los nombres canónicos
    `<battle_id>.<intento>.s9r|s9v` de la raíz del volumen: `.partial/`, `.trash/`, `.quarantine/` y el formato
    anterior nunca entran. Un enlace simbólico seleccionado es error de la fuente y no se copia; un fichero que

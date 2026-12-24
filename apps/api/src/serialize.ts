@@ -141,6 +141,22 @@ function instantOk(t: unknown): t is string {
   return d.toISOString().slice(0, 23) === t.slice(0, 23);
 }
 
+const ISO_DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/**
+ * `date-time` del contrato (ISO 8601 con zona) → fecha, o null si no tiene esa forma, si la fecha u hora no existen
+ * (30 de febrero, hora 24) o si en UTC cae fuera de los años 1 a 9999. `Date.parse` a solas acepta «hola 5».
+ */
+export function parseIsoDateTime(raw: unknown): Date | null {
+  const local = typeof raw === "string" ? ISO_DATE_TIME_RE.exec(raw)?.[1] : undefined;
+  if (local === undefined) return null;
+  const wall = new Date(`${local}Z`);
+  if (Number.isNaN(wall.getTime()) || wall.toISOString().slice(0, 19) !== local) return null;
+  const d = new Date(raw as string);
+  const year = d.getUTCFullYear();
+  return year >= 1 && year <= 9999 ? d : null;
+}
+
 const CURSOR_INVALID = "Cursor de paginación inválido o caducado: vuelve a cargar el listado desde el principio";
 
 /**

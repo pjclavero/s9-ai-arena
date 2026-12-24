@@ -229,7 +229,12 @@ info:
   # para ningún rol: `seed` de getBattleAudit con la batalla terminada; `seedRevealProof` y `seedsRevealed`, que llevan
   # el lote entero, con el torneo terminado o cancelado. `seedCommitment` sale siempre. Una batalla de práctica sin
   # `seed` recibe una al azar.
-  version: 0.41.0
+  # 0.42.0 · W-11, W-12 y W-14 (aditivo, admin), sin operaciones ni migraciones nuevas. updateSystemSettings admite
+  # cuatro claves: `battles.ctf_enabled`, `streaming.rate_control`, `backup.daily_time_utc` (tipo nuevo `time`, HH:MM) y
+  # `backup.replay_retention_days`. AdminBattle y AdminJob ganan `heldBy`; la cola de AdminOverview, `heldByMode`;
+  # AdminBackups `schedule.applied`; `streamer` de StreamingAdminState, `rateControl` y `defaultRateControl`. Con la
+  # captura de bandera deshabilitada, createPracticeBattle, checkBattleRules y requeueAdminJob responden como en 0.39.0.
+  version: 0.42.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -1535,7 +1540,7 @@ paths:
                   modes: { type: array, items: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control] } }
                   disabledModes:
                     type: array
-                    description: 'V1 · Modos de `modes` cuya CREACIÓN está bloqueada temporalmente (hoy capture_the_flag salvo S9_CTF_PRACTICE_ENABLED=1), con el motivo. Aditivo; lista vacía si no hay bloqueos. Las batallas existentes de esos modos se siguen leyendo.'
+                    description: 'V1 · Modos de `modes` cuya CREACIÓN está bloqueada temporalmente (hoy capture_the_flag si `battles.ctf_enabled` no la habilita), con el motivo. Aditivo; lista vacía si no hay bloqueos. Las batallas existentes de esos modos se siguen leyendo.'
                     items:
                       type: object
                       required: [mode, reason]
@@ -2146,7 +2151,7 @@ paths:
             schema: { $ref: '#/components/schemas/PracticeBattleInput' }
       responses:
         '202': { description: Encolada (la ejecuta el tournament-worker con el código real de cada bot), content: { application/json: { schema: { $ref: '#/components/schemas/Battle' } } } }
-        '400': { description: 'Modo/participantes/team/ruleset/mapa inválidos o bot repetido. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, con reglas clásicas, preset o personalizado; se reactiva con S9_CTF_PRACTICE_ENABLED=1). 4v4 · team_composition_invalid (un modo de equipo sin exactamente 2 bandos) · team_too_large (más de 4 bots por bando). R-RULES · rules_invalid (detalle errors[] por campo: tipo, rango, campo desconocido o combinación incompatible) · rules_team_size (el preset/personalizado NvN exige 2 bandos de exactamente N).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Modo/participantes/team/ruleset/mapa inválidos o bot repetido. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, con reglas clásicas, preset o personalizado; se habilita con el ajuste `battles.ctf_enabled`). 4v4 · team_composition_invalid (un modo de equipo sin exactamente 2 bandos) · team_too_large (más de 4 bots por bando). R-RULES · rules_invalid (detalle errors[] por campo: tipo, rango, campo desconocido o combinación incompatible) · rules_team_size (el preset/personalizado NvN exige 2 bandos de exactamente N).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { description: 'R-RULES · composition_invalid · algún bot o bando supera los topes de créditos o masa de las reglas (detalle composition, informe por bando y bot calculado con los loadouts REALES; mismas reglas de privacidad que rules-check: cifras exactas sólo de bots propios o para el staff, sin cifras de bots ajenos ni totales de bandos mixtos).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: 'bot_not_found · un bot inexistente o privado ajeno (TD-005); indistinguibles a propósito', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { content: { application/json: { schema: { $ref: '#/components/schemas/NotEligibleError' } } }, description: 'bot_not_published · bot_version_not_eligible (ELIG: publicada pero su loadout histórico no cumple hoy la validación; `notEligible` con el motivo) · ruleset_mode_mismatch · map_mode_unsupported (checkBattleContent, misma regla que la web) · 4v4 · deathmatch_shared_team (deathmatch con bandos compartidos: usa team_deathmatch) · R-RULES · rules_mode_mismatch (el preset juega otro modo) · loadout_unavailable / catalog_unavailable (con topes de composición no se puede calcular coste o masa) · ADR-022 map_team_mismatch (en CTF un bando no tiene base y bandera en el mapa)' }
@@ -2183,7 +2188,7 @@ paths:
                   rules: { $ref: '#/components/schemas/BattleRules' }
                   composition: { type: object, nullable: true, additionalProperties: true }
                   errors: { type: array, items: { type: object, additionalProperties: true } }
-        '400': { description: 'Contenido o participantes inválidos. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, igual que createPracticeBattle; se reactiva con S9_CTF_PRACTICE_ENABLED=1).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Contenido o participantes inválidos. V1 · mode_disabled (capture_the_flag bloqueado temporalmente, igual que createPracticeBattle; se habilita con el ajuste `battles.ctf_enabled`).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: bot_not_found, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: bot_not_published · ruleset_mode_mismatch · map_mode_unsupported · map_team_mismatch · loadout_unavailable, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -5197,13 +5202,13 @@ components:
 
     # ADM-1 · ajustes del sistema y órdenes administrativas
     SystemSettingValue:
-      description: 'Valor tipado: número, booleano o cadena de un enumerado (según `type` de la clave).'
+      description: 'Valor tipado: número, booleano o cadena (de un enumerado u hora HH:MM), según el `type` de la clave.'
       oneOf: [{ type: number }, { type: boolean }, { type: string }]
     SystemSetting:
       type: object
       properties:
         key: { type: string }
-        type: { type: string, enum: [integer, number, boolean, enum] }
+        type: { type: string, enum: [integer, number, boolean, enum, time], description: '`time`: hora del día HH:MM de 24 horas.' }
         min: { type: number, nullable: true }
         max: { type: number, nullable: true }
         options: { type: array, nullable: true, items: { type: string } }
@@ -5386,6 +5391,7 @@ components:
         startedAt: { type: string, format: date-time, nullable: true }
         finishedAt: { type: string, format: date-time, nullable: true }
         job: { $ref: '#/components/schemas/AdminJobSummary' }
+        heldBy: { $ref: '#/components/schemas/AdminHeldBy' }
         actions: { type: object, properties: { cancel: { type: boolean }, requeue: { type: boolean }, discard: { type: boolean } } }
         confirmPhrases: { type: object, properties: { cancel: { type: string } } }
     AdminBattlePage:
@@ -5405,6 +5411,7 @@ components:
         lastError: { type: string, nullable: true, description: REDACTADO }
         battleId: { type: string, nullable: true }
         battleMode: { type: string, nullable: true, description: 'Modo de su batalla; null si el trabajo no es de una batalla o ésta ya no existe.' }
+        heldBy: { $ref: '#/components/schemas/AdminHeldBy' }
         tournamentId: { type: string, nullable: true }
         adminRequeues: { type: integer }
         lock: { type: object, properties: { held: { type: boolean }, lockedAt: { type: string, format: date-time, nullable: true } } }
@@ -5425,6 +5432,15 @@ components:
           type: boolean
           description: Intentos por encima del máximo (sólo pudo ocurrir con una versión anterior del worker); el contador es real.
         confirmPhrases: { type: object, properties: { requeue: { type: string }, discard: { type: string } } }
+    AdminHeldBy:
+      type: [object, 'null']
+      description: >-
+        W-11 · Por qué el worker NO va a ejecutar ahora esta batalla pendiente (`mode_disabled`: captura de bandera
+        deshabilitada). No cambia ningún estado: se ejecuta sola al habilitar el modo. null = nada la retiene.
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
     AdminReviewBlocker:
       type: [object, 'null']
       required: [code, message]
@@ -5825,7 +5841,27 @@ components:
       type: object
       properties:
         executor: { type: object, properties: { alive: { type: boolean }, heartbeatAt: { type: string, nullable: true } } }
-        schedule: { type: object }
+        schedule:
+          type: object
+          properties:
+            cron: { type: string, nullable: true }
+            timezone: { type: string }
+            nextRunAt: { type: string, format: date-time, nullable: true }
+            retention: { type: string, nullable: true }
+            applied:
+              type: [object, 'null']
+              description: >-
+                W-14 · Horario y retención que APLICA el servicio de copias; null si es anterior a W-14. `next` es un
+                cambio de hora pendiente, que rige desde el comienzo de ese día UTC.
+              properties:
+                cron: { type: string }
+                next:
+                  type: [object, 'null']
+                  properties: { cron: { type: string }, from: { type: string, format: date } }
+                replayRetentionDays: { type: [integer, 'null'] }
+                timeSource: { type: string, enum: [web, environment] }
+                retentionSource: { type: string, enum: [web, environment] }
+                status: { type: string, enum: [ok, invalid, unreadable] }
         repository: { type: object }
         lastBackup: { type: object }
         snapshots: { type: array, items: { $ref: '#/components/schemas/AdminBackupSnapshot' } }
@@ -5919,7 +5955,16 @@ components:
         ingests: { type: array, items: { $ref: '#/components/schemas/StreamingIngests' } }
         credentials: { type: array, items: { $ref: '#/components/schemas/StreamingCredentialMeta' } }
         capabilities: { type: object }
-        streamer: { type: object, nullable: true }
+        streamer:
+          type: object
+          nullable: true
+          properties:
+            rateControl:
+              type: [string, 'null']
+              description: 'W-12 · control de tasa de la emisión (cbr | capped); null si no aplica (sólo grabar o NVENC).'
+            defaultRateControl:
+              type: [string, 'null']
+              description: 'W-12 · el del despliegue del streamer, que vale sin valor guardado; null con un streamer anterior.'
         session: { type: object, nullable: true }
         lastSession:
           type: object
@@ -5994,6 +6039,7 @@ components:
             needsReviewNew24h: { type: integer }
             queued: { type: integer }
             running: { type: integer }
+            heldByMode: { type: integer, description: 'W-11 · en cola pero retenidos por un modo deshabilitado; no cuentan en oldestReadySeconds.' }
             oldestReadySeconds: { type: [integer, 'null'] }
             stuckBattles: { type: integer }
             leaseExpiredBattles: { type: integer }
