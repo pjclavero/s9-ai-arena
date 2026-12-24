@@ -1,0 +1,514 @@
+/**
+ * TD-081 · El worker de builds frente a cortes REALES de PostgreSQL: el worker llega a la BD a través de un paso TCP
+ * que el test corta, enmudece y repone. Los plazos son cortos para que cada corte sea rápido y acotado.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
+import { createDb, type Db } from "../../api/src/db/connection.js";
+import { completeBuild, QueueBotManager, type BuildResult } from "../../api/src/services/bot-manager.js";
+import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
+import { killTree, spawnService } from "../../../packages/test-process/index.js";
+import {
+  MAX_ATTEMPTS_WITH_OUTAGES,
+  claimBuildJob,
+  runBuildWorkerOnce,
+  startBuildWorker,
+  type BuildJobPayload,
+} from "../src/build-worker.js";
+import { createBuildExecutor } from "../src/build-worker-wiring.js";
+import { DbOutageGuard, type DbTransition } from "../src/db-outage.js";
+import { BuildPipeline } from "../src/pipeline.js";
+import { generateServiceKeypair } from "../src/signing.js";
+
+const REPO = join(import.meta.dirname, "..", "..", "..");
+const TIMEOUTS = { connectMs: 1000, statementMs: 800, queryMs: 1000, acquireMs: 2000 };
+const HOUR = 3600_000;
+
+/** `open` deja pasar; `silent` acepta y no contesta nada; `mute` entrega la petición pero se traga la respuesta. */
+type GateMode = "open" | "silent" | "mute";
+
+class Gate {
+  mode: GateMode = "open";
+  /** Se consulta con cada petición ANTES de entregarla. */
+  onRequest: ((sql: string) => void) | undefined;
+  private server: Server | undefined;
+  private port = 0;
+  private readonly sockets = new Set<Socket>();
+
+  constructor(private readonly target: { host: string; port: number }) {}
+
+  get endpoint() {
+    return { host: "127.0.0.1", port: this.port };
+  }
+
+  async listen(): Promise<void> {
+    if (this.server) return;
+    const server = createServer((client) => this.pipe(client));
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(this.port, "127.0.0.1", resolve);
+    });
+    this.server = server;
+    this.port = (server.address() as AddressInfo).port;
+  }
+
+  /** Corte real: se cierran las conexiones y las nuevas se rechazan (ECONNREFUSED). */
+  cut(): void {
+    this.server?.close();
+    this.server = undefined;
+    for (const s of this.sockets) s.destroy();
+  }
+
+  async restore(): Promise<void> {
+    this.onRequest = undefined;
+    this.mode = "open";
+    await this.listen();
+  }
+
+  private pipe(client: Socket): void {
+    const upstream = connect(this.target.port, this.target.host);
+    for (const s of [client, upstream]) {
+      this.sockets.add(s);
+      s.on("error", () => undefined);
+      s.on("close", () => {
+        this.sockets.delete(s);
+        client.destroy();
+        upstream.destroy();
+      });
+    }
+    client.on("data", (data) => {
+      this.onRequest?.(data.toString("latin1"));
+      if (this.mode !== "silent" && !upstream.destroyed) upstream.write(data);
+    });
+    upstream.on("data", (data) => {
+      if (this.mode === "open" && !client.destroyed) client.write(data);
+    });
+  }
+}
+
+let h: TestDbHandle;
+let gate: Gate;
+let db: Db;
+let gateUrl: string;
+let n = 0;
+
+beforeAll(async () => {
+  h = await startTestDb();
+  const url = new URL(h.url);
+  gate = new Gate({ host: url.hostname, port: Number(url.port) });
+  await gate.listen();
+  url.hostname = gate.endpoint.host;
+  url.port = String(gate.endpoint.port);
+  gateUrl = url.toString();
+  db = createDb(gateUrl, TIMEOUTS);
+}, 120_000);
+
+afterAll(async () => {
+  await db?.destroy();
+  gate?.cut();
+  await h?.stop();
+});
+
+let logged: ReturnType<typeof vi.spyOn>;
+beforeEach(async () => {
+  await gate.restore();
+  await h.db("jobs").del();
+  logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  logged.mockRestore();
+});
+
+/** Guardia de reintentos rápida que, al detectar el corte, ejecuta `onDown` (normalmente, reponer la conexión). */
+function fastGuard(onDown: () => void = () => void gate.restore(), signal?: AbortSignal) {
+  const seen: DbTransition[] = [];
+  const guard = new DbOutageGuard({
+    signal,
+    baseMs: 20,
+    maxMs: 100,
+    endpoint: gate.endpoint,
+    onTransition: (t) => {
+      seen.push(t);
+      if (t.state === "down") onDown();
+    },
+  });
+  return { guard, states: () => seen.map((t) => t.state), seen };
+}
+
+/** Una versión `validating` con su build en cola, como la deja la API al enviarla. */
+async function queuedBuild() {
+  const bot = await createPublishedBot(h.db, `corte-${++n}`);
+  await h.db("bot_versions").insert({
+    bot_id: bot.botId,
+    version: 2,
+    state: "validating",
+    runtime: "node",
+    loadout_revision: 1,
+    source: Buffer.from("export const x = 1;\n"),
+  });
+  const [build] = await h.db("builds").insert({ bot_id: bot.botId, version: 2, status: "queued" }).returning("id");
+  const buildId = build.id as string;
+  await new QueueBotManager(h.db).enqueueBuild({ buildId, botId: bot.botId, version: 2, runtime: "node" });
+  return {
+    botId: bot.botId,
+    buildId,
+    job: () =>
+      h
+        .db("jobs")
+        .where({ dedupe_key: `bot_build:${buildId}` })
+        .first(),
+    build: () => h.db("builds").where({ id: buildId }).first(),
+    version: () => h.db("bot_versions").where({ bot_id: bot.botId, version: 2 }).first(),
+    artifacts: async () => (await h.db("artifacts").where({ build_id: buildId })).map((a) => a.hash as string),
+  };
+}
+
+const passed = (hash: string): BuildResult => ({ status: "passed", stages: [], artifactHash: hash, signature: "s" });
+
+/** Ejecutor que valida la versión y guarda por la conexión que se corta, como hace el cableado real. */
+function validator(guard: DbOutageGuard, hash = "hash-a") {
+  return {
+    enqueueBuild: vi.fn((req: BuildJobPayload) => guard.run(() => completeBuild(db, req.buildId, passed(hash)))),
+  };
+}
+
+describe("TD081_CORTE · el trabajo se ejecuta una sola vez", () => {
+  it("TD081_RECHAZADA: con la conexión rechazada el bucle espera, se recupera y sigue; al parar, termina", async () => {
+    const stop = new AbortController();
+    const { guard, states, seen } = fastGuard(() => setTimeout(() => void gate.restore(), 300), stop.signal);
+    const executor = validator(guard);
+    gate.cut();
+    const b = await queuedBuild();
+    const loop = startBuildWorker(db, executor, { workerId: "w", intervalMs: 20, signal: stop.signal, guard });
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 10_000);
+    stop.abort();
+    await loop;
+    expect(states()).toEqual(["down", "up"]);
+    expect(seen[1]).toMatchObject({ state: "up" });
+    expect((seen[1] as { failures: number }).failures).toBeGreaterThan(1);
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
+    expect(await b.job()).toMatchObject({ attempts: 1, max_attempts: 3 });
+    expect((await b.version()).state).toBe("validated");
+    expect(await b.artifacts()).toEqual(["hash-a"]);
+  }, 30_000);
+
+  it("TD081_SIN_RESPUESTA: una BD que acepta la conexión y no contesta vence el plazo y se recupera", async () => {
+    const stop = new AbortController();
+    const { guard, states, seen } = fastGuard(undefined, stop.signal);
+    const executor = validator(guard);
+    await db.raw("select 1"); // ya hay una conexión abierta: es la que enmudece
+    gate.mode = "silent";
+    const b = await queuedBuild();
+    const loop = startBuildWorker(db, executor, { workerId: "w", intervalMs: 20, signal: stop.signal, guard });
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 10_000);
+    stop.abort();
+    await loop;
+    expect(states()).toEqual(["down", "up"]);
+    expect(seen[0]).toMatchObject({ reason: "db_query_timeout" });
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
+    expect((await b.job()).attempts).toBe(1);
+  }, 30_000);
+
+  it("TD081_CLAIM_PERDIDO: la BD reclama el trabajo pero la respuesta se pierde ⇒ se retoma sin gastar otro intento", async () => {
+    const b = await queuedBuild();
+    const { guard, states } = fastGuard();
+    const executor = validator(guard);
+    gate.onRequest = (sql) => {
+      if (/UPDATE jobs SET/.test(sql)) gate.mode = "mute";
+    };
+    expect(await runBuildWorkerOnce(db, executor, { workerId: "w", guard })).toMatchObject({ outcome: "done" });
+    expect(states()).toEqual(["down", "up"]);
+    expect(executor.enqueueBuild).toHaveBeenCalledTimes(1);
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
+  }, 30_000);
+
+  it("TD081_GUARDAR: un corte al guardar el resultado repite el guardado, no el build", async () => {
+    const b = await queuedBuild();
+    const pipeline = vi.spyOn(BuildPipeline.prototype, "run");
+    try {
+      const { guard, states } = fastGuard(() => setTimeout(() => void gate.restore(), 200));
+      // El cableado REAL del servicio, sin sandbox: el pipeline corre y rechaza la versión.
+      const { executor } = createBuildExecutor(db, generateServiceKeypair(), {}, { guard });
+      gate.onRequest = (sql) => {
+        if (/BEGIN/.test(sql)) gate.cut();
+      };
+      expect((await runBuildWorkerOnce(db, executor, { workerId: "w", guard })).outcome).toBe("done");
+      expect(states()).toEqual(["down", "up"]);
+      expect(pipeline).toHaveBeenCalledTimes(1);
+      expect(await b.job()).toMatchObject({ status: "done", attempts: 1, max_attempts: 3 });
+      expect((await b.build()).status).toBe("failed");
+      expect((await b.version()).state).toBe("rejected");
+    } finally {
+      pipeline.mockRestore();
+    }
+  }, 60_000);
+
+  it("TD081_COMMIT_PERDIDO: el guardado se aplica pero su respuesta se pierde ⇒ no se publica dos veces", async () => {
+    const b = await queuedBuild();
+    const { guard } = fastGuard();
+    gate.onRequest = (sql) => {
+      if (/COMMIT/.test(sql)) gate.mode = "mute";
+    };
+    expect((await runBuildWorkerOnce(db, validator(guard), { workerId: "w", guard })).outcome).toBe("done");
+    expect(await b.artifacts()).toEqual(["hash-a"]);
+    expect((await b.version()).state).toBe("validated");
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 1 });
+  }, 30_000);
+
+  it("TD081_FINAL_PERDIDO: el final del trabajo se aplica pero su respuesta se pierde ⇒ sigue siendo suyo", async () => {
+    const b = await queuedBuild();
+    const { guard, states } = fastGuard();
+    gate.onRequest = (sql) => {
+      if (/update "jobs" set/.test(sql)) gate.mode = "mute";
+    };
+    expect((await runBuildWorkerOnce(db, validator(guard), { workerId: "w", guard })).outcome).toBe("done");
+    expect(states()).toEqual(["down", "up"]);
+    expect((await b.job()).status).toBe("done");
+  }, 30_000);
+
+  it("TD081_DOS_DUENOS: si el corte dura más que el lock y otro worker termina el build, el primero no escribe nada", async () => {
+    const b = await queuedBuild();
+    const { guard } = fastGuard();
+    const save = validator(guard, "hash-viejo");
+    const slow = {
+      enqueueBuild: async (req: BuildJobPayload) => {
+        gate.cut();
+        const other = { enqueueBuild: () => completeBuild(h.db, req.buildId, passed("hash-nuevo")) };
+        const later = new Date(Date.now() + HOUR);
+        expect((await runBuildWorkerOnce(h.db, other, { workerId: "otro", now: later })).outcome).toBe("done");
+        await save.enqueueBuild(req);
+      },
+    };
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect((await runBuildWorkerOnce(db, slow, { workerId: "w", guard })).outcome).toBe("lost");
+    } finally {
+      warned.mockRestore();
+    }
+    expect(await b.artifacts()).toEqual(["hash-nuevo"]);
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 2 });
+  }, 30_000);
+});
+
+describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
+  /** Falla con el error REAL de una consulta hecha con la BD cortada. */
+  const cutDuringBuild = {
+    enqueueBuild: async () => {
+      gate.cut();
+      await db.raw("select 1");
+    },
+  };
+
+  it("el build cortado en su último intento vuelve a la cola y la versión no se rechaza", async () => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ max_attempts: 1 });
+    const { guard } = fastGuard();
+    expect((await runBuildWorkerOnce(db, cutDuringBuild, { workerId: "w", guard })).outcome).toBe("retry");
+    expect(await b.job()).toMatchObject({ status: "queued", attempts: 1, max_attempts: 2 });
+    expect((await b.version()).state).toBe("validating");
+  }, 30_000);
+
+  it("al llegar al tope se aparca y se rechaza como no verificable", async () => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ attempts: MAX_ATTEMPTS_WITH_OUTAGES - 1, max_attempts: MAX_ATTEMPTS_WITH_OUTAGES });
+    const { guard } = fastGuard();
+    expect((await runBuildWorkerOnce(db, cutDuringBuild, { workerId: "w", guard })).outcome).toBe("needs_review");
+    expect((await b.job()).status).toBe("needs_review");
+    expect((await b.version()).state).toBe("rejected");
+  }, 30_000);
+
+  it("un fallo que no es un corte sigue gastando su intento", async () => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ max_attempts: 1 });
+    const { guard, states } = fastGuard();
+    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+    expect((await runBuildWorkerOnce(db, boom, { workerId: "w", guard })).outcome).toBe("needs_review");
+    expect(states()).toEqual([]);
+    expect((await b.job()).max_attempts).toBe(1);
+  }, 30_000);
+});
+
+describe("TD081_MUERTO · el proceso muere dentro del ejecutor", () => {
+  const never = () => ({ enqueueBuild: vi.fn(async () => undefined) });
+  const at = (i: number) => new Date(Date.now() + i * HOUR);
+
+  it("agotados los intentos, no se ejecuta más: se aparca con el build cerrado y nadie lo vuelve a reclamar", async () => {
+    const b = await queuedBuild();
+    // Tres entregas que nunca escriben su final.
+    for (let i = 1; i <= 3; i++) {
+      expect((await claimBuildJob(h.db, { workerId: `m${i}`, now: at(i) }))?.attempts).toBe(i);
+    }
+    expect(await claimBuildJob(h.db, { workerId: "m4", now: at(4) })).toBeNull();
+    // Con el lock aún vivo tampoco se aparca: su dueño puede seguir trabajando.
+    const executor = never();
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w", now: at(3) })).outcome).toBe("idle");
+
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w", now: at(4) })).outcome).toBe("needs_review");
+    expect(executor.enqueueBuild).not.toHaveBeenCalled();
+    expect(await b.job()).toMatchObject({ status: "needs_review", attempts: 3, locked_by: null });
+    expect((await b.job()).last_error).toMatch(/^\[worker_died\]/);
+    expect((await b.build()).status).toBe("failed");
+    expect((await b.version()).state).toBe("rejected");
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "w", now: at(5) })).outcome).toBe("idle");
+  }, 30_000);
+
+  it("si el build ya estaba cerrado, sólo se anota el trabajo como hecho", async () => {
+    const b = await queuedBuild();
+    await completeBuild(h.db, b.buildId, passed("hash-a"));
+    await h.db("jobs").update({
+      status: "running",
+      attempts: 3,
+      locked_by: "muerto",
+      locked_at: new Date(Date.now() - HOUR),
+    });
+    expect((await runBuildWorkerOnce(h.db, never(), { workerId: "w" })).outcome).toBe("done");
+    expect((await b.job()).status).toBe("done");
+    expect((await b.version()).state).toBe("validated");
+  }, 30_000);
+
+  it("TD081_CIERRE_FALLIDO: un cierre que falla sin código registra la clase del error, sin su mensaje", async () => {
+    await h.db("jobs").insert({ kind: "bot_build", payload: JSON.stringify({ version: 1 }), max_attempts: 1 });
+    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+    expect((await runBuildWorkerOnce(h.db, boom, { workerId: "w" })).outcome).toBe("unclosed");
+    const line = String(logged.mock.calls[0][0]);
+    expect(JSON.parse(line)).toMatchObject({ parkedWithoutClosing: false, code: null, name: "Error" });
+    expect(line).not.toMatch(/sandbox caído|binding/i);
+  }, 30_000);
+});
+
+describe("TD081_ERRORES_REALES · clasificados tal y como los da PostgreSQL", () => {
+  const reason = async (conn: Db, sql: string) => {
+    const e = await conn.raw(sql).then(
+      () => undefined,
+      (err: unknown) => err,
+    );
+    expect(e, "la consulta tenía que fallar").toBeInstanceOf(Error);
+    return new DbOutageGuard({ endpoint: gate.endpoint }).reason(e);
+  };
+
+  it("fatales: tabla, columna, sintaxis y base de datos inexistentes", async () => {
+    expect(await reason(db, "select * from no_existe")).toBeNull();
+    expect(await reason(db, "select no_existe from jobs")).toBeNull();
+    expect(await reason(db, "selec 1")).toBeNull();
+    const url = new URL(gateUrl);
+    url.pathname = "/no_existe";
+    const other = createDb(url.toString(), TIMEOUTS);
+    expect(await reason(other, "select 1")).toBeNull();
+    await other.destroy();
+  }, 30_000);
+
+  it("cortes: plazo del servidor, conexión terminada y pool agotado", async () => {
+    expect(await reason(db, "select pg_sleep(5)")).toBe("db_query_timeout");
+
+    const patient = createDb(gateUrl, { ...TIMEOUTS, statementMs: 20_000, queryMs: 20_000, acquireMs: 1000 });
+    const killed = reason(patient, "select pg_sleep(15) /* victima */");
+    await vi.waitFor(async () => {
+      const r = await h.db.raw(
+        `select pg_terminate_backend(pid) from pg_stat_activity
+          where query like '%victima%' and pid <> pg_backend_pid() and state = 'active'`,
+      );
+      expect(r.rows).toHaveLength(1);
+    }, 5000);
+    expect(await killed).toBe("db_unavailable");
+
+    const held = await Promise.all(Array.from({ length: 8 }, () => patient.transaction()));
+    expect(await reason(patient, "select 1")).toBe("db_unavailable");
+    await Promise.all(held.map((t) => t.rollback()));
+    await patient.destroy();
+  }, 30_000);
+});
+
+describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () => {
+  let dir: string;
+  let child: ReturnType<typeof spawnService> | undefined;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "s9-build-worker-"));
+  });
+  afterEach(async () => {
+    if (child) await killTree(child);
+    child = undefined;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** El CMD (forma shell) del Dockerfile, con sus líneas unidas: lo que Docker pasa a `sh -c`. */
+  function imageCommand(): string {
+    const text = readFileSync(join(REPO, "infrastructure/docker/bot-manager/Dockerfile"), "utf8");
+    const cmd = /^CMD ((?:.*\\\n)*.*)$/m.exec(text);
+    expect(cmd, "el Dockerfile tiene un CMD").toBeTruthy();
+    return cmd![1].replace(/\\\n/g, " ");
+  }
+
+  function start(databaseUrl: string) {
+    const heartbeat = join(dir, "heartbeat");
+    const proc = spawnService("sh", ["-c", imageCommand()], {
+      cwd: REPO,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        SERVICE_ENTRY: "apps/bot-manager/src/build-worker-main.ts",
+        DATABASE_URL: databaseUrl,
+        HEARTBEAT_PATH: heartbeat,
+        ARENA_DEV_INSECURE_SECRETS: "1",
+      },
+    });
+    child = proc;
+    let out = "";
+    proc.stdout!.on("data", (d) => (out += String(d)));
+    proc.stderr!.on("data", (d) => (out += String(d)));
+    const exited = new Promise<{ code: number | null; signal: string | null }>((resolve) =>
+      proc.once("close", (code, signal) => resolve({ code, signal })),
+    );
+    const count = (text: string) => out.split(text).length - 1;
+    const until = (text: string, times = 1) =>
+      vi.waitFor(() => expect(count(text), out).toBeGreaterThanOrEqual(times), { timeout: 30_000, interval: 50 });
+    return { heartbeat, exited, count, until, output: () => out };
+  }
+
+  const DOWN = "base de datos no disponible";
+  const UP = "base de datos recuperada";
+
+  it("TD081_PROCESO: sobrevive al corte, deja de latir, retoma el trabajo una vez y para limpio con SIGTERM", async () => {
+    const s = start(gateUrl);
+    await vi.waitFor(() => expect(existsSync(s.heartbeat), s.output()).toBe(true), { timeout: 60_000, interval: 50 });
+
+    gate.cut();
+    await s.until(DOWN);
+    rmSync(s.heartbeat);
+    const b = await queuedBuild();
+    await new Promise((r) => setTimeout(r, 6000)); // más que el ritmo del latido
+    expect(existsSync(s.heartbeat), "con la BD caída no late").toBe(false);
+    expect(s.count(DOWN)).toBe(1);
+
+    await gate.restore();
+    await s.until(UP);
+    await vi.waitFor(async () => expect((await b.job()).status).toBe("done"), 20_000);
+    expect(await b.job()).toMatchObject({ attempts: 1, max_attempts: 3 });
+    await vi.waitFor(() => expect(existsSync(s.heartbeat)).toBe(true), 10_000);
+
+    gate.cut();
+    await s.until(DOWN, 2);
+    const t0 = Date.now();
+    process.kill(child!.pid!, "SIGTERM");
+    expect(await s.exited).toEqual({ code: 0, signal: null });
+    expect(Date.now() - t0).toBeLessThan(3000);
+  }, 150_000);
+
+  it("TD081_FATAL: sin el esquema termina con error y lo dice; no lo trata como un corte", async () => {
+    await h.db.raw("CREATE DATABASE sin_esquema_td081");
+    const url = new URL(h.url);
+    url.pathname = "/sin_esquema_td081";
+    try {
+      const s = start(url.toString());
+      expect((await s.exited).code).toBe(1);
+      expect(s.output()).toContain('"code":"42P01"');
+      expect(s.count(DOWN)).toBe(0);
+    } finally {
+      await h.db.raw("DROP DATABASE IF EXISTS sin_esquema_td081 WITH (FORCE)");
+    }
+  }, 90_000);
+});

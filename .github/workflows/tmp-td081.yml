@@ -1,0 +1,66 @@
+# TEMPORAL (TD-081): se retira antes de cerrar el PR.
+name: tmp-td081
+on:
+  push:
+    branches: [fix/td-081-worker-bd]
+concurrency:
+  group: tmp-td081
+  cancel-in-progress: true
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.15", cache: npm }
+      - run: npm ci
+      - name: formato
+        run: npx prettier --write apps/bot-manager apps/api/src apps/tournament-worker/src > /dev/null; git diff --exit-code
+      - name: tipos
+        if: always()
+        run: npm run typecheck
+      - name: tests
+        if: always()
+        run: npx vitest run apps/bot-manager/tests/db-outage.test.ts apps/bot-manager/tests/build-worker-db-outage.test.ts apps/api/src/r25-cola-builds.test.ts apps/tournament-worker/src/adm4-battles-queue.test.ts --maxWorkers=2
+  mutantes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        lote:
+          - "td081 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12"
+          - "td081 W1 W2 W3 W4 W5 W6 W7 W8 W9"
+          - "td081 W10 W11 W12 W13 W14 W15 W16 W17 W18"
+          - "adm4 N55 N56 N57 N58 N59 N60"
+          - "adm6 M35"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22.15", cache: npm }
+      - run: npm ci
+      - run: |
+          set -- ${{ matrix.lote }}
+          s=$1; shift
+          python3 scripts/$s-mutants.py "$@"
+  imagen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -q -t bm -f infrastructure/docker/bot-manager/Dockerfile --build-arg APP_PATH=apps/bot-manager .
+      - name: BD inalcanzable en la imagen real
+        run: |
+          docker run -d --name w --network none --restart unless-stopped \
+            -e SERVICE_ENTRY=apps/bot-manager/src/build-worker-main.ts -e ARENA_DEV_INSECURE_SECRETS=1 \
+            -e DATABASE_URL=postgres://u:p@127.0.0.1:1/x \
+            --health-cmd 'test $(( $(date +%s) - $(cat /tmp/heartbeat 2>/dev/null || echo 0) )) -lt 120' \
+            --health-interval 5s --health-retries 3 --health-start-period 5s bm
+          sleep 60
+          docker logs w
+          docker inspect w --format 'estado={{.State.Status}} reinicios={{.RestartCount}} salud={{.State.Health.Status}}' | tee e
+          grep -qx 'estado=running reinicios=0 salud=unhealthy' e
+          t=$(date +%s); docker stop w; echo "parada en $(( $(date +%s) - t )) s"
+          docker logs w | tail -2
+          docker inspect w --format '{{.State.ExitCode}}' | tee c; grep -qx 0 c
+          docker run -d --name m --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts -e PORT=8084 bm
+          sleep 15; docker exec m wget -qO- http://127.0.0.1:8084/healthz; docker stop m; docker inspect m --format '{{.State.ExitCode}}'

@@ -53,7 +53,9 @@ ENV APP_PATH=${APP_PATH}
 USER node
 
 # SERVICE_ENTRY lo fija el Compose por servicio.
-CMD if [ -f "$SERVICE_ENTRY" ]; then npx tsx "$SERVICE_ENTRY"; \
+# TD-081 · `exec` y `node` directo, sin `npx`: el servicio es el PID 1 y recibe el SIGTERM de `docker stop`. Con el
+# shell o npx por delante la señal no llegaba y cada parada acababa en SIGKILL a los 10 s.
+CMD if [ -f "$SERVICE_ENTRY" ]; then exec node --import tsx "$SERVICE_ENTRY"; \
     else echo "{\"level\":\"error\",\"service\":\"$APP_PATH\",\"msg\":\"SERVICE_ENTRY $SERVICE_ENTRY no existe: revisa el entrypoint del servicio en el Compose\"}" && exit 1; fi
 
 # -- ADR-016 - IDENTIDAD DE BUILD (procedencia de imagen) ---------------------

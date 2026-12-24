@@ -21,6 +21,8 @@
 import type { Knex } from "knex";
 import { E6PipelineBotManager } from "../../api/src/services/e6-bot-manager.js";
 import { HunterBot } from "../../arena-engine/src/stubs.js";
+import { completeBuild } from "../../api/src/services/bot-manager.js";
+import type { DbOutageGuard } from "./db-outage.js";
 import type { ServiceKeypair } from "./signing.js";
 import { ProxyContainerRunner } from "./docker-proxy.js";
 import { ContainerBuildSandbox } from "./build-sandbox.js";
@@ -62,8 +64,16 @@ export function createBuildExecutor(
   db: Knex,
   signer: ServiceKeypair,
   env: NodeJS.ProcessEnv = process.env,
+  opts: { guard?: DbOutageGuard } = {},
 ): BuildExecutorWiring {
   const { sandbox, reason } = createSandboxFromEnv(env);
-  const executor = new E6PipelineBotManager(db, { signer, ...(sandbox ? { sandbox } : {}) });
+  const { guard } = opts;
+  const executor = new E6PipelineBotManager(db, {
+    signer,
+    ...(sandbox ? { sandbox } : {}),
+    // Si se corta la BD al guardar, se reintenta SÓLO el guardado: el build no se repite. `completeBuild` sólo cierra
+    // un build abierto, así que repetirlo no publica dos veces.
+    ...(guard ? { saveResult: (buildId, result) => guard.run(() => completeBuild(db, buildId, result)) } : {}),
+  });
   return { executor, sandbox, reason };
 }

@@ -54,6 +54,7 @@ export class E6PipelineBotManager implements BotManagerClient {
   private referenceAgent?: (botId: string) => BotAgent;
   private allowUnverifiedSandbox: boolean;
   private sandbox?: BuildSandbox;
+  private saveResult: (buildId: string, result: BuildResult) => Promise<void>;
 
   constructor(
     private db: Db,
@@ -76,6 +77,8 @@ export class E6PipelineBotManager implements BotManagerClient {
       allowUnverifiedSandbox?: boolean;
       /** DEV-A · TD-001 · sandbox REAL en contenedor (ContainerBuildSandbox). */
       sandbox?: BuildSandbox;
+      /** TD-081 · cómo se guarda el resultado. Por defecto `completeBuild`; el build-worker lo reintenta si se corta la BD. */
+      saveResult?: (buildId: string, result: BuildResult) => Promise<void>;
     } = {},
   ) {
     // R2.5 (ERR-SEC-15): la clave de firma sale del almacén de secretos
@@ -88,6 +91,7 @@ export class E6PipelineBotManager implements BotManagerClient {
     this.referenceAgent = opts.referenceAgent;
     this.allowUnverifiedSandbox = opts.allowUnverifiedSandbox ?? false;
     this.sandbox = opts.sandbox;
+    this.saveResult = opts.saveResult ?? ((buildId, result) => completeBuild(this.db, buildId, result));
   }
 
   async enqueueBuild(req: BuildRequest): Promise<void> {
@@ -113,7 +117,7 @@ export class E6PipelineBotManager implements BotManagerClient {
         })),
         rejectionReason: err.message,
       };
-      await completeBuild(this.db, req.buildId, failed);
+      await this.saveResult(req.buildId, failed);
       return;
     }
 
@@ -175,6 +179,6 @@ export class E6PipelineBotManager implements BotManagerClient {
       artifactBytes: result.artifactBytes,
       rejectionReason: result.rejectionReason,
     };
-    await completeBuild(this.db, req.buildId, mapped);
+    await this.saveResult(req.buildId, mapped);
   }
 }

@@ -240,10 +240,10 @@ M = [
      [(BW, "await release(trx);", "await release(db);")],
      T, "BUILD_ATOMICO"),
     ("N59 un cierre imposible deja el trabajo reclamándose sin fin",
-     [(BW, "const givesUp = job.attempts > job.max_attempts;", "const givesUp = false;")],
+     [(BW, "    status = (await finishJob(db, job, parked(\"(build sin cerrar) \"))) === \"lost\" ? null : \"needs_review\";", "    return null;")],
      T, "BUILD_SIN_CIERRE"),
     ("N60 un cierre imposible se propaga y mata el proceso",
-     [(BW, "      if (!exhausted) throw closeError;", "      throw closeError;")],
+     [(BW, "    if (!exhausted || closeError instanceof", "    if (true || closeError instanceof")],
      T, "BUILD_SIN_CIERRE"),
 ]
 

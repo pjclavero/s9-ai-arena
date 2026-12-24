@@ -590,7 +590,7 @@ services:
         condition: service_healthy
         required: false
     healthcheck:
-      # Contrato: el worker toca /tmp/heartbeat en cada iteración (< 120 s).
+      # Contrato: el latido se escribe cuando la BD contesta (TD-081): más de 120 s sin ella = unhealthy.
       test: ["CMD-SHELL", "test $(( $(date +%s) - $(cat /tmp/heartbeat 2>/dev/null || echo 0) )) -lt 120"]
       interval: 30s
       timeout: 5s
