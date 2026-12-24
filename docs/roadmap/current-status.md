@@ -11,7 +11,7 @@ MAIN_SHA:        8aa2f9dbc98b1ac8d4bb764206d0f585e3d6b898  (merge del PR #377; d
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos)
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web), #377 (api y web, juntos) y #380 (replay-service, tournament-worker, api y web)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.40.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 14 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
