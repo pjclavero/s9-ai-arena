@@ -36,6 +36,12 @@
 - **Concurrencia entre administradores y carreras:** cubiertas por `ADM4_REENCOLAR_CARRERA` y `ADM4_REENCOLAR_CERROJO`, que no cambian.
 - **No vacuidad (web):** cada pieza de la corrección se retiró por separado y en cada caso algún test se puso en rojo. Lista en la descripción del PR.
 
+## Modos deshabilitados y validaciones de bots
+- **Reencolar respetando el modo:** `COLA_CTF_DESHABILITADO` parte de una batalla ya `failed`/`infrastructure`: 409 `mode_disabled` al reencolar, descarte 200 y fila de la batalla idéntica. `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` fijan que lo demás se reencola como antes.
+- **Descartar un `bot_build`:** `BUILD_DESCARTAR` (permisos, auditoría, aviso apagado y reenvío del dueño hasta `validated`), `BUILD_CORTE` (worker muerto entre aparcar y cerrar), `BUILD_REENVIADA` (no toca la validación nueva), `BUILD_DOBLE` (envío simultáneo), `BUILD_LENTO` (un worker lento no resucita lo descartado), `BUILD_CERRADO`, `BUILD_ATOMICO` (aparcar y cerrar, todo o nada) y `BUILD_SIN_CIERRE` (un cierre imposible acaba aparcado y descartable).
+- **Web:** `WEB_MODO_DESHABILITADO` y `WEB_BUILD_SOLO_DESCARTAR` en `apps/web/tests/adm4-battle-queue-page.test.tsx`.
+- **No vacuidad:** mutantes N44 a N60 de `scripts/adm4-mutants.py`, que ahora exige la base en verde antes de juzgar cada mutante.
+
 ## Datos de producción
 - No se han modificado trabajos ni batallas reales.
 - Reencolar un trabajo `run_battle` vuelve a jugar su batalla: lo decide el operador.

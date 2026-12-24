@@ -12,7 +12,7 @@ Uso:
   python3 scripts/adm4-mutants.py --baseline    línea base de cada test: ≥1 en verde y 0 en rojo
 
 Reglas (H-REV354-6): se ejecuta el FICHERO entero (sin -t) y se lee el reporter JSON. (1) BASE: el fichero sin
-ningún rojo y ≥1 verde con el identificador. (2) MUTANTE: el test nombrado en rojo Y (otro test del mismo fichero
+ningún rojo y ≥1 verde con el identificador; se comprueba SIEMPRE antes de juzgar, y si falla el mutante no cuenta. (2) MUTANTE: el test nombrado en rojo Y (otro test del mismo fichero
 en verde, o su fallo es una aserción); un rojo cuyo mensaje delata entorno o hook (beforeAll, PG, carga) es
 ROJO-ENTORNO y NO cuenta.
 """
@@ -30,6 +30,9 @@ MT = "apps/api/src/db/migration-029.test.ts"
 WT = "apps/web/tests/adm4-battle-queue-page.test.tsx"
 SVC = "apps/api/src/services/admin-battle-queue.ts"
 RT = "apps/api/src/routes/admin-battles.ts"
+CTF = "apps/api/src/ctf-practice.ts"
+BW = "apps/bot-manager/src/build-worker.ts"
+BM = "apps/api/src/services/bot-manager.ts"
 OAPI = "apps/api/openapi.yaml"
 Q = "apps/tournament-worker/src/queue.ts"
 MIGS = "apps/api/src/db/migrations.ts"
@@ -127,7 +130,7 @@ M = [
        "          `/admin/battles/${a.battleId}/cancel`,\n          body,\n          {},")],
      WT, "WEB_CANCELAR"),
     ("N25 la web muestra reencolar aunque el servidor no lo permita",
-     [(PAGE, "                  {j.actions.requeue && (", "                  {true && (")],
+     [(PAGE, "                  {j.status === \"needs_review\" && (j.actions.requeue || j.blockedBy?.requeue) && (", "                  {true && (")],
      WT, "WEB_SIN_ACCIONES"),
     ("N26 la web inventa la frase de desatasco",
      [(PAGE, "                  phrase: report.confirmPhrase,", "                  phrase: `DESATASCAR ${report.tournament.id}`,")],
@@ -190,6 +193,58 @@ M = [
      [(PAGE, "  if (isTotpReusedError(err)) return TOTP_REUSED_MESSAGE;",
        '  if (isTotpReusedError(err)) return "Ese código ya se ha usado.";')],
      WT, "WEB_MENSAJES"),
+    ("N44 reencolar no comprueba el modo deshabilitado",
+     [(SVC, "      if (modeDisabled !== null) throw conflict(", "      if (false) throw conflict(")],
+     T, "COLA_CTF_DESHABILITADO"),
+    ("N45 la vista ofrece reencolar un modo deshabilitado",
+     [(SVC, "    else if (modeDisabled !== null) requeue =", "    else if (false) requeue =")],
+     T, "COLA_CTF_DESHABILITADO"),
+    ("N46 el bloqueo ignora el interruptor de CTF",
+     [(CTF, "return ctfPracticeEnabledFromEnv(env) ? [] :", "return false ? [] :")],
+     T, "COLA_CTF_HABILITADO"),
+    ("N47 el bloqueo alcanza a otros modos",
+     [(CTF, ".find((m) => m.mode === mode)", ".find(() => mode !== \"deathmatch\")")],
+     T, "COLA_OTROS_MODOS"),
+    ("N48 bot_build no se puede descartar",
+     [(SVC, "readonly string[] = ALL_JOB_KINDS;", "readonly string[] = WORKER_JOB_KINDS;")],
+     T, "BUILD_DESCARTAR"),
+    ("N49 bot_build se puede reencolar",
+     [(SVC, "action === \"discard\" ? DISCARDABLE_JOB_KINDS : WORKER_JOB_KINDS;", "ALL_JOB_KINDS;")],
+     T, "BUILD_DESCARTAR"),
+    ("N50 descartar no libera la versión atascada",
+     [(SVC, "    if (open.length === 1) {", "    if (false) {")],
+     T, "BUILD_CORTE"),
+    ("N51 descartar rechaza la versión aunque ya se haya reenviado",
+     [(SVC, "    if (open.length === 1) {", "    if (true) {")],
+     T, "BUILD_REENVIADA"),
+    ("N52 descartar sin cerrojo de fila ni guarda de estado",
+     [(SVC, "  const job = (await t(\"jobs\").where({ id: jobId }).forUpdate().first()) as JobRow | undefined;\n  if (!job) throw notFound();\n  if (job.status !== \"needs_review\") {",
+       "  const job = (await t(\"jobs\").where({ id: jobId }).first()) as JobRow | undefined;\n  await new Promise((r) => setTimeout(r, 300));\n  if (!job) throw notFound();\n  if (job.status !== \"needs_review\") {")],
+     T, "BUILD_DOBLE"),
+    ("N53 la fila del trabajo no dice el modo de su batalla",
+     [(PAGE, "{j.battleMode && <small", "{false && <small")],
+     WT, "WEB_MODO_DESHABILITADO"),
+    ("N54 la confirmación de un bot_build no explica qué pasa con la versión",
+     [(PAGE, "if (a.jobKind === \"bot_build\") {", "if (a.jobKind === \"__nunca__\") {")],
+     WT, "WEB_BUILD_SOLO_DESCARTAR"),
+    ("N55 el final del bot_build no comprueba la titularidad",
+     [(BW, "where({ id: job.id, status: \"running\", locked_by: job.locked_by, attempts: job.attempts })", "where({ id: job.id })")],
+     T, "BUILD_LENTO"),
+    ("N56 un resultado tardío reabre un build cerrado",
+     [(BM, "      .whereIn(\"status\", [\"queued\", \"running\"])\n", "")],
+     T, "BUILD_LENTO"),
+    ("N57 aparcar pisa un build ya validado",
+     [(BW, "    .whereIn(\"status\", [\"queued\", \"running\"])\n", "")],
+     T, "BUILD_CERRADO"),
+    ("N58 aparcar el trabajo y cerrar el build no van en la misma transacción",
+     [(BW, "await release(trx);", "await release(db);")],
+     T, "BUILD_ATOMICO"),
+    ("N59 un cierre imposible deja el trabajo reclamándose sin fin",
+     [(BW, "const givesUp = job.attempts > job.max_attempts;", "const givesUp = false;")],
+     T, "BUILD_SIN_CIERRE"),
+    ("N60 un cierre imposible se propaga y mata el proceso",
+     [(BW, "      if (!exhausted) throw closeError;", "      throw closeError;")],
+     T, "BUILD_SIN_CIERRE"),
 ]
 
 
@@ -311,7 +366,15 @@ def main():
         sys.exit(1 if fails else 0)
     sel = [m for m in M if not args or any(m[0].split()[0] == a for a in args)]
     alive = 0
+    # Base en verde ANTES de juzgar: sobre un test ya rojo cualquier mutante parecería ROJO-OK.
+    base = {test: run_file(test) for test in sorted({m[2] for m in sel})}
     for name, edits, test, ident in sel:
+        red = [r.get("fullName") for r in (base[test] or []) if r.get("status") == "failed"]
+        green = any(ident in r.get("fullName", "") and r.get("status") == "passed" for r in (base[test] or []))
+        if red or not green:
+            alive += 1
+            print(f"BASE-FALLO {name} → {ident} (rojos en la base: {red})", flush=True)
+            continue
         files = sorted({p for p, _, _ in edits})
         try:
             for path, old, new in edits:

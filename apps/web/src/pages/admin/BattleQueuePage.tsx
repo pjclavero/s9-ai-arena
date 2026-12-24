@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
+import { modeName } from "../../battle-result.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
@@ -44,6 +45,8 @@ export interface ReviewBlocker {
 }
 export interface AdminJob extends AdminJobSummary {
   battleId: string | null;
+  /** Modo de su batalla; ausente en APIs antiguas y `null` si el trabajo no es de una batalla. */
+  battleMode?: string | null;
   tournamentId: string | null;
   lock: { held: boolean; lockedAt: string | null };
   runAfter: string | null;
@@ -106,13 +109,15 @@ export interface StuckReport {
 type Action =
   | { kind: "cancel"; battleId: string; phrase: string }
   | { kind: "requeue"; jobId: string; phrase: string }
-  | { kind: "discard"; jobId: string; phrase: string }
+  | { kind: "discard"; jobId: string; jobKind: string; phrase: string }
   | { kind: "unstick"; tournamentId: string; phrase: string; impact: string }
   | { kind: "scheduleRetry"; tournamentId: string; phrase: string }
   | { kind: "tournamentCancel"; tournamentId: string; phrase: string };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const short = (id: string) => id.slice(0, 8);
+/** Los motivos del servidor llegan con o sin punto final: se pinta uno solo. */
+const withFullStop = (s: string) => `${s.replace(/\.$/, "")}.`;
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 
 /** Mensaje claro de un fallo de una acción (reautenticación, código reutilizado, conflicto de estado…). */
@@ -153,6 +158,9 @@ function actionImpact(a: Action): string {
     case "requeue":
       return "El trabajo vuelve a la cola con intentos nuevos (como mucho 5 reencolados). Si es una batalla, sólo se reabre si nadie la está jugando y su enfrentamiento sigue abierto: nunca se juega dos veces.";
     case "discard":
+      if (a.jobKind === "bot_build") {
+        return "El trabajo queda descartado (terminal). La versión del bot no se valida: si seguía a la espera queda rechazada y su dueño puede volver a enviarla.";
+      }
       return "El trabajo queda descartado (terminal). Si su batalla seguía abierta, termina cancelada sin resultado.";
     case "unstick":
       return a.impact;
@@ -556,6 +564,7 @@ export function BattleQueuePage(props: { me: Me }) {
                 <td data-label="Trabajo">
                   {short(j.id)} · {j.kind}
                   {j.battleId && <small> · batalla {short(j.battleId)}</small>}
+                  {j.battleMode && <small data-testid={`job-mode-${j.id}`}> · {modeName(j.battleMode)}</small>}
                 </td>
                 <td data-label="Estado">
                   {j.status} · {j.attempts}/{j.maxAttempts}
@@ -584,19 +593,21 @@ export function BattleQueuePage(props: { me: Me }) {
                     <Button
                       data-testid={`discard-${j.id}`}
                       disabled={!j.actions.discard || busy}
-                      onClick={() => setAction({ kind: "discard", jobId: j.id, phrase: j.confirmPhrases.discard })}
+                      onClick={() =>
+                        setAction({ kind: "discard", jobId: j.id, jobKind: j.kind, phrase: j.confirmPhrases.discard })
+                      }
                     >
                       Descartar
                     </Button>
                   )}{" "}
                   {j.status === "needs_review" && !j.actions.requeue && j.blockedBy?.requeue && (
                     <small data-testid={`requeue-blocked-${j.id}`}>
-                      No se puede reencolar: {j.blockedBy.requeue.message}.{" "}
+                      No se puede reencolar: {withFullStop(j.blockedBy.requeue.message)}{" "}
                     </small>
                   )}
                   {j.status === "needs_review" && !j.actions.discard && j.blockedBy?.discard && (
                     <small data-testid={`discard-blocked-${j.id}`}>
-                      No se puede descartar: {j.blockedBy.discard.message}.{" "}
+                      No se puede descartar: {withFullStop(j.blockedBy.discard.message)}{" "}
                     </small>
                   )}
                   <Button variant="link" data-testid={`detail-${j.id}`} onClick={() => void openDetail(j.id)}>

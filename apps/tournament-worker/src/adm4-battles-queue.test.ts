@@ -5,7 +5,7 @@
  * Cada caso lleva su mutante en `scripts/adm4-mutants.py` (debe ponerse ROJO con él y estar VERDE en la base).
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
@@ -13,6 +13,8 @@ import { seedDev, DEV_USERS, DEV_PASSWORD, DEFAULT_RULESET_ID } from "../../api/
 import { tokenFor } from "../../api/src/testing/helpers.js";
 import { createApp } from "../../api/src/app.js";
 import { FakeBotManager } from "../../api/src/services/bot-manager.js";
+import { CTF_DISABLED_REASON } from "../../api/src/ctf-practice.js";
+import { runBuildWorkerOnce, type BuildJobPayload } from "../../bot-manager/src/build-worker.js";
 import { SlidingWindowLimiter } from "../../api/src/middleware/rate-limit.js";
 import { clearStandingsCache } from "../../api/src/services/standings.js";
 import { TournamentWorker } from "./worker.js";
@@ -26,7 +28,7 @@ import { BattleResourceRegistry } from "./battle-resources.js";
 import { reapOnce } from "./battle-reaper.js";
 import { claimJob, type JobRow } from "./queue.js";
 import { redactError, requeueJob } from "../../api/src/services/admin-battle-queue.js";
-import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
+import { createBots, EXAMPLE_LOADOUT, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
 let h: TestDbHandle;
@@ -47,6 +49,8 @@ beforeAll(async () => {
     botManager: new FakeBotManager(h.db),
     anonQuota: { max: 10_000, windowMs: 3600_000 },
     adminUsersLimiter: new SlidingWindowLimiter(10_000, 60_000),
+    // `GET /admin/overview` guarda su respuesta 5 s: sin caché se mide el estado real antes y después.
+    overview: { cacheMs: 0 },
   });
   adminId = (await h.db("users").where({ email: DEV_USERS.admin }).first()).id;
   admin = await tokenFor(h.db, DEV_USERS.admin);
@@ -1023,5 +1027,357 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
     // los intentos gastados no se borran: el nuevo máximo se suma encima de los reales
     expect((await jobOf(b)).attempts).toBe(j.max_attempts + 1);
     expect(r.body.maxAttempts).toBeGreaterThan(j.max_attempts + 1);
+  }, 60_000);
+});
+
+// ------------------------------------------------------------------------ modos deshabilitados al reencolar
+
+const jobListed = async (jobId: string) => {
+  const r = await request(app).get("/admin/jobs?status=needs_review&limit=100").set(auth(admin));
+  expect(r.status).toBe(200);
+  return r.body.items.find((x: { id: string }) => x.id === jobId);
+};
+
+describe("Reencolar respeta los modos deshabilitados", () => {
+  const ENV = "S9_CTF_PRACTICE_ENABLED";
+  const saved = process.env[ENV];
+  beforeEach(() => {
+    delete process.env[ENV]; // por defecto: CTF deshabilitado
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env[ENV];
+    else process.env[ENV] = saved;
+  });
+
+  /** Batalla del modo dado ya `failed`/`infrastructure` con su trabajo aparcado: el caso real. */
+  async function parkedBattle(mode: string): Promise<string> {
+    const b = await practiceBattle();
+    await h.db("battles").where({ id: b }).update({ mode });
+    await toReview(b);
+    expect(await battleOf(b)).toMatchObject({ status: "failed", failure_kind: "infrastructure", mode });
+    return b;
+  }
+
+  it("COLA_CTF_DESHABILITADO: 409 mode_disabled con el motivo de la creación; se descarta y la batalla queda intacta", async () => {
+    const b = await parkedBattle("capture_the_flag");
+    const battleBefore = await battleOf(b);
+    const jobBefore = await jobOf(b);
+
+    const item = await jobListed(jobBefore.id);
+    expect(item.battleMode).toBe("capture_the_flag");
+    expect(item.actions).toEqual({ requeue: false, discard: true });
+    expect(item.blockedBy).toEqual({
+      requeue: { code: "mode_disabled", message: CTF_DISABLED_REASON },
+      discard: null,
+    });
+    const row = (await request(app).get("/admin/battles?needsReview=true&limit=100").set(auth(admin))).body.items.find(
+      (x: { id: string }) => x.id === b,
+    );
+    expect(row.actions).toMatchObject({ requeue: false, discard: true });
+
+    const r = await requeue(admin, jobBefore.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body).toMatchObject({ error: "mode_disabled", message: CTF_DISABLED_REASON });
+    expect(await battleOf(b)).toEqual(battleBefore);
+    expect(await jobOf(b)).toEqual(jobBefore);
+    expect(await audits("admin.job.requeued")).toHaveLength(0);
+
+    const d = await discard(admin, jobBefore.id);
+    expect(d.status, JSON.stringify(d.body)).toBe(200);
+    expect(d.body).toMatchObject({ status: "failed", battleClosed: false });
+    expect((await jobOf(b)).status).toBe("failed");
+    expect(await battleOf(b)).toEqual(battleBefore);
+    expect(await audits("admin.job.discarded")).toHaveLength(1);
+  }, 60_000);
+
+  it("COLA_CTF_HABILITADO: con el interruptor activo se reencola y se juega una vez", async () => {
+    const b = await parkedBattle("capture_the_flag");
+    process.env[ENV] = "1";
+    const j = await jobOf(b);
+    expect((await jobListed(j.id)).blockedBy.requeue).toBeNull();
+    executed.delete(b);
+    const r = await requeue(admin, j.id);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    await drainAll(makeWorker());
+    expect(executed.get(b)).toBe(1);
+    expect((await battleOf(b)).status).toBe("finished");
+  }, 60_000);
+
+  it("COLA_OTROS_MODOS: con CTF deshabilitado, los demás modos se reencolan como siempre", async () => {
+    for (const mode of ["deathmatch", "team_deathmatch", "zone_control"]) {
+      const j = await jobOf(await parkedBattle(mode));
+      expect((await jobListed(j.id)).battleMode).toBe(mode);
+      expect((await requeue(admin, j.id)).status, mode).toBe(200);
+      await h.db("jobs").where({ id: j.id }).update({ status: "done" });
+    }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------------- bot_build aparcado
+
+describe("Descartar un bot_build aparcado", () => {
+  let queueApp: Express;
+  let owner: string;
+  beforeAll(async () => {
+    // Cableado por defecto (QueueBotManager): enviar una versión ENCOLA su build, como en producción.
+    queueApp = createApp({ db: h.db, anonQuota: { max: 10_000, windowMs: 3600_000 } });
+    owner = await tokenFor(h.db, DEV_USERS.developer);
+  });
+
+  const submit = (botId: string) => request(queueApp).post(`/bots/${botId}/versions/1/actions/submit`).set(auth(owner));
+  const versionOf = (botId: string) => h.db("bot_versions").where({ bot_id: botId, version: 1 }).first();
+  const buildOf = (id: string) => h.db("builds").where({ id }).first();
+  const buildJob = (id: string) =>
+    h
+      .db("jobs")
+      .where({ dedupe_key: `bot_build:${id}` })
+      .first();
+
+  async function submitted(): Promise<{ botId: string; buildId: string }> {
+    const bot = await request(queueApp)
+      .post("/bots")
+      .set(auth(owner))
+      .send({ name: `build-${++n}` });
+    expect(bot.status, JSON.stringify(bot.body)).toBe(201);
+    const botId = bot.body.id as string;
+    expect(
+      (await request(queueApp).post(`/bots/${botId}/loadouts`).set(auth(owner)).send(EXAMPLE_LOADOUT)).status,
+    ).toBe(201);
+    const v = await request(queueApp)
+      .post(`/bots/${botId}/versions`)
+      .set(auth(owner))
+      .field("runtime", "python")
+      .field("loadoutRevision", "1")
+      .attach(
+        "source",
+        Buffer.from(JSON.stringify({ files: [{ path: "src/bot.py", content: "x = 1\n" }] })),
+        "package.json",
+      );
+    expect(v.status, JSON.stringify(v.body)).toBe(201);
+    const s = await submit(botId);
+    expect(s.status, JSON.stringify(s.body)).toBe(202);
+    return { botId, buildId: s.body.id as string };
+  }
+
+  /** Agota los intentos con el build-worker REAL (fallo de la plataforma del sandbox). */
+  async function parkedBuild(): Promise<{ botId: string; buildId: string; jobId: string }> {
+    const { botId, buildId } = await submitted();
+    const executor = {
+      enqueueBuild: async () => {
+        throw new Error("sandbox caído");
+      },
+    };
+    for (let i = 1; i <= 3; i++) {
+      await runBuildWorkerOnce(h.db, executor, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+    }
+    const job = await buildJob(buildId);
+    expect(job.status).toBe("needs_review");
+    return { botId, buildId, jobId: job.id as string };
+  }
+
+  /** Lo que cuenta «Estado y avisos»: trabajos en revisión y si su aviso está encendido. */
+  const reviewStatus = async () => {
+    const r = await request(app).get("/admin/overview").set(auth(admin));
+    expect(r.status).toBe(200);
+    return {
+      count: r.body.queue.needsReview as number,
+      alert: r.body.alerts.some((a: { id: string }) => a.id === "needs_review") as boolean,
+    };
+  };
+
+  it("BUILD_DESCARTAR: sólo admin, con reautenticación y frase; auditado, el aviso se apaga y el dueño reenvía", async () => {
+    await h.db("jobs").where({ status: "needs_review" }).update({ status: "failed" });
+    expect(await reviewStatus()).toEqual({ count: 0, alert: false });
+    const { botId, buildId, jobId } = await parkedBuild();
+    expect(await reviewStatus()).toEqual({ count: 1, alert: true });
+
+    // reencolar: el motivo de la lista es el del 409
+    const item = await jobListed(jobId);
+    expect(item).toMatchObject({ kind: "bot_build", battleMode: null, actions: { requeue: false, discard: true } });
+    expect(item.blockedBy.discard).toBeNull();
+    const rq = await requeue(admin, jobId);
+    expect(rq.status).toBe(409);
+    expect(rq.body.error).toBe("job_kind_not_supported");
+    expect(item.blockedBy.requeue).toEqual({ code: rq.body.error, message: rq.body.message });
+
+    expect((await discard(moderator, jobId)).status).toBe(403);
+    expect((await discard(owner, jobId)).status).toBe(403);
+    expect((await discard(admin, jobId, { password: "mala", confirmPhrase: phrase.discard(jobId) })).status).toBe(401);
+    expect((await discard(admin, jobId, creds(phrase.requeue(jobId)))).status).toBe(400);
+    expect((await buildJob(buildId)).status).toBe("needs_review");
+    expect(await audits("admin.job.discarded")).toHaveLength(0);
+
+    const r = await discard(admin, jobId);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect((await buildJob(buildId)).status).toBe("failed");
+    const a = await audits("admin.job.discarded");
+    expect(a).toHaveLength(1);
+    expect(a[0]).toMatchObject({ actor_id: adminId, target: `job:${jobId}` });
+    // el worker ya había cerrado build y versión: descartar no los cambia
+    expect(a[0].detail).toMatchObject({
+      kind: "bot_build",
+      buildId,
+      botId,
+      version: 1,
+      buildClosed: false,
+      versionRejected: false,
+    });
+    // ese trabajo era el único que mantenía encendido el aviso: el recuento baja a 0 y se apaga
+    expect(await reviewStatus()).toEqual({ count: 0, alert: false });
+
+    // el dueño no se queda atascado: reenvía, nace OTRO build y se valida
+    expect((await versionOf(botId)).state).toBe("rejected");
+    const again = await submit(botId);
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body.id).not.toBe(buildId);
+    const tick = await runBuildWorkerOnce(h.db, new FakeBotManager(h.db), { workerId: "b2" });
+    expect(tick.outcome).toBe("done");
+    expect((await versionOf(botId)).state).toBe("validated");
+  }, 60_000);
+
+  it("BUILD_CORTE: el worker murió entre aparcar y cerrar ⇒ descartar cierra el build y libera la versión", async () => {
+    const { botId, buildId } = await submitted();
+    const job = await buildJob(buildId);
+    await h.db("jobs").where({ id: job.id }).update({ status: "needs_review", attempts: 3 });
+    await h.db("builds").where({ id: buildId }).update({ status: "running" });
+    expect((await submit(botId)).status).toBe(409); // atascada para su dueño
+
+    expect((await discard(admin, job.id)).status).toBe(200);
+    expect((await buildOf(buildId)).status).toBe("failed");
+    const v = await versionOf(botId);
+    expect(v.state).toBe("rejected");
+    expect(v.rejection_reason).toMatch(/^build no verificable/);
+    expect((await audits("admin.job.discarded"))[0].detail).toMatchObject({ buildClosed: true, versionRejected: true });
+    expect((await submit(botId)).status).toBe(202);
+  }, 60_000);
+
+  it("BUILD_REENVIADA: con la versión ya reenviada, descartar el trabajo viejo no toca la validación nueva", async () => {
+    const { botId, buildId, jobId } = await parkedBuild();
+    const second = await submit(botId);
+    expect(second.status).toBe(202);
+    // peor caso: el build viejo también seguía abierto
+    await h.db("builds").where({ id: buildId }).update({ status: "running" });
+    expect((await discard(admin, jobId)).status).toBe(200);
+    expect((await buildOf(buildId)).status).toBe("failed");
+    expect((await versionOf(botId)).state).toBe("validating");
+    expect((await buildOf(second.body.id)).status).toBe("queued");
+    expect((await buildJob(second.body.id)).status).toBe("queued");
+    await runBuildWorkerOnce(h.db, new FakeBotManager(h.db), { workerId: "b3" });
+    expect((await versionOf(botId)).state).toBe("validated");
+  }, 60_000);
+
+  it("BUILD_DOBLE: cinco descartes simultáneos ⇒ uno 200, el resto 409 y una sola auditoría", async () => {
+    const { jobId } = await parkedBuild();
+    const rs = await Promise.all(Array.from({ length: 5 }, () => discard(admin, jobId)));
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 409, 409, 409, 409]);
+    for (const r of rs.filter((x) => x.status === 409)) expect(r.body.error).toBe("job_not_in_review");
+    expect(await audits("admin.job.discarded")).toHaveLength(1);
+  }, 60_000);
+
+  /** Un build-worker que reclamó el trabajo y sigue dentro del ejecutor hasta que el test lo suelta. */
+  async function heldWorker(finish: (req: BuildJobPayload) => Promise<void>) {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const inside = new Promise<void>((r) => (entered = r));
+    const tick = runBuildWorkerOnce(
+      h.db,
+      {
+        enqueueBuild: async (req) => {
+          entered();
+          await gate;
+          await finish(req);
+        },
+      },
+      { workerId: "lento" },
+    );
+    await inside;
+    return { release, tick };
+  }
+
+  it.each([
+    ["termina bien", (req: BuildJobPayload) => new FakeBotManager(h.db).enqueueBuild(req)],
+    ["falla", () => Promise.reject(new Error("tarde"))],
+  ])(
+    "BUILD_LENTO: un worker lento que %s tras el descarte no resucita el trabajo ni el build",
+    async (_n, finish) => {
+      const { botId, buildId } = await submitted();
+      const slow = await heldWorker(finish);
+      // otro worker lo da por huérfano, agota los intentos y lo aparca; el admin lo descarta
+      const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+      for (let i = 1; i <= 2; i++) {
+        await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+      }
+      expect((await buildJob(buildId)).status).toBe("needs_review");
+      expect((await discard(admin, (await buildJob(buildId)).id)).status).toBe(200);
+      const jobBefore = await buildJob(buildId);
+      const buildBefore = await buildOf(buildId);
+
+      slow.release();
+      expect((await slow.tick).outcome).toBe("lost");
+      expect(await buildJob(buildId)).toEqual(jobBefore);
+      expect(jobBefore.status).toBe("failed");
+      expect(await buildOf(buildId)).toEqual(buildBefore);
+      expect(buildBefore.status).toBe("failed");
+      expect((await versionOf(botId)).state).toBe("rejected");
+    },
+    60_000,
+  );
+
+  it("BUILD_CERRADO: un fallo posterior a validar aparca el trabajo sin deshacer el build validado", async () => {
+    const { botId, buildId } = await submitted();
+    await h
+      .db("jobs")
+      .where({ dedupe_key: `bot_build:${buildId}` })
+      .update({ max_attempts: 1 });
+    const lateFailure = {
+      enqueueBuild: async (req: BuildJobPayload) => {
+        await new FakeBotManager(h.db).enqueueBuild(req);
+        throw new Error("fallo después de persistir");
+      },
+    };
+    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("needs_review");
+    expect((await buildOf(buildId)).status).toBe("passed");
+    expect((await versionOf(botId)).state).toBe("validated");
+  }, 60_000);
+
+  it("BUILD_ATOMICO y BUILD_SIN_CIERRE: si el build no se puede cerrar no se aparca a medias ni se reclama sin fin", async () => {
+    const { botId, buildId } = await submitted();
+    const job = await buildJob(buildId);
+    // payload dañado: cerrar la versión falla SIEMPRE
+    await h
+      .db("jobs")
+      .where({ id: job.id })
+      .update({ max_attempts: 1, payload: JSON.stringify({ ...job.payload, botId: "no-es-uuid" }) });
+    const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // 1.ª vez: todo o nada. Sigue `running` y el build abierto; el fallo no se propaga (el proceso no muere)
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b" })).outcome).toBe("unclosed");
+      expect((await buildJob(buildId)).status).toBe("running");
+      expect((await buildOf(buildId)).status).toBe("queued");
+
+      // al vencer el lock se reclama; si tampoco se puede cerrar, se aparca el trabajo solo
+      const later = new Date(Date.now() + 3600_000);
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: later })).outcome).toBe("needs_review");
+      expect((await buildJob(buildId)).status).toBe("needs_review");
+      const muchLater = new Date(Date.now() + 24 * 3600_000);
+      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: muchLater })).outcome).toBe("idle");
+
+      const lines = logged.mock.calls.map((c) => JSON.parse(String(c[0])));
+      expect(lines.map((l) => [l.jobId, l.parkedWithoutClosing, l.code])).toEqual([
+        [job.id, false, "22P02"],
+        [job.id, true, "22P02"],
+      ]);
+      expect(JSON.stringify(lines)).not.toMatch(/no-es-uuid|sandbox caído/);
+    } finally {
+      logged.mockRestore();
+    }
+
+    // y se puede descartar: cierra el build y libera la versión para su dueño
+    expect((await discard(admin, job.id)).status).toBe(200);
+    expect((await buildOf(buildId)).status).toBe("failed");
+    expect((await versionOf(botId)).state).toBe("rejected");
+    expect((await submit(botId)).status).toBe(202);
   }, 60_000);
 });
