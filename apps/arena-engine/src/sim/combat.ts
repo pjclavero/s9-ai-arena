@@ -100,8 +100,15 @@ export function applyDamage(
  * estado del módulo, cooldown, munición, energía y arco de torreta. El motor es
  * autoritativo: una orden de disparo es una intención, no un hecho.
  */
-export type FireRejection =
-  "module_destroyed" | "cooldown" | "no_ammo" | "no_energy" | "out_of_arc" | "critical_failure" | null;
+export const FIRE_REJECTIONS = [
+  "module_destroyed",
+  "cooldown",
+  "no_ammo",
+  "no_energy",
+  "out_of_arc",
+  "critical_failure",
+] as const;
+export type FireRejection = (typeof FIRE_REJECTIONS)[number] | null;
 
 export function canFire(v: Vehicle, slot: string, tick: number, rng: Rng): FireRejection {
   const w = v.modules.get(slot);
@@ -204,8 +211,15 @@ export function fire(v: Vehicle, slot: string, tick: number, origin: Vec2, rng: 
  * Despliegue de mina (cap. 12.3): el SERVIDOR valida y crea la entidad.
  * El bot solo solicita. Motivos de rechazo tipificados.
  */
-export type MineRejection =
-  "module_destroyed" | "cooldown" | "no_charges" | "no_energy" | "invalid_position" | "limit_exceeded" | null;
+export const MINE_REJECTIONS = [
+  "module_destroyed",
+  "cooldown",
+  "no_charges",
+  "no_energy",
+  "invalid_position",
+  "limit_exceeded",
+] as const;
+export type MineRejection = (typeof MINE_REJECTIONS)[number] | null;
 
 export function canDeployMine(
   v: Vehicle,

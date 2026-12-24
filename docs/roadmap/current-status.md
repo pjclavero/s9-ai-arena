@@ -59,6 +59,8 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 
 #377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
 
+#380 (el motor no anuncia ni acepta en silencio lo que no aplica, y las estadísticas sólo restan de los disparos los disparos rechazados) tampoco. Afecta a `replay-service`, `tournament-worker`, `api` y `web`, en ese orden. El motor sigue en 0.5.0, los replays existentes se verifican igual y no trae migraciones ([ADR-026](../adr/ADR-026-anuncios-sin-efecto.md)).
+
 ## Estado por área
 
 | Área | Integrado | Probado | Desplegado | Verificado en producción |

@@ -103,7 +103,7 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233).
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380).
 
 ### 4. Administración completa desde la web
 
@@ -157,7 +157,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | SDK .NET y SDK Java | Sólo `README.md` | `sdks/dotnet`, `sdks/java` |
 | Percepción de objetivos en captura de bandera | `observation.objectives` sólo da la posición de la bandera en su base; ningún sensor detecta la caída ni la transportada | rescatado de #326; [objetivos](../user/bots/objetivos.md) |
 | Ampliar blindajes, chasis y energía | Hoy hay 5 chasis, 8 blindajes y 3 piezas de energía. Auditar primero las diferencias reales; piezas nuevas sólo con un hueco demostrado | rescatado de #326; `docs/user/equipment-catalog.md` |
-| Catálogo modular v2: efectos, interferencia, desplegables, guiado y tipos de daño | Sólo contratos declarativos | [engine-v2-contracts.md](../technical/engine-v2-contracts.md), #233 |
+| Catálogo modular v2: efectos, interferencia, desplegables, guiado y tipos de daño | Sólo contratos declarativos | [engine-v2-contracts.md](../technical/engine-v2-contracts.md) |
 | Presupuesto de recursos verificable por servicio | Propuesta sin aplicar. **Se conserva en #335** (abierto): prueba que cruza presupuesto y compose, guion de medición y pruebas de liberación de recursos. Sus cifras son de noviembre: antes de aplicarla hay que repetirlas con las imágenes vigentes, incluida una 4v4 con emisión; la memoria del streamer que propone (1,5 GB) está sin validar | #335, #185 |
 | Composición visual de bots | Sólo inventario, matriz de piezas, contrato y su prueba. **Se conserva en #253** (abierto, sobre la rama `mejoras-visuales`) como punto de partida de las mejoras gráficas | #253 |
 | WebRTC para espectadores | Descartado | [ADR-R14](../adr/ADR-R14-webrtc.md) |
