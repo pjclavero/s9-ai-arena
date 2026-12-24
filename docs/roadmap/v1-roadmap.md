@@ -153,7 +153,8 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Borrado de mapas, versiones de mapa y bots; cesión de capitanía | No hay operaciones | TD-042 |
 | Campeón del torneo en la API (`championBotId` / `championTeamId`) | `champion_bot_id` sólo en base de datos y nulo en equipos | observación V1C-D02 |
 | Fases visuales R16.4–R16.8 (sonido, texturas, niebla y sombreado, shaders, CDN) | R16.1–R16.3 hechas | `docs/roadmap/pending-features.md` |
-| Catálogo de armas y útiles (comando `utility`) | El catálogo no trae piezas de utilidad y el comando se rechaza | `equipment-catalog.md`, [ADR-026](../adr/ADR-026-anuncios-sin-efecto.md) |
+| Utilidades (comando `utility`) | El catálogo no trae piezas de utilidad y el comando se rechaza. Exige versión nueva del motor | [pending-features.md](pending-features.md#utilidades), #233 |
+| Visión compartida de equipo (`sharedTeamVision`) | Se anuncia siempre `false`; la simulación no la tiene. Exige versión nueva del motor | [pending-features.md](pending-features.md#vision-compartida), #232 |
 | SDK .NET y SDK Java | Sólo `README.md` | `sdks/dotnet`, `sdks/java` |
 | Percepción de objetivos en captura de bandera | `observation.objectives` sólo da la posición de la bandera en su base; ningún sensor detecta la caída ni la transportada | rescatado de #326; [objetivos](../user/bots/objetivos.md) |
 | Ampliar blindajes, chasis y energía | Hoy hay 5 chasis, 8 blindajes y 3 piezas de energía. Auditar primero las diferencias reales; piezas nuevas sólo con un hueco demostrado | rescatado de #326; `docs/user/equipment-catalog.md` |
