@@ -27,10 +27,38 @@ function dsnFromEnv(): string {
   return `postgres://${encodeURIComponent(user)}:${encodeURIComponent(password)}@${host}:${port}/${encodeURIComponent(database)}`;
 }
 
-export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? ""): Db {
+/** Plazos de la conexión (ms). Sin ellos, una BD que acepta la conexión y no contesta deja la consulta colgada. */
+export interface DbTimeouts {
+  /** Establecer la conexión, autenticación incluida. */
+  connectMs: number;
+  /** Plazo de cada consulta en PostgreSQL (57014). */
+  statementMs: number;
+  /** Plazo de cada consulta en el cliente, por si el servidor ni contesta. Mayor que `statementMs`. */
+  queryMs: number;
+  /** Esperar una conexión libre del pool. */
+  acquireMs: number;
+}
+
+export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", timeouts?: DbTimeouts): Db {
   const url = databaseUrl || dsnFromEnv();
   if (!url) {
     throw new Error("Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE (cap. 6.2)");
+  }
+  if (timeouts) {
+    return knex({
+      client: "pg",
+      connection: {
+        connectionString: url,
+        connectionTimeoutMillis: timeouts.connectMs,
+        statement_timeout: timeouts.statementMs,
+        query_timeout: timeouts.queryMs,
+      },
+      acquireConnectionTimeout: timeouts.acquireMs,
+      // Una conexión con una consulta vencida sigue ocupada: no se reutiliza, el pool la cierra.
+      pool: { min: 0, max: 8, validate: (c: { readyForQuery?: boolean }) => c.readyForQuery !== false },
+      // knex avisa con traza de CADA conexión fallida. Aquí el error llega a quien llama, que lo registra una vez.
+      log: { warn: (m: unknown) => void (/^Acquire connection error/.test(String(m)) || console.warn(m)) },
+    });
   }
   return knex({
     client: "pg",

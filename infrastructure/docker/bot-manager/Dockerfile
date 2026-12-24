@@ -53,7 +53,12 @@ ENV APP_PATH=${APP_PATH}
 USER node
 
 # SERVICE_ENTRY lo fija el Compose por servicio.
-CMD if [ -f "$SERVICE_ENTRY" ]; then npx tsx "$SERVICE_ENTRY"; \
+# TD-081 · El shell es el PID 1 y hace de init mínimo: pasa la señal de `docker stop` al servicio (antes no llegaba y
+# cada parada acababa en SIGKILL a los 10 s), recoge en `wait` los procesos huérfanos, cosa que node no hace, y sale
+# con el código del servicio. Así no depende de `init: true` en el Compose del servidor.
+CMD if [ -f "$SERVICE_ENTRY" ]; then \
+      node --import tsx "$SERVICE_ENTRY" & p=$!; s=0; trap 's=1; kill -TERM "$p"' TERM INT; \
+      wait "$p"; rc=$?; while [ "$s" = 1 ]; do s=0; wait "$p"; rc=$?; done; exit "$rc"; \
     else echo "{\"level\":\"error\",\"service\":\"$APP_PATH\",\"msg\":\"SERVICE_ENTRY $SERVICE_ENTRY no existe: revisa el entrypoint del servicio en el Compose\"}" && exit 1; fi
 
 # -- ADR-016 - IDENTIDAD DE BUILD (procedencia de imagen) ---------------------

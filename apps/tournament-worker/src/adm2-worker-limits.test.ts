@@ -358,6 +358,9 @@ describe("ADM-2 · el worker aplica los cambios en caliente", () => {
         release.get(started[k])!();
       }
       await until(() => finished.length === 5, 8_000, "todos terminan");
+      // `finished` se rellena DENTRO del handler: el worker escribe `done` después.
+      const pending = () => h.db("jobs").whereIn("id", ids).whereNot({ status: "done" }).first("id");
+      await until(async () => !(await pending()), 8_000, "los cinco trabajos quedan `done`");
       expect(peakAfterLower).toBe(1);
       const rows = await h.db("jobs").whereIn("id", ids).select("id", "status", "attempts");
       expect(rows.every((x) => x.status === "done" && x.attempts === 1)).toBe(true); // cada uno UNA vez, terminado

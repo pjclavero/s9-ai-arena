@@ -1251,6 +1251,30 @@ describe("Descartar un bot_build aparcado", () => {
     expect((await submit(botId)).status).toBe(202);
   }, 60_000);
 
+  it("BUILD_MUERTO: el worker murió dentro del build en su último intento ⇒ no se repite, se ve en la cola y se descarta", async () => {
+    const { botId, buildId } = await submitted();
+    const { id: jobId } = await buildJob(buildId);
+    await h
+      .db("jobs")
+      .where({ id: jobId })
+      .update({ status: "running", attempts: 3, locked_by: "muerto", locked_at: new Date(Date.now() - 3600_000) });
+    await h.db("builds").where({ id: buildId }).update({ status: "running" });
+
+    const executor = { enqueueBuild: vi.fn(async () => undefined) };
+    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "b" })).outcome).toBe("needs_review");
+    expect(executor.enqueueBuild).not.toHaveBeenCalled();
+    expect((await buildOf(buildId)).status).toBe("failed");
+    expect((await versionOf(botId)).state).toBe("rejected");
+    expect(await jobListed(jobId)).toMatchObject({
+      status: "needs_review",
+      actions: { requeue: false, discard: true },
+    });
+    expect((await reviewStatus()).alert).toBe(true);
+
+    expect((await discard(admin, jobId)).status).toBe(200);
+    expect((await submit(botId)).status).toBe(202);
+  }, 60_000);
+
   it("BUILD_REENVIADA: con la versión ya reenviada, descartar el trabajo viejo no toca la validación nueva", async () => {
     const { botId, buildId, jobId } = await parkedBuild();
     const second = await submit(botId);
@@ -1324,7 +1348,7 @@ describe("Descartar un bot_build aparcado", () => {
     60_000,
   );
 
-  it("BUILD_CERRADO: un fallo posterior a validar aparca el trabajo sin deshacer el build validado", async () => {
+  it("BUILD_CERRADO: un fallo posterior a validar da el trabajo por hecho sin deshacer el build validado", async () => {
     const { botId, buildId } = await submitted();
     await h
       .db("jobs")
@@ -1336,7 +1360,8 @@ describe("Descartar un bot_build aparcado", () => {
         throw new Error("fallo después de persistir");
       },
     };
-    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("needs_review");
+    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("done");
+    expect((await buildJob(buildId)).status).toBe("done");
     expect((await buildOf(buildId)).status).toBe("passed");
     expect((await versionOf(botId)).state).toBe("validated");
   }, 60_000);
@@ -1365,9 +1390,9 @@ describe("Descartar un bot_build aparcado", () => {
       expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: muchLater })).outcome).toBe("idle");
 
       const lines = logged.mock.calls.map((c) => JSON.parse(String(c[0])));
-      expect(lines.map((l) => [l.jobId, l.parkedWithoutClosing, l.code])).toEqual([
-        [job.id, false, "22P02"],
-        [job.id, true, "22P02"],
+      expect(lines.slice(0, 2).map((l) => [l.jobId, l.parkedWithoutClosing, l.code, l.name])).toEqual([
+        [job.id, false, "22P02", "error"],
+        [job.id, true, "22P02", "error"],
       ]);
       expect(JSON.stringify(lines)).not.toMatch(/no-es-uuid|sandbox caído/);
     } finally {

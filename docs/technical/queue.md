@@ -65,7 +65,7 @@ queued ──claim──► running ──ok────────────
 Hay más datos sobre Redis que conviene saber:
 - La **API no usa Redis**: no lee `REDIS_URL`, aunque el compose se la pasa.
 - Los limitadores de tasa son de PostgreSQL (`api_usage`). El código lo explica: no se incluye una variante para Redis sin verificar.
-- El bot-build-worker no usa Redis: hace polling de `jobs`.
+- El bot-build-worker no usa Redis: hace polling de `jobs`. Si PostgreSQL se corta, espera y se recupera solo ([workers.md](workers.md#cortes-de-la-base-de-datos)).
 - Configuración de Redis: AOF, `maxmemory 256mb`, `noeviction`.
 
 ## Degradación

@@ -165,7 +165,7 @@ M = [
      ET, "ADM6_EXEC_SIN_CONFIRMACION"),
     ("M35 el bot-manager reclama builds en mantenimiento",
      # V1 ADM-7 · la condición incluye la caducidad del mantenimiento manual (035).
-     [(BM, "        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n", "")],
+     [(BM, "        AND ${NOT_IN_MAINTENANCE}\n", "")],
      WT, "ADM6_BUILD_NO_RECLAMA"),
     ("M36 el barredor de huérfanos escribe en mantenimiento",
      [(ORPH, "  if (await maintenanceActive(db)) return report;\n", "")],

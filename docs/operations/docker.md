@@ -138,7 +138,7 @@ servicio la usa.
 | api | `wget :8080/healthz` | 15 s / 20 s |
 | arena-engine | `wget :8081/healthz` | 10 s / 20 s |
 | map-service, replay-service, bot-manager | `wget :<puerto>/healthz` | 15 s / 20 s |
-| tournament-worker, bot-build-worker | latido en `/tmp/heartbeat` de menos de 120 s | 30 s / 30 s |
+| tournament-worker, bot-build-worker | latido en `/tmp/heartbeat` de menos de 120 s; el de bot-build-worker se para si la BD no contesta | 30 s / 30 s |
 | queue | `redis-cli ping` | 10 s |
 | postgres | `pg_isready -U arena -d arena` | 10 s / 15 s |
 | backup | `/usr/local/bin/healthcheck.sh` (última copia correcta reciente, `pg_dump` ok y snapshot creado) | 60 s / 30 s |

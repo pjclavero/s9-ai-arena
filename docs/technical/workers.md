@@ -97,11 +97,26 @@ envía una versión a validación (`QueueBotManager`).
 
 ### Ciclo
 
-1. Reclama el trabajo con `FOR UPDATE SKIP LOCKED`. Los trabajos `running` cuyo bloqueo tiene más de 10 min se consideran huérfanos y se vuelven a reclamar.
+1. Reclama el trabajo con `FOR UPDATE SKIP LOCKED`. Los trabajos `running` cuyo bloqueo tiene más de 10 min se consideran huérfanos y se vuelven a reclamar, hasta agotar `max_attempts` (3). Uno agotado no se ejecuta más: se aparca en `needs_review` y se cierra su build (o queda `done` si el build ya estaba cerrado).
 2. Ejecuta `E6PipelineBotManager.enqueueBuild`, que recorre estas etapas: `structure`, `static_analysis` (AST: `acorn` para Node y `python3` para Python), `dependencies`, `build`, **`protocol_test`, `smoke_battle`, `resource_limits`**, `secret_scan`, `sign` y `publish`.
 3. Las tres etapas en negrita ejecutan el bot en el sandbox de contenedor (`build-worker-wiring.ts`), con los dos relojes de arranque de TD-034 (`SANDBOX_STARTUP_TIMEOUT_MS`, `BOT_EXECUTION_TIMEOUT_MS`; ver [bots.md](bots.md#arranque-dos-relojes-td-034)). Un valor inválido de esas variables impide arrancar el proceso. Si el sandbox no está configurado (faltan `DOCKER_PROXY_URL` o `BUILD_SANDBOX_HOST`), esas etapas son «no ejecutables»: el build queda `failed` y la versión `rejected` con este motivo: *«sandbox no verificado: etapa(s) de ejecución no ejecutable(s) [...]»*.
 4. Si el ejecutor lanza una excepción y se agotan los reintentos, el resultado es el mismo: `failed`/`rejected` «no verificable». **Nunca** queda `validated` sin el pipeline completo. Aparcar el trabajo y cerrar build y versión van en una única transacción. Si ese cierre falla, el error se registra sin parar el proceso, el trabajo sigue `running` y se reintenta al vencer su bloqueo; si vuelve a fallar, se aparca sólo el trabajo y un administrador lo descarta (lo que cierra su build).
 5. **Testigo de titularidad**: el final del trabajo sólo se escribe si sigue `running` con el `locked_by` y los `attempts` del claim, y sólo se cierran builds `queued` o `running`. Un worker lento no resucita un trabajo descartado ni un build cerrado.
+
+### Cortes de la base de datos
+
+`apps/bot-manager/src/db-outage.ts` distingue un corte (conexión rechazada o cortada, pool agotado, consulta que vence su plazo) de cualquier otro error, que sigue terminando el proceso.
+
+- **Espera:** reintenta con una espera creciente de 1 a 30 s, con azar. Registra una línea al empezar el corte, otra cada 10 min mientras dure y otra al recuperarse.
+- **Consulta atascada:** si una consulta vence su plazo pero la BD contesta a un `select 1`, no es un corte. Se repite una vez y se abandona: la cola sigue. Si guardaba un build, el trabajo gasta su intento; agotados, acaba en `needs_review`, que se descarta desde la web, o en `done` si el build ya tenía resultado.
+- **Plazos** (`build-worker-main.ts`): 10 s para conectar, 15 s para obtener conexión, 25 s por consulta en el servidor y 30 s en el cliente.
+- **Sin duplicados:** si se pierde la respuesta del claim, el worker retoma ese mismo trabajo, también si PostgreSQL lo aplica más tarde. Si se pierde al guardar, repite sólo el guardado; un build ya cerrado no se vuelve a publicar.
+- **Intentos:** un corte durante el build no gasta intento, con un máximo de 8 entregas. Excepción: si la misma operación vence su plazo dos veces y entre medias la BD contesta (dos congelaciones cortas seguidas), cuenta como consulta atascada y sí gasta uno.
+- **Corte más largo que el bloqueo (10 min):** otro worker puede tomar el trabajo. El primero, al volver, ya no es el titular y no escribe nada.
+
+### Parada
+
+SIGTERM y SIGINT interrumpen la espera y el proceso sale con código 0. Con un build en curso espera hasta 8 s; si no termina, el trabajo queda `running` y se reclama al vencer su bloqueo. En la imagen, el shell es el PID 1: pasa la señal y recoge los procesos huérfanos, así que no hace falta `init: true` en el compose.
 
 ### Fail-closed
 
@@ -119,10 +134,12 @@ El rechazo sin sandbox es la medida de seguridad deliberada. El sandbox ya está
 | Worker | Latido | Identidad de build |
 |---|---|---|
 | tournament-worker | `/tmp/heartbeat` cada 30 s; healthcheck < 120 s | `/tmp/version.json` (mismo cuerpo que `/version`), que lee el gate con `docker exec` |
-| bot-build-worker | `/tmp/heartbeat` cada 30 s; healthcheck < 120 s | `/version` en la imagen de bot-manager |
+| bot-build-worker | `/tmp/heartbeat` cuando la BD contesta (como mucho cada 5 s) y durante un build, dentro de su bloqueo; healthcheck < 120 s | `/version` en la imagen de bot-manager |
 
-El latido es un `setInterval` aparte del bucle de trabajo, así que demuestra que el proceso está
-vivo, **no** que avance. Para ver el avance hay que consultar `jobs` (ver [docs/operations/diagnostics.md](../operations/diagnostics.md)).
+El latido del tournament-worker es un `setInterval` aparte del bucle de trabajo, así que demuestra que
+el proceso está vivo, **no** que avance ([TD-083](../roadmap/technical-debt.md#td-083)). El del bot-build-worker sí depende del
+bucle: con la BD caída más de 120 s pasa a `unhealthy`. Docker no lo reinicia por eso, y vuelve a
+`healthy` solo. Para ver el avance hay que consultar `jobs` (ver [docs/operations/diagnostics.md](../operations/diagnostics.md)).
 
 ## Errores / limitaciones
 
@@ -134,7 +151,7 @@ vivo, **no** que avance. Para ver el avance hay que consultar `jobs` (ver [docs/
 ## Tests
 
 - tournament-worker: `tournament-e2e.test.ts` (BD real, torneo completo con stub), `queue.test.ts`, `worker-degradation.test.ts`, `ratings.test.ts`, `battle-stats-canonical.test.ts`, `spectate-live.test.ts`, `redis-signal-semantics.test.ts` (requiere `REDIS_TEST_URL`; sin ella se omite).
-- bot-build-worker: `apps/bot-manager/tests/pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`; `apps/api/src/r25-cola-builds.test.ts`.
+- bot-build-worker: `apps/bot-manager/tests/pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `db-outage.test.ts`, `build-worker-db-outage.test.ts` (cortes reales de PostgreSQL y proceso real); `apps/api/src/r25-cola-builds.test.ts`.
 - `battle-lifecycle.test.ts` (reserva, lease, cierre único, sin driver por defecto, DQ del motor).
 - `container-agents-startup.test.ts`: TD-034 sin Docker (SandboxHost y ProtocolServer reales, contenedor simulado con el contrato del bootstrap): plataforma lenta ⇒ la batalla se juega; plataforma que no llega ⇒ infraestructura; bot lento o que revienta ⇒ `bot_timeout`/`bot_crash` de ese bot; plazos del entorno = plazos aplicados.
 - `container-battle-e2e.test.ts`: batalla REAL con el código de dos bots en contenedores (opt-in `S9_RUN_REAL_DOCKER_E2E=1`, necesita Docker; no corre en el CI normal).
@@ -157,6 +174,7 @@ vivo, **no** que avance. Para ver el avance hay que consultar `jobs` (ver [docs/
 | Concurrencia | CODE_VERIFIED | `apps/tournament-worker/src/worker.ts:71-80,178-183` |
 | Etapas del pipeline | CODE_VERIFIED | `apps/bot-manager/src/pipeline.ts:239-453` |
 | Rechazo sin `agentResolver` | CODE_VERIFIED | `pipeline.ts:172,467-473`; `build-worker-main.ts:31` |
-| Bloqueo huérfano de 10 min | CODE_VERIFIED | `apps/bot-manager/src/build-worker.ts:52` |
+| Bloqueo huérfano de 10 min | CODE_VERIFIED | `apps/bot-manager/src/build-worker.ts` (`claimBuildJob`) |
+| Cortes de BD, parada y latido del bot-build-worker | CODE_VERIFIED + test | `build-worker-db-outage.test.ts`; `scripts/td081-mutants.py` |
 | Producción: 22 builds `failed` | RUNTIME_VERIFIED (en la auditoría) | consulta de sólo lectura a la BD |
 | TD-034 · dos relojes por bot en `containerAgents`; plataforma ⇒ infraestructura, bot ⇒ `bot_timeout`/`bot_crash` | CODE_VERIFIED + test (`integration/production-readiness`) | `container-agents.ts`; `container-agents-startup.test.ts` (8/8); mutaciones de reloj y clasificación → rojo |
