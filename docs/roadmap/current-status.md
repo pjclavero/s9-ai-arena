@@ -7,12 +7,12 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        60acf35d7a5c53caef25affb59cae38508dda20c  (merge del PR #374; después entra #376)
+MAIN_SHA:        60acf35d7a5c53caef25affb59cae38508dda20c  (merge del PR #374; después entran #376 y #377)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node) y #376 (bot-build-worker, api y web)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.39.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.40.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 14 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
 ```
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    22 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `60acf35d`. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
+| `main` | `60acf35d`; después entran #376 y #377. Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-23 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -56,6 +56,8 @@ Entre `966ba1b3` y `4e2fe305` hay 10 commits, los de #370 y #371. Tocan la API, 
 Después entraron #375 (dependencias; de ellas sólo `semver` llega a producción) y #372 (bitrate constante del streamer). #372 está desplegado desde el 2026-12-23, sólo en el `streamer`; #375, no: `semver` cambia en todas las imágenes de Node, no sólo en la API.
 
 #376 (cola de batallas y builds, contrato 0.39.0) tampoco está desplegado. Afecta a `bot-build-worker`, `api` y `web`, en ese orden: primero el worker, después la API y la web. No trae migraciones.
+
+#377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
 
 ## Estado por área
 
@@ -125,7 +127,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 | Anfitrión de bots con credenciales de BD en la red `arena` | ABIERTO (aceptado) | [TD-033](technical-debt.md#td-033) |
 | Worker con el secreto de sesión raíz | ABIERTO | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
-| Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | ABIERTO | issue #247 |
+| Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO en `main` (#377), sin desplegar | issue #247 |
 | Registro siempre abierto, con límite por IP | ABIERTO | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
 | Nombres internos en código, tests, CI y configuración | ABIERTO | [TD-008](technical-debt.md#td-008) |
@@ -150,5 +152,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-23, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 169 operaciones, contrato 0.39.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 169 operaciones, contrato 0.40.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

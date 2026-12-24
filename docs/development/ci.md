@@ -102,7 +102,7 @@ Entorno del job `golden` (todo en el runner, `127.0.0.1`, `$RUNNER_TEMP`):
   cadena TLS→gateway → heartbeat y `battleExecution=container` del worker → docker-proxy escuchando
   → bot-build-worker con `sandbox=container`.
 
-Relojes (CI-7): cada paso tiene su `timeout-minutes` (deps 10, imágenes 15, E2E 35, veredicto 2,
+Relojes (CI-7): cada paso tiene su `timeout-minutes` (deps 10, imágenes 15, E2E 45, veredicto 2,
 evidencia 3, limpieza 3; job 60) y Playwright conserva los suyos por fase (build 240 s por bot,
 golden 900 s). Las imágenes de runtime se descargan en un paso propio **antes** del E2E: el límite de
 arranque del bot (TD-034, código de DEV-SANDBOX) nunca mide un `docker pull`. No se ha subido ningún

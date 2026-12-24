@@ -58,8 +58,8 @@ En un torneo `invitation`, la API rechaza **toda** inscripción que no presente 
 - Revocar un enlace **no toca** las inscripciones hechas antes: se mantienen.
 - **Cambiar la versión de una inscripción ya admitida** (la sustitución de una versión pendiente que ya no es
   elegible, `200` con `replacedVersion`) **no es un alta** y no exige el enlace, aunque se haya revocado
-  (decisión del coordinador sobre TI-02). Sólo puede hacerlo el dueño del bot (403 `forbidden` para cualquier
-  otro) y siguen aplicándose la elegibilidad y el resto de reglas. Un alta nueva del mismo dueño sí exige el
+  (decisión del coordinador sobre TI-02). Sólo puede hacerlo el dueño del bot (para cualquier
+  otro, 403 `forbidden` si ve el bot y 404 si no) y siguen aplicándose la elegibilidad y el resto de reglas. Un alta nueva del mismo dueño sí exige el
   enlace. Test: `TI_REPLACE_AFTER_REVOKE`.
 - **En la web** (P2-1 de la revisión de #350), `GET /tournaments/{id}` devuelve, sólo con sesión, `viewerEntries`
   (bot y versión de las inscripciones de bots **propios**; nunca de otros, `TI_VIEWER_ENTRIES`). Con ellas, en un

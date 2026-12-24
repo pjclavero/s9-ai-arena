@@ -855,6 +855,30 @@ describe("#287 ronda 2 · H2/H4 · lo que bloquea el cierre siempre se puede des
     expect((await closeEntries(t)).status).toBe(200);
   });
 
+  it("T287_BLOCKED_LIST · la ficha del organizador lista al miembro suspendido y, al excluirlo, al resto de su equipo; excluidos todos, cierra", async () => {
+    const [A, B, C] = [await mkTeam(2), await mkTeam(2), await mkTeam(2)];
+    const t = await openTeamsTournament(2);
+    const ra = await enterTeam(devTok, t, A.teamId, members(A.bots));
+    expect(ra.status).toBe(201);
+    for (const X of [B, C]) expect((await enterTeam(devTok, t, X.teamId, members(X.bots))).status).toBe(201);
+    await h.db("bot_versions").where({ bot_id: A.bots[0], version: 1 }).update({ state: "suspended" });
+    const teamName = (await h.db("teams").where({ id: A.teamId }).first("name")).name;
+    const listed = async () =>
+      (await request(app).get(`/tournaments/${t}`).set(as(orgTok))).body.nonCompetingEntries as unknown[];
+    const [e0, e1] = ra.body.entries as { id: string }[];
+    // Bots privados ajenos: sin nombre; el equipo, sí (es público).
+    const row = (entryId: string, reason: string) => ({ entryId, reason, botName: null, teamName });
+    expect(await listed()).toEqual([row(e0.id, "entries_not_eligible")]);
+    expect((await exclude(orgTok, t, e0.id)).status).toBe(200);
+    expect(await listed()).toEqual([row(e1.id, "rules_team_size")]);
+    const c = await closeEntries(t);
+    expect(c.body.error).toBe("rules_team_size");
+    expect(c.body.notEligibleEntries).toEqual([{ entryId: e1.id }]);
+    expect((await exclude(orgTok, t, e1.id)).status).toBe(200);
+    expect(await listed()).toEqual([]);
+    expect((await closeEntries(t)).status).toBe(200);
+  });
+
   it("T287_CLOSE_RETIRED · un bot retirado tras inscribirse con su equipo bloquea el cierre (team_roster_changed) y se puede excluir", async () => {
     const A = await mkTeam(2);
     const B = await mkTeam(2);
