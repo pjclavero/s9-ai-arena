@@ -119,6 +119,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/admin-replays", // V1 REPLAYS PR-8 / ADM-5
       "#/backups", // ADM-6
       "#/moderation", // V1 MOD-WEB
+      "#/eligibility", // W-03
       "#/content", // V1 MOD-WEB
       "#/maintenance", // ADM-7
     ]);
@@ -160,6 +161,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Replays", // V1 REPLAYS PR-8 / ADM-5
       "Backups", // ADM-6
       "Moderación", // V1 MOD-WEB
+      "Versiones no elegibles", // W-03
       "Catálogo y mapas", // V1 MOD-WEB
       "Mantenimiento", // ADM-7
     ]);

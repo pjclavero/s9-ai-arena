@@ -21,6 +21,10 @@ Escribe tu email y tu contraseña y pulsa **«Entrar»**. Si tu cuenta tiene act
 
 Tu nombre y tus roles aparecen en la barra de navegación, por ejemplo `Nombre (user, developer)`.
 
+## Cambiar tu nombre visible
+
+En **«Mi cuenta» → «Nombre visible»** escribe el nombre nuevo (hasta 48 caracteres) y pulsa **«Guardar el nombre»**. Cambia al momento en la barra y es el que verán los demás jugadores. No cambian tu email ni el nombre de tus bots.
+
 ## Cambiar la contraseña
 
 Con la sesión iniciada, entra en **«Mi cuenta»** (barra de navegación, junto a tu nombre) y rellena **«Contraseña actual»**, **«Contraseña nueva»** (mínimo 12 caracteres, distinta de la actual) y su repetición. Si tu cuenta tiene verificación en dos pasos, escribe también el **«Código TOTP»** (o un código de recuperación). Pulsa **«Cambiar la contraseña»**.
@@ -117,7 +121,6 @@ Si el token falla («Token de recuperación inválido o expirado») está caduca
 
 ## Lo que todavía no puedes hacer desde la web
 
-- Cambiar tu nombre visible: existe en la plataforma, pero no tiene pantalla.
-- El registro está abierto a cualquiera.
+- Cerrar el registro: está abierto a cualquiera.
 
 Siguiente: [Primeros pasos](getting-started.md) · [Bots](bots.md).

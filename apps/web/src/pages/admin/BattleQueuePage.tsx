@@ -62,7 +62,7 @@ export interface AdminJob extends AdminJobSummary {
 
 /**
  * P1-COLA · Lleva a la vista y enfoca un bloque que acaba de aparecer. La confirmación, los avisos y el informe se
- * pintan lejos del botón que los abre (la página lista hasta 50 batallas y 50 trabajos): sin esto el administrador
+ * pintan lejos del botón que los abre (la página lista al menos 50 batallas y 50 trabajos): sin esto el administrador
  * pulsaba «Reencolar», «Descartar» o «Desatascar», no veía nada y la acción nunca llegaba a enviarse.
  */
 function bringIntoView(el: HTMLElement | null): void {
@@ -171,12 +171,105 @@ function actionImpact(a: Action): string {
   }
 }
 
+/** W-16 · filas por petición; las siguientes páginas se piden con el cursor del servidor. */
+const PAGE_SIZE = 50;
+interface CursorPage<T> {
+  items: T[];
+  nextCursor?: string;
+}
+/** Recorre desde el principio hasta `pages` páginas siguiendo el cursor (al recargar, se conserva lo ya cargado). */
+async function fetchPages<T>(path: string, pages: number): Promise<CursorPage<T>> {
+  let page = await api<CursorPage<T>>("GET", path);
+  const items = [...page.items];
+  for (let i = 1; i < pages && page.nextCursor; i++) {
+    page = await api<CursorPage<T>>("GET", `${path}&cursor=${encodeURIComponent(page.nextCursor)}`);
+    items.push(...page.items);
+  }
+  return { items, nextCursor: page.nextCursor };
+}
+
+/** W-16 · cuántas filas hay cargadas y, si quedan más en el servidor, el botón para traerlas. */
+function ListPager(props: {
+  testId: string;
+  count: number;
+  noun: string;
+  hasMore: boolean;
+  busy: boolean;
+  error: string | null;
+  onMore: () => void;
+}) {
+  const { hasMore, count } = props;
+  const countRef = useRef<HTMLParagraphElement>(null);
+  const asked = useRef(false);
+  useEffect(() => {
+    // Con la última página el botón desaparece: el foco pasa al recuento en lugar de perderse.
+    if (asked.current && !hasMore) countRef.current?.focus();
+    asked.current = false;
+  }, [hasMore, count]);
+  return (
+    <div>
+      <p role="status" tabIndex={-1} ref={countRef} data-testid={`${props.testId}-count`}>
+        <small>
+          {count} {props.noun}
+          {hasMore ? "; hay más" : "; no hay más"}.
+        </small>
+      </p>
+      {props.error && (
+        <div role="alert" className="error" data-testid={`${props.testId}-more-error`}>
+          {props.error}
+        </div>
+      )}
+      {hasMore && (
+        <Button
+          data-testid={`${props.testId}-more`}
+          disabled={props.busy}
+          onClick={() => {
+            asked.current = true;
+            props.onMore();
+          }}
+        >
+          Cargar más {props.noun}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type ListName = "battles" | "jobs";
+type Filters = { status: string; failureKind: string; needsReview: boolean; tournamentId: string };
+function battlesPath(f: Filters): string {
+  const qs = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (f.status) qs.set("status", f.status);
+  if (f.failureKind) qs.set("failureKind", f.failureKind);
+  if (f.needsReview) qs.set("needsReview", "true");
+  if (f.tournamentId) qs.set("tournamentId", f.tournamentId);
+  return `/admin/battles?${qs.toString()}`;
+}
+function jobsPath(status: string): string {
+  const qs = new URLSearchParams({ limit: String(PAGE_SIZE) });
+  if (status) qs.set("status", status);
+  return `/admin/jobs?${qs.toString()}`;
+}
+
 export function BattleQueuePage(props: { me: Me }) {
-  const [filters, setFilters] = useState({ status: "", failureKind: "", needsReview: false, tournamentId: "" });
+  const [filters, setFilters] = useState<Filters>({
+    status: "",
+    failureKind: "",
+    needsReview: false,
+    tournamentId: "",
+  });
   const [applied, setApplied] = useState(filters);
   const [battles, setBattles] = useState<AdminBattle[]>([]);
   const [jobStatus, setJobStatus] = useState("needs_review");
   const [jobs, setJobs] = useState<AdminJob[]>([]);
+  /** W-16 · cursor de la página siguiente de cada lista (`undefined` = no hay más). */
+  const [next, setNext] = useState<Partial<Record<ListName, string>>>({});
+  const [moreBusy, setMoreBusy] = useState<ListName | null>(null);
+  const [moreError, setMoreError] = useState<{ list: ListName; message: string } | null>(null);
+  /** Páginas cargadas de cada lista: una recarga (p. ej. tras una acción) las conserva. */
+  const pages = useRef<Record<ListName, number>>({ battles: 1, jobs: 1 });
+  /** Número de la última carga: una respuesta de una carga anterior (otro filtro) se descarta. */
+  const loadSeq = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [detail, setDetail] = useState<AdminJobDetail | null>(null);
@@ -213,29 +306,49 @@ export function BattleQueuePage(props: { me: Me }) {
     if (report) bringIntoView(reportRef.current);
   }, [report]);
 
-  const reload = useCallback(async (f: typeof filters, js: string) => {
+  const reload = useCallback(async (f: Filters, js: string) => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError(null);
+    setMoreError(null);
     try {
-      const qs = new URLSearchParams({ limit: "50" });
-      if (f.status) qs.set("status", f.status);
-      if (f.failureKind) qs.set("failureKind", f.failureKind);
-      if (f.needsReview) qs.set("needsReview", "true");
-      if (f.tournamentId) qs.set("tournamentId", f.tournamentId);
-      const jq = new URLSearchParams({ limit: "50" });
-      if (js) jq.set("status", js);
       const [b, j] = await Promise.all([
-        api<{ items: AdminBattle[] }>("GET", `/admin/battles?${qs.toString()}`),
-        api<{ items: AdminJob[] }>("GET", `/admin/jobs?${jq.toString()}`),
+        fetchPages<AdminBattle>(battlesPath(f), pages.current.battles),
+        fetchPages<AdminJob>(jobsPath(js), pages.current.jobs),
       ]);
+      if (seq !== loadSeq.current) return;
       setBattles(b.items);
       setJobs(j.items);
+      setNext({ battles: b.nextCursor, jobs: j.nextCursor });
     } catch (e) {
-      setLoadError(e);
+      if (seq === loadSeq.current) setLoadError(e);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, []);
+
+  /** W-16 · trae la página siguiente de UNA lista y la añade al final; lo ya cargado no se toca. */
+  async function loadMore(list: ListName) {
+    const cursor = next[list];
+    if (!cursor || moreBusy) return;
+    const seq = loadSeq.current;
+    setMoreBusy(list);
+    setMoreError(null);
+    try {
+      const path = list === "battles" ? battlesPath(applied) : jobsPath(jobStatus);
+      const page = await api<CursorPage<AdminBattle | AdminJob>>("GET", `${path}&cursor=${encodeURIComponent(cursor)}`);
+      if (seq !== loadSeq.current) return;
+      if (list === "battles") setBattles((cur) => [...cur, ...(page.items as AdminBattle[])]);
+      else setJobs((cur) => [...cur, ...(page.items as AdminJob[])]);
+      setNext((cur) => ({ ...cur, [list]: page.nextCursor }));
+      pages.current[list] += 1;
+    } catch (e) {
+      if (seq !== loadSeq.current) return;
+      setMoreError({ list, message: queueActionMessage(e) });
+    } finally {
+      setMoreBusy(null);
+    }
+  }
 
   useEffect(() => {
     void reload(applied, jobStatus);
@@ -249,7 +362,13 @@ export function BattleQueuePage(props: { me: Me }) {
       setFormError("El torneo debe ser un identificador (uuid) completo.");
       return;
     }
+    pages.current.battles = 1;
     setApplied({ ...filters, tournamentId: tid });
+  }
+
+  function changeJobStatus(status: string) {
+    pages.current.jobs = 1;
+    setJobStatus(status);
   }
 
   async function openDetail(jobId: string) {
@@ -533,11 +652,22 @@ export function BattleQueuePage(props: { me: Me }) {
           </tbody>
         </table>
       )}
+      {battles.length > 0 && (
+        <ListPager
+          testId="battles"
+          count={battles.length}
+          noun="batallas"
+          hasMore={!!next.battles}
+          busy={loading || moreBusy !== null}
+          error={moreError?.list === "battles" ? moreError.message : null}
+          onMore={() => void loadMore("battles")}
+        />
+      )}
 
       <h3>Cola de trabajos</h3>
       <label>
         Estado del trabajo{" "}
-        <select data-testid="filter-job-status" value={jobStatus} onChange={(e) => setJobStatus(e.target.value)}>
+        <select data-testid="filter-job-status" value={jobStatus} onChange={(e) => changeJobStatus(e.target.value)}>
           <option value="needs_review">pendientes de revisión</option>
           <option value="queued">en cola</option>
           <option value="running">en curso</option>
@@ -631,6 +761,17 @@ export function BattleQueuePage(props: { me: Me }) {
             ))}
           </tbody>
         </table>
+      )}
+      {jobs.length > 0 && (
+        <ListPager
+          testId="jobs"
+          count={jobs.length}
+          noun="trabajos"
+          hasMore={!!next.jobs}
+          busy={loading || moreBusy !== null}
+          error={moreError?.list === "jobs" ? moreError.message : null}
+          onMore={() => void loadMore("jobs")}
+        />
       )}
 
       {detail && (
