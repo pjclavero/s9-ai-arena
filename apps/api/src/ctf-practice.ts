@@ -22,6 +22,11 @@ export function ctfPracticeEnabledFromEnv(env: NodeJS.ProcessEnv = process.env):
   return raw === "1" || raw === "true";
 }
 
+/** Motivo por el que un modo está deshabilitado ahora (`null` = disponible). Misma fuente que `disabledModes`. */
+export function disabledModeReason(mode: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  return disabledModes(env).find((m) => m.mode === mode)?.reason ?? null;
+}
+
 /** Modos de plataforma cuya creación está bloqueada ahora, con su motivo. */
 export function disabledModes(env: NodeJS.ProcessEnv = process.env): { mode: string; reason: string }[] {
   return ctfPracticeEnabledFromEnv(env) ? [] : [{ mode: CTF_MODE, reason: CTF_DISABLED_REASON }];

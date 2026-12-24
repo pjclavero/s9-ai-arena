@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080 y TD-081. El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -107,12 +107,13 @@ Estados posibles:
 | [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | ABIERTA |
 | [TD-074](#td-074) | Retirar el lanzador HTTP legado y `POST /run` de arena-engine | P3 | Motor / API | ABIERTA (bloqueado en V1: `/run` apagado y API sin secreto) |
 | [TD-075](#td-075) | El latido del worker no informa de si el ejecutor de batallas está cableado | P3 | Observabilidad | ABIERTA (mitigada en el panel: «worker activo», no «operativa») |
-| [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | ABIERTA |
-| [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | ABIERTA |
+| [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | CERRADA (PR #376) |
+| [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | CERRADA (PR #376) |
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
 | [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
 | [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
 | [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | ABIERTA |
+| [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | ABIERTA |
 
 ---
 
@@ -1511,7 +1512,7 @@ Estados posibles:
 <a id="td-076"></a>
 ## TD-076 — Reencolar una batalla no comprueba si su modo está deshabilitado
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #376); sin desplegar
 - **Prioridad:** P2
 - **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`)
 - **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
@@ -1520,11 +1521,12 @@ Estados posibles:
 - **Mitigación:** descartar esos trabajos en vez de reencolarlos.
 - **Solución prevista:** que `requeueJob` y `reviewBlockers` rechacen los modos deshabilitados con el mismo motivo que la creación, y que la fila muestre el modo.
 - **Condición de cierre:** un test reencola una batalla CTF con el modo deshabilitado y recibe 409; el descarte del mismo trabajo sigue funcionando.
+- **Cierre (#376):** `requeueJob` responde 409 `mode_disabled` con el mensaje de la creación, `blockedBy.requeue` lo anticipa y la fila muestra el modo. Tests `COLA_CTF_DESHABILITADO`, `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` (`adm4-battles-queue.test.ts`) y `WEB_MODO_DESHABILITADO`; mutantes N44 a N47 y N53 de `scripts/adm4-mutants.py`.
 
 <a id="td-077"></a>
 ## TD-077 — Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #376); sin desplegar
 - **Prioridad:** P2
 - **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`, `admin-overview.ts`)
 - **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
@@ -1532,6 +1534,7 @@ Estados posibles:
 - **Problema:** el dueño puede reenviar la versión, pero el trabajo antiguo queda aparcado y mantiene el aviso encendido. Sólo se cierra con SQL.
 - **Solución prevista:** permitir al menos «Descartar» para `bot_build`, con la misma reautenticación y auditoría.
 - **Condición de cierre:** un `bot_build` en `needs_review` se descarta desde la web, queda auditado y el aviso se apaga.
+- **Cierre (#376):** «Descartar» admite `bot_build`, cierra el build que siguiera abierto y deja la versión lista para que su dueño la reenvíe. Reencolar sigue sin admitirse, con el motivo. Tests `BUILD_*` (`adm4-battles-queue.test.ts`) y `WEB_BUILD_SOLO_DESCARTAR`; mutantes N48 a N52 y N54 a N60.
 
 <a id="td-078"></a>
 ## TD-078 — `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid
@@ -1580,6 +1583,20 @@ Estados posibles:
 - **Evidencia:** `startBuildWorker` no captura los errores de la base de datos al reclamar trabajo ni al registrar un fallo; el primero llega a `process.exit(1)` y Docker relanza el contenedor. `tournament-worker` recibió los mismos errores en las mismas ventanas y siguió en marcha.
 - **Qué lo dispara:** la base de datos estaba viva y sin reiniciarse, pero no completaba conexiones porque la máquina entera estaba bloqueada (incidencia de infraestructura en [current-status.md](current-status.md#incidencia-de-infraestructura-abierta)). El origen de cada bloqueo no está demostrado.
 - **Impacto:** los builds en cola esperan al reinicio. En los episodios con traza no se perdió ninguno, porque el worker no había reclamado trabajo.
+- **Avance (#376):** el final del trabajo ya comprueba al titular, y un cierre de build imposible no termina el proceso. Los cortes de la base de datos siguen terminándolo.
 - **Defecto cercano, leído en el código y no observado:** guardar el resultado comparte `try` con el build. Si falla sólo ese guardado, un build correcto se repite o acaba en `failed`.
-- **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado, con comprobación del titular; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
+- **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
 - **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.
+
+<a id="td-082"></a>
+## TD-082 — Enviar una versión a validación no es transaccional
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** API / builds (`submitBotVersion` en `apps/api/src/routes/bots.ts`)
+- **Detectado:** 2026-12-23, revisión independiente de #376 (lectura de código; no observado)
+- **Evidencia:** pasar la versión a `validating`, crear el build y encolar el trabajo son tres escrituras sueltas.
+- **Problema:** si la API cae entre ellas, la versión queda `validating` sin un trabajo que la cierre, y su dueño no puede reenviarla. Tampoco hay trabajo que descartar en la cola.
+- **Mitigación:** suspender y reactivar la versión desde Moderación la devuelve a `rejected`.
+- **Solución prevista:** hacer las tres escrituras en una transacción.
+- **Condición de cierre:** un test que falla al encolar deja la versión en su estado anterior y sin build.

@@ -261,4 +261,58 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
     expect(d.textContent).toMatch(/engine_start_failure ×3/);
     expect(d.textContent).toMatch(/lease none/);
   });
+
+  it("WEB_MODO_DESHABILITADO: la fila dice el modo y el motivo; no se reencola pero sí se descarta", async () => {
+    const message = "El modo captura la bandera está deshabilitado temporalmente.";
+    route(
+      lists(
+        [],
+        [
+          {
+            ...JOB,
+            battleMode: "capture_the_flag",
+            actions: { requeue: false, discard: true },
+            blockedBy: { requeue: { code: "mode_disabled", message }, discard: null },
+          },
+        ],
+      ),
+    );
+    render(<BattleQueuePage me={ME} />);
+    expect((await screen.findByTestId(`job-mode-${JID}`)).textContent).toMatch(/Captura la bandera/);
+    expect((screen.getByTestId(`requeue-${JID}`) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId(`requeue-blocked-${JID}`).textContent?.trim()).toBe(`No se puede reencolar: ${message}`);
+    expect((screen.getByTestId(`discard-${JID}`) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByTestId(`discard-blocked-${JID}`)).toBeNull();
+  });
+
+  it("WEB_BUILD_SOLO_DESCARTAR: un bot_build aparcado se descarta y explica qué pasa con la versión", async () => {
+    const posted: unknown[] = [];
+    route({
+      ...lists(
+        [],
+        [
+          {
+            ...JOB,
+            kind: "bot_build",
+            battleId: null,
+            battleMode: null,
+            actions: { requeue: false, discard: true },
+            blockedBy: { requeue: { code: "job_kind_not_supported", message: "Su dueño la reenvía" }, discard: null },
+          },
+        ],
+      ),
+      [`POST /admin/jobs/${JID}/discard`]: (body) => {
+        posted.push(body);
+        return { status: "failed", battleClosed: false };
+      },
+    });
+    render(<BattleQueuePage me={ME} />);
+    expect((await screen.findByTestId(`requeue-blocked-${JID}`)).textContent).toMatch(/Su dueño la reenvía\./);
+    expect(screen.queryByTestId(`job-mode-${JID}`)).toBeNull();
+    fireEvent.click(screen.getByTestId(`discard-${JID}`));
+    expect(screen.getByTestId("confirm-impact-summary").textContent).toMatch(/su dueño puede volver a enviarla/);
+    confirmWith("DESCARTAR bbbbbbbb");
+    await waitFor(() => expect(screen.getByTestId("queue-notice").textContent).toMatch(/descartado/));
+    expect(posted).toEqual([{ password: "pw", confirmPhrase: "DESCARTAR bbbbbbbb" }]);
+  });
 });

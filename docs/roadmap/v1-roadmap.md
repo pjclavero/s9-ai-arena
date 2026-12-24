@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `dd93b003` (2026-12-23). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `60acf35d` (2026-12-23). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -96,16 +96,17 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Prioridad | Qué | Referencias |
 |---|---|---|
 | Alta | El cierre de un torneo se bloquea por una inscripción no elegible y la web no permite excluirla | W-01 en [pending-features.md](pending-features.md#administración-desde-la-web) |
-| Media | Reencolar una batalla de un modo deshabilitado la ejecuta | TD-076 |
-| Media | Un `bot_build` en `needs_review` no se puede cerrar | TD-077 |
 | Media | El worker de builds termina y se reinicia ante un corte de la base de datos | TD-081 |
 | Media | Inscribir revela si un bot privado existe | #247 |
 | Media | Crear un torneo `teams` sin reglas por la API | #310 |
 | Media | `sharedTeamVision` se anuncia y no se aplica; `utility` se acepta y se ignora | #232, #233, TD-016 |
 | Media | Cuándo y a quién se revela la semilla de una batalla | #264, TD-038 |
 | Baja | La ayuda de Streaming dice «el bitrate se ajusta solo» y sí es configurable | `apps/web/src/help/sections/streaming.tsx` |
+| Baja | Enviar una versión a validación no es transaccional: un corte a mitad puede dejarla `validating` sin build | TD-082 |
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
+
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077).
 
 ### 4. Administración completa desde la web
 
@@ -217,4 +218,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar no consulta el bloqueo de CTF | CODE_VERIFIED (lectura; no ejecutado) | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.38.0 con 169 operaciones, motor 0.5.0, migraciones hasta la 035 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.39.0 en `main` (0.38.0 en producción) con 169 operaciones, motor 0.5.0, migraciones hasta la 035 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

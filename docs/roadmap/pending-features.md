@@ -76,8 +76,8 @@ La operación existe y no tiene pantalla.
 
 | Id | Qué | Cómo se hace hoy | Prioridad | Estado | Se acepta cuando |
 |---|---|---|---|---|---|
-| W-10 | Cerrar un `bot_build` en `needs_review` | SQL ([TD-077](technical-debt.md#td-077)) | Media | En curso | Un administrador cierra el trabajo con reautenticación y auditoría; el aviso se apaga y el dueño puede volver a enviar su versión |
-| W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API | Media | Pendiente | Se cambia sin recrear la API, queda auditado y afecta igual a crear y a reencolar. Con CTF deshabilitada no se ejecuta ninguna |
+| W-10 | Cerrar un `bot_build` en `needs_review` | SQL en producción; en `main`, **Descartar** en Batallas y cola (#376, [TD-077](technical-debt.md#td-077)) | Media | Integrado, sin desplegar | Un administrador cierra el trabajo con reautenticación y auditoría; el aviso se apaga y el dueño puede volver a enviar su versión |
+| W-11 | Habilitar o deshabilitar las batallas de captura de bandera | `S9_CTF_PRACTICE_ENABLED` y recrear la API; desde #376 la misma variable decide crear y reencolar | Media | Pendiente | Se cambia sin recrear la API, queda auditado y sigue afectando igual a crear y a reencolar. Con CTF deshabilitada no se ejecuta ninguna |
 | W-12 | Control de tasa de la emisión (constante o con techo) | `STREAM_RATE_CONTROL` y recrear el streamer | Media | Pendiente (la variable existe desde #372) | Se elige en Streaming y se aplica en la siguiente emisión sin recrear el contenedor |
 | W-13 | Abrir o cerrar el registro de cuentas | no existe, ni como variable ([TD-012](technical-debt.md#td-012)) | Media | Pendiente | Con el registro cerrado, la API rechaza altas y la web lo explica; el primer arranque sigue funcionando. Hay que decidir cómo se da de alta a alguien entonces: hoy no existe ninguna vía |
 | W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS` | Media | Pendiente | Se cambian desde Copias, se ve la próxima ejecución y se aplican sin recrear el contenedor |
