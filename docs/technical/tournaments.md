@@ -62,7 +62,7 @@ Datos principales de `tournaments`:
 
 ### Cuándo se publican las semillas
 
-Regla única en `apps/api/src/seed-disclosure.ts`, igual para todos los roles, también staff y quien organiza ([ADR-026](../adr/ADR-026-cuando-se-revela-la-semilla.md), #264):
+Regla única en `apps/api/src/seed-disclosure.ts`, igual para todos los roles, también staff y quien organiza ([ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md), #264):
 
 | Dato | Dónde sale | Cuándo |
 |---|---|---|

@@ -7,7 +7,10 @@
  * El recorrido completo con el worker y la verificación externa están en tournament-worker/src/justice.test.ts.
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import request from "supertest";
 import type { Express, Request } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
@@ -18,6 +21,12 @@ import { FakeBotManager } from "./services/bot-manager.js";
 import { createLoadoutRevision } from "./services/bots.js";
 import { rawReplayAllowed } from "./replay-projection.js";
 import { battleSeedRevealed, seedBatchRevealed } from "./seed-disclosure.js";
+import { loadRuleset } from "../../../packages/game-rules/index.js";
+import { initPhysics } from "../../arena-engine/src/sim/physics.js";
+import { record } from "../../arena-engine/src/replay.js";
+import { emptyArena, gunnerLoadout } from "../../arena-engine/src/fixtures.js";
+import { HunterBot } from "../../arena-engine/src/stubs.js";
+import { registerS9rReplay, writeS9rReplay } from "../../replay-service/src/testing/s9r-fixture.js";
 
 const ROLES = ["anon", "user", "developer", "organizer", "moderator", "admin"] as const;
 type Role = (typeof ROLES)[number];
@@ -47,6 +56,7 @@ const tok: Partial<Record<Role, string>> = {};
 /** Batallas por estado: sueltas (`p_`) y del torneo en juego (`t_`). */
 const B: Record<string, string> = {};
 let running: string;
+let dir: string;
 
 const get = (role: Role, path: string) => {
   const r = request(app).get(path);
@@ -89,6 +99,33 @@ async function mkBattle(status: string, seed: string, extra: Record<string, unkn
   return b.id as string;
 }
 
+/** Replay REAL (motor) publicado para una batalla, con SU semilla dentro del crudo. */
+async function attachReplay(battleId: string, seed: string): Promise<void> {
+  const players = bots.map((botId, i) => ({ id: `v_${i}`, botId, team: ["red", "blue"][i], spec: gunnerLoadout() }));
+  const replay = await record(
+    {
+      battleId,
+      seed,
+      ruleset: loadRuleset("dm_practice@1", { timeLimitTicks: 120 }),
+      map: emptyArena(40, 30),
+      participants: players,
+    },
+    (b) => players.forEach((p) => b.attachBot(p.id, new HunterBot(p.botId))),
+  );
+  expect(replay.header.seed).toBe(seed);
+  const stored = await writeS9rReplay(dir, replay);
+  await h
+    .db("battles")
+    .where({ id: battleId })
+    .update({
+      replay_ref: stored.path,
+      replay_hash: stored.sha256,
+      final_state_hash: replay.result.finalStateHash,
+      result: JSON.stringify({ score: replay.result.score, ticks: replay.result.ticks }),
+    });
+  await registerS9rReplay(h.db, battleId, stored);
+}
+
 async function mkTournament(state: string): Promise<string> {
   const [t] = await h
     .db("tournaments")
@@ -115,6 +152,8 @@ const ofTournament = (id: string, slot: string) => ({
 });
 
 beforeAll(async () => {
+  await initPhysics();
+  dir = mkdtempSync(join(tmpdir(), "s264-replays-"));
   h = await startTestDb();
   await seedDev(h.db);
   app = createApp({
@@ -123,6 +162,7 @@ beforeAll(async () => {
     anonQuota: { max: 100_000, windowMs: 3600_000 },
     publicReplaysEnabled: true,
     publicSpectateEnabled: true,
+    replayCleanup: { secret: () => Buffer.alloc(32, 9), replaysDir: dir },
   });
   for (const r of ROLES) if (r !== "anon") tok[r] = await tokenFor(h.db, DEV_USERS[r]);
   devId = (await h.db("users").where({ email: DEV_USERS.developer }).first()).id;
@@ -133,9 +173,12 @@ beforeAll(async () => {
     B[`p_${status}`] = await mkBattle(status, `S264-SEMILLA-p-${status}`);
     B[`t_${status}`] = await mkBattle(status, `S264-SEMILLA-t-${status}`, ofTournament(running, status));
   }
+  // Una terminada con replay (control) y una SIN terminar con replay: hoy no ocurre, pero la regla no debe depender de eso.
+  for (const status of ["running", "finished"]) await attachReplay(B[`p_${status}`], `S264-SEMILLA-p-${status}`);
 }, 180_000);
 afterAll(async () => {
-  await h.stop();
+  await h?.stop();
+  if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
 describe("#264 · auditoría de batalla", () => {
@@ -199,8 +242,48 @@ describe("#264 · torneo", () => {
 });
 
 describe("#264 · ninguna otra vía", () => {
+  /** Cuerpo entero como texto, sea JSON o binario. */
+  const read = async (role: Role, path: string) => {
+    const r = await get(role, path)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => cb(null, Buffer.concat(chunks)));
+      });
+    return { status: r.status, text: (r.body as Buffer).toString("utf8") };
+  };
+  const LEAK = /S264-LOTE|S264-SEMILLA-[pt]-(scheduled|running)/;
+
   it("SEED264_SWEEP · ninguna lectura de la API lleva el lote ni la semilla de una batalla sin terminar", async () => {
-    const paths = [
+    const mkJob = async (kind: string, payload: Record<string, unknown>, key: string) => {
+      const row = { kind, payload: JSON.stringify(payload), dedupe_key: `${kind}:${key}` };
+      return (await h.db("jobs").insert(row).returning("id"))[0].id as string;
+    };
+    const jobs = [
+      await mkJob("generate_schedule", { tournamentId: running, seedProof: COMMITMENT }, running),
+      await mkJob("run_battle", { battleId: B.p_running }, B.p_running),
+      await mkJob("run_battle", { battleId: B.t_scheduled, tournamentId: running }, B.t_scheduled),
+    ];
+    const plan = await request(app)
+      .post("/admin/replays/cleanup")
+      .set("Authorization", `Bearer ${tok.admin}`)
+      .send({ mode: "dry_run" });
+    expect(plan.status, JSON.stringify(plan.body)).toBe(200);
+    expect(JSON.stringify(plan.body)).not.toMatch(LEAK);
+    const adminOnly = [
+      "/admin/battles?limit=100",
+      "/admin/jobs?limit=100",
+      ...jobs.map((id) => `/admin/jobs/${id}`),
+      "/admin/audit-log",
+      "/admin/overview",
+      `/admin/tournaments/${running}/stuck`,
+      "/admin/replays",
+      "/admin/replays/usage",
+      "/admin/replays/janitor",
+      `/admin/replays/cleanup/plans/${plan.body.planId}/items`,
+    ];
+    const open = [
       "/battles?limit=100",
       "/tournaments?limit=100",
       `/tournaments/${running}`,
@@ -209,44 +292,64 @@ describe("#264 · ninguna otra vía", () => {
       "/public/battles/live",
       "/public/replays",
       "/replays",
-      "/admin/battles?limit=100",
-      "/admin/jobs?limit=100",
-      "/admin/audit-log",
-      "/admin/overview",
-      `/admin/tournaments/${running}/stuck`,
-      ...Object.values(B).flatMap((id) => [
-        `/battles/${id}`,
-        `/battles/${id}/stats`,
-        `/battles/${id}/audit`,
-        `/public/battles/${id}`,
-        `/public/replays/${id}`,
-        `/replays/${id}`,
-        `/replays/${id}/index`,
-      ]),
+      ...Object.values(B).flatMap((id) => [`/battles/${id}`, `/battles/${id}/stats`, `/battles/${id}/audit`]),
     ];
-    await h.db("jobs").insert({
-      kind: "generate_schedule",
-      payload: JSON.stringify({ tournamentId: running, seedProof: COMMITMENT }),
-      dedupe_key: `generate_schedule:${running}`,
-    });
+    const other = Object.values(B).map((id) => `/public/battles/${id}`);
     const answered = new Set<string>();
     for (const role of ROLES) {
-      for (const path of paths) {
-        const r = await get(role, path);
-        const text = JSON.stringify(r.body) + String(r.text ?? "");
-        expect(text, `${role} ${path}`).not.toMatch(/S264-LOTE|S264-SEMILLA-[pt]-(scheduled|running)/);
+      for (const path of [...adminOnly, ...open, ...other]) {
+        const r = await read(role, path);
+        expect(r.text, `${role} ${path}`).not.toMatch(LEAK);
         if (r.status === 200) answered.add(path);
+        if (role === "admin" && adminOnly.includes(path)) expect(r.status, `${path} ${r.text}`).toBe(200);
       }
     }
     // El barrido no es vacío: cada listado y cada vista de batalla o torneo contestó a alguien.
-    for (const p of paths.filter((p) => !/replays/.test(p) && !/^\/public\/battles\/[0-9a-f]/.test(p))) {
-      expect([...answered], p).toContain(p);
-    }
+    for (const p of open) expect([...answered], p).toContain(p);
+    // Y la batalla sin terminar con replay está de verdad en lo que se ha mirado.
+    expect((await read("admin", "/admin/replays")).text).toContain(B.p_running);
+    expect((await read("admin", `/admin/jobs/${jobs[1]}`)).text).toContain(B.p_running);
     const ticket = await request(app).post(`/battles/${B.p_running}/spectate-ticket`);
     expect(ticket.status).toBe(201);
     const payload = Buffer.from(String(ticket.body.ticket).split(".")[1], "base64url").toString("utf8");
     expect(payload).toContain(B.p_running);
     expect(payload).not.toContain("S264-SEMILLA");
+  });
+
+  it("SEED264_REPLAY_ROUTES · cada ruta de replay contesta lo suyo: el crudo, sólo con la batalla terminada", async () => {
+    const segment = "segment?fromTick=0&toTick=60";
+    // [ruta, terminada con replay, sin terminar con replay] para el staff y el dueño de todos los bots.
+    const routes: [(id: string) => string, number, number][] = [
+      [(id) => `/replays/${id}`, 200, 404],
+      [(id) => `/replays/${id}/export`, 200, 404],
+      [(id) => `/replays/${id}/index`, 200, 200],
+      [(id) => `/replays/${id}/${segment}`, 200, 200],
+      [(id) => `/public/replays/${id}`, 200, 404],
+      [(id) => `/public/replays/${id}/download`, 200, 404],
+    ];
+    for (const role of ["developer", "moderator", "admin"] as const) {
+      for (const [path, over, live] of routes) {
+        const done = await read(role, path(B.p_finished));
+        expect(done.status, `${role} ${path("terminada")}`).toBe(over);
+        const r = await read(role, path(B.p_running));
+        expect(r.status, `${role} ${path("sin-terminar")}`).toBe(live);
+        expect(r.text, `${role} ${path("sin-terminar")}`).not.toMatch(LEAK);
+        // Sin replay, 404 (no un 200 vacío que diera el barrido por bueno).
+        expect((await read(role, path(B.t_running))).status, `${role} ${path("sin-replay")}`).toBe(404);
+      }
+      // Sin terminar llega la PROYECCIÓN, también al staff: ni comandos ni metadatos del almacén.
+      const seg = JSON.parse((await read(role, `/replays/${B.p_running}/${segment}`)).text);
+      expect(seg.snapshots.length, role).toBeGreaterThan(0);
+      expect(seg, role).not.toHaveProperty("commands");
+      const index = JSON.parse((await read(role, `/replays/${B.p_running}/index`)).text);
+      expect(index, role).not.toHaveProperty("sha256");
+      expect(JSON.parse((await read(role, `/replays/${B.p_finished}/index`)).text), role).toHaveProperty("sha256");
+    }
+    // Sin sesión: nada de la que no ha terminado; de la terminada, sólo lo público.
+    for (const [path] of routes) expect((await read("anon", path(B.p_running))).status, path("anon")).toBe(404);
+    expect((await read("anon", `/replays/${B.p_finished}`)).status).toBe(404);
+    expect((await read("anon", `/replays/${B.p_finished}/${segment}`)).status).toBe(200);
+    expect((await read("anon", `/replays/${randomUUID()}/index`)).status).toBe(404);
   });
 
   it("SEED264_RAW · el replay crudo (lleva la semilla) no se entrega con la batalla sin terminar, ni al staff", async () => {

@@ -1004,12 +1004,12 @@ export function tournamentRoutes(
       let commitment: string;
       if (t.seed_commitment) {
         if (!revealed || revealed.length === 0) {
-          throw conflict("seeds_required", "El torneo publicó un compromiso: el cierre debe revelar las semillas");
+          throw conflict("seeds_required", "El torneo publicó un compromiso: el cierre debe entregar las semillas");
         }
         commitment = t.seed_commitment;
         const proof = createHash("sha256").update(revealed.join("|")).digest("hex");
         if (proof !== commitment) {
-          throw conflict("seed_reveal_mismatch", "Las semillas reveladas no casan con el compromiso publicado");
+          throw conflict("seed_reveal_mismatch", "Las semillas entregadas no casan con el compromiso publicado");
         }
         seeds = revealed;
       } else {

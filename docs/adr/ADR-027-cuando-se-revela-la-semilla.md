@@ -1,4 +1,4 @@
-# ADR-026 · La semilla de una batalla se revela cuando ya no queda nada en juego
+# ADR-027 · La semilla de una batalla se revela cuando ya no queda nada en juego
 
 **Estado:** aceptado (decisión del operador, 2026-12-24; issue #264) · **Ámbito:** `apps/api/src/seed-disclosure.ts`, `apps/api/src/routes/battles.ts`, `apps/api/src/routes/tournaments.ts`, `apps/api/src/replay-projection.ts`, `apps/api/openapi.yaml` (0.41.0) y `apps/web/src/pages/BattleDetailPage.tsx`
 
@@ -26,6 +26,6 @@ Conocer la semilla no permite re-simular la batalla: faltan los comandos privado
 
 - La verificación externa no pierde nada: con el torneo terminado, la API da compromiso, lote, prueba y semillas (`justice.test.ts`, `SEED264_WORKER`).
 - Quien organiza y publica su propio compromiso conoce el lote, porque lo ha creado. El compromiso le impide cambiarlo, no saberlo. Lo mismo vale para quien escribe la semilla de su batalla de práctica.
-- Una batalla `failed` enseña su semilla. Si un administrador la reencola, se juega con la misma.
+- Una batalla `failed` enseña su semilla y, si un administrador la reencola, se juega con la misma. Es un límite aceptado y no es explotable: la batalla fija la versión de cada bot, y en un torneo esas versiones están congeladas (`frozen`), así que nadie puede adaptar su bot a la semilla ya vista.
 - **La seguridad no depende de ocultar la semilla.** La proyección pública no permite re-simular porque no lleva los comandos privados (PRE-1).
 - Sin migración. Las batallas y los torneos existentes siguen la regla según su estado.
