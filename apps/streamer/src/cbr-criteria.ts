@@ -20,6 +20,7 @@ export interface CbrShape {
 }
 
 export interface Verdict {
+  id: "captura" | "quieta" | "media" | "déficit";
   ok: boolean;
   what: string;
 }
@@ -54,20 +55,25 @@ export function judgeCbr(kbps: number[], s: CbrShape): Verdict[] {
   // El último segundo puede quedar incompleto.
   const series = kbps.slice(0, total - 1);
   if (series.length < total - 1)
-    return [{ ok: false, what: `la captura tiene ${series.length} s de vídeo y hacen falta ${total - 1}` }];
+    return [
+      { id: "captura", ok: false, what: `la captura tiene ${series.length} s de vídeo y hacen falta ${total - 1}` },
+    ];
   const moving = series.slice(s.edgeS, s.movingS - s.edgeS);
   const still = series.slice(s.movingS + s.edgeS);
   const worst = worstDeficit(series, s.rateKbps);
   return [
     {
+      id: "quieta",
       ok: still.length >= 10 && still.every((k) => Math.abs(k - s.rateKbps) <= s.rateKbps * 0.03),
       what: `quieta: cada segundo a ${s.rateKbps} ±3 % (${fmt(still)})`,
     },
     {
+      id: "media",
       ok: moving.length >= 10 && Math.abs(mean(moving) - s.rateKbps) <= s.rateKbps * 0.05,
       what: `en movimiento: media ${Math.round(mean(moving))} (±5 %) (${fmt(moving)})`,
     },
     {
+      id: "déficit",
       ok: worst.kbit <= s.bufferKbit,
       what:
         `déficit acumulado máximo de ${Math.round(worst.kbit)} kbit (segundos ${worst.from}-${worst.to}), ` +

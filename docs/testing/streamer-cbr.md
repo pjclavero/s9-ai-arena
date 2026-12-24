@@ -41,6 +41,7 @@ Resultado a 6800 kbit/s (commit `2ae312b7`, job `build-images (streamer)`):
 
 - **Cambio de escena:** al pasar de movimiento a quieto la tasa baja dos segundos (5537 y 5032 kbit/s) y se recupera. Son 3032 kbit de déficit, por debajo del búfer de 13 600.
 - **Criterio (corregido el 2026-12-24):** la prueba exige el tramo quieto a 6800 ±3 % en cada segundo, la media en movimiento a 6800 ±5 % y que en ningún intervalo falten más kbit de los que caben en el búfer (13 600). Los excesos anteriores no compensan una caída posterior. Antes exigía además que ningún segundo en movimiento bajara del 90 %, y eso falló una vez sin defecto: un segundo a 6061 kbit/s con una media de 6801 y 1790 kbit de déficit (run 51469649921). Con búfer, la tasa de un segundo suelto oscila.
+- **Qué deja de detectar:** los baches, aislados o repetidos, cuyo déficit neto en cualquier intervalo quepa en el búfer y que no muevan la media más del 5 %; por ejemplo, un segundo a 2100 kbit/s o tres seguidos a 5400. En el cambio de escena, el déficit pasa de bruto (sólo se sumaban las caídas) a neto dentro de cada intervalo. A cambio, ahora se mira toda la captura y no sólo los seis segundos del cambio.
 - **Qué no cubre:** NVENC, que exige GPU (sus argumentos son idénticos a los de antes, `CBR_ARGS_NVENC`); la contrapresión del relé y la ingesta real de YouTube; y 720p o 60 fps. La CPU y la memoria son sólo las de ffmpeg, en un runner de GitHub: no incluyen Chromium ni miden la máquina de producción.
 
 ## Mediciones previas (ffmpeg real, entrada sintética de 1080p30 durante 15 s, 6800k)
