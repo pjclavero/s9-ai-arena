@@ -51,6 +51,8 @@ describe("#291 · Cerrar inscripciones según viewerCanManage", () => {
     await waitFor(() =>
       expect(calls).toContainEqual({ method: "POST", path: "/tournaments/t1/actions/close-entries" }),
     );
+    // SEED264_WEB_CLOSE · el cierre fija las semillas; no se dice que ya estén publicadas.
+    expect(await screen.findByText(/semillas fijadas\. Se publicarán al terminar el torneo/)).toBeTruthy();
   });
 
   for (const [label, extra] of [

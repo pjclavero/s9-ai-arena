@@ -18,14 +18,20 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Builds de bots: un corte de la base de datos ya no termina el worker, que espera, se recupera y no repite el
   trabajo ni gasta un intento. Un build que mata al proceso deja de repetirse al agotar sus intentos y queda
   pendiente de revisión. El servicio atiende la señal de parada (TD-081, #381).
+- Torneos: crear uno por equipos sin reglas responde 400 `rules_required`; antes nacía sin tamaño de equipo y admitía
+  bots sueltos. Los que ya existen siguen igual (#310).
 
 ### Cambiado
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 - Contrato de API (OpenAPI) 0.40.0: `enterTournament` responde 404 a un bot inexistente, con id mal formado o que
   quien pide no puede ver (antes 400 o 403) (#377).
+- Contrato de API (OpenAPI) 0.41.0: `rules` es obligatorio al crear un torneo por equipos, y la auditoría de batalla y
+  los torneos no llevan las semillas hasta el final (#310, #264).
 
 ### Seguridad
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
+- La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
+  veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
 

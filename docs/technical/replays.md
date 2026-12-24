@@ -131,7 +131,7 @@ Nadie más: ni `organizer` (aunque sea el creador del torneo: lee, pero recibe l
 - resultado deportivo (ganador, motivo de fin, ticks, marcador y hash final, que permite auditar con `verify`);
 - para el reproductor: `ticks`, `snapshotCount`, `keyframes`, `official` y `createdAt` (sin `debugOpen`: la capa de depuración se retiró en V1 REPLAYS PR-4b).
 
-**Qué no lleva nunca**: semilla, ruleset completo, comandos de los bots, carga de radio, despliegue de minas, `participants[].spec` (loadout), eventos privados de un bot (impactos recibidos, acciones rechazadas…), hashes por tick ni metadatos de almacén (sha, algoritmo, tamaño, caducidad, checksum del mapa, rutas). Lo publicado **no permite re-simular** la batalla porque no contiene los **comandos** privados de los bots: sin ellos, ni siquiera conociendo la semilla se reproduce el resultado. La seguridad de la proyección no depende de ocultar la semilla (la vista de auditoría de batalla puede revelarla; ver #264).
+**Qué no lleva nunca**: semilla, ruleset completo, comandos de los bots, carga de radio, despliegue de minas, `participants[].spec` (loadout), eventos privados de un bot (impactos recibidos, acciones rechazadas…), hashes por tick ni metadatos de almacén (sha, algoritmo, tamaño, caducidad, checksum del mapa, rutas). Lo publicado **no permite re-simular** la batalla porque no contiene los **comandos** privados de los bots: sin ellos, ni siquiera conociendo la semilla se reproduce el resultado. La seguridad de la proyección no depende de ocultar la semilla (la auditoría la publica cuando la batalla termina: [regla](tournaments.md#cuándo-se-publican-las-semillas), #264).
 
 | Recurso | Con crudo | Sin crudo (lector autorizado) |
 |---|---|---|

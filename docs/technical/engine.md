@@ -158,7 +158,7 @@ Esquemas JSON en `packages/protocol/schemas/*.schema.json` (`hello`, `welcome`, 
 - `Math.random` está prohibido en `src/sim/` (`scripts/lint-determinism.mjs`). Toda aleatoriedad pasa por `Rng(seed)`: dispersión, error de radar, sorteo de módulo dañado y fallos críticos.
 - Rapier se verifica al arrancar: si el sha256 del WASM no coincide con `engine-deps.json`, **el motor no arranca**.
 - Las observaciones y los snapshots se redondean a 6 decimales.
-- En el worker, la semilla es `battles.seed` o, si falta, el propio `battleId`. En torneo se deriva del lote de semillas revelado ([tournaments.md](tournaments.md)).
+- En el worker, la semilla es `battles.seed` o, si falta, el propio `battleId`; desde #264 la API siempre guarda una, así que sólo falta en batallas antiguas. En torneo se deriva del lote de semillas fijado al cerrar inscripciones ([tournaments.md](tournaments.md)).
 - Latencia simulada opcional (`simulatedLatency`, desactivada por defecto). Sólo consume RNG si se activa.
 
 ## Replay, snapshot y hash

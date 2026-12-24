@@ -224,7 +224,12 @@ info:
   # 0.40.0 · #247, sin operaciones nuevas: enterTournament responde el 404 uniforme de la ficha del bot si el bot no
   # existe, su id está mal formado o quien pide no puede verlo (antes 400 y 403 distinguían un bot privado ajeno de
   # uno inexistente). El 403 queda para un bot que quien pide SÍ ve y no es suyo.
-  version: 0.40.0
+  # 0.41.0 · sin operaciones ni campos nuevos. #310: createTournament responde 400 `rules_required` si el formato es
+  # `teams` y falta `rules` (antes creaba un torneo sin tamaño de equipo). #264: las semillas no salen hasta el final,
+  # para ningún rol: `seed` de getBattleAudit con la batalla terminada; `seedRevealProof` y `seedsRevealed`, que llevan
+  # el lote entero, con el torneo terminado o cancelado. `seedCommitment` sale siempre. Una batalla de práctica sin
+  # `seed` recibe una al azar.
+  version: 0.41.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -1601,7 +1606,7 @@ paths:
             schema: { $ref: '#/components/schemas/TournamentInput' }
       responses:
         '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
-        '400': { description: 'Datos inválidos · tournament_mode_not_allowed (B3: capture_the_flag y zone_control no se admiten en torneos; detalle mode y allowedModes) · ADR-022 rules_invalid / rules_team_size', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Datos inválidos · tournament_mode_not_allowed (B3: capture_the_flag y zone_control no se admiten en torneos; detalle mode y allowedModes) · #310 rules_required (formato teams sin `rules`) · ADR-022 rules_invalid (también si falta teamSize) / rules_team_size', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'ADR-022 · rules_mode_mismatch (el preset juega otro modo)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /tournaments/{tournamentId}/entries:
@@ -1882,7 +1887,7 @@ paths:
     post:
       tags: [tournaments]
       operationId: closeEntries
-      summary: 'Cierra inscripciones, congela versiones (published → frozen; una ya `frozen` no se toca), revela las semillas del commit-reveal y genera el calendario (E9/T9.4).'
+      summary: 'Cierra inscripciones, congela versiones (published → frozen; una ya `frozen` no se toca), recibe las semillas del commit-reveal (o las genera), publica su compromiso y genera el calendario (E9/T9.4). Las semillas se publican al terminar el torneo (#264).'
       x-min-role: organizer
       parameters: [{ $ref: '#/components/parameters/TournamentId' }]
       responses:
@@ -2261,6 +2266,8 @@ paths:
         física, reglas y catálogo; checksum del mapa; hashes y firmas de los artefactos de bots;
         semilla y su prueba de commit-reveal. La auditabilidad no exige revelar código. UX-D (G-08):
         la ve quien puede leer la batalla (misma política que getBattle).
+        #264: para todos los roles, `seed` falta hasta que la batalla termina (`finished` o `failed`) y
+        `seedRevealProof`, hasta que además termina o se cancela su torneo. `seedCommitment` sale siempre.
       x-min-role: visitor
       security: []
       parameters: [{ $ref: '#/components/parameters/BattleId' }]
@@ -4475,9 +4482,10 @@ components:
         rules:
           type: object
           description: |
-            ADR-022 · OPCIONAL. Reglas del torneo con el mismo formato que en POST /battles
-            ({ preset | "custom", teamSize, params? }); teamSize = 1 salvo format teams (≥ 2). Sin él, copia
-            CLÁSICA del ruleset de plataforma. Se guarda una COPIA INMUTABLE que el scheduler copia en cada
+            ADR-022 · Reglas del torneo con el mismo formato que en POST /battles ({ preset | "custom",
+            teamSize, params? }); teamSize = 1 salvo format teams (≥ 2). OBLIGATORIO con format teams (#310, 400
+            rules_required); en los demás formatos es opcional y sin él se guarda una copia CLÁSICA del ruleset
+            de plataforma. Se guarda una COPIA INMUTABLE que el scheduler copia en cada
             batalla. En esta fase no se admiten topes de créditos/masa por bot o equipo (400 rules_invalid).
           properties:
             preset: { type: string }
@@ -4491,7 +4499,7 @@ components:
           properties:
             id: { type: string }
             state: { enum: [draft, open, closed, running, finished, cancelled] }
-            seedsRevealed: { type: array, items: { type: string }, description: 'Se rellena al cerrar inscripciones.' }
+            seedsRevealed: { type: array, items: { type: string }, description: '#264 · lote de semillas; sólo con el torneo `finished` o `cancelled`. Antes sale su compromiso (`seedCommitment`), que se fija como muy tarde al cerrar inscripciones.' }
             rules: { $ref: '#/components/schemas/BattleRules' }
     TournamentEnrollment:
       enum: [open, invitation]
@@ -4537,7 +4545,7 @@ components:
         rulesetId: { type: string }
         mapId: { type: string }
         mapVersion: { type: integer }
-        seed: { type: string }
+        seed: { type: string, description: '#264 · si falta, el servidor sortea una; se ve en la auditoría al terminar' }
         rules:
           type: object
           description: |
@@ -4865,9 +4873,13 @@ components:
       description: Suficiente para re-simular y verificar la batalla sin revelar código privado.
       properties:
         battleId: { type: string }
-        seed: { type: string }
-        seedCommitment: { type: string }
-        seedRevealProof: { type: string }
+        seed: { type: string, description: '#264 · sólo con la batalla `finished` o `failed`' }
+        seedCommitment: { type: string, description: 'sha256 del lote de semillas del torneo; en cualquier estado' }
+        seedRevealProof:
+          type: string
+          description: >-
+            JSON con `batch` (el lote entero), `slot` y `gameIndex`. #264 · en un torneo, sólo con la batalla terminada y
+            el torneo `finished` o `cancelled`: con el lote se derivan las semillas de las batallas que faltan.
         versions:
           type: object
           properties:

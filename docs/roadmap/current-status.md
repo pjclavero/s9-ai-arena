@@ -11,8 +11,8 @@ MAIN_SHA:        8aa2f9dbc98b1ac8d4bb764206d0f585e3d6b898  (merge del PR #377; d
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); TD-081 (#381: bot-manager y bot-build-worker)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.40.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; TD-081 (#381: bot-manager y bot-build-worker)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.41.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    23 P3 y 4 P4 abiertos en el registro
 ```
@@ -58,6 +58,8 @@ Después entraron #375 (dependencias; de ellas sólo `semver` llega a producció
 #376 (cola de batallas y builds, contrato 0.39.0) tampoco está desplegado. Afecta a `bot-build-worker`, `api` y `web`, en ese orden: primero el worker, después la API y la web. No trae migraciones.
 
 #377 (excluir inscripciones desde la ficha del torneo y 404 uniforme al inscribir, contrato 0.40.0) tampoco. Afecta a `api` y `web`, que se despliegan juntos. No trae migraciones.
+
+Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas se publican al terminar), contrato 0.41.0, tampoco. Afectan a `api` y `web`, que se despliegan juntos. No traen migraciones.
 
 #381 (cortes de la base de datos en el worker de builds, TD-081) tampoco. Afecta a `bot-manager` y `bot-build-worker`, que comparten imagen (`BOT_MANAGER_TAG`). No trae migraciones ni variables nuevas. Esa imagen incluye también el worker de #376. Un build que agota sus intentos se ve en la cola con la web actual, pero **descartarlo** exige desplegar `api` y `web` con #376.
 
@@ -154,5 +156,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 169 operaciones, contrato 0.40.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 169 operaciones, contrato 0.41.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

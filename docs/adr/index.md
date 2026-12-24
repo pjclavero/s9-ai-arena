@@ -24,6 +24,7 @@ sistema, ver [../technical/index.md](../technical/index.md) y
 | [ADR-023](ADR-023-streaming-rele-rtmp-y-credenciales-selladas.md) | Streaming: relé RTMP en el propio streamer (clave fuera del argv) y credenciales de emisión selladas | aceptado | PR #227; operación en [../operations/streaming.md](../operations/streaming.md) |
 | [ADR-024](ADR-024-motor-0-5-0-ola2.md) | Motor 0.5.0: una sola subida de versión para la OLA 2 (engine hardening) | aceptado | integrado en `main` por los PR #293 y #294; desplegado en la instalación del 19-nov |
 | [ADR-025](ADR-025-torneos-por-invitacion.md) | Torneos por invitación: la modalidad decide la inscripción, no la visibilidad (D-OP-43) | propuesto | rama `feat/v1-tournament-invitation`, sin integrar |
+| [ADR-027](ADR-027-cuando-se-revela-la-semilla.md) | La semilla de una batalla se revela al terminar; el lote del torneo, al terminar el torneo | aceptado | issue #264; `apps/api/src/seed-disclosure.ts` |
 | [ADR-E7-001](ADR-E7-001-migraciones-knex.md) | Migraciones con Knex (programático) | aceptado | vigente: `apps/api/src/db/migrations.ts` |
 | [ADR-E7-002](ADR-E7-002-postgres-embebido-en-tests.md) | PostgreSQL embebido en tests | aceptado | vigente ([../development/testing.md](../development/testing.md)) |
 | [ADR-E7-003](ADR-E7-003-panel-react-vite.md) | Panel web: React + Vite | aceptado | vigente |

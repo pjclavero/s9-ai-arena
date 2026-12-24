@@ -106,7 +106,9 @@ describe("T9.2 · torneo eliminatorio de 8 bots de principio a fin", () => {
       .set("Authorization", `Bearer ${organizer}`);
     expect(closed.status).toBe(200);
     expect(closed.body.state).toBe("closed");
-    expect(closed.body.seedsRevealed.length).toBeGreaterThan(0);
+    // #264 · al cerrar sale el compromiso; el lote, al terminar el torneo.
+    expect(closed.body.seedCommitment).toMatch(/^[0-9a-f]{64}$/);
+    expect(closed.body.seedsRevealed).toBeUndefined();
 
     // E7/E6: las versiones inscritas quedan CONGELADAS (17.1/17.2).
     for (const b of bots) {
