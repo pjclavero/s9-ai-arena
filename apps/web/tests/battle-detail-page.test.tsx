@@ -7,7 +7,7 @@
  * formas REALES de la API de UX-D (GET /battles/{id}, /stats, /audit).
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { BattleDetailPage } from "../src/pages/BattleDetailPage.js";
 import { BattlesPage } from "../src/pages/BattlesPage.js";
 import { matchPanelRoute } from "../src/App.js";
@@ -246,6 +246,63 @@ describe("UX-D · D3 estadísticas en la web", () => {
     render(<BattleDetailPage id={ID} />);
     expect((await screen.findByTestId("stats-pending")).textContent).toMatch(/Calculando estadísticas/);
     expect(screen.queryByTestId("battle-stats")).toBeNull();
+  });
+});
+
+describe("#264 · la semilla se enseña al terminar y, hasta entonces, se explica por qué no", () => {
+  const COMMIT = "c".repeat(64);
+  const show = async (battle: Record<string, unknown>, audit: Record<string, unknown>) => {
+    mockApi({
+      [`/battles/${ID}`]: () => json({ ...BATTLE, ...battle }),
+      [`/battles/${ID}/stats`]: () => json({ battleId: ID, status: "unavailable", perBot: {}, diagnostics: {} }),
+      [`/battles/${ID}/audit`]: () => json(audit),
+    });
+    render(<BattleDetailPage id={ID} />);
+    return (await screen.findByTestId("battle-seed")).textContent ?? "";
+  };
+
+  it("SEED264_WEB_LIVE · en cola o en curso: dice cuándo se verá, con el compromiso si lo hay", async () => {
+    expect(await show({ status: "scheduled", result: undefined }, {})).toBe(
+      "se mostrará cuando termine la batalla, para que nadie la conozca antes",
+    );
+    cleanup();
+    const text = await show({ status: "running", result: undefined }, { seedCommitment: COMMIT });
+    expect(text).toContain("se mostrará cuando termine la batalla");
+    expect(text).toContain(`compromiso del torneo: ${COMMIT}`);
+    expect(text).not.toContain("la prueba se publicará");
+  });
+
+  it("SEED264_WEB_PROOF · terminada con el torneo en juego: la semilla y por qué falta la prueba", async () => {
+    const text = await show({}, { seed: "abc123", seedCommitment: COMMIT });
+    expect(text).toContain("abc123");
+    expect(text).toContain("la prueba se publicará al terminar el torneo");
+    cleanup();
+    const all = await show({}, { seed: "abc123", seedCommitment: COMMIT, seedRevealProof: "{}" });
+    expect(all).toContain("abc123");
+    expect(all).not.toContain("la prueba se publicará");
+  });
+
+  it("SEED264_WEB_NONE · una batalla antigua sin semilla registrada no promete enseñarla", async () => {
+    expect(await show({}, {})).toBe("no se registró en esta batalla");
+  });
+
+  it("SEED264_WEB_REFRESH · al terminar, la página vuelve a pedir la auditoría y enseña la semilla sin recargar", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let over = false;
+      mockApi({
+        [`/battles/${ID}`]: () => json(over ? BATTLE : { ...BATTLE, status: "running", result: undefined }),
+        [`/battles/${ID}/stats`]: () => json({ battleId: ID, status: "unavailable", perBot: {}, diagnostics: {} }),
+        [`/battles/${ID}/audit`]: () => json(over ? { seed: "abc123" } : {}),
+      });
+      render(<BattleDetailPage id={ID} />);
+      expect((await screen.findByTestId("battle-seed")).textContent).toContain("se mostrará cuando termine");
+      over = true;
+      await vi.advanceTimersByTimeAsync(5_100);
+      await waitFor(() => expect(screen.getByTestId("battle-seed").textContent).toBe("abc123"));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

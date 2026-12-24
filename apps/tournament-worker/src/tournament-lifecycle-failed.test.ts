@@ -110,6 +110,16 @@ async function createTournament(format: string, roundsPerPairing = 1): Promise<s
   return t.body.id as string;
 }
 
+/**
+ * #310 · torneo por equipos HISTÓRICO: la API ya no los crea sin reglas; la fila es la que dejaba antes (`params` nulos,
+ * inscripción bot a bot). Los que existan tienen que seguir pudiendo cerrarse y terminar.
+ */
+async function createLegacyTeamsTournament(): Promise<string> {
+  const tid = await createTournament("round_robin");
+  await h.db("tournaments").where({ id: tid }).update({ format: "teams" });
+  return tid;
+}
+
 async function enter(tournamentId: string, list: TestBot[]): Promise<void> {
   for (const b of list) {
     await h.db("entries").insert({
@@ -747,7 +757,7 @@ describe("close-entries exige al menos 2 participantes (hallazgo 5)", () => {
       .returning("id");
     await h.db("bots").where({ id: bots[0].botId }).update({ team_id: t1.id });
     await h.db("bots").where({ id: bots[1].botId }).update({ team_id: t1.id });
-    const tid = await createTournament("teams");
+    const tid = await createLegacyTeamsTournament();
     await enter(tid, bots.slice(0, 2));
     const r = await closeEntries(tid);
     expect(r.status).toBe(409);
@@ -757,6 +767,9 @@ describe("close-entries exige al menos 2 participantes (hallazgo 5)", () => {
     await h.db("bots").where({ id: bots[2].botId }).update({ team_id: t2.id });
     await enter(tid, bots.slice(2, 3));
     expect((await closeEntries(tid)).status).toBe(200);
+    // RULES310_LEGACY_FINISH · y el histórico se juega entero y termina.
+    await drainAll(makeWorker(() => false));
+    expect((await h.db("tournaments").where({ id: tid }).first()).state).toBe("finished");
   });
 
   it("2 inscritos → 200 (el mínimo exacto es válido)", async () => {

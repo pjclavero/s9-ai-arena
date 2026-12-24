@@ -48,7 +48,7 @@ antiguos. Nunca usuarios, cuentas, configuración, secretos ni código de bots.
 | El directo y el replay público siguen caminos distintos | `apps/api/src/spectate/gateway.ts` `pump()` (l. 362) envía `battle.snapshots` tal cual; `apps/api/src/replay-projection.ts` `projectSnapshot()` (l. 144) sólo lo aplica el replay | Un único paquete de proyección (§2) |
 | Proyectiles y minas comparten `entitySeq`; `fire()` consume id aunque no cree proyectil | `battle.ts` l. 175, 645, 673 | Los huecos de `proj_N` delatan minas ocultas (#261) |
 | El radar y la radio entregan el id interno del vehículo | `sensors.ts` l. 145 y 200 | Espacio de ids propio del bot (§3) |
-| La semilla es pública (commit-reveal y auditoría) | lectura de auditoría de la batalla | Ningún id ni ruido de proyección puede derivar de la semilla ni del RNG |
+| La semilla acaba siendo pública (commit-reveal y auditoría, al terminar: #264) | lectura de auditoría de la batalla | Ningún id ni ruido de proyección puede derivar de la semilla ni del RNG |
 | Ticket de espectador sin audiencia firmada; broadcast usa el mismo feed que el espectador | API de tickets y gateway | Audiencia firmada (§4) |
 | Respuestas públicas de replay con `immutable` | ruta de descarga pública | No invalidan ante cambio de política: dejan de ser `immutable` (§4) |
 | Snapshot con `hullHp`/`hullHpMax`/`turretHeading` exactos y nombres de ranura; `hit_dealt` con daño efectivo exacto al atacante | `battle.ts` l. 895-910 y 850 | Estado público de daño y torreta (§6, §7) |
@@ -135,7 +135,7 @@ simulación (F3) ni usarse en un comando.
 
 - Una instancia por (battleId, AudienceKey); nunca compartida (M3). Lleva un `mappingId` opaco
   que viaja con cada frame para que el cliente detecte el cambio de audiencia.
-- Sin secreto y **sin derivar de la semilla** (que es pública). Densidad por primera visibilidad:
+- Sin secreto y **sin derivar de la semilla** (que se publica al terminar). Densidad por primera visibilidad:
   la secuencia sólo contiene lo que la audiencia ya ve, así que no hay huecos que revelen
   entidades ocultas.
 - Empates en un mismo frame por clave pública (prefijo, x, y cuantizadas, id público del dueño

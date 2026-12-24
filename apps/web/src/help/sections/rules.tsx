@@ -465,7 +465,8 @@ export function BattleNew() {
         </li>
         <li>
           <strong>Semilla</strong> (opcional): el motor es determinista; con la misma semilla, mapa, reglas y órdenes de
-          los bots, la batalla se repite igual.
+          los bots, la batalla se repite igual. Si la dejas vacía se elige una al azar. El detalle de la batalla la
+          enseña cuando termina, no antes.
         </li>
         <li>
           <strong>Bots</strong>: en cada bando, un bot y una versión <strong>publicada y elegible</strong>. Puedes usar

@@ -175,7 +175,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 | Método y ruta | Rol |
 |---|---|
-| `GET /battles`, `GET /battles/{battleId}`, `GET /battles/{battleId}/audit`, `GET /battles/{battleId}/stats` | anón. |
+| `GET /battles`, `GET /battles/{battleId}`, `GET /battles/{battleId}/audit`, `GET /battles/{battleId}/stats` | anón. (la semilla, sólo con la batalla terminada: [regla](tournaments.md#cuándo-se-publican-las-semillas)) |
 | `POST /battles` | user |
 | `POST /battles/{battleId}/run` | user |
 | `POST /battles/{battleId}/spectate-ticket` | anón. (404 sin sesión con la bandera apagada) |

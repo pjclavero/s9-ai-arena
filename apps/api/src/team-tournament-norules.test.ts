@@ -1,8 +1,8 @@
 /**
- * V1-T1 · Caracterización de la API: un torneo `teams` creado SIN `rules` (lo que la web enviaba con
- * «Por equipos» + modo por defecto) nace sin tamaño de equipo, se inscribe bot a bot y no ofrece
- * la inscripción de equipos; con las reglas NvN, la inscripción bot a bot se rechaza. La web debe
- * enviar siempre las reglas NvN (apps/web/tests/team-tournament-create.test.tsx).
+ * V1-T1, #310 · Un torneo `teams` sin tamaño de equipo no se puede crear: 400 `rules_required` sin `rules` y
+ * `rules_invalid`/`rules_team_size` con reglas que no lo fijan. Antes nacía sin tamaño y se inscribía bot a bot. Los que
+ * se crearon así se conservan: se leen, se cierran y se cancelan. La web envía siempre las reglas NvN
+ * (apps/web/tests/team-tournament-create.test.tsx).
  */
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import request from "supertest";
@@ -70,16 +70,91 @@ afterAll(async () => {
 });
 
 describe("V1-T1 · torneo teams con y sin reglas NvN", () => {
-  it("V1T1_API_NORULES · sin `rules` el torneo no tiene tamaño y admite bots sueltos (la web no ofrece equipos)", async () => {
-    const c = await request(app)
+  const count = async () => Number((await h.db("tournaments").count("* as n").first())!.n);
+  const create = (body: Record<string, unknown>) =>
+    request(app)
       .post("/tournaments")
       .set(as(orgTok))
-      .send({ name: "sin reglas", format: "teams", mode: "deathmatch", rulesetId: "mvp-default" });
-    expect(c.status, JSON.stringify(c.body)).toBe(201);
-    expect(c.body.rules?.params ?? null).toBeNull();
-    const botId = await mkBot();
-    const e = await request(app).post(`/tournaments/${c.body.id}/entries`).set(as(devTok)).send({ botId, version: 1 });
-    expect(e.status, JSON.stringify(e.body)).toBe(201);
+      .send({ name: `V1T1-${++seq}`, format: "teams", ...body });
+
+  it("V1T1_API_NORULES · un torneo por equipos sin `rules` se rechaza con 400 rules_required y no crea nada", async () => {
+    const before = await count();
+    for (const body of [
+      { mode: "deathmatch", rulesetId: "mvp-default" }, // lo que enviaba la web antes de #309
+      { mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" },
+      { mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp", rules: null },
+      { mode: "team_deathmatch", rulesetId: "deathmatch-mvp" }, // ruleset de otro modo: antes, reglas nulas
+    ]) {
+      const c = await create(body);
+      expect(c.status, JSON.stringify([body, c.body])).toBe(400);
+      expect(c.body.error).toBe("rules_required");
+      expect(c.body.format).toBe("teams");
+      expect(c.body.message).toContain("teamSize");
+    }
+    expect(await count()).toBe(before);
+  });
+
+  it("V1T1_API_NOSIZE · con reglas pero sin un tamaño de equipo válido tampoco se crea", async () => {
+    const before = await count();
+    const tdm = { mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" };
+    const custom = { preset: "custom", params: { respawn: { mode: "none" }, victory: "elimination" } };
+    const noSize = { preset: "team_deathmatch" };
+    for (const rules of [noSize, { ...noSize, teamSize: null }, custom, {}, []]) {
+      const c = await create({ ...tdm, rules });
+      expect(c.status, JSON.stringify([rules, c.body])).toBe(400);
+      expect(c.body.error).toBe("rules_invalid");
+    }
+    const solo = await create({ mode: "deathmatch", rulesetId: "mvp-default", rules: { preset: "duel", teamSize: 1 } });
+    expect(solo.status).toBe(400);
+    expect(solo.body.error).toBe("rules_team_size");
+    expect(await count()).toBe(before);
+  });
+
+  it("V1T1_API_INDIVIDUAL · los formatos individuales siguen creándose sin `rules` (control positivo)", async () => {
+    for (const format of ["league", "round_robin", "single_elimination", "double_elimination", "swiss"]) {
+      const c = await create({ format, mode: "deathmatch", rulesetId: "mvp-default" });
+      expect(c.status, JSON.stringify([format, c.body])).toBe(201);
+    }
+  });
+
+  it("V1T1_API_HISTORIC · un torneo por equipos antiguo sin tamaño se lee, admite inscripciones, se cierra y se cancela", async () => {
+    // Las dos formas que existen: copia clásica sin `params` y, antes de ADR-022, `rules` a NULL.
+    for (const rules of ["clásicas", null]) {
+      const mk = async () => {
+        const c = await create({ format: "league", mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" });
+        expect(c.status, JSON.stringify(c.body)).toBe(201);
+        await h
+          .db("tournaments")
+          .where({ id: c.body.id })
+          .update({ format: "teams", ...(rules === null ? { rules: null } : {}) });
+        return c.body.id as string;
+      };
+      const id = await mk();
+      const detail = await request(app).get(`/tournaments/${id}`);
+      expect(detail.status).toBe(200);
+      expect(detail.body.format).toBe("teams");
+      expect(detail.body.rules?.params ?? null).toBeNull();
+      const list = await request(app).get("/tournaments?limit=100");
+      expect(list.body.items.map((t: { id: string }) => t.id)).toContain(id);
+      for (let i = 0; i < 2; i++) {
+        const [team] = await h
+          .db("teams")
+          .insert({ name: `V1T1-team-${++seq}`, captain_id: devId })
+          .returning("id");
+        const botId = await mkBot();
+        await h.db("bots").where({ id: botId }).update({ team_id: team.id });
+        const e = await request(app).post(`/tournaments/${id}/entries`).set(as(devTok)).send({ botId, version: 1 });
+        expect(e.status, JSON.stringify(e.body)).toBe(201);
+      }
+      const closed = await request(app).post(`/tournaments/${id}/actions/close-entries`).set(as(orgTok)).send({});
+      expect(closed.status, JSON.stringify(closed.body)).toBe(200);
+      const cancelled = await request(app)
+        .post(`/tournaments/${await mk()}/actions/cancel`)
+        .set(as(orgTok))
+        .send({});
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      expect(cancelled.body.state).toBe("cancelled");
+    }
   });
 
   it("V1T1_API_NVN · con el preset team_deathmatch el torneo lleva params.teamSize y rechaza el bot suelto", async () => {

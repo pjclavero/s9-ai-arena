@@ -57,7 +57,7 @@ Reglas que se aplican al clasificar:
 | Visor en directo y reproductor de replays (zoom, minimapa, móvil) | `apps/web` | `viewer.spec.ts`, `replay.spec.ts` (CI) | — |
 | Política única de acceso a replays y batallas (`404` uniforme) | `apps/api/src/replay-access.ts`, `battle-access.ts` | tests de acceso | — |
 | Torneos todos contra todos, eliminación simple y suizo, de punta a punta | `apps/tournament-worker/src` (`scheduler.ts`, `results.ts`) | `tournament-e2e.test.ts`, `tournament-lifecycle-failed.test.ts`; ciclo completo en `v1-tournament-cycle.e2e.test.ts` | #317 |
-| **Torneos Team Deathmatch por equipos 2v2, 3v3 y 4v4** (inscripción de equipos completos, consentimiento de dueños, selección en la web) | `apps/api/src/routes/tournaments.ts`, `apps/web/src/pages/TournamentsPage.tsx` | `team-enrollment.test.ts`, `team4v4-runner.test.ts`; ciclo completo en `v1-tournament-cycle.e2e.test.ts` | #287, #290, #309 (mergeado), [#310](https://github.com/pjclavero/s9-ai-arena/issues/310) (endurecer la API) |
+| **Torneos Team Deathmatch por equipos 2v2, 3v3 y 4v4** (inscripción de equipos completos, consentimiento de dueños, selección en la web) | `apps/api/src/routes/tournaments.ts`, `apps/web/src/pages/TournamentsPage.tsx` | `team-enrollment.test.ts`, `team4v4-runner.test.ts`; ciclo completo en `v1-tournament-cycle.e2e.test.ts` | #287, #290, #309 (mergeado), [#310](https://github.com/pjclavero/s9-ai-arena/issues/310) (la API exige las reglas) |
 | Cancelar torneo; cerrar o cancelar sólo su dueño o el staff; mínimo de 2 inscritos | `apps/api/src/services/tournament-access.ts` | `tournament-cancel.test.ts`, `tournament-action-ownership.test.ts` | #288, #289, #291 |
 | Una batalla `failed` ya no bloquea el cierre del torneo | `apps/tournament-worker/src/results.ts` (`settleMatch`) | `tournament-lifecycle-failed.test.ts` | #299, #301 |
 | Ranking Elo por modo y temporada; V-D-E por enfrentamientos | `apps/tournament-worker/src/ratings.ts`, `season.ts`, `standings.ts` | `ratings.test.ts`, `standings-season.test.ts` | — |
@@ -96,15 +96,13 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Prioridad | Qué | Referencias |
 |---|---|---|
 | Media | El worker de builds termina y se reinicia ante un corte de la base de datos | TD-081 |
-| Media | Crear un torneo `teams` sin reglas por la API | #310 |
 | Media | `sharedTeamVision` se anuncia y no se aplica; `utility` se acepta y se ignora | #232, #233, TD-016 |
-| Media | Cuándo y a quién se revela la semilla de una batalla | #264, TD-038 |
 | Baja | La ayuda de Streaming dice «el bitrate se ajusta solo» y sí es configurable | `apps/web/src/help/sections/streaming.tsx` |
 | Baja | Enviar una versión a validación no es transaccional: un corte a mitad puede dejarla `validating` sin build | TD-082 |
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247).
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)).
 
 ### 4. Administración completa desde la web
 
@@ -138,10 +136,9 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Torneos con 13 participantes y byes de punta a punta | sólo unitarios | #317 |
 | Carga y concurrencia del worker, pruebas dependientes del reloj | `apps/tournament-worker/src/load-config.ts` | #297 |
 | Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033, TD-041, TD-043 |
-| Reproducir una batalla en vivo por semilla; revisar cuándo se revela la semilla | — | TD-038, #264 |
+| Reproducir una batalla en vivo por semilla | — | TD-038 |
 | Filtración por inferencia en la proyección pública del motor (identidad de entidades, torreta, blindaje) | `packages/projection` | #261, #262, #263 |
 | Rendimiento de memoria | — | #185 |
-| Endurecer la creación de torneos por equipos sin reglas | `apps/api/src/routes/tournaments.ts` | #310 |
 | Observaciones P3 del streaming administrado | `apps/streamer`, `apps/web` | #241, #252 |
 | Pruebas de la ejecución por contenedores: ruido conocido de `container-proxy-e2e` (sonda R8) | `tests/browser` | — |
 
@@ -216,4 +213,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar no consulta el bloqueo de CTF | CODE_VERIFIED (lectura; no ejecutado) | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.40.0 en `main` (0.38.0 en producción) con 169 operaciones, motor 0.5.0, migraciones hasta la 035 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.41.0 en `main` (0.38.0 en producción) con 169 operaciones, motor 0.5.0, migraciones hasta la 035 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
