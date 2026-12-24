@@ -14,7 +14,7 @@ DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servic
 MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); y seis huecos de la administración web (#382: api y web, juntos)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.41.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    23 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -107,7 +107,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 23 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

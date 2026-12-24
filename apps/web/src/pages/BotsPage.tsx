@@ -1320,6 +1320,7 @@ function BotsWorkspace(props: {
             diagnosis={diagnosis}
             version={focused.version}
             publishedVersion={inBattles}
+            publishedVersionFrozen={vs.some((v) => v.version === inBattles && v.state === "frozen")}
             {...(isOwner
               ? { onFix: () => void loadCodeForFix(focused), onRetry: () => void submitVersion(focused.version) }
               : {})}

@@ -209,6 +209,10 @@ function ListPager(props: {
     if (asked.current && !hasMore) countRef.current?.focus();
     asked.current = false;
   }, [hasMore, count]);
+  useLayoutEffect(() => {
+    // La petición falló: un cambio posterior de la lista (un filtro) ya no debe mover el foco.
+    if (props.error) asked.current = false;
+  }, [props.error]);
   return (
     <div>
       <p role="status" tabIndex={-1} ref={countRef} data-testid={`${props.testId}-count`}>

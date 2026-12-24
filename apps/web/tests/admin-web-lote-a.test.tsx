@@ -202,6 +202,28 @@ describe("W-16 · Batallas y cola completas", () => {
     expect(more.getAttribute("aria-disabled")).toBe("false");
   });
 
+  it("W16_WEB_FOCO_TRAS_ERROR si la página falló, un filtro posterior no mueve el foco al recuento", async () => {
+    serve({
+      "GET /admin/battles": (path) => {
+        if (path.includes("cursor=")) throw httpError(503, "servicio caído");
+        return path.includes("status=failed")
+          ? { items: [battle("nueva")] }
+          : { items: [battle("vieja")], nextCursor: "1" };
+      },
+      "GET /admin/jobs": paged([[job("j1")]]),
+    });
+    render(<BattleQueuePage me={ME} />);
+    fireEvent.click(await screen.findByTestId("battles-more"));
+    await screen.findByTestId("battles-more-error");
+    fireEvent.change(screen.getByTestId("filter-status"), { target: { value: "failed" } });
+    const apply = screen.getByTestId("filter-apply");
+    apply.focus();
+    fireEvent.click(apply);
+    await waitFor(() => expect(rows("admin-battle-")).toEqual(["nueva"]));
+    expect(screen.queryByTestId("battles-more")).toBeNull();
+    expect(document.activeElement).toBe(apply);
+  });
+
   it("W16_WEB_TARDIA una página pedida con el filtro anterior no se mezcla con la lista nueva", async () => {
     let release: (v: unknown) => void = () => {};
     serve({
@@ -285,6 +307,20 @@ describe("W-02 · retirar una versión desde el bot", () => {
     await waitFor(() => expect(screen.getByTestId("bot-notice").textContent).toContain("En batallas: v1"));
     expect(await screen.findByTestId("in-battles-1")).toBeTruthy();
     expect(screen.queryByTestId("in-battles-2")).toBeNull();
+  });
+
+  it("W02_WEB_DIAGNOSTICO tras un rechazo, la versión en juego se llama congelada o publicada según lo que sea", async () => {
+    versions = [v(1, "frozen"), v(2, "rejected")];
+    show();
+    expect((await screen.findByTestId("build-diagnosis-not-published")).textContent).toContain(
+      "Sigue en juego la v1 congelada.",
+    );
+    cleanup();
+    versions = [v(1, "published"), v(2, "rejected")];
+    show();
+    expect((await screen.findByTestId("build-diagnosis-not-published")).textContent).toContain(
+      "Sigue en juego la v1 publicada.",
+    );
   });
 
   it("W02_WEB_CANCELA sin confirmar no se envía nada", async () => {

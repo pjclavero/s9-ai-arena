@@ -81,7 +81,7 @@ Si la versión no supera la validación, la tarjeta **«vN: Tu bot no ha superad
 - el **origen**: tu código, o la plataforma («tu código no tiene la culpa»);
 - la **fase** en la que falló y **dónde**: el fichero y la línea de tu código;
 - el **motivo**, que es la última línea del error;
-- que **vN NO está publicada**, y qué versión publicada sigue en juego, si la hay;
+- que **vN NO está publicada**, y qué versión sigue en juego, si la hay;
 - qué hacer: el botón **«Corregir el código de vN»** lo carga en el editor para guardarlo como versión nueva, o **«Reenviar vN a validación sin cambios»** si el fallo fue de la plataforma.
 
 El **pipeline de build** de la versión que miras muestra cada etapa con su mensaje, su registro y sus métricas (tiempo de arranque, tiempo de decisión, órdenes válidas y CPU) y la huella del artefacto firmado. Si la validación no responde, tras unos 30 sondeos verás «El pipeline sigue sin dar un resultado… Pulsa «Actualizar estado»».
