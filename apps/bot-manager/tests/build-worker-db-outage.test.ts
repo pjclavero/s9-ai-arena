@@ -521,14 +521,18 @@ describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
       "el sandbox no pudo lanzar el contenedor [sandbox_start_failed]",
     ],
     ["no se pudo abrir el anfitrión del sandbox: listen EADDRNOTAVAIL 192.0.2.7", "el sandbox falló"],
-  ])("TD081_MOTIVO_SANDBOX: ni la dirección del proxy: %s", async (message, shown) => {
-    const b = await queuedBuild();
-    await h.db("jobs").update({ max_attempts: 1 });
-    const broken = { enqueueBuild: () => Promise.reject(new SandboxInfrastructureError(message)) };
-    expect((await runBuildWorkerOnce(h.db, broken, { workerId: "w" })).outcome).toBe("needs_review");
-    expect((await b.version()).rejection_reason).toBe(`build no verificable: ${shown}; vuelve a enviar la versión`);
-    expect((await b.job()).last_error).toContain(message); // el administrador sí lo tiene
-  }, 60_000);
+  ])(
+    "TD081_MOTIVO_SANDBOX: ni la dirección del proxy: %s",
+    async (message, shown) => {
+      const b = await queuedBuild();
+      await h.db("jobs").update({ max_attempts: 1 });
+      const broken = { enqueueBuild: () => Promise.reject(new SandboxInfrastructureError(message)) };
+      expect((await runBuildWorkerOnce(h.db, broken, { workerId: "w" })).outcome).toBe("needs_review");
+      expect((await b.version()).rejection_reason).toBe(`build no verificable: ${shown}; vuelve a enviar la versión`);
+      expect((await b.job()).last_error).toContain(message); // el administrador sí lo tiene
+    },
+    60_000,
+  );
 
   it("un fallo que no es un corte sigue gastando su intento", async () => {
     const b = await queuedBuild();
