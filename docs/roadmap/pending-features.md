@@ -56,7 +56,7 @@ La operación existe y no tiene pantalla.
 
 | Id | Qué falta | Operación | Prioridad | Estado | Se acepta cuando |
 |---|---|---|---|---|---|
-| W-01 | **Excluir una inscripción** que ya no puede competir. Hoy bloquea el cierre con un 409 cuyo mensaje remite a la API; el organizador sólo puede cancelar el torneo o esperar al dueño | `excludeTournamentEntry` | Alta | En curso | Quien administra el torneo ve qué inscripciones no compiten y por qué, las excluye con confirmación y cierra el torneo sin consola. Un organizador ajeno no puede |
+| W-01 | **Excluir una inscripción** que ya no puede competir. En producción bloquea el cierre y el organizador sólo puede cancelar el torneo o esperar al dueño | `excludeTournamentEntry`; en `main`, **Excluir** en la ficha del torneo (#377) | Alta | Integrado, sin desplegar | Quien administra el torneo ve qué inscripciones no compiten y por qué, las excluye con confirmación y cierra el torneo sin consola. Un organizador ajeno no puede |
 | W-02 | Retirar **una versión** de un bot; la web sólo retira el bot entero | `retireBotVersion` | Media | Pendiente | El dueño retira una versión publicada desde el bot; deja de poder elegirse y las batallas pasadas no cambian |
 | W-03 | Inventario de versiones no elegibles de toda la plataforma | `getBotVersionEligibilityInventory` | Media | Pendiente | Un administrador ve y filtra todas las versiones no elegibles con su motivo |
 | W-04 | Clasificación por equipos de un torneo | `getTeamStandings` | Media | Pendiente | El torneo por equipos muestra la clasificación por equipos, igual a la de la API |

@@ -430,11 +430,11 @@ describe("§31 · torneos: participar no cambia ninguna visibilidad", () => {
       const r = await request(app).post(`/tournaments/${T.TB}/entries`).set(auth(who)).send({ botId, version: 1 });
       expect(r.status, botId).toBe(201);
     }
-    // Sólo el dueño inscribe (un ajeno no puede inscribir un bot privado de otro).
+    // Sólo el dueño inscribe; para un ajeno, un bot privado de otro no existe (#247).
     expect(
       (await request(app).post(`/tournaments/${T.TN}/entries`).set(auth(tok.B)).send({ botId: BOT.APRIV, version: 1 }))
         .status,
-    ).toBe(403);
+    ).toBe(404);
     expect(await snapshotOf(ids)).toEqual(before); // durante
     const closed = await request(app).post(`/tournaments/${T.TB}/actions/close-entries`).set(auth(tok.organizer));
     expect(closed.status).toBe(200);

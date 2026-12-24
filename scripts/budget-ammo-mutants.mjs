@@ -174,7 +174,7 @@ const MUTANTS = [
   {
     id: "M14",
     name: "el cierre emite over_budget pero no lo trata como inscripción no elegible",
-    edits: [{ file: VE, from: ' || i === "over_budget"),', to: ")," }],
+    edits: [{ file: VE, from: ' || i === "over_budget")) {', to: ")) {" }],
     tests: [TAMPER],
     kill: "B4_TAMPER_LOWER_BUDGET",
   },

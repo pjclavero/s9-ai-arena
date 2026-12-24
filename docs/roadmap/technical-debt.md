@@ -1585,6 +1585,7 @@ Estados posibles:
 - **Impacto:** los builds en cola esperan al reinicio. En los episodios con traza no se perdió ninguno, porque el worker no había reclamado trabajo.
 - **Avance (#376):** el final del trabajo ya comprueba al titular, y un cierre de build imposible no termina el proceso. Los cortes de la base de datos siguen terminándolo.
 - **Defecto cercano, leído en el código y no observado:** guardar el resultado comparte `try` con el build. Si falla sólo ese guardado, un build correcto se repite o acaba en `failed`.
+- **Otros dos huecos, leídos en el código y no observados (revisión de #376):** reclamar un `bot_build` no tiene tope de intentos si el proceso muere dentro del ejecutor, así que el trabajo se puede volver a reclamar sin límite; y el registro de un cierre fallido puede quedar con `code: null`, sin nada que identifique el error (registrar también `name`).
 - **Solución prevista:** reintentar con espera creciente los errores transitorios y seguir terminando ante los demás; separar ejecución y guardado; ligar el latido al bucle; y arrancar con `init` y atender SIGTERM. Evita los reinicios, no los bloqueos.
 - **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.
 

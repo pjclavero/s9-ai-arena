@@ -406,10 +406,15 @@ describe("B4 · ELIGIBILITY_RULES_PRESERVED: frozen reutilizable NO salta ningun
     expect(r.body.currentState).toBeUndefined();
   });
 
-  it("propiedad: la frozen de OTRO dueño ⇒ 403 aunque sea válida", async () => {
+  it("propiedad: la frozen de OTRO dueño ⇒ 404 (privada: no se revela) aunque sea válida", async () => {
     const t = await openTournament("FR-ajeno");
     const r = await enter(userTok, t, X, 1);
-    expect(r.status).toBe(403);
+    expect(r.status).toBe(404);
+    // Pública: se ve, pero sigue siendo de otro.
+    await h.db("bots").where({ id: X }).update({ visibility: "public" });
+    const seen = await enter(userTok, t, X, 1);
+    await h.db("bots").where({ id: X }).update({ visibility: "private" });
+    expect(seen.status).toBe(403);
     expect(await h.db("entries").where({ tournament_id: t, bot_id: X }).first()).toBeUndefined();
   });
 

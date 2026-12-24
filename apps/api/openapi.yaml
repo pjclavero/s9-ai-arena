@@ -221,7 +221,10 @@ info:
   # deshabilitado ahora (mismo código y mensaje que createPracticeBattle) y lo anticipa en `blockedBy.requeue`;
   # AdminJob gana `battleMode`; discardAdminJob admite `bot_build` (antes 409 `job_kind_not_supported`), que sigue sin
   # poder reencolarse. Sin migraciones ni operaciones nuevas.
-  version: 0.39.0
+  # 0.40.0 · #247, sin operaciones nuevas: enterTournament responde el 404 uniforme de la ficha del bot si el bot no
+  # existe, su id está mal formado o quien pide no puede verlo (antes 400 y 403 distinguían un bot privado ajeno de
+  # uno inexistente). El 403 queda para un bot que quien pide SÍ ve y no es suyo.
+  version: 0.40.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -1625,7 +1628,9 @@ paths:
         '200': { description: 'ELIG · el bot ya tenía una inscripción PENDIENTE con una versión que hoy no es elegible: se cambia por la versión pedida (auditado; `replacedVersion`). Nunca se sustituye sola.', content: { application/json: { schema: { $ref: '#/components/schemas/Entry' } } } }
         '201': { description: Inscrito, content: { application/json: { schema: { $ref: '#/components/schemas/Entry' } } } }
         '429': { description: 'V1 INVITACIÓN · too_many_requests: límite de intentos por usuario de las inscripciones que presentan `invitationToken` (compartido con checkTournamentInvitation). Una inscripción sin token no cuenta.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '403': { description: 'forbidden (el bot no es tuyo) · V1 INVITACIÓN invitation_required (torneo por invitación sin `invitationToken`) · invitation_invalid (token que no es el de la invitación activa: revocado, sustituido al regenerar o inventado). Sólo para un ALTA nueva: cambiar la versión pendiente de una inscripción YA admitida del propio bot (200) no exige el enlace, aunque se haya revocado, y sigue sujeto a todas las reglas. No inscribe nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'Falta botId o no es un texto', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: '#247 · Torneo inexistente, o bot inexistente, con id mal formado o que no puedes ver (la misma respuesta en los tres casos del bot: no se revela si existe)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'forbidden (el bot es visible para ti —público, de tu equipo o eres staff— pero no es tuyo) · V1 INVITACIÓN invitation_required (torneo por invitación sin `invitationToken`) · invitation_invalid (token que no es el de la invitación activa: revocado, sustituido al regenerar o inventado). Sólo para un ALTA nueva: cambiar la versión pendiente de una inscripción YA admitida del propio bot (200) no exige el enlace, aunque se haya revocado, y sigue sujeto a todas las reglas. No inscribe nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'entries_closed · bot_not_published (FROZEN-REUSE: la versión no existe o su estado no es `published` ni `frozen` —borrador, en validación, suspendida, retirada…—; con `currentState`) · already_entered · bot_version_not_eligible (ELIG, con `notEligible`) · team_enrollment_required (#287: torneo `teams` con reglas NvN, se inscribe el equipo completo con enterTournamentTeam). Una versión `frozen` de un torneo anterior SÍ se inscribe, tal cual y sin cambiar de estado.', content: { application/json: { schema: { $ref: '#/components/schemas/NotEligibleError' } } } }
 
   /tournaments/{tournamentId}/team-entries:

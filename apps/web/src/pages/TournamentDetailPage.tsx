@@ -25,6 +25,7 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
+import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
 import { clearInvitation, pendingInvitation } from "../tournament-invitation.js";
 
@@ -301,14 +302,22 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
     }
   }
 
+  /** El último cierre se rechazó por inscripciones que no compiten: se anuncia que la lista está en la ficha. */
+  const [closeBlocked, setCloseBlocked] = useState(false);
   async function onCloseEntries() {
     setEntryMsg(null);
+    setCloseBlocked(false);
     try {
       await api("POST", `/tournaments/${encodeURIComponent(props.id)}/actions/close-entries`, {});
       setEntryMsg({ kind: "ok", text: "Inscripciones cerradas: versiones congeladas y semillas reveladas" });
       reloadDetail();
     } catch (err) {
       setEntryMsg({ kind: "error", text: (err as Error).message || "no se pudo cerrar inscripciones" });
+      // La lista de inscripciones que no compiten puede ser anterior a este rechazo.
+      if (isBlockedEntriesError(err)) {
+        setCloseBlocked(true);
+        reloadDetail({ silent: true });
+      }
     }
   }
 
@@ -383,6 +392,19 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   tournamentId={props.id}
                   enrollment={t.enrollment === "invitation" ? "invitation" : "open"}
                   onChanged={reloadDetail}
+                />
+              )}
+              {t.viewerCanManage && (
+                <TournamentBlockedEntries
+                  tournamentId={props.id}
+                  entries={t.nonCompetingEntries}
+                  teamSize={teamSizeOfTournament(t)}
+                  stale={detail.status === "ready" && detail.staleError !== undefined}
+                  onRefresh={() => reloadDetail({ silent: true })}
+                  onExcluded={() => {
+                    setEntryMsg(null);
+                    setCloseBlocked(false);
+                  }}
                 />
               )}
               {/* V1 · INVITACIÓN · la ficha pública de un torneo por invitación NO ofrece inscribirse. */}
@@ -527,6 +549,12 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   {entryMsg.text}
                 </p>
               )}
+              {/* Siempre montado: un lector de pantalla sólo anuncia lo que cambia dentro de una región que ya existía. */}
+              <div aria-live="polite" data-testid="blocked-entries-announce">
+                {closeBlocked && (t.nonCompetingEntries?.length ?? 0) > 0 && (
+                  <p>Están en la lista «Inscripciones que no compiten» de esta ficha, con el botón «Excluir».</p>
+                )}
+              </div>
             </>
           )}
         </ResourceView>
