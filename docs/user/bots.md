@@ -96,7 +96,7 @@ El botón **«Publicar vN»** sólo aparece en versiones `validated`. Al publica
 
 En **Versiones y build**, el botón **«Retirar vN»** de una versión `published` la quita de la circulación. Sólo lo ve el dueño del bot, pide confirmación y **no se puede deshacer**.
 
-- Deja de poder elegirse en batallas, equipos y torneos. Las batallas nuevas usan tu versión publicada más alta que siga siendo elegible; si no queda ninguna, el bot no puede entrar en batallas nuevas hasta que publiques otra.
+- Deja de poder elegirse en batallas, equipos y torneos. Las batallas nuevas usan tu versión más alta que pueda jugar, `published` o `frozen`; si no queda ninguna, el bot no puede entrar en batallas nuevas hasta que publiques otra.
 - Si está inscrita en un torneo con las **inscripciones abiertas**, sola o con un equipo, esa inscripción **deja de competir**: cámbiala por otra versión en la ficha del torneo ([Torneos](tournaments.md)). Mientras tanto, el torneo no se puede cerrar con ella.
 - Si ya tiene **batallas programadas** que no han empezado, el bot queda descalificado en ellas.
 - Las batallas ya jugadas, sus resultados y sus replays **no cambian**, y puedes crear una versión nueva a partir de ella.

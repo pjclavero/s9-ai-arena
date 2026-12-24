@@ -61,7 +61,7 @@ import { FormError, LiveStatus } from "../ui/primitives.js";
 import { BOT_PANEL_SECTIONS, botHref, parseBotsRoute, sectionLabel, type BotSection } from "./bot-nav.js";
 import { BotVisibilityCard, botVisibilityLabel } from "../visibility.js";
 import { isBattleEligible, VersionEligibilityNote, type BattleEligibilityInfo } from "../version-eligibility.js";
-import { FROZEN_LABEL } from "../tournament-entry.js";
+import { FROZEN_LABEL, TOURNAMENT_ENTRY_STATES } from "../tournament-entry.js";
 import { slotName } from "../help/names.js";
 import { BotBattlesSection, BotReplaysSection } from "./BotActivity.js";
 import { useSessionDraft } from "../ui/draft.js";
@@ -184,10 +184,13 @@ export function botNameProblem(raw: string, existing: string[] = []): string | n
   return null;
 }
 
-/** UX-B · B6 · versión que usan las batallas NUEVAS: la publicada más alta (G-18). */
+/**
+ * UX-B · B6 · versión que usan las batallas NUEVAS: la más alta publicada o congelada (G-18). Una congelada sigue
+ * jugando: es la misma regla que aplican la API y el formulario de batalla nueva.
+ */
 export function versionInBattles(versions: { version: number; state: string }[]): number | undefined {
-  const published = versions.filter((v) => v.state === "published").map((v) => v.version);
-  return published.length ? Math.max(...published) : undefined;
+  const usable = versions.filter((v) => TOURNAMENT_ENTRY_STATES.includes(v.state)).map((v) => v.version);
+  return usable.length ? Math.max(...usable) : undefined;
 }
 
 /**
@@ -202,7 +205,7 @@ export function retireVersionConfirmText(v: number, current: number | undefined,
         : `Las batallas nuevas seguirán usando v${current}.`
       : after !== undefined
         ? `Es la que usan las batallas nuevas: a partir de ahora usarán v${after}.`
-        : "Es la que usan las batallas nuevas y no queda otra publicada que pueda jugar: tendrás que publicar otra versión.";
+        : "Es la que usan las batallas nuevas y no queda otra que pueda jugar: tendrás que publicar otra versión.";
   return [
     `¿Retirar v${v}? No se puede deshacer: dejará de poder elegirse en batallas, equipos y torneos.`,
     battles,
@@ -833,7 +836,7 @@ function BotsWorkspace(props: {
       await api("POST", `/bots/${selected.id}/versions/${v}/actions/retire`, {});
       setNotice(
         `v${v} retirada: ya no se puede elegir. ` +
-          (after === undefined ? "No queda ninguna versión publicada que pueda jugar." : `En batallas: v${after}.`),
+          (after === undefined ? "No queda ninguna versión que pueda jugar." : `En batallas: v${after}.`),
       );
       // El botón pulsado desaparece: el foco pasa al título de la tabla en lugar de perderse.
       versionsTitleRef.current?.focus();
@@ -923,7 +926,7 @@ function BotsWorkspace(props: {
                     <dt>En batallas</dt>
                     <dd data-testid="in-battles">
                       {eligible
-                        ? `Las batallas nuevas usan la v${eligible} (la publicada elegible más reciente). Una versión rechazada o en borrador nunca entra en batalla.`
+                        ? `Las batallas nuevas usan la v${eligible} (la más reciente que puede jugar). Una versión rechazada o en borrador nunca entra en batalla.`
                         : "Ninguna versión publicada y elegible: este bot todavía no puede entrar en batallas."}
                     </dd>
                     <dt>Versiones</dt>

@@ -98,6 +98,8 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Baja | La ayuda de Streaming dice «el bitrate se ajusta solo» y sí es configurable | `apps/web/src/help/sections/streaming.tsx` |
 | Baja | Enviar una versión a validación no es transaccional: un corte a mitad puede dejarla `validating` sin build | TD-082 |
 | Baja | El worker de batallas no registra los cortes de la base de datos | TD-083 |
+| Baja | El listado de replays del administrador puede saltarse filas al pasar de página | TD-084 |
+| Baja | Las partidas por enfrentamiento de un torneo no tienen límite práctico (decisión del operador) | TD-085 |
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 

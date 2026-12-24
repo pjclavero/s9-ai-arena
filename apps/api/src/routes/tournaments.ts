@@ -11,7 +11,15 @@ import { battleToJson, loadParticipants } from "./battles.js";
 import { audit } from "../audit.js";
 import { assertCatalogSelectable, assertMapPoolSelectable } from "../services/moderation.js";
 import { badRequest, conflict, forbidden, notFound } from "../errors.js";
-import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
+import {
+  applyCursor,
+  cursorTsSql,
+  decodeCursor,
+  encodeCursor,
+  parseIsoDateTime,
+  parseLimit,
+  runCursorQuery,
+} from "../serialize.js";
 import {
   assertTournamentEligible,
   assertVersionsEligible,
@@ -297,8 +305,9 @@ export function tournamentRoutes(
     ) {
       throw badRequest("roundsPerPairing debe ser un entero de 1 o más");
     }
-    if (entriesCloseAt != null && !(typeof entriesCloseAt === "string" && !Number.isNaN(Date.parse(entriesCloseAt)))) {
-      throw badRequest("entriesCloseAt debe ser una fecha y hora válidas");
+    const entriesCloseDate = entriesCloseAt != null ? parseIsoDateTime(entriesCloseAt) : null;
+    if (entriesCloseAt != null && !entriesCloseDate) {
+      throw badRequest("entriesCloseAt debe ser una fecha y hora ISO 8601 que exista, con zona horaria");
     }
     // VISIBILIDAD · autorización de retransmisión: del TORNEO, nunca del bot. Se fija aquí y
     // no cambia (no hay edición de torneos): quien inscribe un bot lo sabe de antemano.
@@ -331,7 +340,7 @@ export function tournamentRoutes(
         catalog_version: catalogVersion ?? null,
         map_pool: JSON.stringify(mapPool ?? []),
         rounds_per_pairing: roundsPerPairing ?? null,
-        entries_close_at: entriesCloseAt != null ? new Date(entriesCloseAt) : null,
+        entries_close_at: entriesCloseDate,
         seed_commitment: seedCommitment ?? null,
         state: "open",
         broadcast: broadcast === true,

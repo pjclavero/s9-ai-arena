@@ -236,12 +236,32 @@ describe("W-21 · opciones al crear un torneo", () => {
       { roundsPerPairing: 2_147_483_648 },
       { entriesCloseAt: "mañana" },
       { entriesCloseAt: 12 },
+      { entriesCloseAt: "hola 5" },
+      { entriesCloseAt: "2027-01-15" },
+      { entriesCloseAt: "2027-01-15T10:00:00" },
+      { entriesCloseAt: "2027-02-30T10:00:00Z" },
+      { entriesCloseAt: "2027-01-15T24:00:00Z" },
+      { entriesCloseAt: "+275760-09-13T00:00:00Z" },
+      { entriesCloseAt: "0000-01-01T00:00:00Z" },
+      { entriesCloseAt: "9999-12-31T23:59:59-10:00" },
       { mapPool: "mvp-arena-01" },
       { mapPool: [7] },
     ]) {
       expect((await create(bad)).status, JSON.stringify(bad)).toBe(400);
     }
     expect(await count()).toBe(before);
+  });
+
+  it("W21_API_FECHA una fecha con zona horaria, sin milisegundos o en año bisiesto se acepta y se guarda en UTC", async () => {
+    for (const [sent, stored] of [
+      ["2028-02-29T23:30:00-02:00", "2028-03-01T01:30:00.000Z"],
+      ["2027-01-15T18:30:00Z", "2027-01-15T18:30:00.000Z"],
+      ["9999-12-31T23:59:59.999Z", "9999-12-31T23:59:59.999Z"],
+    ]) {
+      const r = await create({ entriesCloseAt: sent });
+      expect(r.status, sent).toBe(201);
+      expect(r.body.entriesCloseAt).toBe(stored);
+    }
   });
 
   it("W21_API_PERMISOS un jugador no crea torneos, con o sin opciones", async () => {

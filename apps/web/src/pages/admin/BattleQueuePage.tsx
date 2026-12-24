@@ -195,6 +195,8 @@ function ListPager(props: {
   noun: string;
   hasMore: boolean;
   busy: boolean;
+  /** La página que se está pidiendo es la de ESTA lista. */
+  loadingMore: boolean;
   error: string | null;
   onMore: () => void;
 }) {
@@ -222,13 +224,14 @@ function ListPager(props: {
       {hasMore && (
         <Button
           data-testid={`${props.testId}-more`}
-          disabled={props.busy}
+          aria-disabled={props.busy}
           onClick={() => {
+            if (props.busy) return;
             asked.current = true;
             props.onMore();
           }}
         >
-          Cargar más {props.noun}
+          {props.loadingMore ? "Cargando más" : "Cargar más"} {props.noun}
         </Button>
       )}
     </div>
@@ -659,6 +662,7 @@ export function BattleQueuePage(props: { me: Me }) {
           noun="batallas"
           hasMore={!!next.battles}
           busy={loading || moreBusy !== null}
+          loadingMore={moreBusy === "battles"}
           error={moreError?.list === "battles" ? moreError.message : null}
           onMore={() => void loadMore("battles")}
         />
@@ -769,6 +773,7 @@ export function BattleQueuePage(props: { me: Me }) {
           noun="trabajos"
           hasMore={!!next.jobs}
           busy={loading || moreBusy !== null}
+          loadingMore={moreBusy === "jobs"}
           error={moreError?.list === "jobs" ? moreError.message : null}
           onMore={() => void loadMore("jobs")}
         />

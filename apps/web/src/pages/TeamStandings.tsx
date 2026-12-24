@@ -40,6 +40,11 @@ export function TeamStandings(props: { tournamentId: string }) {
   return (
     <Panel data-testid="team-standings">
       <h3>Clasificación por equipos</h3>
+      {standings.status === "ready" && standings.staleError !== undefined && (
+        <p className="warn" data-testid="team-standings-stale">
+          No se pudo actualizar la clasificación: lo que ves puede estar desfasado.
+        </p>
+      )}
       <ResourceView resource={standings} label="la clasificación por equipos" onRetry={reload}>
         {(rows) =>
           rows.length === 0 ? (

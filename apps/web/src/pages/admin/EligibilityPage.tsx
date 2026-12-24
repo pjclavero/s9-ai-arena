@@ -49,6 +49,7 @@ export function EligibilityPage() {
   );
   const reasons = [...new Set(all.map((i) => i.currentValidation))].sort();
   const shown = filterNotEligible(all, reason, text);
+  const stale = inventory.status === "ready" ? inventory.staleError : undefined;
 
   return (
     <Panel data-testid="eligibility-panel">
@@ -82,8 +83,15 @@ export function EligibilityPage() {
                   onChange={(e) => setText(e.target.value)}
                 />
               </label>{" "}
-              <Button onClick={() => reload()}>Actualizar</Button>
+              <Button data-testid="eligibility-refresh" onClick={() => reload({ silent: true })}>
+                Actualizar
+              </Button>
             </p>
+            {stale && (
+              <p role="alert" className="warn" data-testid="eligibility-stale">
+                No se pudo actualizar: {stale}. Lo que ves puede estar desfasado.
+              </p>
+            )}
             <p role="status" data-testid="eligibility-count">
               {shown.length} de {all.length} no elegibles, sobre {inv.summary.totalPublishedVersions} versiones
               revisadas el {new Date(inv.generatedAt).toLocaleString()}.

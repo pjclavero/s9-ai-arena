@@ -5,7 +5,7 @@
  * comportamiento real del servidor en apps/api/src/admin-web-lote-a.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 vi.mock("../src/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api.js")>()),
@@ -179,6 +179,29 @@ describe("W-16 · Batallas y cola completas", () => {
     expect(screen.queryByTestId("battles-more-error")).toBeNull();
   });
 
+  it("W16_WEB_FOCO mientras carga, el botón conserva el foco y no repite la petición", async () => {
+    let release: (v: unknown) => void = () => {};
+    serve({
+      "GET /admin/battles": (path) =>
+        path.includes("cursor=") ? new Promise((r) => (release = r)) : { items: [battle("b1")], nextCursor: "1" },
+      "GET /admin/jobs": paged([[job("j1")]]),
+    });
+    render(<BattleQueuePage me={ME} />);
+    const more = (await screen.findByTestId("battles-more")) as HTMLButtonElement;
+    more.focus();
+    fireEvent.click(more);
+    await waitFor(() => expect(more.getAttribute("aria-disabled")).toBe("true"));
+    // `disabled` haría que el navegador soltara el foco.
+    expect(more.disabled).toBe(false);
+    expect(more.textContent).toContain("Cargando más");
+    fireEvent.click(more);
+    expect(calls.filter((c) => c.path.includes("cursor="))).toHaveLength(1);
+    release({ items: [battle("b2")], nextCursor: "2" });
+    await waitFor(() => expect(rows("admin-battle-")).toEqual(["b1", "b2"]));
+    expect(document.activeElement).toBe(screen.getByTestId("battles-more"));
+    expect(more.getAttribute("aria-disabled")).toBe("false");
+  });
+
   it("W16_WEB_TARDIA una página pedida con el filtro anterior no se mezcla con la lista nueva", async () => {
     let release: (v: unknown) => void = () => {};
     serve({
@@ -239,11 +262,29 @@ describe("W-02 · retirar una versión desde el bot", () => {
     show();
     fireEvent.click(await screen.findByTestId("retire-version-2"));
     expect(confirm.mock.calls[0][0]).toContain("¿Retirar v2?");
-    expect(confirm.mock.calls[0][0]).toContain("a partir de ahora usarán v1");
-    await waitFor(() => expect(screen.getByTestId("bot-notice").textContent).toContain("En batallas: v1"));
+    // v3 está congelada y es la más alta que puede jugar: retirar v2 no cambia lo que usan las batallas nuevas.
+    expect(confirm.mock.calls[0][0]).toContain("seguirán usando v3");
+    await waitFor(() => expect(screen.getByTestId("bot-notice").textContent).toContain("En batallas: v3"));
     expect(posts().map((c) => c.path)).toEqual(["/bots/b1/versions/2/actions/retire"]);
     await waitFor(() => expect(screen.queryByTestId("retire-version-2")).toBeNull());
-    expect(screen.getByTestId("in-battles-1")).toBeTruthy();
+    expect(screen.getByTestId("in-battles-3")).toBeTruthy();
+    expect(screen.queryByTestId("in-battles-1")).toBeNull();
+  });
+
+  it("W02_WEB_CONGELADA al retirar la única publicada, las batallas nuevas pasan a la congelada", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    versions = [v(1, "frozen"), v(2, "published")];
+    retire = () => {
+      versions = [v(1, "frozen"), v(2, "retired")];
+      return versions[1];
+    };
+    show();
+    expect(await screen.findByTestId("in-battles-2")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("retire-version-2"));
+    expect(confirm.mock.calls[0][0]).toContain("a partir de ahora usarán v1");
+    await waitFor(() => expect(screen.getByTestId("bot-notice").textContent).toContain("En batallas: v1"));
+    expect(await screen.findByTestId("in-battles-1")).toBeTruthy();
+    expect(screen.queryByTestId("in-battles-2")).toBeNull();
   });
 
   it("W02_WEB_CANCELA sin confirmar no se envía nada", async () => {
@@ -280,7 +321,7 @@ describe("W-02 · retirar una versión desde el bot", () => {
 
   it("W02_WEB_TEXTO la confirmación explica torneos, equipos, batallas programadas y lo que no cambia", () => {
     const last = retireVersionConfirmText(2, 2, undefined);
-    expect(last).toMatch(/no queda otra publicada/);
+    expect(last).toMatch(/no queda otra que pueda jugar/);
     for (const t of [/No se puede deshacer/, /torneo/, /equipo/, /descalificado/, /ya jugadas/])
       expect(last).toMatch(t);
     expect(retireVersionConfirmText(1, 2, 2)).toContain("seguirán usando v2");
@@ -361,6 +402,30 @@ describe("W-03 · versiones no elegibles", () => {
   });
 });
 
+describe("W-03 · Actualizar", () => {
+  it("W03_WEB_ACTUALIZA conserva el foco y lo que se ve; si falla lo dice, y al recuperarse el aviso se va", async () => {
+    let fail = false;
+    serve({
+      "GET /admin/bot-version-eligibility": () => {
+        if (fail) throw httpError(503, "servicio caído");
+        return { generatedAt: "2026-12-24T10:00:00.000Z", summary: { totalPublishedVersions: 7 }, items: [] };
+      },
+    });
+    render(<EligibilityPage />);
+    const refresh = await screen.findByTestId("eligibility-refresh");
+    refresh.focus();
+    fail = true;
+    fireEvent.click(refresh);
+    expect((await screen.findByTestId("eligibility-stale")).textContent).toContain("servicio caído");
+    expect(screen.getByTestId("eligibility-count").textContent).toContain("sobre 7 versiones");
+    expect(document.activeElement).toBe(refresh);
+    fail = false;
+    fireEvent.click(refresh);
+    await waitFor(() => expect(screen.queryByTestId("eligibility-stale")).toBeNull());
+    expect(document.activeElement).toBe(refresh);
+  });
+});
+
 // ------------------------------------------------------------------ W-04 y ficha de W-21
 
 const standing = (rank: number, teamName: string | undefined, points: number) => ({
@@ -429,6 +494,31 @@ describe("W-04 · clasificación por equipos en la ficha", () => {
     render(<TournamentDetailPage id="t1" me={null} />);
     expect((await screen.findByRole("alert")).textContent).toContain("la clasificación por equipos");
     expect(screen.getByTestId("tournament-state")).toBeTruthy();
+  });
+
+  it("W04_WEB_DESFASADA si falla el refresco se dice y se conserva la tabla; al recuperarse, se quita", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let fail = false;
+      serve(
+        detail(tournament(), () => {
+          if (fail) throw httpError(503, "servicio caído");
+          return [standing(1, "Zeta", 3)];
+        }),
+      );
+      render(<TournamentDetailPage id="t1" me={null} />);
+      await screen.findByTestId("team-standing");
+      expect(screen.queryByTestId("team-standings-stale")).toBeNull();
+      fail = true;
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect((await screen.findByTestId("team-standings-stale")).textContent).toContain("No se pudo actualizar");
+      expect(screen.getByTestId("team-standing").textContent).toContain("Zeta");
+      fail = false;
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      await waitFor(() => expect(screen.queryByTestId("team-standings-stale")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
