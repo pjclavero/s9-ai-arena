@@ -60,6 +60,8 @@ import {
 import type { DamageSourceKind } from "../../../../packages/module-catalog/contracts/engine-v2.js";
 
 const MAX_MINES_PER_VEHICLE = 3;
+/** Tope de avisos de `utility` por orden (= `maxItems` del esquema COMMAND; un agente en proceso no pasa por él). */
+const MAX_UTILITY_REJECTIONS_PER_COMMAND = 8;
 /**
  * Guard de longitud de la cola de radio (ERR-ENG-06). Con el retardo de entrega actual
  * la cola es autopurgante, pero un cambio de reglas (retardos largos, más vehículos)
@@ -407,6 +409,26 @@ export class Battle {
     }
   }
 
+  /**
+   * #233 · Hoy no hay utilidades: cada ranura pedida en `utility` se rechaza con `rejected_action`
+   * (una vez por ranura y orden, como `fire`). El resto de la orden se aplica igual.
+   *
+   * El aviso va DIRECTO al agente y NO por `emit()`: `pendingEvents` entra en el `stateHash`
+   * (componente `radioQueue`), y un evento nuevo ahí haría divergir la verificación de todo replay ya
+   * grabado con `utility` (ADR-026). No toca estado, RNG ni eventos públicos.
+   */
+  private rejectUtility(agent: BotAgent, cmd: any): void {
+    if (!agent.onEvent || !Array.isArray(cmd.utility)) return;
+    const slots = new Set<string>();
+    for (const u of cmd.utility) {
+      if (typeof u?.slot === "string") slots.add(u.slot);
+      if (slots.size >= MAX_UTILITY_REJECTIONS_PER_COMMAND) break;
+    }
+    for (const slot of slots) {
+      agent.onEvent({ tick: this.tick, kind: "rejected_action", slot, reason: "utility_unavailable" });
+    }
+  }
+
   isDecisionTick(): boolean {
     return this.tick % DECISION_EVERY_N_TICKS === 0;
   }
@@ -525,6 +547,7 @@ export class Battle {
           } else {
             commands.set(v.id, cmd);
           }
+          if (v.alive) this.rejectUtility(agent, cmd);
         }
       }
       // Intercambio del acumulador: ya servidas TODAS las observaciones con `observedSounds`,

@@ -188,7 +188,7 @@ function noEffectList(): string {
     }
   }
   out.push(
-    "- **Utilidades**: el catálogo no trae ninguna pieza de utilidad y el comando `utility` todavía no hace nada.",
+    "- **Utilidades**: el catálogo no trae ninguna pieza de utilidad y el comando `utility` se rechaza (`utility_unavailable`).",
   );
   return out.join("\n");
 }

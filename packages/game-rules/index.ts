@@ -119,6 +119,19 @@ export function respawnRearmPolicyProblems(r: Pick<Ruleset, "respawn">): string[
   return [];
 }
 
+/**
+ * #232 · `sharedTeamVision` no existe en la simulación: un ruleset que la pida se rechaza al
+ * CREARLO (`loadRuleset`). No se comprueba al leer un replay, un checkpoint o una copia de reglas ya
+ * guardada: se siguen cargando y jugando igual, porque el motor nunca leyó el campo.
+ */
+export function sharedTeamVisionProblems(r: { sharedTeamVision?: unknown }): string[] {
+  if (r.sharedTeamVision === undefined || r.sharedTeamVision === false) return [];
+  return [
+    `sharedTeamVision: ${JSON.stringify(r.sharedTeamVision)} no se admite: la visión compartida de equipo ` +
+      "no está implementada (sólo false)",
+  ];
+}
+
 export interface Ruleset {
   rulesetId: string;
   mode: GameModeId;
@@ -154,6 +167,10 @@ export interface Ruleset {
    * Ausente = sin prórroga (0.3.0).
    */
   overtime?: { kind: "next_score_wins" };
+  /**
+   * NO implementada: sólo se admite `false` (`sharedTeamVisionProblems`, #232). El campo se conserva
+   * porque viaja en la cabecera de los replays y en las copias de reglas ya guardadas.
+   */
   sharedTeamVision: boolean;
   /** Ticks de gracia tras desconexión antes de descalificar (D2). */
   disconnectGraceTicks: number;
@@ -305,7 +322,10 @@ export function loadRuleset(id: string, overrides: Partial<Ruleset> = {}): Rules
   // Object.prototype (truthy), así que `if (!rs) throw` no se disparaba.
   const rs = safeLookup(RULESETS, id);
   if (!rs) throw new Error(`Ruleset desconocido: ${id}`);
-  return { ...rs, ...overrides };
+  const ruleset = { ...rs, ...overrides };
+  const problems = sharedTeamVisionProblems(ruleset);
+  if (problems.length > 0) throw new Error(`Ruleset ${id} no válido: ${problems.join("; ")}`);
+  return ruleset;
 }
 
 /**

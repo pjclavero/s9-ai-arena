@@ -114,7 +114,7 @@ La mina se suelta con el comando `deployMine` y sólo cabe en la bahía de minas
 
 Algunos datos del catálogo existen pero **ningún código de la simulación los lee todavía**. No cuentes con ellos:
 
-- **Utilidades**: el catálogo no trae ninguna pieza de utilidad y el comando `utility` todavía no hace nada.
+- **Utilidades**: el catálogo no trae ninguna pieza de utilidad y el comando `utility` se rechaza (`utility_unavailable`).
 
 Estos otros sólo cuentan para **validar** el loadout (no cambian lo que pasa en la batalla):
 

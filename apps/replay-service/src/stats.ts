@@ -33,12 +33,20 @@ import {
   type Replay,
   type ResimulationHooks,
 } from "../../arena-engine/src/replay.js";
+import { FIRE_REJECTIONS, MINE_REJECTIONS } from "../../arena-engine/src/sim/combat.js";
 import { isAbsolute, relative, resolve } from "node:path";
 import { RecipeCursor, forEachRecipeCommand } from "./s9r/recipe.js";
 import { emptyDict } from "../../../packages/game-rules/safe-lookup.js";
 import { addBotToTeam, emptyTeamStats, type TeamBattleStats } from "./team-stats.js";
 
 export { addBotToTeam, emptyTeamStats, type TeamBattleStats } from "./team-stats.js";
+
+/**
+ * Motivos con los que el motor rechaza un `fire` o un `deployMine`: los ÚNICOS que anulan un intento de
+ * disparo o de mina. Un rechazo de otra parte de la orden sobre la misma ranura (`utility`, `modules`,
+ * `radio`) no es un disparo fallido; restarlo dejaría al bot manipular `shotsFired` y la precisión.
+ */
+const ATTEMPT_REJECTIONS: ReadonlySet<string> = new Set([...FIRE_REJECTIONS, ...MINE_REJECTIONS]);
 
 /**
  * UX-D · QUÉ cuenta `uses` en cada módulo. Antes sólo se contaban armas y minas
@@ -65,7 +73,10 @@ export interface ModuleStats {
   uses: number;
   /** Daño atribuido (proporcional a los usos entre slots de arma). */
   damageDealt: number;
-  /** Acciones rechazadas (energía, cooldown, arco, munición). */
+  /**
+   * TODO lo que el motor rechazó sobre esta ranura (también `modules`, `utility` y mensajes de radio
+   * descartados). Es diagnóstico: `uses` no se calcula restándolo (ver `ATTEMPT_REJECTIONS`).
+   */
   rejections: number;
   /** Daño por uso; null si no se usó. */
   efficiency: number | null;
@@ -351,6 +362,7 @@ export async function computeBattleStatsFrom(
     l.push({ tick, alive });
     lifeline.set(id, l);
   };
+  const attemptRejections = new Map<string, Map<string, number>>(); // vehicleId → slot → fire/deployMine rechazados
   const radioDroppedBySlot = new Map<string, Map<string, number>>(); // vehicleId → slot → descartes
 
   const onEvent = (vehicleId: string, e: any) => {
@@ -384,6 +396,11 @@ export async function computeBattleStatsFrom(
           // `reason` viene del motor re-simulado; emptyDict: clave de dato externo.
           const reason = typeof e.reason === "string" && e.reason ? e.reason : "unknown";
           s.rejectionsByReason[reason] = (s.rejectionsByReason[reason] ?? 0) + 1;
+          if (ATTEMPT_REJECTIONS.has(reason)) {
+            const bySlot = attemptRejections.get(vehicleId) ?? new Map<string, number>();
+            bySlot.set(String(e.slot), (bySlot.get(String(e.slot)) ?? 0) + 1);
+            attemptRejections.set(vehicleId, bySlot);
+          }
         }
         break;
       case "mine_deployed":
@@ -583,7 +600,7 @@ export async function computeBattleStatsFrom(
     for (const [slot, n] of attempts) {
       const pm = s.perModule[slot];
       if (!pm) continue;
-      const accepted = Math.max(0, n - pm.rejections);
+      const accepted = Math.max(0, n - (attemptRejections.get(vehicleId)?.get(slot) ?? 0));
       pm.uses = accepted;
       if (weapons.has(slot) && slot !== "mine_bay") totalAcceptedShots += accepted;
     }

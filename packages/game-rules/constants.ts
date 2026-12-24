@@ -87,8 +87,11 @@ export const BUDGET_CREDITS_MAX = 5000;
 export const RADIO_MAX_MESSAGE_BYTES = 32;
 export const RADIO_MAX_MESSAGES_PER_SECOND = 2;
 export const RADIO_DELIVERY_DELAY_DECISIONS = 1;
-/** Por defecto, cada bot ve solo lo que perciben sus sensores. */
-export const DEFAULT_SHARED_TEAM_VISION = false;
+/**
+ * Visión compartida que APLICA la simulación: ninguna, cada bot ve sólo lo que perciben sus sensores.
+ * Es lo que se anuncia en el WELCOME, declare lo que declare el ruleset (#232).
+ */
+export const EFFECTIVE_SHARED_TEAM_VISION = false;
 
 // --------------------------------------------------- Acción segura (D2)
 /** Comando aplicado cuando no llega orden válida a tiempo. */

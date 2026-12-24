@@ -50,7 +50,7 @@
     "reason": {
       "type": "string",
       "maxLength": 64,
-      "description": "Código legible para rejected_action y radio_dropped: no_ammo, no_energy, cooldown, out_of_arc, module_destroyed, invalid_position, rate_limited, too_large, no_radio, out_of_range, extra_command_discarded."
+      "description": "Código legible para rejected_action y radio_dropped: no_ammo, no_energy, cooldown, out_of_arc, module_destroyed, invalid_position, rate_limited, too_large, no_radio, out_of_range, extra_command_discarded, utility_unavailable."
     },
     "ticksRemaining": { "type": "integer", "minimum": 0 }
   }

@@ -29,6 +29,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import {
   DECISION_DEADLINE_MS,
   DECISION_EVERY_N_TICKS,
+  EFFECTIVE_SHARED_TEAM_VISION,
   RADIO_DELIVERY_DELAY_DECISIONS,
   RADIO_MAX_MESSAGE_BYTES,
   RADIO_MAX_MESSAGES_PER_SECOND,
@@ -630,7 +631,8 @@ export class ProtocolServer {
         scoreToWin: ruleset.scoreToWin,
         friendlyFire: ruleset.friendlyFire,
         respawn: ruleset.respawn,
-        sharedTeamVision: ruleset.sharedTeamVision,
+        // #232 · el valor EFECTIVO, no el del ruleset: la simulación no comparte visión.
+        sharedTeamVision: EFFECTIVE_SHARED_TEAM_VISION,
         radio: {
           maxMessageBytes: RADIO_MAX_MESSAGE_BYTES,
           maxMessagesPerSecond: RADIO_MAX_MESSAGES_PER_SECOND,

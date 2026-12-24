@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `8aa2f9db` (2026-12-24). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `90f3db7f` (2026-12-24). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -96,13 +96,12 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Prioridad | Qué | Referencias |
 |---|---|---|
 | Media | El worker de builds termina y se reinicia ante un corte de la base de datos | TD-081 |
-| Media | `sharedTeamVision` se anuncia y no se aplica; `utility` se acepta y se ignora | #232, #233, TD-016 |
 | Baja | La ayuda de Streaming dice «el bitrate se ajusta solo» y sí es configurable | `apps/web/src/help/sections/streaming.tsx` |
 | Baja | Enviar una versión a validación no es transaccional: un corte a mitad puede dejarla `validating` sin build | TD-082 |
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)).
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380).
 
 ### 4. Administración completa desde la web
 
@@ -130,7 +129,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Funcionalidad | Código y pruebas | Referencias |
 |---|---|---|
 | Residuos de la OLA 2 del motor: autodaño del tirador con fuego amigo ON pegado a un muro, muros finos | `docs/technical/engine.md` (G1.5) | P3-5, P3-6 |
-| Campos del catálogo sin efecto en el motor | `packages/module-catalog/effect-status.ts` | TD-016, #232, #233 |
+| Campos del catálogo sin efecto en el motor | `packages/module-catalog/effect-status.ts` | TD-016 |
 | Desempate por enfrentamientos directos no transitivo | `apps/tournament-worker/src/results.ts` | TD-069, TD-073 |
 | Doble eliminación y liga: ciclo completo con el motor | sólo `apps/tournament-worker/src/formats.test.ts` (generador) | TD-015 |
 | Torneos con 13 participantes y byes de punta a punta | sólo unitarios | #317 |
@@ -151,11 +150,12 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Borrado de mapas, versiones de mapa y bots; cesión de capitanía | No hay operaciones | TD-042 |
 | Campeón del torneo en la API (`championBotId` / `championTeamId`) | `champion_bot_id` sólo en base de datos y nulo en equipos | observación V1C-D02 |
 | Fases visuales R16.4–R16.8 (sonido, texturas, niebla y sombreado, shaders, CDN) | R16.1–R16.3 hechas | `docs/roadmap/pending-features.md` |
-| Catálogo de armas y útiles (comando `utility`) | El catálogo no trae piezas de utilidad | `equipment-catalog.md`, #233 |
+| Utilidades (comando `utility`) | El catálogo no trae piezas de utilidad y el comando se rechaza. Exige versión nueva del motor | [pending-features.md](pending-features.md#utilidades), #233 |
+| Visión compartida de equipo (`sharedTeamVision`) | Se anuncia siempre `false`; la simulación no la tiene. Exige versión nueva del motor | [pending-features.md](pending-features.md#vision-compartida), #232 |
 | SDK .NET y SDK Java | Sólo `README.md` | `sdks/dotnet`, `sdks/java` |
 | Percepción de objetivos en captura de bandera | `observation.objectives` sólo da la posición de la bandera en su base; ningún sensor detecta la caída ni la transportada | rescatado de #326; [objetivos](../user/bots/objetivos.md) |
 | Ampliar blindajes, chasis y energía | Hoy hay 5 chasis, 8 blindajes y 3 piezas de energía. Auditar primero las diferencias reales; piezas nuevas sólo con un hueco demostrado | rescatado de #326; `docs/user/equipment-catalog.md` |
-| Catálogo modular v2: efectos, interferencia, desplegables, guiado y tipos de daño | Sólo contratos declarativos | [engine-v2-contracts.md](../technical/engine-v2-contracts.md), #233 |
+| Catálogo modular v2: efectos, interferencia, desplegables, guiado y tipos de daño | Sólo contratos declarativos | [engine-v2-contracts.md](../technical/engine-v2-contracts.md) |
 | Presupuesto de recursos verificable por servicio | Propuesta sin aplicar. **Se conserva en #335** (abierto): prueba que cruza presupuesto y compose, guion de medición y pruebas de liberación de recursos. Sus cifras son de noviembre: antes de aplicarla hay que repetirlas con las imágenes vigentes, incluida una 4v4 con emisión; la memoria del streamer que propone (1,5 GB) está sin validar | #335, #185 |
 | Composición visual de bots | Sólo inventario, matriz de piezas, contrato y su prueba. **Se conserva en #253** (abierto, sobre la rama `mejoras-visuales`) como punto de partida de las mejoras gráficas | #253 |
 | WebRTC para espectadores | Descartado | [ADR-R14](../adr/ADR-R14-webrtc.md) |

@@ -439,11 +439,11 @@ export const REMOVED_FIELDS: Readonly<Record<string, { category: ModuleCategory;
   "utility.durationTicks": { category: "utility", reason: "Absorbido por EffectDef.durationTicks (contrato §8)." },
   "utility.charges": {
     category: "utility",
-    reason: "Sin consumidor (el comando utility se ignora); pasa a ActionDef.cost.charges.",
+    reason: "Sin consumidor (el comando utility se rechaza); pasa a ActionDef.cost.charges.",
   },
   "utility.cooldownTicks": {
     category: "utility",
-    reason: "Sin consumidor (el comando utility se ignora); pasa a ActionDef.cooldownTicks.",
+    reason: "Sin consumidor (el comando utility se rechaza); pasa a ActionDef.cooldownTicks.",
   },
   "chassis.slots[].offsetM": {
     category: "chassis",

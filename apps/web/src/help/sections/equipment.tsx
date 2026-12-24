@@ -40,7 +40,7 @@ const INTRO: Record<string, string> = {
   radio:
     "Permite enviar mensajes cortos a tu equipo con «radio». Los límites de tamaño y frecuencia son los del módulo.",
   mine: "Se monta en el compartimento de minas y se despliega con «deployMine». Arma tras un retardo y explota al pasar un vehículo.",
-  utility: "Humo, reparación, inhibidor o dron. Hoy ningún módulo de utilidad del catálogo tiene efecto en la batalla.",
+  utility: "Hoy no hay ninguna pieza de utilidad en el catálogo, y el comando «utility» se rechaza.",
 };
 
 function fmt(v: unknown): string {

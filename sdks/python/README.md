@@ -72,7 +72,7 @@ class MiBot(ArenaBot):
 
     def on_observation(self, observation) -> dict:
         """Se llama cada ciclo de decisión. Devuelve un dict con la intención del
-        siguiente ciclo (move/turret/fire/deployMine/modules/utility/radio); un
+        siguiente ciclo (move/turret/fire/deployMine/modules/radio); un
         dict vacío significa 'sin cambios'. No hace falta poner 'forTick': el SDK
         lo calcula solo a partir de observation['tick']."""
         return {}

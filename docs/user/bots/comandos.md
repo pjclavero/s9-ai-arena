@@ -18,7 +18,7 @@ return {
 | `deployMine` | Soltar una mina. |
 | `modules` | Encender o apagar módulos. |
 | `radio` | Enviar mensajes de radio ([guía](radio.md)). |
-| `utility` | Activar una utilidad. **Se acepta pero no hace nada**: el catálogo no tiene utilidades. |
+| `utility` | Reservado: **hoy no hay utilidades**. Si lo mandas, recibes un `rejected_action` con `utility_unavailable` por cada ranura; el resto de la orden se aplica. |
 | `debug` | Anotaciones tuyas para depurar (hasta 16 claves). La simulación las ignora por completo; sólo se guardan en tus replays privados. |
 
 ## Movimiento: `move`
