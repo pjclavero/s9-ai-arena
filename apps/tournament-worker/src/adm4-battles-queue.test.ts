@@ -1348,7 +1348,7 @@ describe("Descartar un bot_build aparcado", () => {
     60_000,
   );
 
-  it("BUILD_CERRADO: un fallo posterior a validar aparca el trabajo sin deshacer el build validado", async () => {
+  it("BUILD_CERRADO: un fallo posterior a validar da el trabajo por hecho sin deshacer el build validado", async () => {
     const { botId, buildId } = await submitted();
     await h
       .db("jobs")
@@ -1360,7 +1360,8 @@ describe("Descartar un bot_build aparcado", () => {
         throw new Error("fallo después de persistir");
       },
     };
-    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("needs_review");
+    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("done");
+    expect((await buildJob(buildId)).status).toBe("done");
     expect((await buildOf(buildId)).status).toBe("passed");
     expect((await versionOf(botId)).state).toBe("validated");
   }, 60_000);

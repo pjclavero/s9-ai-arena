@@ -108,10 +108,10 @@ envía una versión a validación (`QueueBotManager`).
 `apps/bot-manager/src/db-outage.ts` distingue un corte (conexión rechazada o cortada, pool agotado, consulta que vence su plazo) de cualquier otro error, que sigue terminando el proceso.
 
 - **Espera:** reintenta con una espera creciente de 1 a 30 s, con azar. Registra una línea al empezar el corte, otra cada 10 min mientras dure y otra al recuperarse.
-- **Consulta atascada:** si una consulta vence su plazo pero la BD contesta a un `select 1`, no es un corte. Se repite una vez y se abandona: la cola sigue. Si guardaba un build, el trabajo gasta su intento; agotados, acaba en `needs_review`, que se descarta desde la web.
+- **Consulta atascada:** si una consulta vence su plazo pero la BD contesta a un `select 1`, no es un corte. Se repite una vez y se abandona: la cola sigue. Si guardaba un build, el trabajo gasta su intento; agotados, acaba en `needs_review`, que se descarta desde la web, o en `done` si el build ya tenía resultado.
 - **Plazos** (`build-worker-main.ts`): 10 s para conectar, 15 s para obtener conexión, 25 s por consulta en el servidor y 30 s en el cliente.
 - **Sin duplicados:** si se pierde la respuesta del claim, el worker retoma ese mismo trabajo, también si PostgreSQL lo aplica más tarde. Si se pierde al guardar, repite sólo el guardado; un build ya cerrado no se vuelve a publicar.
-- **Intentos:** un corte durante el build no gasta intento, con un máximo de 8 entregas.
+- **Intentos:** un corte durante el build no gasta intento, con un máximo de 8 entregas. Excepción: si la misma operación vence su plazo dos veces y entre medias la BD contesta (dos congelaciones cortas seguidas), cuenta como consulta atascada y sí gasta uno.
 - **Corte más largo que el bloqueo (10 min):** otro worker puede tomar el trabajo. El primero, al volver, ya no es el titular y no escribe nada.
 
 ### Parada

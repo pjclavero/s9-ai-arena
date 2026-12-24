@@ -22,8 +22,9 @@ import {
   startBuildWorker,
   type BuildJobPayload,
 } from "../src/build-worker.js";
+import { SandboxInfrastructureError } from "../src/build-sandbox.js";
 import { createBuildExecutor, guardedSave } from "../src/build-worker-wiring.js";
-import { DbOutageGuard, type DbTransition } from "../src/db-outage.js";
+import { DbOutageGuard, StuckQuery, type DbTransition } from "../src/db-outage.js";
 import { BuildPipeline } from "../src/pipeline.js";
 import { generateServiceKeypair } from "../src/signing.js";
 
@@ -337,6 +338,34 @@ describe("TD081_ATASCADO · una fila retenida no para la cola", () => {
     expect(await stuck.artifacts()).toEqual([]);
   }, 150_000);
 
+  it("TD081_GUARDADO_TARDIO: si el guardado se aplica tras abandonarlo en el último intento, no hay nada que revisar", async () => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ max_attempts: 1 });
+    const { guard, states } = fastGuard();
+    const save = validator(guard);
+    const hold = await h.db.transaction();
+    let abandoned: unknown;
+    const executor = {
+      enqueueBuild: async (req: BuildJobPayload) => {
+        await hold("builds").where({ id: b.buildId }).forUpdate().first();
+        abandoned = await save.enqueueBuild(req).catch((e: unknown) => e);
+        await completeBuild(hold, req.buildId, passed("hash-a")); // el guardado, que llega ahora
+        await hold.commit();
+        throw abandoned;
+      },
+    };
+    try {
+      expect(await runBuildWorkerOnce(db, executor, { workerId: "w", guard })).toMatchObject({ outcome: "done" });
+    } finally {
+      if (!hold.isCompleted()) await hold.rollback();
+    }
+    expect(abandoned).toBeInstanceOf(StuckQuery);
+    expect(states()).toEqual([]);
+    expect(await b.job()).toMatchObject({ status: "done", attempts: 1, last_error: null });
+    expect((await b.version()).state).toBe("validated");
+    expect(await b.artifacts()).toEqual(["hash-a"]);
+  }, 90_000);
+
   it("con una consulta atascada fuera de un build, el bucle lo registra y sigue", async () => {
     const stop = new AbortController();
     const { guard, states } = fastGuard(undefined, stop.signal);
@@ -484,6 +513,21 @@ describe("TD081_INTENTOS · un corte no gasta intento, con tope", () => {
     expect(reason).toBe(
       "build no verificable: la plataforma no pudo terminar la validación; vuelve a enviar la versión",
     );
+  }, 60_000);
+
+  it.each([
+    [
+      "el sandbox no pudo lanzar el contenedor: connect ECONNREFUSED 192.0.2.7:2375 [sandbox_start_failed]",
+      "el sandbox no pudo lanzar el contenedor [sandbox_start_failed]",
+    ],
+    ["no se pudo abrir el anfitrión del sandbox: listen EADDRNOTAVAIL 192.0.2.7", "el sandbox falló"],
+  ])("TD081_MOTIVO_SANDBOX: ni la dirección del proxy: %s", async (message, shown) => {
+    const b = await queuedBuild();
+    await h.db("jobs").update({ max_attempts: 1 });
+    const broken = { enqueueBuild: () => Promise.reject(new SandboxInfrastructureError(message)) };
+    expect((await runBuildWorkerOnce(h.db, broken, { workerId: "w" })).outcome).toBe("needs_review");
+    expect((await b.version()).rejection_reason).toBe(`build no verificable: ${shown}; vuelve a enviar la versión`);
+    expect((await b.job()).last_error).toContain(message); // el administrador sí lo tiene
   }, 60_000);
 
   it("un fallo que no es un corte sigue gastando su intento", async () => {

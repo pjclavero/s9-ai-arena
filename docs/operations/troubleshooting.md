@@ -53,6 +53,7 @@ procedimiento que corresponde.
 | `tournament-worker` «Redis no disponible: degrada a polling» | Redis reiniciado o caído | autocorrige al volver Redis; la cola no es autoridad |
 | `tournament-worker`/`bot-build-worker` `unhealthy` | latido parado (>120 s) | logs del worker; reinicio del servicio con `$DC restart <svc>` |
 | `bot-build-worker` `unhealthy` con «base de datos no disponible» en el log | PostgreSQL no contesta desde hace más de 2 min | recuperar PostgreSQL; el worker vuelve solo y reiniciarlo no ayuda |
+| `bot-build-worker` `healthy`, builds parados y «consulta atascada con la base de datos disponible» en el log, más o menos cada minuto | algo retiene la tabla `jobs` o una fila (una transacción abierta) y el worker no puede reclamar | buscar en `pg_stat_activity` quién bloquea y cerrarlo; el worker sigue solo |
 
 ## Copias y restauración
 

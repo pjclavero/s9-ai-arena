@@ -182,16 +182,18 @@ async function adoptUnconfirmedClaim(
  * verificable". Nunca se deja un build eternamente `queued` ni una versión
  * validada sin pipeline. Un build ya cerrado (validado, rechazado o descartado
  * por un administrador) no se toca. Va en la transacción que aparca el trabajo.
+ * Devuelve si el build estaba abierto.
  */
-async function rejectUnverifiable(trx: Knex, payload: BuildJobPayload, reason: string): Promise<void> {
+async function rejectUnverifiable(trx: Knex, payload: BuildJobPayload, reason: string): Promise<boolean> {
   const closed = await trx("builds")
     .where({ id: payload.buildId })
     .whereIn("status", ["queued", "running"])
     .update({ status: "failed", updated_at: trx.fn.now() });
-  if (closed === 0) return;
+  if (closed === 0) return false;
   await trx("bot_versions")
     .where({ bot_id: payload.botId, version: payload.version, state: "validating" })
     .update({ state: "rejected", rejection_reason: `build no verificable: ${reason}`.slice(0, 512) });
+  return true;
 }
 
 /**
@@ -337,22 +339,30 @@ export async function executeBuild(executor: BuildExecutor, job: BuildJobRow, op
 /** Ejecuta una operación de la BD con la política de reintentos del worker. */
 type Retry = <T>(fn: () => Promise<T>) => Promise<T>;
 
-/** SQLSTATE de PostgreSQL. */
-const SQLSTATE = /^[0-9A-Z]{5}$/;
+const SANDBOX_LAUNCH_FAILED = "el sandbox no pudo lanzar el contenedor";
 
-/** Motivo que verá el DUEÑO del bot: el mensaje de un error de la BD lleva SQL y direcciones internas. */
-function publicReason(e: unknown, message: string, outage: boolean): string {
-  const { code } = errorIdentity(e);
-  const fromDb = outage || e instanceof StuckQuery || dbOutageReason(e) !== null || SQLSTATE.test(code ?? "");
-  return fromDb ? "la plataforma no pudo terminar la validación; vuelve a enviar la versión" : message;
+/**
+ * Motivo que verá el DUEÑO del bot. Todo lo que lanza el ejecutor es un fallo de la plataforma y su mensaje puede llevar
+ * SQL o direcciones internas (de la BD o del proxy de Docker): sólo sale texto fijo y, del sandbox, su código
+ * (`[sandbox_start_failed]`). El mensaje completo queda en `last_error`, que sólo ve un administrador.
+ */
+function publicReason(e: unknown, message: string): string {
+  const resend = "vuelve a enviar la versión";
+  if (errorIdentity(e).name !== "SandboxInfrastructureError") {
+    return `la plataforma no pudo terminar la validación; ${resend}`;
+  }
+  const what = message.startsWith(SANDBOX_LAUNCH_FAILED) ? SANDBOX_LAUNCH_FAILED : "el sandbox falló";
+  const code = /\[[a-z_]+\]/.exec(message)?.[0];
+  return `${what}${code ? ` ${code}` : ""}; ${resend}`;
 }
 
 /**
  * Procesa COMO MUCHO un trabajo `bot_build`. Un fallo del executor se trata como
  * fallo de infraestructura: reintento con backoff hasta max_attempts; agotados,
  * el trabajo queda `needs_review` y el build se cierra fail-closed, todo en la
- * misma transacción. Si ese cierre falla no se propaga: el trabajo sigue `running`
- * y, al vencer su lock, se vuelve a intentar SÓLO el cierre (parkExhaustedBuildJob).
+ * misma transacción (si el build ya tenía resultado, el trabajo queda `done`). Si
+ * ese cierre falla no se propaga: el trabajo sigue `running` y, al vencer su lock,
+ * se vuelve a intentar SÓLO el cierre (parkExhaustedBuildJob).
  *
  * Con `guard`, cada operación de la BD se repite hasta que la BD conteste. Todas admiten
  * repetirse: el claim perdido se recupera y los finales comprueban al titular.
@@ -422,13 +432,22 @@ async function buildFailed(
     const end = await run(() =>
       db.transaction(async (trx) => {
         const written = await release(trx);
-        if (written === "written" && exhausted) {
-          await rejectUnverifiable(trx, job.payload, publicReason(e, message, outage));
+        if (!exhausted) return written;
+        if (written === "lost") {
+          // Repetición tras perderse la respuesta: esta misma entrega ya pudo quedar `done` aquí abajo.
+          const done = await trx("jobs").where({ id: job.id, attempts: job.attempts, status: "done" }).first("id");
+          return done ? "closed" : "lost";
         }
-        return written;
+        if (written === "already") return written;
+        if (await rejectUnverifiable(trx, job.payload, publicReason(e, message))) return written;
+        if (!(await trx("builds").where({ id: job.payload.buildId }).first("id"))) return written;
+        // El build ya tenía resultado (el guardado se aplicó tarde): no hay nada que revisar.
+        await trx("jobs").where({ id: job.id }).update({ status: "done", last_error: null, error_class: null });
+        return "closed";
       }),
     );
     if (end === "lost") return lost(job);
+    if (end === "closed") return { outcome: "done", jobId: job.id };
   } catch (closeError) {
     if (!exhausted || closeError instanceof WorkerStopping || isOutage(closeError, opts)) throw closeError;
     // El trabajo sigue `running`: al vencer su lock se vuelve a intentar el cierre, sin repetir el build.

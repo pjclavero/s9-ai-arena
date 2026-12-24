@@ -1591,7 +1591,7 @@ Estados posibles:
 - **Condición de cierre:** con la base de datos parada y con una que acepta la conexión y no contesta, el mismo proceso se recupera y ejecuta el trabajo una sola vez; un error no transitorio sí lo termina.
 - **Cierre (#381):**
   - Un corte se registra una vez, se reintenta con espera creciente (de 1 a 30 s, con azar) y se registra la recuperación; si dura, se recuerda cada 10 min. Una consulta atascada con la base de datos disponible se abandona al segundo plazo vencido y la cola sigue. Los demás errores siguen terminando el proceso.
-  - Guardar el resultado se repite aparte: no repite el build ni gasta un intento. Un corte dentro del build tampoco lo gasta, hasta 8 entregas.
+  - Guardar el resultado se repite aparte: no repite el build ni gasta un intento. Un corte dentro del build tampoco lo gasta, hasta 8 entregas (una consulta atascada sí).
   - Un `bot_build` cuyo proceso muere tres veces se aparca en `needs_review` sin volver a ejecutarse, y el registro de un cierre fallido incluye `name`.
   - El latido depende de que la base de datos conteste: tras más de 120 s caída, el servicio pasa a `unhealthy` y se recupera solo. SIGTERM llega al proceso y lo para limpio.
   - Tests `TD081_*` (`build-worker-db-outage.test.ts`, con PostgreSQL real y cortes reales, y `db-outage.test.ts`) y `BUILD_MUERTO`; mutantes de `scripts/td081-mutants.py`.
