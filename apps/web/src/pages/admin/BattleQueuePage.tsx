@@ -9,7 +9,7 @@
  * `confirmPhrase`), se pide la contraseña (y el TOTP si la cuenta lo tiene) y queda en la auditoría. Qué acciones
  * están disponibles lo dice el servidor (`actions`); la UI no decide nada de seguridad: la API vuelve a comprobarlo.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
 import { modeName } from "../../battle-result.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
@@ -203,7 +203,8 @@ function ListPager(props: {
   const { hasMore, count } = props;
   const countRef = useRef<HTMLParagraphElement>(null);
   const asked = useRef(false);
-  useEffect(() => {
+  // De disposición y no `useEffect`: uno pendiente de la página anterior borraría la marca de una pulsación ya hecha.
+  useLayoutEffect(() => {
     // Con la última página el botón desaparece: el foco pasa al recuento en lugar de perderse.
     if (asked.current && !hasMore) countRef.current?.focus();
     asked.current = false;
