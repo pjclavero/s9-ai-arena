@@ -100,7 +100,10 @@ jobs:
           docker pull -q "$S9_E2E_NGINX_IMAGE"
           grep -v '^#' runtimes/DIGESTS.lock | awk 'NF==3 {print $3}' | while read -r img; do docker pull -q "$img"; done
       - name: Golden path + fases 1-3 + sonda TD-028 (npm run test:browser)
-        timeout-minutes: 35
+        # 45 y no 35: el paso ronda los 28 min en un runner lento (batallas y builds reales, en serie) y el mismo
+        # trabajo varía varios minutos entre runners. Con 35, uno algo peor tumbaría un check obligatorio sin que
+        # nada fallase. Sigue por debajo de los 60 del job.
+        timeout-minutes: 45
         run: npm run test:browser
       - name: Veredicto independiente (skipped / 0 tests / sin batalla real ⇒ FALLA)
         if: always()

@@ -6,7 +6,8 @@
  *   lo excluye confirmando → cierra → el torneo se juega y termina.
  *
  * Los bots y las inscripciones van por la API pública (la UI ya la cubren otras specs); la UI se reserva para el
- * organizador. Se espera al final del torneo para no dejar batallas corriendo durante las specs siguientes.
+ * organizador. Se espera al final del torneo para no dejar batallas corriendo durante las specs siguientes;
+ * por eso las reglas son de 1 minuto: con bots quietos la batalla agota el tiempo, y con las clásicas serían 5.
  */
 import { test, expect } from "@playwright/test";
 import { go, login, registerNewUser, shot, watchProblems } from "./helpers.js";
@@ -74,6 +75,11 @@ test.describe("@golden torneo · excluir lo que bloquea el cierre", () => {
       format: "round_robin",
       mode: "deathmatch",
       rulesetId: "mvp-default",
+      rules: {
+        preset: "custom",
+        teamSize: 1,
+        params: { respawn: { mode: "none" }, victory: "elimination", timeLimitMinutes: 1 },
+      },
     });
     for (const id of ids) await player.ok("POST", `/tournaments/${t.id}/entries`, { botId: id, version: 1 });
 
@@ -108,7 +114,7 @@ test.describe("@golden torneo · excluir lo que bloquea el cierre", () => {
     await expect(page.getByTestId("tournament-state")).toHaveAttribute("data-state", /^(closed|running|finished)$/);
     await expect
       .poll(async () => (await org.ok<{ state: string }>("GET", `/tournaments/${t.id}`)).state, {
-        timeout: 600_000,
+        timeout: 300_000,
         intervals: [3000, 5000],
       })
       .toBe("finished");
