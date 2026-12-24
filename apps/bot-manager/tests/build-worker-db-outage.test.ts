@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { createDb, type Db } from "../../api/src/db/connection.js";
-import { seedDev } from "../../api/src/db/seed.js";
+import { seedDev } from "../../api/src/db/seeds/dev.js";
 import { completeBuild, QueueBotManager, type BuildResult } from "../../api/src/services/bot-manager.js";
 import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
 import { killTree, spawnService } from "../../../packages/test-process/index.js";
@@ -485,6 +485,7 @@ describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () =>
     await new Promise((r) => setTimeout(r, 6000)); // más que el ritmo del latido
     expect(existsSync(s.heartbeat), "con la BD caída no late").toBe(false);
     expect(s.count(DOWN)).toBe(1);
+    expect(s.output(), "knex no escribe un aviso por intento").not.toMatch(/Acquire connection error|ECONNREFUSED 127/);
 
     await gate.restore();
     await s.until(UP);

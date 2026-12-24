@@ -31,7 +31,7 @@ jobs:
         lote:
           - "td081 D1 D2 D3 D4 D5 D6 D7 D8 D9 D10 D11 D12"
           - "td081 W1 W2 W3 W4 W5 W6 W7 W8 W9"
-          - "td081 W10 W11 W12 W13 W14 W15 W16 W17 W18"
+          - "td081 W10 W11 W12 W13 W14 W15 W16 W17 W18 W19"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,5 +60,5 @@ jobs:
           t=$(date +%s); docker stop bw; echo "parada en $(( $(date +%s) - t )) s"
           docker logs bw | tail -2
           docker inspect bw --format '{{.State.ExitCode}}' | tee c; grep -qx 0 c
-          docker run -d --name bm1 --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts -e PORT=8084 bm
+          docker run -d --name bm1 --network none -e SERVICE_ENTRY=apps/bot-manager/src/main.ts -e PORT=8084 -e DOCKER_PROXY_URL=http://127.0.0.1:2375 bm
           sleep 15; docker exec bm1 wget -qO- http://127.0.0.1:8084/healthz; docker stop bm1; docker inspect bm1 --format '{{.State.ExitCode}}'

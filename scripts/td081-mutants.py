@@ -91,6 +91,8 @@ harness.M = [
      [(DOCKERFILE, "then exec node --import tsx", "then npx tsx")], T, "TD081_PROCESO"),
     ("W18 el servicio no atiende SIGTERM",
      [(MAIN, "process.on(\"SIGTERM\", () => shutdown(\"SIGTERM\"));\n", "")], T, "TD081_PROCESO"),
+    ("W19 knex avisa de cada intento de conexión",
+     [(CONN, "/^Acquire connection error/", "/^$/")], T, "TD081_PROCESO"),
 ]
 
 if __name__ == "__main__":

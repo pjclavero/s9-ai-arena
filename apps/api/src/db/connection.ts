@@ -56,6 +56,8 @@ export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", t
       acquireConnectionTimeout: timeouts.acquireMs,
       // Una conexión con una consulta vencida sigue ocupada: no se reutiliza, el pool la cierra.
       pool: { min: 0, max: 8, validate: (c: { readyForQuery?: boolean }) => c.readyForQuery !== false },
+      // knex avisa con traza de CADA conexión fallida. Aquí el error llega a quien llama, que lo registra una vez.
+      log: { warn: (m: unknown) => void (/^Acquire connection error/.test(String(m)) || console.warn(m)) },
     });
   }
   return knex({
