@@ -98,7 +98,8 @@ describe("V1-T1 · torneo teams con y sin reglas NvN", () => {
     const before = await count();
     const tdm = { mode: "team_deathmatch", rulesetId: "team-deathmatch-mvp" };
     const custom = { preset: "custom", params: { respawn: { mode: "none" }, victory: "elimination" } };
-    for (const rules of [{ preset: "team_deathmatch" }, { preset: "team_deathmatch", teamSize: null }, custom, {}, []]) {
+    const noSize = { preset: "team_deathmatch" };
+    for (const rules of [noSize, { ...noSize, teamSize: null }, custom, {}, []]) {
       const c = await create({ ...tdm, rules });
       expect(c.status, JSON.stringify([rules, c.body])).toBe(400);
       expect(c.body.error).toBe("rules_invalid");

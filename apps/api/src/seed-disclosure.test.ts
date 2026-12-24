@@ -270,7 +270,7 @@ describe("#264 · ninguna otra vía", () => {
         .send({
           mode: "deathmatch",
           rulesetId: "deathmatch-mvp",
-          mapId: "mvp-arena-01",
+          mapId: "mvp-arena-02",
           participants: bots.map((botId, i) => ({ botId, version: 1, team: ["red", "blue"][i] })),
           ...extra,
         });
