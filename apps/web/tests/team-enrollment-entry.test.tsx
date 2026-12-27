@@ -71,6 +71,7 @@ function mock() {
     if (path === "/tournaments/t1") return tournament;
     if (method === "GET" && path === "/tournaments") return { items: [] };
     if (path === "/tournaments/t1/battles") return { items: [] };
+    if (path === "/tournaments/t1/team-standings") return []; // W-04
     if (path.startsWith("/bots?ownerId=")) return { items: [] };
     if (path === "/teams?limit=100") {
       if (gated) await teamsGate;

@@ -161,6 +161,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     operations: ["listBots", "listBotVersions", "suspendBotVersion", "reinstateBotVersion"],
     minRole: "moderator",
   },
+  // W-03 · Administración → Versiones no elegibles (inventario de sólo lectura).
+  {
+    href: "#/eligibility",
+    label: "Versiones no elegibles",
+    testId: "eligibility-link",
+    operations: ["getBotVersionEligibilityInventory"],
+    minRole: "admin",
+  },
   // V1 MOD-WEB · Administración → Catálogo y mapas: importar/derivar/retirar catálogos y retirar mapas publicados.
   {
     href: "#/content",

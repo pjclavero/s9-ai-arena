@@ -7,6 +7,12 @@ import { useState, type FormEvent } from "react";
 import { api, type Me } from "../api.js";
 import { useResource, ResourceView } from "../resource.js";
 import type { BlockedEntry } from "./TournamentBlockedEntries.js";
+import {
+  EMPTY_TOURNAMENT_OPTIONS,
+  TournamentOptionsFields,
+  tournamentOptionsBody,
+  type TournamentOptionsError,
+} from "./TournamentOptions.js";
 import { TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME, labelOf, modeName } from "../battle-result.js";
 
 export interface Tournament {
@@ -20,6 +26,11 @@ export interface Tournament {
   broadcast?: boolean;
   /** V1 · INVITACIÓN · modalidad de inscripción; NO cambia la visibilidad (todo torneo se lista). */
   enrollment?: "open" | "invitation";
+  /** W-21 · opciones fijadas al crearlo (ausentes = las predeterminadas). `entriesCloseAt` es sólo informativa. */
+  mapPool?: string[];
+  budgetCredits?: number;
+  roundsPerPairing?: number;
+  entriesCloseAt?: string;
   /** V1 · TI-02 · inscripciones de bots PROPIOS de quien pregunta (sólo en el detalle y con sesión). */
   viewerEntries?: { botId: string; version: number; replaceable?: boolean }[];
   /** ADR-022 · copia de reglas; #287 usa `params.teamSize` (torneos por equipos NvN). */
@@ -63,6 +74,9 @@ export function TournamentsPage(props: { me: Me | null }) {
     if (f === "teams") setMode(TEAM_TOURNAMENT_MODE);
     else if (mode === TEAM_TOURNAMENT_MODE && format === "teams") setMode("deathmatch");
   }
+  // W-21 · mapas, presupuesto, partidas por enfrentamiento y cierre previsto (vacíos = como siempre).
+  const [options, setOptions] = useState(EMPTY_TOURNAMENT_OPTIONS);
+  const [optionsError, setOptionsError] = useState<TournamentOptionsError | null>(null);
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
 
@@ -77,6 +91,8 @@ export function TournamentsPage(props: { me: Me | null }) {
     setRulesetId("mvp-default");
     setBroadcast(false);
     setEnrollment("open");
+    setOptions(EMPTY_TOURNAMENT_OPTIONS);
+    setOptionsError(null);
     setError("");
     window.location.hash = "#/tournaments";
   }
@@ -84,6 +100,12 @@ export function TournamentsPage(props: { me: Me | null }) {
   async function onCreate(e: FormEvent) {
     e.preventDefault(); // envío también con Enter (ERR-VIS-10 a11y)
     setError("");
+    setOptionsError(null);
+    const checked = tournamentOptionsBody(options);
+    if (checked.error) {
+      setOptionsError(checked.error);
+      return;
+    }
     setCreating(true);
     try {
       const t = await api<Tournament>("POST", "/tournaments", {
@@ -96,6 +118,7 @@ export function TournamentsPage(props: { me: Me | null }) {
         // aplica `open` por defecto).
         ...(enrollment === "invitation" ? { enrollment } : {}),
         ...(teamRules ? { rules: { preset: "team_deathmatch", teamSize: Number(teamSize) } } : {}),
+        ...checked.body,
       });
       setName("");
       reload();
@@ -237,6 +260,7 @@ export function TournamentsPage(props: { me: Me | null }) {
                 abierto.
               </small>
             </p>
+            <TournamentOptionsFields value={options} mode={mode} error={optionsError} onChange={setOptions} />
             {error && (
               <p className="error" role="alert">
                 {error}

@@ -7,14 +7,14 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        6e89abadbaff30490488c264d9b05581b9246504  (merge del PR #380)
+MAIN_SHA:        a5b5e8855c06ffa576e3fd0e15a0ef9d52901432  (merge del PR #381)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); y TD-081 (#381: bot-manager y bot-build-worker)
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); y seis huecos de la administración web (#382: api y web, juntos)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.41.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    23 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    23 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `6e89abad` (merge del PR #380). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
+| `main` | `a5b5e885` (merge del PR #381). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -64,6 +64,8 @@ Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas s
 #380 (el motor no anuncia ni acepta en silencio lo que no aplica, y las estadísticas sólo restan de los disparos los disparos rechazados) tampoco. Afecta a `replay-service`, `tournament-worker`, `api` y `web`, en ese orden. El motor sigue en 0.5.0, los replays existentes se verifican igual y no trae migraciones ([ADR-026](../adr/ADR-026-anuncios-sin-efecto.md)).
 
 #381 (cortes de la base de datos en el worker de builds, TD-081) tampoco. Afecta a `bot-manager` y `bot-build-worker`, que comparten imagen (`BOT_MANAGER_TAG`). No trae migraciones ni variables nuevas. Esa imagen incluye también el worker de #376 y los cambios de motor de #380, que se aplican en la partida de humo del build. Un build que agota sus intentos se ve en la cola con la web actual, pero **descartarlo** exige desplegar `api` y `web` con #376.
+
+#382 (administración web: retirar una versión de un bot, versiones no elegibles, clasificación por equipos, nombre visible, cola completa y opciones al crear un torneo) tampoco. Afecta a `api` y `web`, que se despliegan juntos. El contrato sigue en 0.41.0 y no trae migraciones.
 
 ## Estado por área
 
@@ -105,7 +107,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 23 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

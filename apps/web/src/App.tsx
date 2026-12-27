@@ -44,6 +44,7 @@ import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Admini
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
 import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
+import { EligibilityPage } from "./pages/admin/EligibilityPage.js"; // W-03 · Administración → Versiones no elegibles
 import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
@@ -169,6 +170,7 @@ export type StaticPanelRoute =
   | "backups"
   | "status"
   | "moderation"
+  | "eligibility"
   | "content"
   | "maintenance"
   | "account"
@@ -201,6 +203,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "status", pattern: /^#\/status\/?(?:\?.*)?$/ },
   // V1 MOD-WEB · Administración → Moderación de bots y Catálogo y mapas.
   { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
+  // W-03 · Administración → Versiones no elegibles.
+  { name: "eligibility", pattern: /^#\/eligibility\/?(?:\?.*)?$/ },
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
@@ -487,12 +491,19 @@ export function App() {
         return admin(<StatusPage me={me!} />);
       case "moderation":
         return admin(<ModerationPage me={me!} />);
+      case "eligibility":
+        return admin(<EligibilityPage />);
       case "content":
         return admin(<ContentPage me={me!} />);
       case "maintenance":
         return admin(<MaintenancePage me={me!} />);
       case "account":
-        return <AccountPage />;
+        return (
+          <AccountPage
+            me={me!}
+            onDisplayName={(displayName) => setMe((cur) => (cur ? { ...cur, displayName } : cur))}
+          />
+        );
       case "recoveryKit":
         return admin(<RecoveryKitAdminPage me={me!} />);
       case "admin":

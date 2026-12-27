@@ -1,6 +1,7 @@
 /**
  * V1-B · Mi cuenta: cambio de contraseña (`POST /auth/password`).
  * ACC-2FA · y la verificación en dos pasos (`TwoFactorSection`).
+ * W-05 · y el nombre visible (`DisplayNameSection`).
  * V1 MOD-WEB · y las sesiones activas, con cierre de una o de todas menos la actual (`SessionsSection`).
  *
  * Exige la contraseña actual (y el código TOTP si la cuenta tiene 2FA), aplica la política
@@ -9,8 +10,9 @@
  * autoridad (también limita los intentos: 429).
  */
 import { useRef, useState, type FormEvent } from "react";
-import { api } from "../api.js";
+import { api, type Me } from "../api.js";
 import { describeApiError } from "../errors.js";
+import { DisplayNameSection } from "./DisplayNameSection.js";
 import { TwoFactorSection } from "./TwoFactorSection.js";
 import { SessionsSection } from "./SessionsSection.js";
 
@@ -35,7 +37,7 @@ export function validatePasswordChange(v: {
   return null;
 }
 
-export function AccountPage() {
+export function AccountPage(props: { me?: Me; onDisplayName?: (displayName: string) => void }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -96,6 +98,7 @@ export function AccountPage() {
   return (
     <>
       <h1>Mi cuenta</h1>
+      {props.me && <DisplayNameSection me={props.me} onChanged={(n) => props.onDisplayName?.(n)} />}
       <div className="card">
         <h2>Cambiar la contraseña</h2>
         <p>

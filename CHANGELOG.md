@@ -6,7 +6,20 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 
 ## [Sin publicar]
 
+### Añadido
+- Bots: el dueño retira una versión publicada desde **Versiones y build**, con una confirmación que explica qué pasa
+  con las batallas, los equipos y los torneos (#382).
+- Administración → **Versiones no elegibles**: todas las versiones de la plataforma que ya no pueden jugar, con su
+  motivo y filtros (#382).
+- Torneos: clasificación por equipos en la ficha, y al crear uno se eligen los mapas, el presupuesto, las partidas por
+  enfrentamiento y la fecha prevista de cierre, que la ficha enseña. Sin rellenarlos, nada cambia (#382).
+- Mi cuenta: cambiar el nombre visible (#382).
+- Batallas y cola: **Cargar más** recorre todas las batallas y todos los trabajos (#382).
+
 ### Corregido
+- Batallas y cola: al pasar de página ya no se saltan filas creadas en el mismo milisegundo (#382).
+- Torneos: crear uno con unas partidas por enfrentamiento, una fecha de cierre o unos mapas no válidos responde 400;
+  antes, 500 o se guardaban tal cual (#382).
 - Emisión: bitrate constante también con la escena quieta, para que YouTube no avise de bitrate bajo
   (`STREAM_RATE_CONTROL`) (#372).
 - Batallas y cola: reencolar una batalla de un modo deshabilitado responde 409 `mode_disabled`, y la fila muestra

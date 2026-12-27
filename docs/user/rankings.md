@@ -43,8 +43,8 @@ Si aún no se ha jugado ningún torneo en ese modo, verás «Todavía no hay cla
 
 ## Lo que todavía no hay
 
-- La clasificación de un torneo concreto (sí se ve su cuadro: [Torneos](tournaments.md)).
-- Una pantalla de clasificación por equipos, un historial gráfico del rating de cada bot y elegir temporada. El historial de rating de un bot existe en la plataforma pero no tiene pantalla.
+- La clasificación de un torneo individual concreto (sí se ve su cuadro). La de un torneo **por equipos** está en su ficha: [Torneos](tournaments.md#seguir-el-torneo).
+- Un ranking general por equipos, un historial gráfico del rating de cada bot y elegir temporada. El historial de rating de un bot existe en la plataforma pero no tiene pantalla.
 
 ## Para quien quiera la fórmula
 
