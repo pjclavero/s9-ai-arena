@@ -39,10 +39,10 @@ web** (Administración → Backups): copia, verificación, ensayo y restauració
 
 Se cambian en **Administración → Backups → Horario y retención**, sin recrear el contenedor ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). `BACKUP_CRON` y `REPLAY_RETENTION_DAYS` valen mientras no haya valor guardado.
 
-- **La hora** rige desde el día UTC siguiente. Hasta entonces el crontab lleva dos líneas, cada una con su guarda de fecha, para que cada día haya una copia programada y sólo una. Si la hora se retrasa más de dos horas, ese día pasan más de 26 horas entre copias y el healthcheck y «Estado y avisos» pueden dar la copia por atrasada hasta que se haga la nueva.
+- **La hora** rige desde el día UTC siguiente (el otro, si se guarda en los dos últimos minutos del día). Hasta entonces el crontab lleva dos líneas, cada una con su guarda de fecha, para que cada día haya una copia programada y sólo una. Si la hora se retrasa más de dos horas, ese día pasan más de 26 horas entre copias y el healthcheck y «Estado y avisos» pueden dar la copia por atrasada hasta que se haga la nueva.
 - **La retención** vale desde la siguiente copia, programada o encargada desde la web. No borra replays del servidor.
 - **Cómo se aplica:** el ejecutor (`admin-executor.sh`) lee los dos ajustes cada 5 segundos, con la misma conexión que ya usaba, y actualiza el crontab (`lib/schedule.sh`). El estado aplicado se guarda en el volumen de métricas (`.s9-backup-schedule`) y `entrypoint.sh` lo recupera al recrear el contenedor.
-- **Si algo falla, se sigue copiando:** con la base de datos caída o un valor inválido sigue el último horario válido; sin fichero de estado o con uno corrupto, `BACKUP_CRON`. La web lo avisa.
+- **Si algo falla, se sigue copiando:** con la base de datos caída o un valor inválido sigue el último horario válido; sin fichero de estado o con uno corrupto, el del crontab instalado y, si el contenedor es nuevo, `BACKUP_CRON` hasta que se relean los ajustes. La web avisa si un valor no es válido, no se puede leer o no se ha podido aplicar.
 - **Comprobar:** `docker compose exec backup cat /etc/crontabs/root`.
 - **Volver al valor de la instalación:** guarda en la web la hora y los días de siempre. Para dejar de tener valor guardado habría que borrar las filas `backup.*` de `system_settings`.
 

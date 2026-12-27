@@ -15,6 +15,8 @@ set -euo pipefail
 # defecto (el real, instalado por el Dockerfile).
 : "${BACKUP_SH:=/usr/local/bin/backup.sh}"
 
+# Lo que hubiera (reinicio sin recrear): con el fichero de estado perdido, lib/schedule.sh lo deduce de aquí.
+SCHED_INSTALLED="$(cat "$CRONTAB_FILE" 2>/dev/null || true)"
 # Lo PRIMERO es la línea de siempre: pase lo que pase con lo de abajo, crond copia.
 echo "$BACKUP_CRON /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1" > "$CRONTAB_FILE"
 

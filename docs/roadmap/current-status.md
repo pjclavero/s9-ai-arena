@@ -67,7 +67,7 @@ Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas s
 
 #382 (administración web: retirar una versión de un bot, versiones no elegibles, clasificación por equipos, nombre visible, cola completa y opciones al crear un torneo) tampoco. Afecta a `api` y `web`, que se despliegan juntos. El contrato sigue en 0.41.0 y no trae migraciones.
 
-#383 (captura de bandera, control de tasa de la emisión y horario y retención de las copias desde la web, contrato 0.42.0) tampoco. Afecta a `backup`, `streamer` (si se usa), `tournament-worker`, `api` y `web`, en ese orden; los tres últimos, juntos. No trae migraciones, y desplegarlo no cambia ningún comportamiento hasta que se guarde un valor ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
+#383 (captura de bandera, control de tasa de la emisión y horario y retención de las copias desde la web, contrato 0.42.0) tampoco. Afecta a `backup`, `streamer` (si se usa), `tournament-worker`, `api` y `web`, en ese orden; los tres últimos, juntos. No trae migraciones, y desplegarlo no cambia ningún comportamiento hasta que se guarde un valor, con una excepción: con la captura de bandera deshabilitada, el worker deja de ejecutar las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
 
 ## Estado por área
 

@@ -5,7 +5,9 @@
  *  [LOTEB_W14_DEFECTO]     sin valor guardado, el crontab es el de siempre, byte a byte.
  *  [LOTEB_W14_UNA_AL_DIA]  cambie lo que cambie y cuando cambie, cada día UTC hay UNA copia programada: ni dos ni cero.
  *  [LOTEB_W14_MEDIANOCHE]  el relevo ocurre aunque nadie toque nada a medianoche, y no se programa en los últimos minutos.
- *  [LOTEB_W14_ESTADO]      estado ausente, ilegible o corrupto ⇒ BACKUP_CRON; nunca un crontab vacío.
+ *  [LOTEB_W14_ESTADO]      estado ausente o corrupto ⇒ lo que diga el crontab instalado y, si no, BACKUP_CRON; nunca
+ *                          un crontab vacío.
+ *  [LOTEB_W14_RELOJ]       si el reloj retrocede, el relevo no queda a días vista.
  *  [LOTEB_W14_ARRANQUE]    entrypoint.sh conserva lo aplicado al recrear el contenedor, sin base de datos.
  *
  * El ejecutor con la base de datos real se prueba en admin-executor.test.ts, y crond de verdad, en
@@ -98,6 +100,7 @@ describe("W-14 · horario de copias", () => {
     for (const time of ["02:30", "06:00", "23:50", "00:00"]) {
       for (const change of ["01:00", "03:00", "05:00", "12:00"]) {
         rmSync(state, { force: true });
+        rmSync(crontab, { force: true });
         apply("2026-12-31", "00:00", "env");
         // Día del cambio: lo que saltó antes del cambio más lo que salta después.
         const before = fired("2026-12-31", "00:00", change);
@@ -164,6 +167,44 @@ describe("W-14 · horario de copias", () => {
     expect(fired("2026-12-25")).toEqual(["05:30 30"]);
   });
 
+  it("LOTEB_W14_DEDUCIDO: con el estado perdido sigue el horario del crontab, también a mitad de un cambio", () => {
+    apply("2026-12-24", "10:00", "05:30", "30");
+    apply("2026-12-25", "10:00", "05:30", "30");
+    for (const lost of ["", "active=99:99\n"]) {
+      writeFileSync(state, lost);
+      // Vuelve a mandar lo guardado en la web: hoy ya se copió a las 05:30, así que no hay relevo ni segunda copia.
+      apply("2026-12-25", "10:05", "05:30", "30");
+      expect(fired("2026-12-25")).toEqual(["05:30 30"]);
+      expect(fired("2026-12-26")).toEqual(["05:30 30"]);
+      expect(readFileSync(state, "utf8")).toContain("active=05:30");
+    }
+    apply("2026-12-25", "11:00", "07:00", "30");
+    rmSync(state, { force: true });
+    apply("2026-12-25", "11:05", "07:00", "30");
+    expect(fired("2026-12-25")).toEqual(["05:30 30"]);
+    expect(fired("2026-12-26")).toEqual(["07:00 30"]);
+  });
+
+  it("LOTEB_W14_DEDUCIDO: un crontab ajeno o tocado a mano no se interpreta", () => {
+    for (const odd of ["30 5 * * * /bin/true\n", "30 5 * * 1 /usr/local/bin/backup.sh >> /proc/1/fd/1 2>&1\n"]) {
+      writeFileSync(crontab, odd);
+      install();
+      expect(readFileSync(crontab, "utf8")).toBe(CLASSIC);
+    }
+  });
+
+  it("LOTEB_W14_RELOJ: si el reloj retrocede con un cambio pendiente, el relevo vuelve a ser mañana", () => {
+    apply("2027-06-01", "10:00", "06:00");
+    apply("2026-12-24", "10:00", "06:00");
+    expect(fired("2026-12-24")).toEqual(["04:15"]);
+    expect(fired("2026-12-25")).toEqual(["06:00"]);
+  });
+
+  it("LOTEB_W14_MISMA_HORA: guardar la hora que ya rige no programa ningún relevo", () => {
+    apply("2026-12-24", "10:00", "04:15");
+    expect(readFileSync(crontab, "utf8")).toBe(CLASSIC);
+  });
+
   it("LOTEB_W14_ESTADO: si no se puede guardar el estado, el horario no cambia", () => {
     apply("2026-12-24", "10:00", "env");
     const script = `source "${LIB}"; sched_now() { printf '20261224 1000'; }; sched_apply 06:00 env`;
@@ -202,6 +243,10 @@ describe("W-14 · entrypoint.sh", () => {
   });
 
   it("LOTEB_W14_ARRANQUE: sin la biblioteca o con el estado corrupto arranca con BACKUP_CRON", () => {
+    // Reinicio sin recrear, con el fichero de estado perdido: se conserva lo que había.
+    writeFileSync(crontab, CLASSIC.replace("15 4", "30 5"));
+    boot();
+    expect(fired("2026-12-25")).toEqual(["05:30"]);
     boot({ SCHEDULE_LIB: join(root, "no-existe.sh") });
     expect(readFileSync(crontab, "utf8")).toBe(CLASSIC);
     writeFileSync(state, "active=99:99\n");

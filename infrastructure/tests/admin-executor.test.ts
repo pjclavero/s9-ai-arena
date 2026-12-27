@@ -658,6 +658,9 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
       await save("backup.replay_retention_days", 45);
       // Hora fija: los dos últimos minutos del día no programan relevos y la prueba no puede depender del reloj.
       const noon = `sched_now() { printf '%s 1200' "$(date -u +%Y%m%d)"; }`;
+      // Sin poder escribir el crontab no se da por aplicado: la web lo dice y se reintenta.
+      runExecWith(noon, { CRONTAB_FILE: join(root, "no-existe", "crontab") });
+      expect((await applied()).status).toBe("failed");
       runExecWith(noon);
       const changed = crontab();
       expect(changed.trim().split("\n")).toHaveLength(2);
@@ -704,6 +707,7 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     } finally {
       await h.db("system_settings").where("key", "like", "backup.%").delete();
       rmSync(join(root, "metrics", ".s9-backup-schedule"), { force: true });
+      rmSync(join(root, "crontab"), { force: true });
     }
   }, 120_000);
 

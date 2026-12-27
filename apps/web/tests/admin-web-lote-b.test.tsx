@@ -240,7 +240,7 @@ describe("W-14 · Copias → Horario y retención", () => {
     o.v = overview({ ...APPLIED, next: { cron: "30 5 * * *", from: "2026-12-25" }, timeSource: "web" });
     fireEvent.change(field(TIME.key), { target: { value: "05:30" } });
     fireEvent.click(saveBtn(TIME.key));
-    await waitFor(() => expect(notice(TIME.key)).toMatch(/desde el próximo día UTC/));
+    await waitFor(() => expect(notice(TIME.key)).toMatch(/05:30 UTC.*desde qué día vale/));
     expect(st.patches).toEqual([{ changes: [{ key: TIME.key, value: "05:30", expectedVersion: 0 }] }]);
     const pending = await screen.findByTestId("schedule-pending");
     expect(pending.textContent).toContain("hasta el 2026-12-25 (UTC) sigue todos los días a las 04:15 UTC");
@@ -269,6 +269,15 @@ describe("W-14 · Copias → Horario y retención", () => {
     cleanup();
     page({ v: overview({ ...APPLIED, status: "unreadable" }) });
     expect((await screen.findByTestId("schedule-problem")).textContent).toContain("sigue copiando");
+    cleanup();
+    page({ v: overview({ ...APPLIED, status: "failed" }) });
+    expect((await screen.findByTestId("schedule-problem")).textContent).toContain("no ha podido aplicar lo guardado");
+  });
+
+  it("LOTEB_WEB_MISMA_HORA: un cambio pendiente a la misma hora no se enseña como cambio", async () => {
+    page({ v: overview({ ...APPLIED, next: { cron: "15 04 * * *", from: "2026-12-25" } }) });
+    await screen.findByTestId("backup-schedule");
+    expect(screen.queryByTestId("schedule-pending")).toBeNull();
   });
 
   it("LOTEB_WEB_CRON: un horario de la instalación que no es diario se enseña tal cual", () => {

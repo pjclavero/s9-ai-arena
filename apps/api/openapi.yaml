@@ -5861,7 +5861,7 @@ components:
                 replayRetentionDays: { type: [integer, 'null'] }
                 timeSource: { type: string, enum: [web, environment] }
                 retentionSource: { type: string, enum: [web, environment] }
-                status: { type: string, enum: [ok, invalid, unreadable] }
+                status: { type: string, enum: [ok, invalid, unreadable, failed], description: '`failed`: no se pudo escribir el horario; sigue el anterior y se reintenta.' }
         repository: { type: object }
         lastBackup: { type: object }
         snapshots: { type: array, items: { $ref: '#/components/schemas/AdminBackupSnapshot' } }

@@ -58,7 +58,7 @@ export interface AppliedSchedule {
   replayRetentionDays: number | null;
   timeSource: "web" | "environment";
   retentionSource: "web" | "environment";
-  status: "ok" | "invalid" | "unreadable";
+  status: "ok" | "invalid" | "unreadable" | "failed";
 }
 export interface BackupsOverview {
   executor: { alive: boolean; heartbeatAt: string | null };
@@ -274,6 +274,16 @@ export function scheduleText(cron: string | null | undefined): string {
   return t ? `todos los días a las ${t} UTC` : (cron ?? "—");
 }
 
+const SCHEDULE_PROBLEM = {
+  invalid:
+    "Uno de los valores guardados no es válido: el servicio de copias lo ignora y sigue con el último que valía. " +
+    "Guárdalo de nuevo para corregirlo.",
+  unreadable: "El servicio de copias no pudo leer los ajustes: sigue copiando con el último horario que valía.",
+  failed:
+    "El servicio de copias no ha podido aplicar lo guardado: sigue copiando con el horario anterior y lo reintenta " +
+    "solo. Si el aviso no desaparece, hay que revisar el espacio en disco del servidor.",
+} as const;
+
 /** W-14 · Hora de la copia diaria y días de replays que entran en ella. */
 function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; alive: boolean; onSaved: () => void }) {
   const a = props.schedule.applied ?? null;
@@ -281,7 +291,7 @@ function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; aliv
   return (
     <section data-testid="backup-schedule">
       <h3>Horario y retención</h3>
-      {a?.next && (
+      {a?.next && scheduleText(a.next.cron) !== scheduleText(a.cron) && (
         <p role="status" data-testid="schedule-pending">
           Cambio de hora pendiente: hasta el {a.next.from} (UTC) sigue {scheduleText(a.cron)}; desde ese día,{" "}
           {scheduleText(a.next.cron)}.
@@ -289,9 +299,7 @@ function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; aliv
       )}
       {a && a.status !== "ok" && (
         <p role="alert" className="warn" data-testid="schedule-problem">
-          {a.status === "invalid"
-            ? "Uno de los valores guardados no es válido: el servicio de copias lo ignora y sigue con el último que valía. Guárdalo de nuevo para corregirlo."
-            : "El servicio de copias no pudo leer los ajustes: sigue copiando con el último horario que valía."}
+          {SCHEDULE_PROBLEM[a.status]}
         </p>
       )}
       {!a && (
@@ -318,11 +326,14 @@ function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; aliv
                 fallback={dailyTimeOf(planned)}
                 label="Hora de la copia diaria (UTC)"
                 hint={
-                  "En hora UTC, no en la tuya. El cambio empieza a valer el día UTC siguiente: hoy no se repite ni se " +
-                  "pierde la copia. Si retrasas la hora más de dos horas, ese día pasarán más de 26 horas entre dos " +
-                  "copias y «Estado y avisos» puede avisar de copia atrasada hasta que se haga la nueva."
+                  "En hora UTC, no en la tuya. El cambio empieza a valer al comenzar un día UTC, normalmente el " +
+                  "siguiente: hoy no se repite ni se pierde la copia. Si retrasas la hora más de dos horas, ese día " +
+                  "pasarán más de 26 horas entre dos copias y «Estado y avisos» puede avisar de copia atrasada hasta " +
+                  "que se haga la nueva."
                 }
-                savedText={(v) => `Guardado: desde el próximo día UTC, la copia se hará a las ${String(v)} UTC.`}
+                savedText={(v) =>
+                  `Guardado: ${String(v)} UTC. En unos segundos verás aquí desde qué día vale, si cambia la hora.`
+                }
                 onSaved={saved}
                 onReload={reload}
               />

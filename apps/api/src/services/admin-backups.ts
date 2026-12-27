@@ -801,7 +801,7 @@ export function appliedSchedule(raw: unknown) {
     replayRetentionDays: num(o.replayRetentionDays),
     timeSource: o.timeFromWeb === true ? "web" : "environment",
     retentionSource: o.retentionFromWeb === true ? "web" : "environment",
-    status: o.status === "invalid" || o.status === "unreadable" ? o.status : "ok",
+    status: o.status === "invalid" || o.status === "unreadable" || o.status === "failed" ? o.status : "ok",
   };
 }
 

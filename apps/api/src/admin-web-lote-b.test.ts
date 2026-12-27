@@ -208,6 +208,7 @@ describe("W-14 · lo que enseña la pantalla de copias", () => {
       retentionSource: "environment",
       status: "unreadable",
     });
+    expect(appliedSchedule({ activeCron: OLD, status: "failed" })?.status).toBe("failed");
     expect(appliedSchedule({ activeCron: OLD, nextCron: NEXT.cron, nextFrom: "mañana" })?.next).toBeNull();
   });
 

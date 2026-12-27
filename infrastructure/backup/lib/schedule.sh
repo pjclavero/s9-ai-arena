@@ -14,7 +14,8 @@
 #
 # ESTADO en un fichero del volumen de métricas (sobrevive a recrear el contenedor), validado al leerlo y nunca
 # ejecutado: active/next = «env» o HH:MM; from = AAAAMMDD desde el que rige `next` (0 = nada pendiente);
-# retention = «env» o días. Un fichero ausente o corrupto equivale a «sin valor guardado».
+# retention = «env» o días. Si falta o está corrupto se deduce del crontab instalado (sigue ahí mientras no se recree el
+# contenedor) y, si tampoco se puede, equivale a «sin valor guardado».
 
 : "${BACKUP_CRON:=15 4 * * *}"
 : "${METRICS_DIR:=/textfile}"
@@ -25,6 +26,7 @@ SCHED_ACTIVE="env"
 SCHED_NEXT="env"
 SCHED_FROM=0
 SCHED_RETENTION="env"
+SCHED_DEDUCED=0
 
 sched_valid_time() { [[ "$1" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; }
 sched_valid_retention() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && [ "$1" -le 36500 ]; }
@@ -39,18 +41,53 @@ sched_cron_of() {
 }
 
 sched_load() {
-  SCHED_ACTIVE="env" SCHED_NEXT="env" SCHED_FROM=0 SCHED_RETENTION="env"
+  SCHED_DEDUCED=0
+  sched_read_state || sched_read_crontab
+}
+
+# Fichero de estado ⇒ SCHED_*. Devuelve 1, sin tocarlos, si falta o no vale.
+sched_read_state() {
   local k v a=env n=env f=0 r=env
-  [ -r "$BACKUP_SCHEDULE_STATE" ] || return 0
+  [ -s "$BACKUP_SCHEDULE_STATE" ] && [ -r "$BACKUP_SCHEDULE_STATE" ] || return 1
   while IFS='=' read -r k v; do
     case "$k" in active) a="$v" ;; next) n="$v" ;; from) f="$v" ;; retention) r="$v" ;; esac
   done <"$BACKUP_SCHEDULE_STATE"
   # Todo o nada: con un campo inválido no se aprovecha ninguno.
-  { [ "$a" = env ] || sched_valid_time "$a"; } || return 0
-  { [ "$n" = env ] || sched_valid_time "$n"; } || return 0
-  { [ "$r" = env ] || sched_valid_retention "$r"; } || return 0
-  [[ "$f" =~ ^(0|2[0-9]{7})$ ]] || return 0
+  { [ "$a" = env ] || sched_valid_time "$a"; } || return 1
+  { [ "$n" = env ] || sched_valid_time "$n"; } || return 1
+  { [ "$r" = env ] || sched_valid_retention "$r"; } || return 1
+  [[ "$f" =~ ^(0|2[0-9]{7})$ ]] || return 1
   SCHED_ACTIVE="$a" SCHED_NEXT="$n" SCHED_FROM="$f" SCHED_RETENTION="$r"
+}
+
+# Expresión cron ⇒ «env» o HH:MM (vacío si no es ninguna de las dos).
+sched_time_of() {
+  if [ "$1" = "$BACKUP_CRON" ]; then
+    printf env
+  elif [[ "$1" =~ ^([0-9]{1,2})\ ([0-9]{1,2})\ \*\ \*\ \*$ ]]; then
+    printf '%02d:%02d' "$((10#${BASH_REMATCH[2]}))" "$((10#${BASH_REMATCH[1]}))"
+  fi
+}
+
+# Crontab instalado ⇒ SCHED_*. Sólo se acepta si, vuelto a escribir, da EXACTAMENTE lo mismo: un crontab ajeno o tocado
+# a mano no se interpreta. SCHED_INSTALLED: el de antes de que entrypoint.sh lo reescribiera.
+sched_read_crontab() {
+  local installed="${SCHED_INSTALLED-$(cat "$CRONTAB_FILE" 2>/dev/null)}" first second
+  SCHED_ACTIVE="env" SCHED_NEXT="env" SCHED_FROM=0 SCHED_RETENTION="env"
+  [ -n "$installed" ] || return 0
+  first="${installed%%$'\n'*}" second="${installed##*$'\n'}"
+  SCHED_ACTIVE="$(sched_time_of "$(cut -d' ' -f1-5 <<<"$first")")"
+  SCHED_NEXT="$(sched_time_of "$(cut -d' ' -f1-5 <<<"$second")")"
+  if [[ "$second" =~ \ -ge\ (2[0-9]{7})\ \] ]]; then SCHED_FROM="${BASH_REMATCH[1]}"; fi
+  if [[ "$first" =~ REPLAY_RETENTION_DAYS=([0-9]+)\  ]]; then SCHED_RETENTION="${BASH_REMATCH[1]}"; fi
+  if { [ "$SCHED_ACTIVE" = env ] || sched_valid_time "$SCHED_ACTIVE"; } &&
+    { [ "$SCHED_NEXT" = env ] || sched_valid_time "$SCHED_NEXT"; } &&
+    { [ "$SCHED_RETENTION" = env ] || sched_valid_retention "$SCHED_RETENTION"; } &&
+    [ "$(sched_render)" = "$installed" ]; then
+    [ "$SCHED_ACTIVE$SCHED_NEXT$SCHED_FROM$SCHED_RETENTION" = envenv0env ] || SCHED_DEDUCED=1
+  else
+    SCHED_ACTIVE="env" SCHED_NEXT="env" SCHED_FROM=0 SCHED_RETENTION="env"
+  fi
 }
 
 sched_save() {
@@ -89,22 +126,26 @@ sched_install() {
 # Lleva el estado hacia lo guardado en la web: $1 hora («env» o HH:MM), $2 retención («env» o días). Sólo escribe si algo
 # cambia. Devuelve 1 si no se pudo guardar o instalar (se reintenta en el siguiente ciclo; crond sigue con lo anterior).
 sched_apply() {
-  local want_time="$1" want_ret="$2" now today hhmm before
+  local want_time="$1" want_ret="$2" now today hhmm tomorrow before
   sched_load
   before="$SCHED_ACTIVE|$SCHED_NEXT|$SCHED_FROM|$SCHED_RETENTION"
+  # Deducido del crontab: se vuelve a guardar aunque no cambie nada.
+  [ "$SCHED_DEDUCED" = 0 ] || before=""
   now="$(sched_now)" || return 1
   today="${now% *}" hhmm="${now#* }"
+  tomorrow="$(sched_tomorrow "$today")" || return 1
   # El día del relevo ya llegó: lo pendiente pasa a ser lo vigente.
   if [ "$SCHED_FROM" != 0 ] && [ "$today" -ge "$SCHED_FROM" ]; then SCHED_ACTIVE="$SCHED_NEXT" SCHED_FROM=0; fi
   SCHED_RETENTION="$want_ret"
   # En los dos últimos minutos del día no se programa ningún relevo: podría instalarse ya pasada la medianoche y perder
   # una copia de las 00:00. Se hace en el ciclo siguiente.
   if [ "$((10#$hhmm))" -lt 2358 ]; then
-    if [ "$want_time" = "$SCHED_ACTIVE" ]; then
-      SCHED_FROM=0
-    elif [ "$SCHED_FROM" = 0 ] || [ "$want_time" != "$SCHED_NEXT" ]; then
-      SCHED_NEXT="$want_time"
-      SCHED_FROM="$(sched_tomorrow "$today")" || return 1
+    if [ "$(sched_cron_of "$want_time")" = "$(sched_cron_of "$SCHED_ACTIVE")" ]; then
+      # La misma hora, aunque cambie de dónde sale (instalación o web): no hay relevo.
+      SCHED_ACTIVE="$want_time" SCHED_FROM=0
+    elif [ "$SCHED_FROM" = 0 ] || [ "$want_time" != "$SCHED_NEXT" ] || [ "$SCHED_FROM" -gt "$tomorrow" ]; then
+      # La última condición: el reloj retrocedió y el relevo quedaría a días vista.
+      SCHED_NEXT="$want_time" SCHED_FROM="$tomorrow"
     fi
   fi
   [ "$SCHED_FROM" != 0 ] || SCHED_NEXT="$SCHED_ACTIVE"
