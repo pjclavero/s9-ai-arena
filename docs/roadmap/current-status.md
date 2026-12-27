@@ -7,7 +7,7 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        78d90f03b3e2fbffd85cf2855e11b519ef31d917  (merge del PR #382)
+MAIN_SHA:        1273c4ebd5ed2270480142f0a6bd7a2d4a6ebda3  (merge del PR #383)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `78d90f03` (merge del PR #382). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-27 |
+| `main` | `1273c4eb` (merge del PR #383). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-27 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
