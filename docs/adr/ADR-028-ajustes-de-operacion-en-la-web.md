@@ -4,7 +4,7 @@
 
 ## Contexto
 
-Tres decisiones de administración sólo existían como variable de entorno: habilitar la captura de bandera (`S9_CTF_PRACTICE_ENABLED`), el control de tasa de la emisión (`STREAM_RATE_CONTROL`) y el horario y la retención de las copias (`BACKUP_CRON`, `REPLAY_RETENTION_DAYS`). Cambiarlas pedía consola y recrear un contenedor. Desplegar el cambio no debe alterar nada por sí solo.
+Tres decisiones de administración sólo existían como variable de entorno: habilitar la captura de bandera (`S9_CTF_PRACTICE_ENABLED`), el control de tasa de la emisión (`STREAM_RATE_CONTROL`) y el horario y la retención de las copias (`BACKUP_CRON`, `REPLAY_RETENTION_DAYS`). Cambiarlas pedía consola y recrear un contenedor. Desplegar el cambio no debe alterar nada por sí solo, salvo lo que pide W-11: con la captura de bandera deshabilitada, el worker nuevo retiene también las batallas de ese modo **que ya estaban en la cola** (el anterior las ejecutaba).
 
 ## Decisión
 
@@ -13,8 +13,8 @@ Tres decisiones de administración sólo existían como variable de entorno: hab
 3. **Control de tasa: viaja en la orden de inicio.** La API lo manda en cada inicio y reinicio; guardarlo no toca la emisión en curso. Sólo se manda si hay valor guardado y el streamer dice que lo admite (`defaultRateControl` en `/status`), porque uno anterior rechazaría la orden entera.
 4. **Copias: el ejecutor lee los ajustes y reescribe el crontab.** El ejecutor del contenedor `backup` ya consultaba la base de datos cada 5 segundos; no gana credenciales ni permisos. `crond` sigue siendo quien copia, y no depende de la base de datos ni del ejecutor.
    - **Hora diaria, no expresión cron.** La web ofrece una hora UTC. Un cron arbitrario sigue siendo posible como valor de la instalación.
-   - **El cambio de hora rige desde el día UTC siguiente.** Cada día lo gobierna entero el horario con el que empezó: así no hay copia doble ni día sin copia. Hasta el relevo, el crontab lleva las dos líneas, cada una con su guarda de fecha, y el relevo ocurre aunque el ejecutor esté parado a medianoche.
-   - **Lo aplicado se guarda en el volumen de métricas**, para conservarlo al recrear el contenedor con la base de datos caída. Si falta o está corrupto, vale `BACKUP_CRON`.
+   - **El cambio de hora rige desde el día UTC siguiente (el otro, si se guarda en los dos últimos minutos del día).** Cada día lo gobierna entero el horario con el que empezó: así no hay copia doble ni día sin copia. Hasta el relevo, el crontab lleva las dos líneas, cada una con su guarda de fecha, y el relevo ocurre aunque el ejecutor esté parado a medianoche.
+   - **Lo aplicado se guarda en el volumen de métricas**, para conservarlo al recrear el contenedor con la base de datos caída. Si falta o está corrupto, se deduce del crontab instalado, y sólo se acepta si reescribirlo da exactamente lo mismo. Al **recrear** el contenedor ese crontab ya no existe: vale `BACKUP_CRON` hasta que el ejecutor vuelve a leer los ajustes y programa la hora guardada para el día siguiente.
    - **La retención vale desde la siguiente copia**, programada o encargada.
 
 ## Alternativas descartadas
@@ -26,7 +26,7 @@ Tres decisiones de administración sólo existían como variable de entorno: hab
 
 ## Consecuencias
 
-- Volver a la versión anterior del código no exige deshacer nada: ignora las claves nuevas y vuelven a mandar las variables de entorno.
+- Volver a la versión anterior del código no exige deshacer nada: ignora las claves nuevas y vuelven a mandar las variables de entorno. **Pero el worker anterior ejecutará las batallas de captura de bandera retenidas**: si no se quiere, hay que cancelarlas antes en Batallas y cola.
 - El día de un cambio pueden pasar más de 26 horas entre dos copias (si la hora se retrasa más de dos): «Estado y avisos» y el healthcheck pueden dar la copia por atrasada hasta que se haga la nueva.
-- El `tournament-worker` recibe también `S9_CTF_PRACTICE_ENABLED`: la API y el worker deben tener el mismo valor por defecto.
+- El `tournament-worker` recibe también `S9_CTF_PRACTICE_ENABLED`: la API y el worker deben tener el mismo valor por defecto. Con un compose anterior y la variable a `1`, la API crea batallas de este modo y el worker no las ejecuta, sin que la web lo explique. Se evita actualizando el compose o guardando el valor en Administración → Ajustes, que manda en los dos.
 - Restaurar un snapshot restaura también estos ajustes, como el resto de `system_settings`.

@@ -226,7 +226,8 @@ metrics_json() {
       | del(.lastSuccessEpoch)' 2>/dev/null || printf '{}'
 }
 
-# W-14 · Ajustes de la web. SCHED_STATUS: ok | invalid (hay un valor guardado que no vale) | unreadable (la consulta falló).
+# W-14 · Ajustes de la web. SCHED_STATUS: ok | invalid (hay un valor guardado que no vale) | unreadable (la consulta falló)
+# | failed (no se pudo escribir el estado o el crontab).
 # Sólo se escribe en el log al cambiar de situación: el bucle pasa por aquí cada pocos segundos.
 SCHED_STATUS=ok
 SCHED_LOGGED=""
@@ -267,6 +268,7 @@ SQL
     esac
   done <<<"$rows"
   if ! sched_apply "$want_time" "$want_ret"; then
+    SCHED_STATUS=failed
     sched_note failed error "no se pudo aplicar el horario de copias guardado: sigue el anterior y se reintenta"
   elif [ "$SCHED_STATUS" = invalid ]; then
     sched_note invalid warn "hay un ajuste de copias guardado que no es válido: se ignora y sigue el último válido"

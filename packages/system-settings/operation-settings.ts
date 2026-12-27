@@ -1,7 +1,8 @@
 /**
  * V1 · Administración web, lote B (W-11, W-12, W-14) · Ajustes de OPERACIÓN que antes sólo existían como variable de
  * entorno (cambiarlos exigía consola y recrear el contenedor). La variable sigue siendo el valor por defecto mientras
- * no haya valor guardado, así que desplegar esto no cambia nada. Decisiones: ADR-028.
+ * no haya valor guardado. Desplegar esto sólo cambia una cosa: con la captura de bandera deshabilitada, el worker deja
+ * de ejecutar las que ya estaban en la cola. Decisiones: ADR-028.
  *
  * Quién los lee (cada servicio por el canal que YA tenía; ninguno gana credenciales nuevas):
  *  - `battles.ctf_enabled`: la API en cada petición y el tournament-worker DENTRO de la sentencia que reclama trabajo.
