@@ -94,7 +94,7 @@ export class UnconfirmedClaims {
   }
 }
 
-const DEFAULT_LOCK_TIMEOUT_MS = 10 * 60_000;
+export const DEFAULT_LOCK_TIMEOUT_MS = 10 * 60_000;
 const BUILDING_BEAT_MS = 30_000;
 
 /**

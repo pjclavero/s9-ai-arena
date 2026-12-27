@@ -1965,6 +1965,32 @@ const m035_maintenance_reset: Migration = {
   },
 };
 
+// Lote C · Supervisión de `bot-build-worker`: su latido va a la MISMA tabla que el del worker de torneos (033), cuyo
+// CHECK sólo admitía `tournament-worker`. Se AMPLÍA la lista cerrada; no cambia ninguna columna ni ninguna fila.
+//  - Compatible hacia atrás: el código anterior sólo lee y escribe la fila `tournament-worker`, así que volver a una
+//    versión anterior NO exige deshacer esta migración.
+//  - Sin ella, el latido nuevo se rechaza (23514): el worker lo registra una vez y sigue; la web dice «sin señal todavía».
+// Probada en `migration-036.test.ts`.
+const m036_build_worker_heartbeat: Migration = {
+  name: "036_build_worker_heartbeat",
+  async up(db) {
+    await db.raw(`
+      ALTER TABLE service_heartbeats DROP CONSTRAINT service_heartbeats_service_check;
+      ALTER TABLE service_heartbeats ADD CONSTRAINT service_heartbeats_service_check
+        CHECK (service IN ('tournament-worker', 'bot-build-worker'));
+    `);
+  },
+  // Vuelta atrás (opcional): se pierde sólo el último latido del worker de builds.
+  async down(db) {
+    await db.raw(`
+      DELETE FROM service_heartbeats WHERE service = 'bot-build-worker';
+      ALTER TABLE service_heartbeats DROP CONSTRAINT service_heartbeats_service_check;
+      ALTER TABLE service_heartbeats ADD CONSTRAINT service_heartbeats_service_check
+        CHECK (service IN ('tournament-worker'));
+    `);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -2000,6 +2026,7 @@ export const MIGRATIONS: Migration[] = [
   m033_service_heartbeats,
   m034_moderation_content,
   m035_maintenance_reset,
+  m036_build_worker_heartbeat,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2110,12 +2137,14 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // 035 aplicada (que añade `maintenance_state.expires_at` y reescribe ese CHECK) la guarda de NAMED_ROLLBACK_DEPENDENTS
   // exige revertir antes la 035.
   "031_backup_admin",
-  // V1 ADM-8 · tabla propia (service_heartbeats), sin dependencias posteriores.
+  // V1 ADM-8 · tabla propia (service_heartbeats). Con la 036 aplicada (que amplía su CHECK), antes hay que revertir la 036.
   "033_service_heartbeats",
   // V1 MOD-WEB · columnas propias y nullable (suspended_from, retired_at, retired_reason), sin dependencias posteriores.
   "034_moderation_content",
   // V1 ADM-7 · columna propia (maintenance_state.expires_at) y el CHECK de `kind`, sin dependencias posteriores.
   "035_maintenance_reset",
+  // Lote C · sólo el CHECK de `service_heartbeats.service`, sin dependencias posteriores.
+  "036_build_worker_heartbeat",
 ]);
 
 /**
@@ -2133,6 +2162,8 @@ export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[
   "024_replay_artifacts": Object.freeze(["028_replay_janitor", "030_replay_admin_actions"]),
   // V1 ADM-7 · la 035 añade `maintenance_state.expires_at` (tabla de la 031) y reescribe el CHECK de `kind` de la 031.
   "031_backup_admin": Object.freeze(["035_maintenance_reset"]),
+  // Lote C · la 036 amplía el CHECK de `service_heartbeats.service` (tabla de la 033).
+  "033_service_heartbeats": Object.freeze(["036_build_worker_heartbeat"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

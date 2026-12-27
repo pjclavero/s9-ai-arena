@@ -52,6 +52,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
     await expect(sub.getByRole("link")).toHaveText([
       "Usuarios y seguridad",
       "Estado y avisos", // ADM-8
+      "Versiones y comprobaciones", // W-17
       "Sistema",
       "Auditoría",
       "Roles y permisos",

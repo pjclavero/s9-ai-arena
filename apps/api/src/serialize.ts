@@ -110,12 +110,14 @@ export function encodeCursor(row: Record<string, unknown>, keys: CursorKey[]): s
  * PostgreSQL no puede convertir acababa en 500).
  *  - `uuid`: columna uuid (ids de bots, equipos, torneos, batallas);
  *  - `text`: texto acotado (map_id);
- *  - `int4`: entero en el rango de `integer` (versión de mapa).
+ *  - `int4`: entero en el rango de `integer` (versión de mapa);
+ *  - `int8`: identificador `bigint` positivo, como texto decimal (audit_log).
  */
-export type CursorKeyType = "uuid" | "text" | "int4";
+export type CursorKeyType = "uuid" | "text" | "int4" | "int8";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INT4_MIN = -2147483648;
 const INT4_MAX = 2147483647;
+const INT8_MAX = 9223372036854775807n;
 
 function keyOk(type: CursorKeyType, x: unknown): boolean {
   switch (type) {
@@ -125,6 +127,8 @@ function keyOk(type: CursorKeyType, x: unknown): boolean {
       return typeof x === "string" && x.length > 0 && x.length <= 200 && !x.includes("\0");
     case "int4":
       return typeof x === "number" && Number.isInteger(x) && x >= INT4_MIN && x <= INT4_MAX;
+    case "int8":
+      return typeof x === "string" && /^[1-9]\d{0,18}$/.test(x) && BigInt(x) <= INT8_MAX;
   }
 }
 

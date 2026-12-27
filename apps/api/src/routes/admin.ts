@@ -3,6 +3,7 @@ import { Router } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { parseLimit } from "../serialize.js";
+import { listAuditEntries } from "../services/audit-log.js";
 import { buildEligibilityInventory } from "../services/version-eligibility.js";
 
 export function adminRoutes(db: Db): Router {
@@ -25,18 +26,7 @@ export function adminRoutes(db: Db): Router {
   });
 
   defineOperation(router, "listAuditLog", async (req, res) => {
-    const limit = parseLimit(req.query.limit);
-    const rows = await db("audit_log").orderBy("id", "desc").limit(limit);
-    res.json(
-      rows.map((r: Record<string, unknown>) => ({
-        id: String(r.id),
-        actorId: r.actor_id ?? undefined,
-        action: r.action,
-        target: r.target,
-        correlationId: r.correlation_id ?? undefined,
-        at: (r.at as Date).toISOString(),
-      })),
-    );
+    res.json(await listAuditEntries(db, req.query as Record<string, unknown>));
   });
 
   // ELIG · H5/H15: inventario de elegibilidad, SOLO LECTURA (transacción READ ONLY).

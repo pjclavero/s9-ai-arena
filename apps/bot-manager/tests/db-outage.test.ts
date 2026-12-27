@@ -20,7 +20,7 @@ import {
   dbOutageReason,
   type DbTransition,
 } from "../src/db-outage.js";
-import { createHeartbeat } from "../src/heartbeat.js";
+import { DB_HEARTBEAT_EVERY_MS, createHeartbeat, everyAtMost } from "../src/heartbeat.js";
 import { executeBuild, logDbTransition, type BuildJobRow } from "../src/build-worker.js";
 
 const endpoint = { host: "postgres", port: 5432 };
@@ -223,6 +223,20 @@ describe("TD081_LATIDO · dice si el worker avanza", () => {
     } finally {
       logged.mockRestore();
     }
+  });
+
+  it("LOTEC_LATIDO_RITMO: el latido en la BD es como mucho uno cada 30 s, por muchos contactos que haya", () => {
+    let now = 1_000_000;
+    const write = vi.fn();
+    const beat = everyAtMost(DB_HEARTBEAT_EVERY_MS, write, () => now);
+    // Diez minutos de bucle ocioso: un contacto por segundo.
+    for (let s = 0; s < 600; s++) {
+      beat();
+      now += 1000;
+    }
+    expect(write).toHaveBeenCalledTimes(20);
+    // Cuatro escrituras caben en el plazo que da por perdida la señal (120 s): una fallida no la dispara.
+    expect(DB_HEARTBEAT_EVERY_MS * 4).toBeLessThanOrEqual(120_000);
   });
 
   it("durante un build late mientras dura su lock, y no si la BD está caída", async () => {

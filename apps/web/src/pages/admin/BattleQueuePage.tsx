@@ -193,7 +193,7 @@ async function fetchPages<T>(path: string, pages: number): Promise<CursorPage<T>
 }
 
 /** W-16 · cuántas filas hay cargadas y, si quedan más en el servidor, el botón para traerlas. */
-function ListPager(props: {
+export function ListPager(props: {
   testId: string;
   count: number;
   noun: string;

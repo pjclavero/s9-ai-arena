@@ -234,7 +234,12 @@ info:
   # `backup.replay_retention_days`. AdminBattle y AdminJob ganan `heldBy`; la cola de AdminOverview, `heldByMode`;
   # AdminBackups `schedule.applied`; `streamer` de StreamingAdminState, `rateControl` y `defaultRateControl`. Con la
   # captura de bandera deshabilitada, createPracticeBattle, checkBattleRules y requeueAdminJob responden como en 0.39.0.
-  version: 0.42.0
+  # 0.43.0 · W-15, W-17 y supervisión de bot-build-worker (aditivo, admin; 1 operación nueva: getPlatformChecks).
+  # listAuditLog respeta el cursor y admite `action`, `actor`, `from` y `to`; cada entrada gana `actorName`,
+  # `detailFields`, `detailHidden` y `cursor` (sigue siendo una lista: para la página siguiente se envía el `cursor` de
+  # la última). AdminOverview gana el servicio `build-worker`, dos avisos, `builds` y `version.buildWorker`; el latido de
+  # ese worker llega con la migración 036. listAdminReplays usa el mismo cursor que el resto de listados.
+  version: 0.43.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -2612,13 +2617,24 @@ paths:
       operationId: listAuditLog
       summary: 'Registro de auditoría. Es de SOLO INSERCIÓN: no existe operación de borrado ni edición (E6/T6.4).'
       x-min-role: admin
-      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      description: >-
+        De la más reciente a la más antigua. Para seguir, repite la petición con el `cursor` de la última entrada; se
+        ha llegado al final cuando vienen menos de `limit`. El detalle sale por lista permitida de campos: lo que no
+        está en ella, o no tiene la forma esperada, sólo se cuenta en `detailHidden`.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: action, in: query, schema: { type: string, maxLength: 100 }, description: 'Texto contenido en la acción, sin distinguir mayúsculas.' }
+        - { name: actor, in: query, schema: { type: string, maxLength: 100 }, description: 'Identificador del usuario, o texto contenido en su nombre o su correo.' }
+        - { name: from, in: query, schema: { type: string, format: date-time }, description: 'Desde este instante, incluido.' }
+        - { name: to, in: query, schema: { type: string, format: date-time }, description: 'Hasta este instante, sin incluirlo.' }
       responses:
         '200':
           description: Entradas
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/AuditEntry' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
 
   # ------------------------------------------------------------ STREAMING (EQ5b)
   # Administración → Streaming. Todo admin. La clave de emisión ENTRA y nunca
@@ -3853,6 +3869,22 @@ paths:
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # --------------------------------------------------------------- SYSTEM (R8)
+  /admin/platform-checks:
+    get:
+      tags: [system]
+      operationId: getPlatformChecks
+      summary: >-
+        W-17 · Versiones en ejecución y comprobaciones de readiness que la API puede hacer con lo que ya ve (SÓLO
+        LECTURA). Lo que necesita acceso al servidor sale como `not_checkable`, nunca como correcto, y no se resume en un
+        «listo». Un servicio que no contesta no da error: la operación responde 200 igual. Sin URL, máquinas ni rutas.
+      x-min-role: admin
+      responses:
+        '200':
+          description: Versiones y comprobaciones
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlatformChecks' }
+
   /admin/overview:
     get:
       tags: [system]
@@ -5006,11 +5038,22 @@ components:
       properties:
         id: { type: string }
         actorId: { type: string }
-        actorName: { type: string, description: 'Nombre visible del actor (listStreamingAudit); el UUID sigue en actorId' }
+        actorName: { type: string, description: 'Nombre visible del actor; el UUID sigue en actorId' }
         action: { type: string }
         target: { type: string }
         correlationId: { type: string }
         at: { type: string, format: date-time }
+        detailFields:
+          type: array
+          description: 'W-15 · campos del detalle que se pueden enseñar (listAuditLog).'
+          items:
+            type: object
+            required: [field, value]
+            properties:
+              field: { type: string, description: 'Ruta del campo, p. ej. `reason` o `policy.trashDays`.' }
+              value: { type: [string, number, boolean] }
+        detailHidden: { type: integer, description: 'W-15 · cuántos campos se guardaron y no se enseñan (listAuditLog).' }
+        cursor: { type: string, description: 'W-15 · cursor para pedir lo que sigue a esta entrada (listAuditLog).' }
 
     # EQ5b · Administración → Streaming
     StreamingBranding:
@@ -5981,14 +6024,15 @@ components:
       type: object
       required: [id, label, state, reason, lastSeenAt]
       properties:
-        id: { type: string, enum: [database, queue, worker, replay-service, replay-janitor, storage, streamer, backup] }
+        id: { type: string, enum: [database, queue, worker, build-worker, replay-service, replay-janitor, storage, streamer, backup] }
         label: { type: string }
         state: { type: string, enum: [ok, degraded, down, unknown, not_configured] }
         reason:
           type: [string, 'null']
           description: >-
             Código fijo (p. ej. timeout, unreachable, http_503, stale, never_seen, not_observable, disabled,
-            settings_unreadable, last_failed, partial, executor_stale, not_consumed, database_down). Nunca un mensaje crudo.
+            settings_unreadable, last_failed, partial, executor_stale, not_consumed, not_reported, stuck_job, database_down). Nunca un
+            mensaje crudo.
         lastSeenAt: { type: [string, 'null'], format: date-time }
     AdminOverviewAlert:
       type: object
@@ -5996,7 +6040,7 @@ components:
       properties:
         id:
           type: string
-          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, disk_low, worker_no_heartbeat, janitor_off_trash_full, admin_no_2fa]
+          enum: [database_down, needs_review, battles_stuck, tournaments_stuck, backup_failed, backup_stale, replay_quota, disk_low, worker_no_heartbeat, build_worker_no_heartbeat, build_worker_not_consuming, janitor_off_trash_full, admin_no_2fa]
         severity: { type: string, enum: [critical, warning] }
         title: { type: string }
         message: { type: string }
@@ -6024,6 +6068,11 @@ components:
               properties:
                 commit: { type: [string, 'null'] }
                 startedAt: { type: [string, 'null'], format: date-time }
+            buildWorker:
+              type: object
+              properties:
+                commit: { type: [string, 'null'] }
+                startedAt: { type: [string, 'null'], format: date-time }
             migrations:
               type: [object, 'null']
               properties:
@@ -6043,6 +6092,16 @@ components:
             oldestReadySeconds: { type: [integer, 'null'] }
             stuckBattles: { type: integer }
             leaseExpiredBattles: { type: integer }
+        builds:
+          type: [object, 'null']
+          description: 'Validación de versiones de bots (trabajos `bot_build`).'
+          properties:
+            queued: { type: integer }
+            running: { type: integer, description: 'En curso y dentro de su plazo.' }
+            overdue: { type: integer, description: 'En curso con el plazo vencido: otro worker puede tomarlos.' }
+            runningSeconds: { type: [integer, 'null'] }
+            oldestReadySeconds: { type: [integer, 'null'] }
+            maintenance: { type: boolean, description: 'En modo mantenimiento no se toma ninguno.' }
         tournaments:
           type: [object, 'null']
           properties:
@@ -6107,6 +6166,44 @@ components:
           properties:
             active: { type: integer }
             withoutTwoFactor: { type: integer }
+    PlatformCheckResult:
+      type: string
+      enum: [ok, warning, stale, missing, not_checkable]
+      description: >-
+        ok = comprobado y correcto; warning = comprobado y no correcto; stale = el último resultado es antiguo; missing =
+        no consta ninguno; not_checkable = no se puede comprobar desde la web.
+    PlatformChecks:
+      type: object
+      required: [generatedAt, summary, versions, checks]
+      properties:
+        generatedAt: { type: string, format: date-time }
+        summary:
+          type: object
+          description: Cuántas filas hay con cada resultado, entre las dos listas.
+          additionalProperties: { type: integer }
+        versions:
+          type: array
+          items:
+            type: object
+            required: [id, label, result, reason, commit, observedAt]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              result: { $ref: '#/components/schemas/PlatformCheckResult' }
+              reason: { type: [string, 'null'], description: 'Código fijo, nunca un mensaje crudo.' }
+              commit: { type: [string, 'null'] }
+              observedAt: { type: [string, 'null'], format: date-time }
+        checks:
+          type: array
+          items:
+            type: object
+            required: [id, label, result, reason, observedAt]
+            properties:
+              id: { type: string, description: 'Identificador del catálogo de readiness, salvo `database.migrations` y `drift.images`.' }
+              label: { type: string }
+              result: { $ref: '#/components/schemas/PlatformCheckResult' }
+              reason: { type: [string, 'null'], description: 'Código fijo, nunca un mensaje crudo.' }
+              observedAt: { type: [string, 'null'], format: date-time }
     SystemStatus:
       type: object
       description: 'Estado agregado de operación. Solo booleanos/conteos; nunca valores secretos.'

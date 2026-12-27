@@ -48,9 +48,13 @@ describe("migración 033_service_heartbeats", () => {
   });
 
   it("MIG033_VUELTA_ATRAS: rollback por nombre quita la tabla y se puede volver a aplicar", async () => {
+    // Con la 036 aplicada (amplía el CHECK de esta tabla) la 033 no se revierte por nombre: antes, la 036.
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/036_build_worker_heartbeat/);
+    await rollbackNamed(h.db, "036_build_worker_heartbeat");
     await rollbackNamed(h.db, NAME);
     expect(await tables()).not.toContain("service_heartbeats");
     await migrateNamed(h.db, NAME);
+    await migrateNamed(h.db, "036_build_worker_heartbeat");
     expect(await tables()).toContain("service_heartbeats");
   });
 });

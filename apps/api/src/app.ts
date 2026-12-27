@@ -41,6 +41,7 @@ import { adminMaintenanceRoutes } from "./routes/admin-maintenance.js";
 import { maintenanceGate } from "./middleware/maintenance.js";
 import { adminOverviewRoutes } from "./routes/admin-overview.js";
 import type { AdminOverviewDeps } from "./services/admin-overview.js";
+import type { PlatformCheckDeps } from "./services/platform-checks.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
@@ -145,6 +146,8 @@ export interface AppConfig {
   replayCleanup?: CleanupDeps & ReplayAdminDeps;
   /** V1 ADM-8 · Estado del sistema: sondas inyectables en tests (replay-service, backup, reloj, plazo). */
   overview?: Omit<AdminOverviewDeps, "streamer">;
+  /** W-17 · Versiones y comprobaciones: reloj, entorno y lectura de versiones (sólo tests los sustituyen). */
+  platformChecks?: PlatformCheckDeps;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
   /**
@@ -319,7 +322,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // ADM-6 · copias, ensayo de restauración, restauración viva y modo mantenimiento (sólo admin; aviso público).
   app.use(adminBackupsRoutes(cfg.db, { actionLimiter: adminUsersLimiter, streamer }));
   // V1 ADM-8 · Estado del sistema (sólo lectura): el mismo cliente del streamer que Administración → Streaming.
-  app.use(adminOverviewRoutes(cfg.db, { ...(cfg.overview ?? {}), streamer }));
+  app.use(adminOverviewRoutes(cfg.db, { ...(cfg.overview ?? {}), streamer }, cfg.platformChecks));
   // ADM-7 · reset previo a V1 (dry-run, confirmación con huella y frase, en modo mantenimiento; sólo admin).
   app.use(adminMaintenanceRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(

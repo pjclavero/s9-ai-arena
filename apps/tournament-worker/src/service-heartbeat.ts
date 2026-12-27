@@ -1,5 +1,6 @@
 /**
- * V1 ADM-8 · Latido del tournament-worker EN LA BD (`service_heartbeats`, migración 033).
+ * V1 ADM-8 · Latido del tournament-worker EN LA BD (`service_heartbeats`, migración 033). Lo usa también
+ * `bot-build-worker` con su propio nombre (migración 036).
  *
  * El worker no expone HTTP: su señal de vida es el fichero /tmp/heartbeat que lee el healthcheck del Compose, y ese
  * fichero sólo se ve DENTRO del contenedor. Para que el panel «Estado del sistema» de la web (sólo admin) pueda decir
@@ -23,6 +24,9 @@
 import type { Knex } from "knex";
 
 export const SERVICE_HEARTBEAT_NAME = "tournament-worker";
+/** Worker de builds (validación de bots). Los dos nombres son la lista cerrada del CHECK de la tabla (036). */
+export const BUILD_WORKER_HEARTBEAT_NAME = "bot-build-worker";
+export type HeartbeatService = typeof SERVICE_HEARTBEAT_NAME | typeof BUILD_WORKER_HEARTBEAT_NAME;
 
 /** Mismo formato que el CHECK de la columna `build_commit` (033): lo demás se guarda como null. */
 const COMMIT_RE = /^[0-9a-zA-Z._-]{1,64}$/;
@@ -37,6 +41,8 @@ export const HEARTBEAT_LOCK_TIMEOUT_MS = 2000;
 
 export interface DbHeartbeatOptions {
   db: Knex;
+  /** Por defecto, el worker de torneos. */
+  service?: HeartbeatService;
   commit?: string | null;
   startedAt?: Date;
   log?: (msg: string, extra?: Record<string, unknown>) => void;
@@ -46,6 +52,7 @@ export interface DbHeartbeatOptions {
 export function makeDbHeartbeat(o: DbHeartbeatOptions): () => Promise<boolean | "skipped"> {
   const startedAt = o.startedAt ?? new Date();
   const commit = sanitizeCommit(o.commit);
+  const service = o.service ?? SERVICE_HEARTBEAT_NAME;
   let failing = false;
   let inFlight = false;
   return async () => {
@@ -60,7 +67,7 @@ export function makeDbHeartbeat(o: DbHeartbeatOptions): () => Promise<boolean | 
                 VALUES (?, now(), ?, ?)
            ON CONFLICT (service) DO UPDATE
                  SET beat_at = now(), started_at = EXCLUDED.started_at, build_commit = EXCLUDED.build_commit`,
-          [SERVICE_HEARTBEAT_NAME, startedAt, commit],
+          [service, startedAt, commit],
         );
       });
       if (failing) o.log?.("service_heartbeat_restored");

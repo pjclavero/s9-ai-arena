@@ -12,6 +12,7 @@
 import { useEffect, useState } from "react";
 import { ErrorState } from "../../ui/primitives.js";
 import { api, type Me } from "../../api.js";
+import { describeApiError } from "../../errors.js";
 
 export type CheckState = "ok" | "degraded" | "down" | "unknown" | "not_configured";
 
@@ -38,6 +39,8 @@ export interface AdminOverview {
   version: {
     api: { commit: string | null; builtAt: string | null };
     worker: { commit: string | null; startedAt: string | null };
+    /** Ausente en APIs antiguas. */
+    buildWorker?: { commit: string | null; startedAt: string | null };
     migrations: {
       applied: number;
       expected: number;
@@ -56,6 +59,15 @@ export interface AdminOverview {
     oldestReadySeconds: number | null;
     stuckBattles: number;
     leaseExpiredBattles: number;
+  } | null;
+  /** Validación de versiones de bots; ausente en APIs antiguas. */
+  builds?: {
+    queued: number;
+    running: number;
+    overdue: number;
+    runningSeconds: number | null;
+    oldestReadySeconds: number | null;
+    maintenance: boolean;
   } | null;
   tournaments: {
     running: number;
@@ -120,6 +132,8 @@ export function reasonText(reason: string | null): string {
     heartbeat_table_missing: "falta la migración 033 (latido del worker)",
     never_seen: "no hay ningún latido registrado",
     stale: "sin señal reciente",
+    not_reported: "todavía no ha publicado ninguna señal (versión anterior, o no desplegado)",
+    stuck_job: "sin señal, con una validación que superó su plazo",
     janitor_unavailable: "el servicio no tiene base de datos para la limpieza",
     bad_response: "respuesta no válida",
     not_ok: "no se declara sano",
@@ -161,7 +175,6 @@ export function StatusPage(_props: { me: Me }) {
     try {
       setData(await api<AdminOverview>("GET", "/admin/overview"));
     } catch (e) {
-      setData(null);
       setError(e);
     } finally {
       setLoading(false);
@@ -171,7 +184,8 @@ export function StatusPage(_props: { me: Me }) {
     void refresh();
   }, []);
 
-  if (error) {
+  // Sin nada en pantalla el fallo la ocupa; si ya había datos se conservan y se avisa de que pueden ser viejos.
+  if (error && !data) {
     return (
       <div className="card">
         <h2>Estado del sistema y avisos</h2>
@@ -205,10 +219,23 @@ export function StatusPage(_props: { me: Me }) {
           className={data.overall === "ok" ? "ok" : data.overall === "down" ? "error" : "warn"}
         >
           {overallText} · actualizado {fmtDate(data.generatedAt)}{" "}
-          <button type="button" onClick={() => void refresh()} disabled={loading} data-testid="status-refresh">
+          <button
+            type="button"
+            onClick={() => {
+              // `aria-disabled` y no `disabled`: el botón conserva el foco mientras actualiza.
+              if (!loading) void refresh();
+            }}
+            aria-disabled={loading}
+            data-testid="status-refresh"
+          >
             {loading ? "Actualizando…" : "Actualizar"}
           </button>
         </p>
+        {error !== null && (
+          <p role="alert" className="warn" data-testid="status-stale">
+            No se pudo actualizar: {describeApiError(error).detail}. Lo que ves puede estar desfasado.
+          </p>
+        )}
         <h3>Avisos</h3>
         {data.alerts.length === 0 ? (
           <p className="ok" data-testid="status-no-alerts">
@@ -261,6 +288,12 @@ export function StatusPage(_props: { me: Me }) {
               <td>Worker de torneos</td>
               <td>{fmtCommit(data.version.worker.commit)}</td>
             </tr>
+            {data.version.buildWorker && (
+              <tr>
+                <td>Worker de validación de bots</td>
+                <td>{fmtCommit(data.version.buildWorker.commit)}</td>
+              </tr>
+            )}
             <tr>
               <td>Migraciones</td>
               <td data-testid="status-migrations">
@@ -301,6 +334,19 @@ export function StatusPage(_props: { me: Me }) {
           </ul>
         ) : (
           <p className="warn">La cola no se puede consultar ahora mismo.</p>
+        )}
+        {data.builds && (
+          <p data-testid="status-builds">
+            Validación de bots: {data.builds.queued} en espera
+            {data.builds.oldestReadySeconds !== null
+              ? ` (la más antigua, ${Math.round(data.builds.oldestReadySeconds / 60)} min)`
+              : ""}
+            {data.builds.running > 0
+              ? ` · una en curso desde hace ${Math.round((data.builds.runningSeconds ?? 0) / 60)} min`
+              : " · ninguna en curso"}
+            {data.builds.overdue > 0 ? ` · ${data.builds.overdue} con el plazo vencido` : ""}
+            {data.builds.maintenance ? " · en pausa por el modo mantenimiento" : ""}.
+          </p>
         )}
         {data.tournaments ? (
           data.tournaments.stuck.length === 0 ? (
