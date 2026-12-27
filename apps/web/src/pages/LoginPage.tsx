@@ -10,8 +10,10 @@
  *    mensajes en lenguaje de la pantalla, y lleva el foco al campo que falla;
  *  - los mensajes de validación de la API que nombran campos internos se
  *    traducen a la etiqueta visible (`humanizeAuthError`), sin esconder el resto.
+ *
+ * W-13 · Con el registro cerrado, «Crear cuenta» explica cómo conseguir una en vez de enseñar el formulario.
  */
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, setToken, type Me } from "../api.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../errors.js";
 
@@ -63,14 +65,39 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
   const [error, setError] = useState("");
   const [invalid, setInvalid] = useState<Field | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [closed, setClosed] = useState(false);
+  const closedRef = useRef<HTMLParagraphElement>(null);
   const refs = {
     displayName: useRef<HTMLInputElement>(null),
     email: useRef<HTMLInputElement>(null),
     password: useRef<HTMLInputElement>(null),
   };
 
+  // Mientras no se sepa (o si falla la consulta) se enseña el formulario: quien decide es la API al enviarlo.
+  useEffect(() => {
+    if (mode !== "register") return;
+    let alive = true;
+    void (async () => {
+      try {
+        const r = await api<{ open?: boolean } | null>("GET", "/auth/registration");
+        if (alive) setClosed(r?.open === false);
+      } catch {
+        // se queda el formulario
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [mode]);
+  const registerClosed = mode === "register" && closed;
+  // El campo o el botón que tenía el foco acaba de desaparecer: pasa a la explicación.
+  useEffect(() => {
+    if (registerClosed && document.activeElement === document.body) closedRef.current?.focus();
+  }, [registerClosed]);
+
   async function submit(e: FormEvent) {
     e.preventDefault(); // envío también con Enter (a11y R3.7)
+    if (registerClosed) return;
     setError("");
     setInvalid(null);
     const bad = validateAuthForm(mode, { displayName, email, password });
@@ -95,7 +122,8 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
       setToken(tokens.accessToken);
       props.onLogin(await api<Me>("GET", "/users/me"));
     } catch (err) {
-      const e2 = err as { status?: number; message: string };
+      const e2 = err as { status?: number; message: string; body?: { error?: unknown } };
+      if (e2.body?.error === "registration_closed") return setClosed(true); // se cerró con el formulario ya abierto
       if (e2.status === 401 && /TOTP|2FA/i.test(e2.message)) setNeedsTotp(true);
       // FC-D (D2): API caída, plazo o 5xx se nombran como tales (no como
       // «credenciales incorrectas»); el resto muestra el mensaje real del servidor.
@@ -125,14 +153,21 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
           {props.notice}
         </p>
       )}
-      <p>
-        {mode === "login"
-          ? "¿Primera vez en S9? Pulsa «Crear cuenta» debajo del formulario."
-          : "Todos los campos son obligatorios. Al registrarte entras directamente."}
-      </p>
+      {registerClosed ? (
+        <p role="status" tabIndex={-1} ref={closedRef} data-testid="registration-closed">
+          El registro está cerrado: ahora mismo no puedes crear la cuenta tú. Pide a un administrador que te la cree; te
+          dará un enlace para elegir tu contraseña.
+        </p>
+      ) : (
+        <p>
+          {mode === "login"
+            ? "¿Primera vez en S9? Pulsa «Crear cuenta» debajo del formulario."
+            : "Todos los campos son obligatorios. Al registrarte entras directamente."}
+        </p>
+      )}
       {/* noValidate: los avisos son los nuestros (accesibles y en español), no los del navegador. */}
       <form onSubmit={submit} noValidate>
-        {mode === "register" && (
+        {mode === "register" && !closed && (
           <p>
             <label>
               Nombre visible{" "}
@@ -150,37 +185,41 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
             <small id="hint-nombre">El que verán los demás jugadores (máx. {DISPLAY_NAME_MAX}).</small>
           </p>
         )}
-        <p>
-          <label>
-            Email{" "}
-            <input
-              ref={refs.email}
-              aria-label="email"
-              type="email"
-              autoComplete="email"
-              aria-invalid={invalid === "email" || undefined}
-              aria-describedby={describedBy("email")}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-        </p>
-        <p>
-          <label>
-            Contraseña (≥12){" "}
-            <input
-              ref={refs.password}
-              aria-label="contraseña"
-              type="password"
-              autoComplete={mode === "register" ? "new-password" : "current-password"}
-              aria-invalid={invalid === "password" || undefined}
-              aria-describedby={describedBy("password", "hint-pass")}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>{" "}
-          <small id="hint-pass">Mínimo {PASSWORD_MIN} caracteres.</small>
-        </p>
+        {!registerClosed && (
+          <>
+            <p>
+              <label>
+                Email{" "}
+                <input
+                  ref={refs.email}
+                  aria-label="email"
+                  type="email"
+                  autoComplete="email"
+                  aria-invalid={invalid === "email" || undefined}
+                  aria-describedby={describedBy("email")}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </label>
+            </p>
+            <p>
+              <label>
+                Contraseña (≥12){" "}
+                <input
+                  ref={refs.password}
+                  aria-label="contraseña"
+                  type="password"
+                  autoComplete={mode === "register" ? "new-password" : "current-password"}
+                  aria-invalid={invalid === "password" || undefined}
+                  aria-describedby={describedBy("password", "hint-pass")}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </label>{" "}
+              <small id="hint-pass">Mínimo {PASSWORD_MIN} caracteres.</small>
+            </p>
+          </>
+        )}
         {needsTotp && (
           <p>
             <label>
@@ -205,9 +244,11 @@ export function LoginPage(props: { onLogin: (me: Me) => void; notice?: string })
             {error}
           </p>
         )}
-        <button type="submit" disabled={submitting}>
-          {mode === "login" ? "Entrar" : "Registrarse y entrar"}
-        </button>{" "}
+        {!registerClosed && (
+          <button type="submit" disabled={submitting}>
+            {mode === "login" ? "Entrar" : "Registrarse y entrar"}
+          </button>
+        )}{" "}
         <button
           type="button"
           className="link"

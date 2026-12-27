@@ -13,6 +13,7 @@ import {
   type RateLimiterLike,
 } from "./middleware/shared-rate-limit.js";
 import { authRoutes } from "./routes/auth.js";
+import { accountRoutes } from "./routes/accounts.js";
 import { userRoutes } from "./routes/users.js";
 import { setupRoutes } from "./routes/setup.js";
 import { recoveryKitRoutes } from "./routes/recovery-kit.js";
@@ -137,6 +138,8 @@ export interface AppConfig {
   adminConfirmLimiter?: RateLimiterLike;
   /** ADM-3 · Límite de `POST /auth/reset` (canje del token de recuperación) por IP; por defecto, compartido en BD. */
   resetLimiter?: RateLimiterLike;
+  /** W-13 · Límite de `POST /auth/activate` (canje del enlace de activación) por IP; por defecto, compartido en BD. */
+  activationLimiter?: RateLimiterLike;
   /** ADM-3 · Límite de acciones de usuarios con reautenticación (bloqueo, token) por admin; por defecto, en BD. */
   adminUsersLimiter?: RateLimiterLike;
   /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
@@ -231,6 +234,14 @@ export function createApp(cfg: AppConfig): express.Express {
         cfg.refreshLimiter ?? new SharedRateLimiter(cfg.db, "auth.refresh", { max: 60, windowMs: 60_000 }),
       passwordChangeGuard: cfg.passwordChangeGuard,
       resetLimiter: cfg.resetLimiter,
+    }),
+  );
+  // W-13 · registro abierto o cerrado, cuentas creadas por un administrador y su activación.
+  app.use(
+    accountRoutes(cfg.db, {
+      // Como el registro: varias personas de la misma red pueden activar a la vez. El token es de 192 bits.
+      activationLimiter:
+        cfg.activationLimiter ?? new SharedRateLimiter(cfg.db, "auth.activate", { max: 30, windowMs: 60_000 }),
     }),
   );
   // V1 ADM-SETUP (D-OP-44) · primer arranque web y kit de recuperación del admin.

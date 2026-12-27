@@ -52,8 +52,17 @@ export function settingSection(key: string): string {
 }
 
 const CTF_KEY = "battles.ctf_enabled";
+const REGISTRATION_KEY = "accounts.registration_open";
+const ACTIVATION_HOURS_KEY = "accounts.activation_link_hours";
 /** W-11, W-12, W-14 · ajustes que se cambian en su propia pantalla (o en su tarjeta): no salen en la tabla general. */
-const OWN_PLACE = [CTF_KEY, "streaming.rate_control", "backup.daily_time_utc", "backup.replay_retention_days"];
+const OWN_PLACE = [
+  CTF_KEY,
+  REGISTRATION_KEY,
+  ACTIVATION_HOURS_KEY,
+  "streaming.rate_control",
+  "backup.daily_time_utc",
+  "backup.replay_retention_days",
+];
 
 /** W-11 · Habilitar o deshabilitar las batallas de captura de bandera. */
 function CtfCard(props: { setting: SystemSetting; onSaved: (s: SystemSetting[]) => void; onReload: () => void }) {
@@ -77,6 +86,60 @@ function CtfCard(props: { setting: SystemSetting; onSaved: (s: SystemSetting[]) 
             ? "Habilitadas: ya se pueden crear, y las que esperaban en la cola se jugarán."
             : "Deshabilitadas: no se crean ni se ejecutan más. Las que estaban en la cola se quedan esperando."
         }
+        onSaved={props.onSaved}
+        onReload={props.onReload}
+      />
+    </section>
+  );
+}
+
+/** Hay una fila guardada que el servidor no pudo leer (p. ej. tocada a mano): está usando otra cosa en su lugar. */
+const isUnreadable = (s: SystemSetting) => s.version > 0 && s.source !== "database";
+
+/** W-13 · Registro abierto o cerrado, y cuánto vale un enlace de activación. */
+function AccountsCard(props: {
+  registration: SystemSetting;
+  hours: SystemSetting;
+  onSaved: (s: SystemSetting[]) => void;
+  onReload: () => void;
+}) {
+  return (
+    <section data-testid="accounts-setting">
+      <h3>Registro de cuentas</h3>
+      {isUnreadable(props.registration) && (
+        <p role="alert" className="warn" data-testid="registration-unreadable">
+          El valor guardado no se puede leer y, por seguridad, el registro está cerrado. Elige una opción y guarda.
+        </p>
+      )}
+      <OperationSetting
+        setting={props.registration}
+        // Un valor ilegible cuenta como cerrado (así lo aplica la API).
+        fallback={isUnreadable(props.registration) ? false : null}
+        unreadable={isUnreadable(props.registration)}
+        label="Registro"
+        hint={
+          <>
+            Cerrado, nadie puede crear su propia cuenta: las creas tú en{" "}
+            <a href="#/admin">Usuarios y seguridad → Crear una cuenta</a>. Las cuentas que ya existen y los enlaces de
+            activación entregados siguen funcionando.
+          </>
+        }
+        options={[
+          { value: "true", label: "Abierto: cualquiera puede crear su cuenta" },
+          { value: "false", label: "Cerrado: sólo un administrador crea cuentas" },
+        ]}
+        savedText={(v) =>
+          v === true ? "Registro abierto: cualquiera puede crear su cuenta." : "Registro cerrado desde este momento."
+        }
+        onSaved={props.onSaved}
+        onReload={props.onReload}
+      />
+      <OperationSetting
+        setting={props.hours}
+        unreadable={isUnreadable(props.hours)}
+        label="Horas que vale un enlace de activación"
+        hint={`De ${props.hours.min} a ${props.hours.max}. Los enlaces ya entregados conservan su fecha.`}
+        savedText={(v) => `Guardado: los enlaces que generes desde ahora valdrán ${String(v)} h.`}
         onSaved={props.onSaved}
         onReload={props.onReload}
       />
@@ -257,11 +320,16 @@ export function SettingsPage(_props: { me: Me }) {
   if (!settings) return <LoadingState label="los ajustes del sistema" />;
 
   const ctf = settings.find((s) => s.key === CTF_KEY);
+  const registration = settings.find((s) => s.key === REGISTRATION_KEY);
+  const hours = settings.find((s) => s.key === ACTIVATION_HOURS_KEY);
   const general = settings.filter((s) => !OWN_PLACE.includes(s.key));
   return (
     <Panel data-testid="system-settings-page">
       <h2>Ajustes del sistema</h2>
       {loadError !== null && <StaleSettings message={describeApiError(loadError).detail} onRetry={load} />}
+      {registration && hours && (
+        <AccountsCard registration={registration} hours={hours} onSaved={setSettings} onReload={load} />
+      )}
       {ctf && <CtfCard setting={ctf} onSaved={setSettings} onReload={load} />}
       {ctf && <h3>Otros ajustes</h3>}
       <p>

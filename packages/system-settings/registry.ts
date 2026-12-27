@@ -20,6 +20,7 @@ import { REPLAY_SETTING_DEFS } from "./replay-settings.js";
 import { REPLAY_JANITOR_SETTING_DEFS } from "./replay-janitor-settings.js";
 import { WORKER_SETTING_DEFS } from "./worker-settings.js";
 import { OPERATION_SETTING_DEFS } from "./operation-settings.js";
+import { ACCOUNT_SETTING_DEFS } from "./account-settings.js";
 
 /** `time`: hora del día `HH:MM` de 24 horas, como texto. */
 export type SettingType = "integer" | "number" | "boolean" | "enum" | "time";
@@ -217,11 +218,13 @@ export function effectiveValue(
  * (`replay-settings.ts`). PR-6: retención, papelera, frecuencia, topes y ventana del janitor
  * (`replay-janitor-settings.ts`). ADM-2: concurrencia, tope de tiempo, límites de bots y reintentos del worker
  * (`worker-settings.ts`), todas en caliente. Lote B de administración web: CTF, control de tasa y copias
- * (`operation-settings.ts`). Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
+ * (`operation-settings.ts`). Lote D: registro de cuentas (`account-settings.ts`). Los tests registran sus propias
+ * claves de prueba con `createSettingsRegistry`.
  */
 export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry([
   ...REPLAY_SETTING_DEFS,
   ...REPLAY_JANITOR_SETTING_DEFS,
   ...WORKER_SETTING_DEFS,
   ...OPERATION_SETTING_DEFS,
+  ...ACCOUNT_SETTING_DEFS,
 ]);

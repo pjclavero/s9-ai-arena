@@ -72,7 +72,7 @@ export interface TableSpec {
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
 
 /**
- * Inventario del esquema completo del código (001…036). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
+ * Inventario del esquema completo del código (001…037). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
  * migraciones 023-035 (cada una con su motivo) y lo comprueba contra el catálogo real en cada ejecución.
  */
 export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
@@ -130,6 +130,7 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   sessions: { klass: "PRESERVE", reason: "sesiones de login", volatile: true },
   session_refresh_tokens: { klass: "PRESERVE", reason: "familias de refresh", volatile: true },
   password_resets: { klass: "PRESERVE", reason: "restablecimientos pendientes", volatile: true },
+  pending_accounts: { klass: "PRESERVE", reason: "cuentas pendientes de activación (037, sólo la huella del enlace)" },
   teams: { klass: "PRESERVE", reason: "equipos" },
   team_members: { klass: "PRESERVE", reason: "membresías" },
   catalog_versions: { klass: "PRESERVE", reason: "catálogo de módulos" },

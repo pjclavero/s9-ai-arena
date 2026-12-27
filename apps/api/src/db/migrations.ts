@@ -1991,6 +1991,34 @@ const m036_build_worker_heartbeat: Migration = {
   },
 };
 
+// Lote D (W-13) · Cuentas creadas por un administrador y pendientes de activación, en una tabla APARTE de `users`:
+//  - Mientras no se activa, la cuenta no existe en `users`: no puede entrar, ni recuperar contraseña, ni tener roles,
+//    bots o equipos, tampoco con el código anterior, que no conoce esta tabla. Volver atrás NO exige deshacerla.
+//  - Del enlace sólo se guarda su huella. Sin huella = enlace revocado. Activar BORRA la fila y crea el usuario con el
+//    mismo id, en una transacción.
+// Probada en `migration-037.test.ts`.
+const m037_pending_accounts: Migration = {
+  name: "037_pending_accounts",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE pending_accounts (
+        id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        email           text NOT NULL UNIQUE CHECK (email = lower(email)),
+        display_name    text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 48),
+        token_hash      text UNIQUE,
+        link_expires_at timestamptz,
+        created_by      uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at      timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT pending_accounts_link_check CHECK ((token_hash IS NULL) = (link_expires_at IS NULL))
+      );
+    `);
+  },
+  // Vuelta atrás: se pierden las cuentas SIN activar (hay que volver a crearlas). Las activadas son usuarios normales.
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS pending_accounts;`);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -2027,6 +2055,7 @@ export const MIGRATIONS: Migration[] = [
   m034_moderation_content,
   m035_maintenance_reset,
   m036_build_worker_heartbeat,
+  m037_pending_accounts,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2145,6 +2174,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "035_maintenance_reset",
   // Lote C · sólo el CHECK de `service_heartbeats.service`, sin dependencias posteriores.
   "036_build_worker_heartbeat",
+  // Lote D · tabla propia (pending_accounts), sin dependencias posteriores.
+  "037_pending_accounts",
 ]);
 
 /**

@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { api, type Me } from "../api.js";
 import { FormError } from "../ui/primitives.js";
 import { PublicAccessSettings } from "./PublicAccessSettings.js";
+import { PendingAccountsPanel } from "./admin/PendingAccountsPanel.js";
 import { UsersPage } from "./admin/UsersPage.js";
 
 export function isAdmin(me: Me | null): boolean {
@@ -74,6 +75,8 @@ export function AdminPage(props: { me: Me }) {
       <PublicAccessSettings />
       {/* ADM-3 · usuarios: listado, roles, bloqueo y recuperación (antes: userId + roles separados por coma). */}
       <UsersPage me={props.me} />
+      {/* W-13 · crear cuentas y sus enlaces de activación. Fuera de UsersPage: al recargarse perdería el enlace. */}
+      <PendingAccountsPanel />
       <FormError error={error} data-testid="admin-error" />
 
       <div className="card">

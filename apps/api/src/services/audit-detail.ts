@@ -61,7 +61,7 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
   ...kinds(
     "number",
     `adminRequeues admins afterVersion attempt attempts battles beforeVersion blocked bytes candidates closedBattles
-     count durationMinutes entries errors existingAdmins expiresInMinutes files fps fromVersion inserted
+     count durationMinutes entries errors existingAdmins expiresInHours expiresInMinutes files fps fromVersion inserted
      loadoutRevision maxAgeDays maxAttempts maxDeletesPerRun maxFractionPerRun maxTotalBytes moved newMaxAttempts
      officialDays otherSessionsRevoked otherTokensVoided practiceDays preservedAuditRows previousAttempts
      previousMaxAttempts previousTokensVoided publishedTotal purged recoveryCodes recoveryTokensVoided restored
@@ -72,9 +72,9 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
     "bool",
     `additional backup backupOk battleClosed broadcast byRequester cancelledPurge changed eligible exitMaintenance
      forced fromTrashFolder immediate janitorEnabled jobEnqueued keptCurrent leaseWasLive official ok
-     otherSessionActive phrase protect publicReplays publicSpectate recoveryKitIssued requiresRestart resetTwoFactor
-     secondFactor self sensitive streamerOk streamerStopped truncated twoFactorReset usesOverrides wasActive
-     wasRunning`,
+     otherSessionActive phrase previousLinkVoided protect publicReplays publicSpectate recoveryKitIssued
+     requiresRestart resetTwoFactor secondFactor self sensitive streamerOk streamerStopped truncated twoFactorReset
+     usesOverrides wasActive wasRunning`,
   ),
   ...kinds("date", "enteredAt expiresAt finishedAt modifiedAt since startedAt"),
   ...kinds("ip", "ip"),

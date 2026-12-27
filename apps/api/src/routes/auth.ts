@@ -38,6 +38,8 @@ import { sessionViewToJson } from "../auth/session-view.js";
 import { ROLE_RANK } from "../openapi.js";
 import { isUuid } from "../params.js";
 import { redeemRecoveryToken } from "../services/account-recovery.js";
+import { emailReservedByLink, insertUserAccount } from "../services/pending-accounts.js";
+import { requireRegistrationOpen } from "../services/registration.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -294,6 +296,7 @@ export function authRoutes(deps: AuthDeps): Router {
     router,
     "register",
     async (req, res) => {
+      await requireRegistrationOpen(db);
       const { email, password, displayName } = req.body ?? {};
       if (typeof email !== "string" || !EMAIL_RE.test(email)) throw badRequest("email inválido");
       const violation = passwordPolicyViolation(password, undefined, {
@@ -305,17 +308,14 @@ export function authRoutes(deps: AuthDeps): Router {
         throw badRequest("displayName obligatorio (máx. 48)");
       }
       const normalized = email.toLowerCase();
-      if (await db("users").where({ email: normalized }).first()) {
+      if ((await db("users").where({ email: normalized }).first()) || (await emailReservedByLink(db, normalized))) {
         throw conflict("email_taken", "Ya existe una cuenta con ese email");
       }
-      const [user] = await db("users")
-        .insert({ email: normalized, password_hash: await hashPassword(password), display_name: displayName })
-        .returning("*");
-      // Una cuenta nueva es usuario y desarrolladora: puede crear bots y subir código.
-      await db("user_roles").insert([
-        { user_id: user.id, role: "user" },
-        { user_id: user.id, role: "developer" },
-      ]);
+      const user = await insertUserAccount(db, {
+        email: normalized,
+        passwordHash: await hashPassword(password),
+        displayName,
+      });
       res.status(201).json(userToJson(user, ["user", "developer"], { includePrivate: true }));
     },
     rateLimit(deps.registerLimiter, "register"),

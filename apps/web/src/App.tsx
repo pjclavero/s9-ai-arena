@@ -23,6 +23,8 @@ import { setDraftOwner } from "./ui/draft.js";
 import { observeStackTables } from "./ui/stack-table.js";
 import type { ModuleDefinition } from "../../../packages/module-catalog/types.js";
 import { LoginPage } from "./pages/LoginPage.js";
+import { ActivateAccountPage } from "./pages/ActivateAccountPage.js"; // W-13 · cuenta creada por un administrador
+import { captureActivationFromLocation } from "./activation-link.js";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage.js"; // ADM-3 · canje del token de recuperación
 import { BotsPage } from "./pages/BotsPage.js";
 import { TeamsPage } from "./pages/TeamsPage.js";
@@ -90,6 +92,7 @@ export function matchPublicRoute(route: string):
       | { kind: "ranking" }
       | { kind: "help" }
       | { kind: "reset" }
+      | { kind: "activate" }
       | { kind: "setup" }
       | { kind: "recoverKit" }
     )
@@ -106,6 +109,8 @@ export function matchPublicRoute(route: string):
   if (/^#\/(?:help|ayuda|docs)(?:[/?].*)?$/.test(route)) return { kind: "help" };
   // ADM-3 · #/reset: el usuario canjea el token de recuperación que le dio un admin (no exige sesión).
   if (/^#\/reset\/?(?:\?.*)?$/.test(route)) return { kind: "reset" };
+  // W-13 · #/activate: quien recibió el enlace de un administrador elige su contraseña (el token ya no va en la ruta).
+  if (/^#\/activate\/?(?:\?.*)?$/.test(route)) return { kind: "activate" };
   // V1 ADM-SETUP · asistente de primer arranque y canje del kit de recuperación (sin sesión).
   if (/^#\/setup\/?(?:\?.*)?$/.test(route)) return { kind: "setup" };
   if (/^#\/recover-kit\/?(?:\?.*)?$/.test(route)) return { kind: "recoverKit" };
@@ -225,6 +230,11 @@ export function matchStaticPanelRoute(route: string): StaticPanelRoute | null {
   return null;
 }
 
+/** Ruta actual, con el token de los enlaces de invitación o de activación ya fuera de la barra y del historial. */
+function currentRoute(): string {
+  return captureInvitationFromLocation() ?? captureActivationFromLocation() ?? (window.location.hash || "#/");
+}
+
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [booting, setBooting] = useState(true);
@@ -234,10 +244,10 @@ export function App() {
   const [bootAttempt, setBootAttempt] = useState(0);
   // V1 · INVITACIÓN · un enlace `#/tournaments/<id>/invitation/<token>` se captura ANTES de pintar:
   // el token pasa a sessionStorage y la ruta queda en la ficha (`#/tournaments/<id>`).
-  const [route, setRoute] = useState(() => captureInvitationFromLocation() ?? (window.location.hash || "#/"));
+  const [route, setRoute] = useState(currentRoute);
 
   useEffect(() => {
-    const onHash = () => setRoute(captureInvitationFromLocation() ?? (window.location.hash || "#/"));
+    const onHash = () => setRoute(currentRoute());
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -332,6 +342,8 @@ export function App() {
         <HelpPage loggedIn={!!me && !!getToken()} />
       ) : publicView.kind === "reset" ? (
         <ResetPasswordPage />
+      ) : publicView.kind === "activate" ? (
+        <ActivateAccountPage />
       ) : publicView.kind === "setup" ? (
         <SetupPage
           onLogin={(who) => {
