@@ -27,7 +27,9 @@ beforeEach(async () => {
 
 describe("migración 036_build_worker_heartbeat", () => {
   it("[MIG036_APLICADA] admite los dos workers y sigue cerrado", async () => {
-    await h.db("service_heartbeats").insert([{ service: "tournament-worker" }, { service: "bot-build-worker" }]);
+    for (const service of ["tournament-worker", "bot-build-worker"]) {
+      await expect(h.db("service_heartbeats").insert({ service }), service).resolves.toBeDefined();
+    }
     await expect(h.db("service_heartbeats").insert({ service: "otro" })).rejects.toThrow(
       /service_heartbeats_service_check/,
     );
