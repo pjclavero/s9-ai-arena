@@ -227,7 +227,7 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
 - **Hora de la copia diaria**, en **UTC**. El cambio vale **desde el día UTC siguiente** (el otro, si lo guardas justo antes de la medianoche UTC): la copia de hoy ni se repite ni se pierde. Mientras tanto la pantalla enseña el horario de hoy y el que viene. Si retrasas la hora más de dos horas, ese día pasan más de 26 entre dos copias y **Estado y avisos** puede avisar de copia atrasada hasta que se haga la nueva.
 - **Días de replays en cada copia**, desde la próxima copia. Los oficiales y los protegidos entran siempre. No borra replays del servidor, pero si bajas los días los más antiguos dejan de estar en las copias nuevas.
 
-Si el servicio de copias no puede leer o aplicar estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa.
+Si el servicio de copias no puede leer o aplicar estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa. Mientras no pueda aplicar un cambio de hora, la pantalla no enseña ese cambio ni la próxima copia.
 
 **Una operación a la vez.** Mientras haya una copia, una verificación, un ensayo o una restauración en marcha, los botones se desactivan y la API responde 409 `backup_busy`. La web y la copia programada comparten un cerrojo, así que nunca hay dos copias a la vez. Si el servicio de copias no responde, no se encarga nada (409 `executor_unavailable`).
 

@@ -284,17 +284,23 @@ const SCHEDULE_PROBLEM = {
     "solo. Si el aviso no desaparece, hay que revisar el espacio en disco del servidor.",
 } as const;
 
+/** Cambio de hora que de verdad va a ocurrir: si el servicio no pudo aplicar lo guardado, ninguno. */
+function pendingChange(a: AppliedSchedule | null | undefined): AppliedSchedule["next"] {
+  return a && a.status !== "failed" ? a.next : null;
+}
+
 /** W-14 · Hora de la copia diaria y días de replays que entran en ella. */
 function BackupScheduleCard(props: { schedule: BackupsOverview["schedule"]; alive: boolean; onSaved: () => void }) {
   const a = props.schedule.applied ?? null;
-  const planned = a?.next?.cron ?? props.schedule.cron;
+  const next = pendingChange(a);
+  const planned = next?.cron ?? props.schedule.cron;
   return (
     <section data-testid="backup-schedule">
       <h3>Horario y retención</h3>
-      {a?.next && scheduleText(a.next.cron) !== scheduleText(a.cron) && (
+      {a && next && scheduleText(next.cron) !== scheduleText(a.cron) && (
         <p role="status" data-testid="schedule-pending">
-          Cambio de hora pendiente: hasta el {a.next.from} (UTC) sigue {scheduleText(a.cron)}; desde ese día,{" "}
-          {scheduleText(a.next.cron)}.
+          Cambio de hora pendiente: hasta el {next.from} (UTC) sigue {scheduleText(a.cron)}; desde ese día,{" "}
+          {scheduleText(next.cron)}.
         </p>
       )}
       {a && a.status !== "ok" && (
@@ -512,9 +518,11 @@ export function BackupsPage(props: { me: Me }) {
           </li>
           <li data-testid="next-backup">
             Próxima copia programada:{" "}
-            {data.schedule.nextRunAt
-              ? `${when(data.schedule.nextRunAt)} en tu hora (${utcText(data.schedule.nextRunAt)} UTC)`
-              : "—"}
+            {data.schedule.applied?.status === "failed" && data.schedule.applied.next
+              ? "no se puede calcular hasta que el servicio aplique lo guardado"
+              : data.schedule.nextRunAt
+                ? `${when(data.schedule.nextRunAt)} en tu hora (${utcText(data.schedule.nextRunAt)} UTC)`
+                : "—"}
             . Horario vigente: {scheduleText(data.schedule.cron)}
             {dailyTimeOf(data.schedule.cron) ? ` (${data.schedule.cron})` : ""}.
           </li>

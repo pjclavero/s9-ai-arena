@@ -274,6 +274,21 @@ describe("W-14 · Copias → Horario y retención", () => {
     expect((await screen.findByTestId("schedule-problem")).textContent).toContain("no ha podido aplicar lo guardado");
   });
 
+  it("LOTEC_WEB_HORARIO_FALLIDO: si no se pudo aplicar, no promete el cambio ni una próxima copia calculada con él", async () => {
+    const next = { cron: "30 5 * * *", from: "2026-12-25" };
+    page({ v: overview({ ...APPLIED, next, status: "failed" }) });
+    expect(await screen.findByTestId("schedule-problem")).toBeTruthy();
+    expect(screen.queryByTestId("schedule-pending")).toBeNull();
+    const text = screen.getByTestId("next-backup").textContent;
+    expect(text).toContain("no se puede calcular");
+    expect(text).not.toContain("2026-12-25");
+    expect(text).toContain("Horario vigente: todos los días a las 04:15 UTC");
+    cleanup();
+    // Sin cambio de por medio, la próxima copia es la del horario que sigue en uso.
+    page({ v: overview({ ...APPLIED, status: "failed" }) });
+    expect((await screen.findByTestId("next-backup")).textContent).toContain("2026-12-25 04:15 UTC");
+  });
+
   it("LOTEB_WEB_MISMA_HORA: un cambio pendiente a la misma hora no se enseña como cambio", async () => {
     page({ v: overview({ ...APPLIED, next: { cron: "15 04 * * *", from: "2026-12-25" } }) });
     await screen.findByTestId("backup-schedule");
