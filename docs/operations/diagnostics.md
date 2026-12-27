@@ -33,9 +33,9 @@ reinicia nada ni cambia ningún dato. La pantalla muestra:
 | Bloque | Qué enseña |
 |---|---|
 | Avisos | Lo que hay que resolver ahora, de más grave a menos, con el enlace a la pantalla que lo arregla. |
-| Servicios | BD, cola de trabajos, worker de torneos, servicio de replays, limpieza de replays (janitor), streamer y copias. Cada uno sale como *correcto*, *degradado*, *caído*, *desconocido* o *no configurado*, con un motivo legible. |
-| Versión | Commit de build de la API y del worker ([ADR-016](../adr/ADR-016-identidad-de-build.md)), y migraciones aplicadas frente a las que espera esta versión (pendientes o desconocidas, si las hay). |
-| Cola y torneos | Trabajos en `needs_review` (y cuántos nuevos en 24 h), en cola y en curso, el más antiguo que espera, batallas atascadas y con el lease vencido, y los torneos en curso atascados. |
+| Servicios | BD, cola de trabajos, worker de torneos, worker de validación de bots, servicio de replays, limpieza de replays (janitor), streamer y copias. Cada uno sale como *correcto*, *degradado*, *caído*, *desconocido* o *no configurado*, con un motivo legible. |
+| Versión | Commit de build de la API y de los dos workers ([ADR-016](../adr/ADR-016-identidad-de-build.md)), y migraciones aplicadas frente a las que espera esta versión (pendientes o desconocidas, si las hay). |
+| Cola y torneos | Validación de bots (en espera, en curso y desde cuándo, y con el plazo vencido). Trabajos en `needs_review` (y cuántos nuevos en 24 h), en cola y en curso, el más antiguo que espera, batallas atascadas y con el lease vencido, y los torneos en curso atascados. |
 | Almacenamiento | Espacio que ocupan los replays frente a su cuota lógica, lo que hay en la papelera y el espacio libre del disco de replays frente a la reserva mínima. Es la misma medida que la pantalla **Replays**. |
 | Copias de seguridad | Última copia correcta, última ejecución y si el ejecutor late (ver [lo que el panel no puede ver](#lo-que-el-panel-no-puede-ver)). |
 | Administradores | Administradores activos y cuántos no tienen verificación en dos pasos. |
@@ -60,6 +60,8 @@ identificadores y nombres de torneos y commits de build. Los fallos se describen
 |---|---|---|
 | La base de datos no responde (crítico) | La API no puede consultar PostgreSQL. | Consola: [último recurso](#último-recurso-consola). |
 | El worker de torneos no late (crítico; aviso si nunca ha latido) | El último latido del worker en la BD tiene más de 120 s. Si no hay ningún latido registrado (p. ej. un despliegue a medias), es un aviso. | **Batallas y cola** para ver lo pendiente; si no vuelve solo, la consola. |
+| El worker de validación de bots no da señal (crítico) | Su último latido tiene más de 120 s. Si nunca ha latido no hay aviso: puede ser una versión anterior. | Consola: [último recurso](#último-recurso-consola). |
+| Hay versiones de bots esperando validación (aviso) | El worker late, no tiene ninguna validación en curso, hay una lista desde hace más de 10 min y no hay mantenimiento. | Consola: los logs de `bot-build-worker`. |
 | La última copia falló (crítico) | El último backup terminó en fallo total (exit 1). | **Backups**. |
 | No hay una copia reciente (crítico) | No hay ninguna copia correcta en las últimas 26 h. | **Backups**. |
 | Los replays se acercan a su cuota (aviso a partir del 80 %, crítico a partir del 90 %) | El uso lógico supera ese porcentaje de `replays.quota.max_bytes`. | **Replays** (limpieza o cuota). |
@@ -79,11 +81,23 @@ Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Ac
 | Base de datos | `SELECT 1` con plazo. | no responde a tiempo, la consulta falló |
 | Cola de trabajos | Tabla `jobs`, que es la autoridad: Redis sólo avisa ([queue.md](../technical/queue.md)). | hay trabajos listos que nadie toma desde hace más de 10 min |
 | Worker de torneos | Latido en la tabla `service_heartbeats` (migración 033), escrito cada 30 s junto al fichero del healthcheck. | sin señal reciente, no hay ningún latido registrado, falta la migración 033 |
+| Worker de validación de bots | Latido en la misma tabla (migración 036), como mucho cada 30 s y sólo si la BD contesta; y sus trabajos `bot_build`. | sin señal reciente, sin señal con una validación fuera de plazo (10 min), late y no toma trabajo, todavía no ha publicado ninguna señal |
 | Servicio de replays | Su `/healthz` por la red interna que la API ya usa; sólo se lee si se declara sano. | no se puede contactar, error HTTP, no se declara sano, sin base de datos para la limpieza |
 | Limpieza de replays | Su estado en la BD (`replay_janitor_state`) y sus ajustes. | apagado en Ajustes, su configuración no se puede leer |
 | Almacenamiento de replays | La medida de la pantalla **Replays**: suma de la BD frente a la cuota y `statfs` del volumen, montado en sólo lectura en la API, frente a la reserva. Si no se puede medir, sale degradado (nunca un error de la pantalla). | por debajo o cerca de la reserva, el volumen no está disponible para la API, no responde a tiempo |
 | Streamer | La misma API de control que **Streaming**; si el perfil de streaming no está activo, sale como *no configurado*. | no se puede contactar, error HTTP |
 | Copias de seguridad | El estado que publica el ejecutor de copias (ADM-6) en la BD (`backup_executor_state`): última copia, desenlace y latido del ejecutor. Es lo mismo que enseña la pantalla **Backups**. | la última copia falló o fue parcial, sin señal reciente, el ejecutor no late, no observable |
+
+## Versiones y comprobaciones
+
+**Administración → Versiones y comprobaciones** (`#/checks`) llama a `GET /api/v1/admin/platform-checks`, también de sólo
+lectura. Compara el commit de cada servicio con el de la API, y enseña el último resultado conocido de base de datos,
+migraciones, copias y ensayo de restauración, con su fecha. Avisa si es antiguo (copia de más de 26 h, ensayo de más de
+35 días) o si falta.
+
+No sustituye a [readiness](readiness.md) ni al [escáner de deriva](runtime-drift-scanner.md): se ejecutan en el servidor
+y su resultado no llega a la API. Lo que sólo ellos saben sale como «No se puede comprobar desde aquí», y la pantalla no
+da un veredicto general.
 
 ## Lo que el panel no puede ver
 
@@ -255,6 +269,9 @@ hechos del host en solo lectura y los compara con el objetivo declarado.
 - **API, worker y migración 033 se despliegan juntos.** El latido del worker en la BD exige la 033 y un worker que la
   incluya. Con una API nueva y un worker antiguo, el worker sale como degradado («no hay ningún latido registrado»)
   aunque funcione. Se comprueba con el healthcheck desde la consola.
+- **`bot-build-worker` y la migración 036.** Con un worker anterior, o sin la 036, el servicio sale como desconocido y sin
+  aviso. Si se vuelve atrás sólo ese worker después de haber latido, sale caído aunque funcione: ver
+  [upgrades.md](upgrades.md#vuelta-atrás).
 - **Una fila por servicio:** con varias réplicas del worker, el latido dice que *alguna* réplica latió, no que todas
   vivan. V1 ejecuta un único worker.
 - Sin observabilidad desplegada no hay métricas históricas ni alertas
@@ -276,6 +293,8 @@ hechos del host en solo lectura y los compara con el objetivo declarado.
 | Sin secretos, URLs internas, rutas ni hostnames en la respuesta | TEST | `adm8-overview.test.ts` (ADM8_SIN_FUGAS) |
 | Un servicio caído o la BD caída no dan 500 | TEST | `adm8-overview.test.ts` (ADM8_DEGRADADO_*) |
 | Latido del worker en `service_heartbeats` (033) | CODE_VERIFIED + TEST | `apps/tournament-worker/src/service-heartbeat.ts`, `main.ts`; `apps/api/src/db/migration-033.test.ts` |
+| Latido de `bot-build-worker` (036) y sus avisos | CODE_VERIFIED + TEST | `apps/api/src/db/migration-036.test.ts`; `apps/api/src/admin-web-lote-c.test.ts` (LOTEC_BUILD_*) |
+| Versiones y comprobaciones: lo no comprobable nunca sale correcto | TEST | `admin-web-lote-c.test.ts` (LOTEC_CHECKS_*) |
 | Alerta `ApiDown` con guarda de presencia | TEST (promtool) | `alerts.yml`; `alerts-platform.test.yml` |
 | Healthchecks y puertos | CODE_VERIFIED | compose `healthcheck:`; `apps/*/src` `PORT` |
 | `/api/v1/healthz` JSON, `/api/healthz` HTML, `/replays/healthz` 404 | RUNTIME_VERIFIED | entorno aislado; auditoría 2026-10-15 en producción |

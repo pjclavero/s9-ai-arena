@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 (#384). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -115,7 +115,7 @@ Estados posibles:
 | [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | CERRADA |
 | [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | ABIERTA |
 | [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | ABIERTA |
-| [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | ABIERTA |
+| [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | CERRADA |
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
 
 ---
@@ -674,6 +674,7 @@ Estados posibles:
 ## TD-023 — Administración operativa sólo por SSH
 
 - **Estado:** PARCIAL
+- **Actualización 2026-12-27 (#384, sin desplegar):** la web enseña versiones, copias, ensayo de restauración y migraciones en sólo lectura. El resultado de los scripts de readiness y de deriva sigue sin llegar a la web, y la pantalla lo dice.
 - **Actualización 2026-12-23 (main `4e2fe305`):** la administración funcional se hace desde la web: usuarios, 2FA y sesiones, ajustes del worker, batallas y cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas (#334, #347, #351, #354, #356, #357, #359, #361, #362, #364). Lo que aún exige consola está enumerado en [pending-features.md](pending-features.md#administración-desde-la-web).
 - **Actualización V1 (ADM-4):** batallas y cola desde la web (**Administración → Batallas y cola**): ver la cola y las batallas con filtros (estado, `needs_review`, tipo de fallo, torneo), cancelar una batalla, reencolar o descartar un trabajo `needs_review` y desatascar un torneo con calendario, con reautenticación, frase del servidor y auditoría. Deja de hacer falta SQL para la cola ([administration.md](../user/administration.md#batallas-y-cola)). Sigue abierto lo demás (backup, restore, readiness, drift, logs).
 - **Actualización V1 (carril B2):** el primer administrador ya se crea sin SQL con `cli.ts create-admin` (contraseña por stdin o fichero 0600; ver [first-run.md](../operations/first-run.md#3-primer-administrador)); el resto sigue abierto.
@@ -1598,7 +1599,7 @@ Estados posibles:
   - Un `bot_build` cuyo proceso muere tres veces se aparca en `needs_review` sin volver a ejecutarse, y el registro de un cierre fallido incluye `name`.
   - El latido depende de que la base de datos conteste: tras más de 120 s caída, el servicio pasa a `unhealthy` y se recupera solo. SIGTERM llega al proceso y lo para limpio.
   - Tests `TD081_*` (`build-worker-db-outage.test.ts`, con PostgreSQL real y cortes reales, y `db-outage.test.ts`) y `BUILD_MUERTO`; mutantes de `scripts/td081-mutants.py`.
-- **Lo que no cubre:** la web no muestra el estado de este worker, sólo la base de datos caída y la cola sin consumir (la tabla de latidos sólo admite `tournament-worker`; ampliarla exige una migración). Si el corte cae entre guardar el resultado y anotar la auditoría, esa línea de auditoría se pierde, como antes.
+- **Lo que no cubría:** la web no mostraba el estado de este worker, porque la tabla de latidos sólo admitía `tournament-worker`. Lo resuelve #384 con la migración 036. Si el corte cae entre guardar el resultado y anotar la auditoría, esa línea de auditoría se pierde, como antes.
 
 <a id="td-082"></a>
 ## TD-082 — Enviar una versión a validación no es transaccional
@@ -1629,7 +1630,7 @@ Estados posibles:
 <a id="td-084"></a>
 ## TD-084 — El cursor de `GET /admin/replays` puede saltarse filas
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #384); sin desplegar
 - **Prioridad:** P3
 - **Área:** API / replays (`encodeCursor`, `decodeCursor` y `listAdminReplays` en `apps/api/src/replay-admin.ts`)
 - **Detectado:** 2026-12-24, al corregir el mismo fallo en la cola (#382); confirmado en su revisión independiente
@@ -1638,6 +1639,7 @@ Estados posibles:
 - **Mitigación:** buscar el replay por el identificador de su batalla.
 - **Solución prevista:** usar el cursor compartido de `apps/api/src/serialize.ts`, como la cola.
 - **Condición de cierre:** un test con PostgreSQL real recorre todas las páginas con filas del mismo milisegundo sin saltar ni repetir ninguna.
+- **Cierre (#384):** usa el cursor compartido; test `ADM5-listado-cursor` en `apps/api/src/replay-admin.test.ts`.
 
 <a id="td-085"></a>
 ## TD-085 — `roundsPerPairing` no tiene límite práctico

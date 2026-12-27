@@ -20,8 +20,17 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Administración → **Backups**: cambiar la hora de la copia diaria y los días de replays que entran en ella, sin
   recrear el contenedor ni saltarse o repetir la copia del día (#383).
 - Batallas y cola: **Cargar más** recorre todas las batallas y todos los trabajos (#382).
+- Administración → **Auditoría**: filtros por acción, autor y fecha, detalle de cada entrada y **Cargar más** hasta el
+  principio del historial. Lo que no es seguro enseñar no sale, y se dice cuántos datos son (#384).
+- Administración → **Versiones y comprobaciones**: qué versión corre cada servicio y el último resultado conocido de
+  copias, ensayo de restauración y migraciones, con su fecha. Lo que no se puede comprobar desde la web se dice (#384).
+- Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
+  migración 036** (#384).
 
 ### Corregido
+- Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
+  milisegundo (replays, TD-084) (#384).
+- Estado y avisos: si falla **Actualizar**, los datos anteriores siguen en pantalla con un aviso (#384).
 - Batallas y cola: al pasar de página ya no se saltan filas creadas en el mismo milisegundo (#382).
 - Torneos: crear uno con unas partidas por enfrentamiento, una fecha de cierre o unos mapas no válidos responde 400;
   antes, 500 o se guardaban tal cual (#382).
@@ -53,6 +62,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   los torneos no llevan las semillas hasta el final (#310, #264).
 - Contrato de API (OpenAPI) 0.42.0, aditivo: cuatro ajustes nuevos, `heldBy` en batallas y trabajos, `heldByMode` en el
   estado de la cola y lo que aplican el streamer y el servicio de copias (#383).
+- Contrato de API (OpenAPI) 0.43.0, aditivo: `GET /admin/platform-checks`; filtros, `cursor` y detalle en
+  `GET /admin/audit-log`; `builds` y `version.buildWorker` en `GET /admin/overview` (#384).
+- Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
 
 ### Seguridad

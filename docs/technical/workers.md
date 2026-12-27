@@ -134,7 +134,7 @@ El rechazo sin sandbox es la medida de seguridad deliberada. El sandbox ya está
 | Worker | Latido | Identidad de build |
 |---|---|---|
 | tournament-worker | `/tmp/heartbeat` cada 30 s; healthcheck < 120 s | `/tmp/version.json` (mismo cuerpo que `/version`), que lee el gate con `docker exec` |
-| bot-build-worker | `/tmp/heartbeat` cuando la BD contesta (como mucho cada 5 s) y durante un build, dentro de su bloqueo; healthcheck < 120 s | `/version` en la imagen de bot-manager |
+| bot-build-worker | `/tmp/heartbeat` cuando la BD contesta (como mucho cada 5 s) y durante un build, dentro de su bloqueo; healthcheck < 120 s. Con el mismo contacto, y como mucho cada 30 s, su fila de `service_heartbeats` (migración 036) | `/version` en la imagen de bot-manager |
 
 El latido del tournament-worker es un `setInterval` aparte del bucle de trabajo, así que demuestra que
 el proceso está vivo, **no** que avance ([TD-083](../roadmap/technical-debt.md#td-083)). El del bot-build-worker sí depende del

@@ -3,7 +3,8 @@
 > **Estado:** vigente, revisado contra `27f70bb` (octubre de 2026). Herramienta de **solo lectura** que compara lo
 > declarado (compose y contrato) con lo que corre. Se usa antes y después de cada actualización
 > ([upgrades.md](upgrades.md)) y en diagnóstico ([diagnostics.md](diagnostics.md)). Índice de
-> operación: [index.md](index.md).
+> operación: [index.md](index.md). La web compara los commits de los servicios
+> ([diagnostics.md](diagnostics.md#versiones-y-comprobaciones)), pero no ejecuta este escáner ni enseña su resultado.
 
 `infrastructure/scripts/runtime-drift-scan.mjs`
 

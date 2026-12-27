@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)), **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)), **Estado y avisos** (ver [Estado y avisos](#estado-y-avisos)) y **Versiones y comprobaciones** (ver [Versiones y comprobaciones](#versiones-y-comprobaciones)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -75,7 +75,41 @@ Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el cód
 
 ## Auditoría
 
-Tabla de las últimas 100 acciones: fecha, acción (por ejemplo `tournament.created`, `map.published`, `bot.version.rejected`), objetivo, actor y correlación. El registro no se puede modificar ni borrar.
+Todas las acciones registradas, de la más reciente a la más antigua: fecha, acción (por ejemplo `tournament.created`, `map.published`, `bot.version.rejected`), sobre qué fue y quién la hizo. Llegan de 50 en 50 y **«Cargar más»** sigue hasta el principio del historial. El registro no se puede modificar ni borrar.
+
+- **Filtros:** por **acción** (basta una parte del nombre), por **autor** (nombre, email o identificador) y por **días**, los dos incluidos y según la hora de tu dispositivo. Pulsa **«Filtrar»** para aplicarlos y **«Quitar filtros»** para volver a todo.
+- **Detalle:** despliega **«Ver detalle»** en una fila para ver los datos guardados con esa acción: el motivo, el valor anterior y el nuevo de un ajuste, y otros parecidos.
+- **Datos que no se enseñan:** contraseñas, códigos y enlaces no salen nunca. Tampoco sale nada que la plataforma no reconozca como seguro: la fila dice cuántos datos son.
+
+## Estado y avisos
+
+Lo que hay que resolver ahora y cómo está cada servicio. **«Actualizar»** vuelve a comprobarlo; si falla, lo anterior sigue en pantalla con un aviso.
+
+El **worker de validación de bots** es el servicio que comprueba cada versión de un bot antes de poder publicarla. Aquí se ve:
+
+- **Correcto:** da señal y toma trabajo.
+- **Caído:** ha dejado de dar señal. Las versiones enviadas esperan; no se pierden.
+- **Degradado:** da señal, pero hay versiones esperando más de diez minutos y no toma ninguna.
+- **Desconocido:** todavía no ha publicado ninguna señal, por ejemplo a mitad de una actualización. No es un fallo.
+
+Debajo, cuántas versiones esperan, desde cuándo la más antigua y si hay una en curso. Si el worker está caído o no toma trabajo, avisa al operador del servidor.
+
+## Versiones y comprobaciones
+
+Sólo **administrador**, y sólo lectura. Tiene dos tablas:
+
+- **Versión de cada servicio:** si corre la misma que la API o hay que revisarla.
+- **Comprobaciones:** base de datos, copias de seguridad, último ensayo de restauración y otras, con la fecha del último resultado.
+
+| Resultado | Qué significa |
+|---|---|
+| **Correcto** | Comprobado y bien. |
+| **Revisar** | Comprobado y no está bien; al lado dice por qué. |
+| **Antiguo** | Hay un resultado, pero es viejo: la última copia tiene más de 26 horas, o el último ensayo más de 35 días. |
+| **Sin datos** | No consta que se haya hecho nunca. |
+| **No se puede comprobar desde aquí** | La web no tiene forma de saberlo. No quiere decir que esté bien ni mal: lo comprueba el operador en el servidor. |
+
+Durante una actualización es normal que algún servicio salga con otra versión hasta que termine.
 
 ## Roles y permisos
 

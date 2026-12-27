@@ -188,7 +188,9 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 | Método y ruta | Rol |
 |---|---|
-| `GET /admin/security-findings`, `GET /admin/audit-log` | admin |
+| `GET /admin/security-findings` | admin |
+| `GET /admin/audit-log` | admin (contrato 0.43.0: filtros `action`, `actor`, `from` y `to`; sigue siendo una lista, cada entrada lleva su `cursor` y el detalle sale por lista permitida, [ADR-029](../adr/ADR-029-lo-que-la-web-ensena-de-auditoria-y-versiones.md)) |
+| `GET /admin/platform-checks` | admin (sólo lectura: versiones de los servicios y comprobaciones; lo que la API no puede saber sale `not_checkable`) |
 | `GET /system/status`, `GET /system/rbac` | admin |
 | `GET /admin/settings/public-access`, `PATCH /admin/settings/public-access` | admin (MG, contrato 0.18.0: espectador y replays públicos en caliente, auditados; la fila `app_runtime_settings` manda sobre el entorno) |
 | `GET /admin/settings`, `PATCH /admin/settings` | admin (ADM-1, contrato 0.26.0: ajustes del sistema de un registro en código; validación en servidor, techo del entorno, versión optimista, auditoría atómica; cada clave indica si requiere reinicio) |
@@ -225,6 +227,7 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `getReplayIndex` | `GET /replays/{battleId}/index` | visitor |
 | `getReplaySegment` | `GET /replays/{battleId}/segment` | visitor |
 | `getTeamStandings` | `GET /tournaments/{tournamentId}/team-standings` | visitor |
+| `getPlatformChecks` | `GET /admin/platform-checks` | admin |
 | `getBotVersionEligibilityInventory` | `GET /admin/bot-version-eligibility` | admin |
 | `getTeam` | `GET /teams/{teamId}` | visitor |
 | `updateTeam` | `PATCH /teams/{teamId}` | team_captain |
