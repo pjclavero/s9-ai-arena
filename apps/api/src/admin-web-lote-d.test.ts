@@ -141,7 +141,10 @@ describe("W-13 · cuentas creadas por un administrador", () => {
     expect((await signIn(email)).status).toBe(200);
     expect(await list()).toEqual([]);
 
-    const actions = await h.db("audit_log").where({ target: `user:${user.id}` }).orderBy("id");
+    const actions = await h
+      .db("audit_log")
+      .where({ target: `user:${user.id}` })
+      .orderBy("id");
     expect(actions.map((a) => [a.action, a.actor_id])).toEqual(
       expect.arrayContaining([
         ["admin.account.created", adminId],
@@ -243,6 +246,32 @@ describe("W-13 · el enlace de activación", () => {
     const winner = results.findIndex((r) => r.status === 200);
     expect((await signIn(email, passwords[winner])).status).toBe(200);
     expect((await signIn(email, passwords[1 - winner])).status).toBe(401);
+  });
+
+  it("LOTED_LINK_CHANGED si se cambia el enlace mientras alguien lo está usando, el viejo no activa", async () => {
+    const email = freshEmail();
+    const { body } = await create(email);
+    const trx = await h.db.transaction();
+    let inFlight: Promise<{ status: number }> | undefined;
+    try {
+      // La activación ya ha dado el enlace por bueno y espera esta fila para consumirlo.
+      await trx("pending_accounts").where({ id: body.account.id }).forUpdate().first("id");
+      inFlight = activate(body.token).then((r) => r);
+      await vi.waitFor(
+        async () => {
+          const waiting = await h.db("pg_stat_activity").where({ wait_event_type: "Lock" }).count({ n: "*" }).first();
+          expect(Number(waiting?.n)).toBeGreaterThan(0);
+        },
+        { timeout: 20_000, interval: 50 },
+      );
+      await trx("pending_accounts")
+        .where({ id: body.account.id })
+        .update({ token_hash: hashToken(randomUUID()) });
+    } finally {
+      await trx.commit();
+    }
+    expect((await inFlight)?.status).toBe(401);
+    expect(await h.db("users").where({ email }).first()).toBeUndefined();
   });
 
   it("LOTED_LINK_REGENERATE el enlace nuevo vale y el anterior deja de valer en el acto", async () => {

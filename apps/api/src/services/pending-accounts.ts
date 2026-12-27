@@ -181,7 +181,9 @@ export async function regenerateActivationLink(db: Db, ctx: Ctx, id: string): Pr
     const before = await lockPending(t, id);
     if (await t("users").where({ email: before.email }).first("id")) throw emailTaken();
     const hours = await activationLinkHours(t);
-    await t("pending_accounts").where({ id }).update(linkFields(t, token, hours));
+    await t("pending_accounts")
+      .where({ id })
+      .update(linkFields(t, token, hours));
     await audit(t, {
       actorId: ctx.actorId,
       action: "admin.account.link_regenerated",

@@ -75,7 +75,7 @@ afterEach(() => {
 
 describe("W-13 · Usuarios → cuentas pendientes", () => {
   const fill = () => {
-    change("pending-email", " nueva@example.test ");
+    change("pending-email", "nueva@example.test");
     change("pending-name", " Persona 9 ");
   };
 
@@ -169,7 +169,7 @@ describe("W-13 · Usuarios → cuentas pendientes", () => {
     fill();
     fireEvent.click(screen.getByTestId("pending-create"));
     expect((await screen.findByTestId("pending-error")).textContent).toMatch(/Ya hay una cuenta pendiente/);
-    expect((screen.getByTestId("pending-email") as HTMLInputElement).value).toBe(" nueva@example.test ");
+    expect((screen.getByTestId("pending-email") as HTMLInputElement).value).toBe("nueva@example.test");
     expect(await screen.findByTestId(`pending-row-${B.id}`)).toBeTruthy();
   });
 

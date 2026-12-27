@@ -171,9 +171,8 @@ export function PendingAccountsPanel() {
       await navigator.clipboard.writeText(issued.link);
       setNotice("Enlace copiado.");
     } catch {
-      // Sin permiso, o sin portapapeles (página sin HTTPS): se deja seleccionado para copiarlo a mano.
+      // Sin permiso, o sin portapapeles (página sin HTTPS): al recibir el foco queda seleccionado para copiarlo a mano.
       linkRef.current?.focus();
-      linkRef.current?.select();
       setNotice("El navegador no deja copiarlo. El enlace está seleccionado: cópialo tú (Ctrl+C, o mantén pulsado).");
     }
   }
