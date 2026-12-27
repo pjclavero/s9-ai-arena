@@ -1,12 +1,22 @@
 # Cuentas, sesión y roles
 
-Puedes registrarte libremente, iniciar sesión, mantener la sesión al recargar la página y cerrarla. Tu cuenta nace con los roles **user** y **developer**: suficientes para crear bots, subir código, lanzar batallas de práctica y editar mapas.
+Puedes registrarte (si el registro está abierto) o activar la cuenta que te haya creado un administrador, iniciar sesión, mantener la sesión al recargar la página y cerrarla. Tu cuenta nace con los roles **user** y **developer**: suficientes para crear bots, subir código, lanzar batallas de práctica y editar mapas.
 
 ## Crear cuenta
 
 1. En la pantalla inicial pulsa **«Crear cuenta»**.
 2. Rellena **«Nombre visible»** (el que verán los demás jugadores, hasta 48 caracteres), **«Email»** y **«Contraseña (≥12)»**. Una buena contraseña es una frase larga y fácil de recordar: de 12 a 128 caracteres, sin obligación de mayúsculas, números ni símbolos, pero que no sea una contraseña común.
 3. Pulsa **«Registrarse y entrar»**. Se crea la cuenta y entras directamente.
+
+Si el registro está cerrado, la pantalla te lo dice en lugar de enseñar el formulario: pide a un administrador que te cree la cuenta.
+
+### Si un administrador te ha creado la cuenta
+
+1. Abre **entero** el enlace que te ha dado. No hace falta que el registro esté abierto.
+2. Elige tu contraseña (mínimo 12 caracteres), repítela y pulsa **«Activar la cuenta»**. El administrador no la conoce.
+3. Pulsa **«Ir al inicio de sesión»** y entra con el correo que te enseña la pantalla.
+
+El enlace sirve **una sola vez** y caduca. Si no funciona, pide otro. Hasta que la actives no puedes entrar ni recuperar la contraseña.
 
 ## Iniciar sesión
 
@@ -101,6 +111,8 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | «La contraseña es demasiado común o ha aparecido en filtraciones: elige otra» | Está en la lista de contraseñas comunes (sin importar mayúsculas). |
 | «La contraseña no puede basarse en tu email o nombre visible» | Es tu email, tu nombre o ese texto con cifras al final. |
 | «Ya existe una cuenta con ese email» | El email ya está registrado. |
+| «El registro está cerrado…» | Pide a un administrador que te cree la cuenta. |
+| «Este enlace ya no vale…» | El enlace de activación caducó, ya se usó o te dieron otro después. Pide uno nuevo a un administrador. |
 | «email inválido» / «displayName obligatorio (máx. 48)» | Datos del formulario no válidos. |
 | «Credenciales inválidas» | Email o contraseña incorrectos. |
 | «Se requiere un código TOTP válido (2FA activo)» | Falta el código de dos pasos o es incorrecto. |
@@ -118,9 +130,5 @@ La plataforma **no envía correos**: un administrador te da un **token de recupe
 3. El token **caduca a los 30 minutos y sólo sirve una vez**. Al canjearlo se cierran todas tus sesiones; entra con la contraseña nueva (y tu código 2FA, si lo tienes). El administrador nunca llega a conocer tu contraseña.
 
 Si el token falla («Token de recuperación inválido o expirado») está caducado, ya se usó o fue anulado por otro más reciente: pide uno nuevo. Si tu cuenta está **bloqueada** no puedes recuperarla: un administrador debe desbloquearla.
-
-## Lo que todavía no puedes hacer desde la web
-
-- Cerrar el registro: está abierto a cualquiera.
 
 Siguiente: [Primeros pasos](getting-started.md) · [Bots](bots.md).

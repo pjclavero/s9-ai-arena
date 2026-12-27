@@ -103,7 +103,7 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081). Y en #382, seis huecos de la administración web (W-02 a W-05, W-16 y W-21) y el cursor de la cola, que podía saltarse filas creadas en el mismo milisegundo. Y en #383, con el contrato 0.42.0, la captura de bandera (W-11), el control de tasa (W-12) y el horario de las copias (W-14) desde la web. Y en #384, con el contrato 0.43.0 y la migración 036, la auditoría completa (W-15), las versiones y comprobaciones (W-17), la supervisión del worker de validación de bots y el cursor del listado de replays (TD-084).
+Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081). Y en #382, seis huecos de la administración web (W-02 a W-05, W-16 y W-21) y el cursor de la cola, que podía saltarse filas creadas en el mismo milisegundo. Y en #383, con el contrato 0.42.0, la captura de bandera (W-11), el control de tasa (W-12) y el horario de las copias (W-14) desde la web. Y en #384, con el contrato 0.43.0 y la migración 036, la auditoría completa (W-15), las versiones y comprobaciones (W-17), la supervisión del worker de validación de bots y el cursor del listado de replays (TD-084). Y en #385, con el contrato 0.44.0 y la migración 037, abrir o cerrar el registro y crear cuentas desde la web (W-13).
 
 ### 4. Administración completa desde la web
 
@@ -111,7 +111,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-TD-012 (registro e IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamiento de red), TD-031, TD-008 y TD-060.
+TD-012 (IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamiento de red), TD-031, TD-008 y TD-060.
 
 ### 6. Optimización y simplificación
 
@@ -215,4 +215,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar no consulta el bloqueo de CTF | CODE_VERIFIED (lectura; no ejecutado) | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.43.0 en `main` (0.38.0 en producción) con 170 operaciones, motor 0.5.0, migraciones hasta la 036 (035 en producción) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.44.0 en `main` (0.38.0 en producción) con 176 operaciones, motor 0.5.0, migraciones hasta la 037 (035 en producción) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

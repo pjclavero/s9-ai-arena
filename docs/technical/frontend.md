@@ -129,7 +129,8 @@ const scene = await waitForViewerScene(game); // READY del juego + CREATE de la 
 | Mapas / editor | `#/maps`, `#/maps/editor` | (C) |
 | Versiones y comprobaciones (admin) | `#/checks` | `GET /admin/platform-checks` |
 | Versiones no elegibles (admin) | `#/eligibility` | `GET /admin/bot-version-eligibility` |
-| Administración, Sistema, Auditoría, Roles | `#/admin`, `#/system`, `#/audit`, `#/roles` | `GET /admin/*`, `GET /system/status`, `GET /system/rbac`, `PUT /users/{id}/roles` |
+| Activar cuenta | `#/activate/<token>` → `#/activate` (el token sale de la barra y queda en `sessionStorage` hasta activar) | `POST /auth/activate` |
+| Administración, Sistema, Auditoría, Roles | `#/admin`, `#/system`, `#/audit`, `#/roles` | `GET /admin/*`, `/admin/pending-accounts*`, `GET /system/status`, `GET /system/rbac`, `PUT /users/{id}/roles` |
 | 404 | cualquier otro hash | — |
 
 En desarrollo, `vite.config.ts` reenvía `/api/v1` y `/ws` (WebSocket, sin el prefijo), igual que el gateway.

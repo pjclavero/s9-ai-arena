@@ -24,6 +24,11 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   principio del historial. Lo que no es seguro enseñar no sale, y se dice cuántos datos son (#384).
 - Administración → **Versiones y comprobaciones**: qué versión corre cada servicio y el último resultado conocido de
   copias, ensayo de restauración y migraciones, con su fecha. Lo que no se puede comprobar desde la web se dice (#384).
+- Administración → **Ajustes**: abrir o cerrar el registro de cuentas, al momento. Sigue abierto mientras no se cambie
+  (#385).
+- Administración → **Usuarios y seguridad**: crear cuentas, también con el registro cerrado. El administrador entrega a
+  mano un enlace de activación de un solo uso, que puede regenerar o revocar y cuya caducidad se elige en Ajustes; la
+  persona pone su contraseña. No hace falta correo. **Trae la migración 037** (#385).
 - Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
   migración 036** (#384).
 

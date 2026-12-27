@@ -45,7 +45,9 @@ Autenticación:
   - `{email, password (12-128, [política](security.md#política-de-contraseñas)), displayName ≤48}` → `201`;
   - **concede los roles `user` y `developer`**;
   - email duplicado: `409 email_taken`;
-  - el registro **está abierto**: no hay invitación ni interruptor ([TD-012](../roadmap/technical-debt.md#td-012)).
+  - `409 email_taken` también si un administrador creó esa cuenta y su enlace sigue vivo;
+  - el registro está abierto salvo que el ajuste `accounts.registration_open` lo cierre: entonces `403 registration_closed`, sin mirar los datos enviados. `GET /auth/registration` dice si está abierto.
+- **`POST /auth/activate`**: `{token, password}` → `200 {email}`. Canjea el enlace de una cuenta creada por un administrador; no inicia sesión. `401` igual para un enlace caducado, usado, sustituido, revocado o inexistente; una contraseña rechazada (`400`) no lo gasta; 30 intentos/min por IP ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)).
 - **`POST /auth/login`**:
   - `{email, password, totp?}` → `{accessToken, refreshToken, expiresIn}` y cookie `s9_refresh` (httpOnly, `SameSite=Lax`, `Secure` si la petición llegó por HTTPS);
   - errores: `401 Credenciales inválidas`; `401 Se requiere un código TOTP válido (2FA activo)`;
@@ -118,6 +120,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 | Método y ruta | Rol |
 |---|---|
 | `POST /auth/register`, `/auth/login`, `/auth/refresh` | anón. |
+| `GET /auth/registration`, `POST /auth/activate` | anón. (contrato 0.44.0) |
 | `GET /auth/sessions`, `DELETE /auth/sessions/{sessionId}`, `POST/DELETE /auth/2fa`, `POST /auth/2fa/setup`, `POST /auth/2fa/confirm`, `POST /auth/2fa/recovery-codes` | user |
 | `GET /users/me`, `PATCH /users/me` (sólo `displayName`) | user |
 | `GET /users/{userId}` | anón. |
@@ -189,6 +192,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 | Método y ruta | Rol |
 |---|---|
 | `GET /admin/security-findings` | admin |
+| `GET /admin/pending-accounts`, `POST /admin/pending-accounts`, `POST/DELETE /admin/pending-accounts/{accountId}/link` | admin (contrato 0.44.0: cuentas sin activar y su enlace; el token sólo sale en la respuesta que lo genera) |
 | `GET /admin/audit-log` | admin (contrato 0.43.0: filtros `action`, `actor`, `from` y `to`; sigue siendo una lista, cada entrada lleva su `cursor` y el detalle sale por lista permitida, [ADR-029](../adr/ADR-029-lo-que-la-web-ensena-de-auditoria-y-versiones.md)) |
 | `GET /admin/platform-checks` | admin (sólo lectura: versiones de los servicios y comprobaciones; lo que la API no puede saber sale `not_checkable`) |
 | `GET /system/status`, `GET /system/rbac` | admin |

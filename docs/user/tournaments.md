@@ -85,7 +85,7 @@ Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un b
 
 ## Torneos por invitación
 
-- **Si te invitan**: abre el enlace que te han pasado. Si no has iniciado sesión, entra o crea una cuenta; al terminar vuelves a la ficha del torneo con el formulario. El enlace **no te inscribe solo**: elige tu bot (o tu equipo) y pulsa «Inscribir». Se aplican las mismas reglas que en un torneo abierto.
+- **Si te invitan**: abre el enlace que te han pasado. Si no has iniciado sesión, entra o crea una cuenta (con el registro cerrado, pide a un administrador que te la cree: la invitación no crea cuentas); al terminar vuelves a la ficha del torneo con el formulario. El enlace **no te inscribe solo**: elige tu bot (o tu equipo) y pulsa «Inscribir». Se aplican las mismas reglas que en un torneo abierto.
 - **Sin enlace** la ficha dice «La inscripción en este torneo es por invitación» y no ofrece inscribirse. Si el enlace ya no vale, verás «Tu enlace de invitación no es válido o ha sido revocado»: pide uno nuevo.
 - **Organizadores**: en la ficha, el panel **«Inscripción»** permite cambiar la modalidad, **«Generar enlace»** (con **«Copiar»**) y **«Revocar enlace»**. Por seguridad el enlace sólo se ve justo al generarlo; para copiarlo otra vez, genera uno nuevo (el anterior deja de valer). Revocar invalida el enlace al momento; quien ya se inscribió sigue inscrito.
 - Ver las batallas en directo o los replays públicos de un torneo por invitación **no necesita invitación**.
