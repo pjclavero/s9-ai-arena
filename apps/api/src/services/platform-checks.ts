@@ -143,8 +143,10 @@ async function backupFacts(db: Db) {
   const row = (await db("backup_executor_state").first("repo", "snapshots", "snapshots_at")) as
     { repo: Record<string, unknown> | null; snapshots: unknown; snapshots_at: Date | null } | undefined;
   const latest = snapshotViews(row?.snapshots).find((s) => s.time !== null && s.tags.includes("s9-arena-data"));
+  const applied = (await db("knex_migrations").count({ n: "*" }).first()) as { n: string | number };
   return {
     snapshot,
+    appliedMigrations: Number(applied.n),
     repoOk: typeof row?.repo?.ok === "boolean" ? row.repo.ok : null,
     listedAt: iso(row?.snapshots_at),
     latest: latest ? { time: latest.time, sizeBytes: latest.sizeBytes } : null,
@@ -209,11 +211,13 @@ function backupChecks(facts: Probe<Facts>, now: Date): PlatformCheck[] {
       return verdict("warning", reread.kind === "backup.verify" ? "verify_failed" : "rehearsal_failed", reread.at);
     }),
     // Sin juicio por antigüedad: la pantalla enseña cuándo fue, y cada cuánto se ensaya lo decide el operador.
-    row("backup.restore_verified", "Último ensayo de restauración de una copia", ({ rehearsal }) => {
+    row("backup.restore_verified", "Último ensayo de restauración de una copia", ({ rehearsal, appliedMigrations }) => {
       if (rehearsal === null) return verdict("missing", "never_rehearsed");
       if (!rehearsal.ok) return verdict("warning", "rehearsal_failed", rehearsal.at);
-      const migrations = rehearsal.result?.migrations as { compatible?: unknown } | undefined;
-      return migrations?.compatible === false
+      // `compatible` es del día del ensayo: si después se migró, esa copia ya no tiene el esquema de ahora.
+      const m = rehearsal.result?.migrations as { compatible?: unknown; snapshot?: unknown } | undefined;
+      const migratedSince = typeof m?.snapshot === "number" && m.snapshot !== appliedMigrations;
+      return m?.compatible === false || migratedSince
         ? verdict("warning", "rehearsal_other_schema", rehearsal.at)
         : verdict("ok", null, rehearsal.at);
     }),
