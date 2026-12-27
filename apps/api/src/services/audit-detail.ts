@@ -17,10 +17,24 @@ import { parseIsoDateTime } from "../serialize.js";
  * - `short`: identificador largo del que sólo se enseña el principio;
  * - `scalar`: número, sí/no o código;
  * - `settingKey` y `setting`: clave de un ajuste del registro y su valor; sin clave conocida no sale ninguno;
+ * - `texts`: lista de frases del servidor; si una no se puede enseñar, no sale ninguna;
+ * - `members`: bots inscritos con su versión;
  * - `group`: objeto cuyos campos pasan por esta misma lista.
  */
 type Kind =
-  "code" | "text" | "short" | "scalar" | "number" | "bool" | "date" | "ip" | "settingKey" | "setting" | "group";
+  | "code"
+  | "text"
+  | "texts"
+  | "short"
+  | "scalar"
+  | "number"
+  | "bool"
+  | "date"
+  | "ip"
+  | "members"
+  | "settingKey"
+  | "setting"
+  | "group";
 
 const kinds = (kind: Kind, names: string): [string, Kind][] =>
   names
@@ -38,6 +52,8 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
      tournamentId trigger vector via`,
   ),
   ...kinds("text", "note previousReason reason summary"),
+  ...kinds("texts", "failures guardFailures"),
+  ...kinds("members", "members"),
   ...kinds("short", "snapshotId"),
   ...kinds("scalar", "cap from status to"),
   ...kinds("settingKey", "key"),
@@ -65,6 +81,21 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
   ...kinds("group", "impact params policy retention target"),
   // El mismo nombre guarda un recuento o una lista según la acción: `number` descarta la lista.
   ...kinds("scalar", "deleted partialMatches released revoked"),
+]);
+
+/**
+ * Ajustes de streaming: `changed: { campo: { from, to } }`. Fuera de la lista quedan la dirección de ingesta y la del
+ * logotipo.
+ */
+const STREAMING_CHANGES: ReadonlyMap<string, Kind | ReadonlyMap<string, Kind>> = new Map<
+  string,
+  Kind | ReadonlyMap<string, Kind>
+>([
+  ...kinds("bool", "enabled"),
+  ...kinds("code", "encoder mode platform preset"),
+  ...kinds("number", "fps videoBitrateKbps"),
+  ["branding", new Map(kinds("text", "accentColor eventName primaryColor"))],
+  ["retention", new Map([...kinds("bool", "enabled"), ...kinds("number", "maxAgeDays maxTotalBytes")])],
 ]);
 
 /** Campos que en alguna acción son un grupo aunque su tipo principal sea otro (ajustes de visibilidad). */
@@ -109,6 +140,14 @@ function textOf(v: unknown): string | null {
 const scalarOf = (v: unknown): string | number | boolean | null =>
   typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) ? v : codeOf(v);
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function memberOf(m: unknown): string | null {
+  if (!isObject(m) || Object.keys(m).some((k) => k !== "botId" && k !== "version")) return null;
+  const bot = codeOf(m.botId);
+  return bot !== null && Number.isInteger(m.version) ? `${bot} v${String(m.version)}` : null;
+}
+
 const IP_RE = /^(?:\d{1,3}(?:\.\d{1,3}){3}|(?=[0-9a-f:.]*:)[0-9a-f:.]{2,45})$/i;
 
 function valueOf(kind: Kind, v: unknown): string | number | boolean | null {
@@ -121,6 +160,16 @@ function valueOf(kind: Kind, v: unknown): string | number | boolean | null {
       return typeof v === "boolean" ? v : codeOf(v);
     case "text":
       return textOf(v);
+    case "texts": {
+      const all = Array.isArray(v) ? v.map(textOf) : [];
+      if (all.length === 0 || all.length > 20 || all.some((x) => x === null)) return null;
+      const s = all.join("; ");
+      return s.length > MAX_TEXT ? `${s.slice(0, MAX_TEXT)}…` : s;
+    }
+    case "members": {
+      const all = Array.isArray(v) ? v.map(memberOf) : [];
+      return all.length > 0 && all.length <= 20 && all.every((x) => x !== null) ? all.join(", ") : null;
+    }
     case "short":
       return typeof v === "string" && /^[0-9a-f]{8,64}$/.test(v) ? v.slice(0, 8) : null;
     case "scalar":
@@ -140,8 +189,6 @@ function valueOf(kind: Kind, v: unknown): string | number | boolean | null {
   }
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 export function auditDetailView(
   detail: unknown,
   registry: SettingsRegistry = SYSTEM_SETTINGS_REGISTRY,
@@ -153,6 +200,33 @@ export function auditDetailView(
   // Un ajuste que ya no está en el registro no se enseña: no hay quien diga qué guardaba.
   const setting = typeof detail.key === "string" ? registry.get(detail.key) : undefined;
 
+  const push = (field: string, value: AuditDetailField["value"] | null): void => {
+    if (value === null || out.fields.length >= MAX_FIELDS) out.hidden++;
+    else out.fields.push({ field, value });
+  };
+
+  const changes = (o: Record<string, unknown>): void => {
+    for (const [name, d] of Object.entries(o)) {
+      const kind = STREAMING_CHANGES.get(name);
+      if (kind === undefined || !isObject(d) || Object.keys(d).some((k) => k !== "from" && k !== "to")) {
+        out.hidden++;
+        continue;
+      }
+      for (const [side, v] of Object.entries(d)) {
+        if (v === null || v === undefined) continue;
+        const field = `changed.${name}.${side}`;
+        if (typeof kind === "string") push(field, valueOf(kind, v));
+        else if (!isObject(v)) out.hidden++;
+        else {
+          for (const [k, x] of Object.entries(v)) {
+            const inner = kind.get(k);
+            if (x !== null && x !== undefined) push(`${field}.${k}`, inner ? valueOf(inner, x) : null);
+          }
+        }
+      }
+    }
+  };
+
   const walk = (o: Record<string, unknown>, prefix: string, depth: number): void => {
     for (const [name, v] of Object.entries(o)) {
       // Sin valor no hay nada que enseñar ni que ocultar.
@@ -162,11 +236,14 @@ export function auditDetailView(
         walk(v, `${prefix}${name}.`, depth + 1);
         continue;
       }
+      if (name === "changed" && isObject(v) && depth === 0) {
+        changes(v);
+        continue;
+      }
       let value: AuditDetailField["value"] | null = null;
       if (kind === "settingKey") value = setting?.key ?? null;
       else if (kind !== undefined && (kind !== "setting" || setting)) value = valueOf(kind, v);
-      if (value === null || out.fields.length >= MAX_FIELDS) out.hidden++;
-      else out.fields.push({ field: `${prefix}${name}`, value });
+      push(`${prefix}${name}`, value);
     }
   };
   walk(detail, "", 0);

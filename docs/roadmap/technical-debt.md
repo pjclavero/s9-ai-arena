@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 (#384). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -117,6 +117,7 @@ Estados posibles:
 | [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | ABIERTA |
 | [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | CERRADA |
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
+| [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 
 ---
 
@@ -1653,3 +1654,17 @@ Estados posibles:
 - **Mitigación:** sólo un organizador o un administrador crea torneos.
 - **Solución prevista:** la que decida el operador.
 - **Condición de cierre:** hay una decisión registrada y, si fija un límite, la API lo aplica con su prueba.
+
+<a id="td-086"></a>
+## TD-086 — Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** API / administración (`apps/api/src/services/audit-log.ts`, `apps/api/src/services/platform-checks.ts`)
+- **Detectado:** 2026-12-27, revisión independiente de #384 (lectura de código; no medido)
+- **Evidencia y problema:**
+  - La auditoría se ordena por `at, id`. `audit_log` no tiene índice por `at` ni purga, así que cada página recorre y ordena toda la tabla.
+  - `GET /admin/platform-checks` no comparte cálculo ni caché, al contrario que `/admin/overview`: cada carga hace 7 peticiones HTTP y ocupa una conexión de un pool de 8.
+- **Mitigación:** con el tamaño actual no se nota. Las comprobaciones tienen plazos, no se refrescan solas y sólo las abre un administrador.
+- **Solución prevista:** un índice `(at, id)`, o un cursor sólo por `id`; y la misma caché que `overview`.
+- **Condición de cierre:** el plan de una página de auditoría no recorre la tabla entera, y varias cargas simultáneas de las comprobaciones comparten un cálculo.

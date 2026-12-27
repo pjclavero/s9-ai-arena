@@ -6168,10 +6168,10 @@ components:
             withoutTwoFactor: { type: integer }
     PlatformCheckResult:
       type: string
-      enum: [ok, warning, stale, missing, not_checkable]
+      enum: [ok, warning, different, stale, missing, not_checkable]
       description: >-
-        ok = comprobado y correcto; warning = comprobado y no correcto; stale = el último resultado es antiguo; missing =
-        no consta ninguno; not_checkable = no se puede comprobar desde la web.
+        ok = comprobado y correcto; warning = comprobado y no correcto; different = otra versión que la API, puede ser a
+        propósito y no es un fallo; stale = el último resultado es antiguo; missing = no consta ninguno; not_checkable = no se puede comprobar desde la web.
     PlatformChecks:
       type: object
       required: [generatedAt, summary, versions, checks]

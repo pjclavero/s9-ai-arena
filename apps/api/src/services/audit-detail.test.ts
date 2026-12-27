@@ -74,7 +74,6 @@ describe("W-15 · detalle de auditoría", () => {
       backup: { from: "rtmps://b.example/live2", to: null },
       changed: { ingestUrl: { from: "rtmps://a.example", to: "rtmps://b.example" } },
       lastError: "connect ECONNREFUSED 10.0.0.9:5432",
-      guardFailures: ["x"],
       password: "hunter2",
       streamKey: "abcd-1234",
     };
@@ -83,6 +82,61 @@ describe("W-15 · detalle de auditoría", () => {
     expect(v.hidden).toBe(Object.keys(old).length);
     for (const key of Object.keys(old)) {
       if (key !== "changed" && key !== "backup") expect(AUDIT_DETAIL_FIELDS.has(key), key).toBe(false);
+    }
+  });
+
+  it("LOTEC_DETALLE_CAMBIOS: los ajustes de streaming salen campo a campo, sin direcciones", () => {
+    const v = auditDetailView({
+      changed: {
+        fps: { from: 30, to: 60 },
+        enabled: { from: true, to: false },
+        ingestUrl: { from: null, to: "rtmps://b.example/live2" },
+        branding: {
+          from: { eventName: "Copa", logoUrl: null, primaryColor: "#10141f" },
+          to: { eventName: "Final", logoUrl: "https://logo.example/x.png", primaryColor: "#10141f" },
+        },
+        retention: { from: { enabled: false, maxTotalBytes: null }, to: { enabled: true, maxAgeDays: 7 } },
+        campoNuevo: { from: 1, to: 2 },
+        mode: { from: "record", to: "rtmps", otro: "x" },
+      },
+    });
+    expect(Object.fromEntries(v.fields.map((f) => [f.field, f.value]))).toEqual({
+      "changed.fps.from": 30,
+      "changed.fps.to": 60,
+      "changed.enabled.from": true,
+      "changed.enabled.to": false,
+      "changed.branding.from.eventName": "Copa",
+      "changed.branding.from.primaryColor": "#10141f",
+      "changed.branding.to.eventName": "Final",
+      "changed.branding.to.primaryColor": "#10141f",
+      "changed.retention.from.enabled": false,
+      "changed.retention.to.enabled": true,
+      "changed.retention.to.maxAgeDays": 7,
+    });
+    // ingestUrl, logoUrl, el campo que no está en la lista y el que trae una clave de más.
+    expect(v.hidden).toBe(4);
+    expect(JSON.stringify(v)).not.toMatch(/example|campoNuevo|ingestUrl|logoUrl/);
+    // En otras acciones `changed` es un sí/no.
+    expect(asObject({ changed: true })).toEqual({ changed: true });
+  });
+
+  it("LOTEC_DETALLE_LISTAS: bots inscritos y comprobaciones fallidas; si un elemento no es seguro, no sale la lista", () => {
+    expect(
+      asObject({
+        members: [
+          { botId: UUID, version: 3 },
+          { botId: "b2", version: 1 },
+        ],
+        guardFailures: ["2 batalla(s) en 'running'", "1 emisión(es) activa(s)"],
+      }),
+    ).toEqual({ members: `${UUID} v3, b2 v1`, guardFailures: "2 batalla(s) en 'running'; 1 emisión(es) activa(s)" });
+    for (const bad of [
+      { members: [{ botId: UUID, version: 3, token: "x" }] },
+      { members: [{ botId: TOKEN, version: 3 }] },
+      { failures: ["bien", `hash ${HEX}`] },
+      { failures: "suelto" },
+    ]) {
+      expect(auditDetailView(bad), JSON.stringify(bad)).toEqual({ fields: [], hidden: 1 });
     }
   });
 

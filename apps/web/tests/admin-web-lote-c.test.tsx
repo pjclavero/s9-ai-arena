@@ -13,7 +13,7 @@ vi.mock("../src/api.js", async (importOriginal) => ({
 
 import { api } from "../src/api.js";
 import { AuditPage, auditPath, type AuditEntry } from "../src/pages/AuditPage.js";
-import { ChecksPage, checkReason, type PlatformChecks } from "../src/pages/admin/ChecksPage.js";
+import { ChecksPage, checkReason, observedText, type PlatformChecks } from "../src/pages/admin/ChecksPage.js";
 import { StatusPage, reasonText } from "../src/pages/admin/StatusPage.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
@@ -224,21 +224,46 @@ describe("W-17 · Versiones y comprobaciones", () => {
     apiMock.mockResolvedValue(
       checks({
         versions: [
-          { id: "web", label: "Web", result: "warning", reason: "different", commit: "abcdef1", observedAt: at },
+          { id: "web", label: "Web", result: "missing", reason: "no_identity", commit: null, observedAt: at },
         ],
         checks: [
-          { id: "a", label: "A", result: "stale", reason: "rehearsal_old", observedAt: at },
+          { id: "a", label: "A", result: "stale", reason: "copy_old", observedAt: at },
           { id: "b", label: "B", result: "missing", reason: "never_ran", observedAt: null },
         ],
       }),
     );
     render(<ChecksPage />);
     expect((await screen.findByTestId("checks-summary")).textContent).toContain("Para revisar: 3");
-    expect(screen.getByTestId("check-web").textContent).toContain("Revisar: corre otra versión que la API");
+    expect(screen.getByTestId("check-web").textContent).toContain("Sin datos: no dice qué versión es");
     expect(screen.getByTestId("check-a").textContent).toContain("Antiguo");
     expect(screen.getByTestId("check-a").textContent).toContain(new Date(at).toLocaleString());
     expect(screen.getByTestId("check-b").textContent).toContain("Sin datos: no consta ninguna copia");
     expect(checkReason("codigo_nuevo")).toBe("codigo_nuevo");
+  });
+
+  it("LOTEC_WEB_CHECKS_DISTINTA: otra versión que la API no es un fallo ni cuenta para revisar", async () => {
+    const at = "2026-12-01T10:00:00.000Z";
+    apiMock.mockResolvedValue(
+      checks({
+        versions: [
+          { id: "web", label: "Web", result: "different", reason: "maybe_deliberate", commit: "abcdef1", observedAt: at },
+        ],
+      }),
+    );
+    render(<ChecksPage />);
+    const row = await screen.findByTestId("check-web");
+    expect(row.textContent).toContain("Distinta de la API: puede ser a propósito");
+    expect(row.querySelector(".error, .warn")).toBeNull();
+    expect(screen.getByTestId("checks-summary").textContent).toContain("Nada que revisar");
+  });
+
+  it("LOTEC_WEB_CHECKS_ANTIGUEDAD: la fecha va con los días que han pasado, sin juicio", () => {
+    const now = "2026-12-01T10:00:00.000Z";
+    const old = "2026-10-22T09:00:00.000Z";
+    expect(observedText(old, now)).toBe(`${new Date(old).toLocaleString()} (hace 40 días)`);
+    expect(observedText("2026-11-30T09:00:00.000Z", now)).toContain("(hace 1 día)");
+    expect(observedText("2026-12-01T09:00:00.000Z", now)).not.toContain("hace");
+    expect(observedText(null, now)).toBe("—");
   });
 
   it("LOTEC_WEB_CHECKS_REFRESCO: un fallo al cargar se dice; al actualizar, conserva los datos y el foco", async () => {

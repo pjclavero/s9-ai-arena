@@ -79,7 +79,8 @@ Todas las acciones registradas, de la más reciente a la más antigua: fecha, ac
 
 - **Filtros:** por **acción** (basta una parte del nombre), por **autor** (nombre, email o identificador) y por **días**, los dos incluidos y según la hora de tu dispositivo. Pulsa **«Filtrar»** para aplicarlos y **«Quitar filtros»** para volver a todo.
 - **Detalle:** despliega **«Ver detalle»** en una fila para ver los datos guardados con esa acción: el motivo, el valor anterior y el nuevo de un ajuste, y otros parecidos.
-- **Datos que no se enseñan:** contraseñas, códigos y enlaces no salen nunca. Tampoco sale nada que la plataforma no reconozca como seguro: la fila dice cuántos datos son.
+- **Datos que no se enseñan:** la pantalla sólo enseña los datos que la plataforma conoce como seguros, y descarta los que parecen contraseñas, códigos o enlaces. De los demás, la fila dice cuántos son. Un motivo escrito a mano se enseña: no pongas en él nada secreto.
+- **Dirección IP:** si la acción la guardó, se ve en el detalle.
 
 ## Estado y avisos
 
@@ -98,18 +99,19 @@ Debajo, cuántas versiones esperan, desde cuándo la más antigua y si hay una e
 
 Sólo **administrador**, y sólo lectura. Tiene dos tablas:
 
-- **Versión de cada servicio:** si corre la misma que la API o hay que revisarla.
-- **Comprobaciones:** base de datos, copias de seguridad, último ensayo de restauración y otras, con la fecha del último resultado.
+- **Versión de cada servicio:** si corre la misma que la API u otra distinta.
+- **Comprobaciones:** base de datos, copias de seguridad, último ensayo de restauración y otras, con la fecha del último resultado y los días que han pasado.
 
 | Resultado | Qué significa |
 |---|---|
 | **Correcto** | Comprobado y bien. |
 | **Revisar** | Comprobado y no está bien; al lado dice por qué. |
-| **Antiguo** | Hay un resultado, pero es viejo: la última copia tiene más de 26 horas, o el último ensayo más de 35 días. |
+| **Distinta de la API** | Ese servicio corre otra versión. Puede ser a propósito: no es un fallo ni cuenta para revisar. |
+| **Antiguo** | Hay un resultado, pero es viejo: la última copia tiene más de 26 horas, o un servicio ha dejado de dar señal. |
 | **Sin datos** | No consta que se haya hecho nunca. |
 | **No se puede comprobar desde aquí** | La web no tiene forma de saberlo. No quiere decir que esté bien ni mal: lo comprueba el operador en el servidor. |
 
-Durante una actualización es normal que algún servicio salga con otra versión hasta que termine.
+Del último ensayo de restauración se enseñan la fecha y la antigüedad, sin decir si es demasiado viejo. Si la copia ensayada es de otra versión de la base de datos, la fila lo dice: se leyó bien, pero no se podría restaurar desde la web.
 
 ## Roles y permisos
 

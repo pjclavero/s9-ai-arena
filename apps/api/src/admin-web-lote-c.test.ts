@@ -24,7 +24,6 @@ import { BUILD_LOCK_S } from "./services/admin-overview.js";
 import { READINESS_CHECKS } from "../../../packages/readiness/checks.js";
 import { REPLAYS_QUOTA_MIN_FREE_BYTES } from "../../../packages/system-settings/replay-settings.js";
 import {
-  REHEARSAL_STALE_DAYS,
   getPlatformChecks,
   sameCommit,
   type PlatformCheckDeps,
@@ -379,20 +378,33 @@ describe("W-17 · versiones y comprobaciones", () => {
     sizeBytes,
   });
   /** La BD sólo admite el camino real de una orden: pendiente, en curso y terminada. */
-  const rehearsal = async (status: string, daysAgo: number) => {
+  const operation = async (kind: string, status: string, daysAgo: number, o: { params?: object; result?: object }) => {
     const [op] = await h
       .db("admin_operations")
-      .insert({ kind: "restore.rehearsal", status: "pending" })
+      .insert({ kind, status: "pending", params: JSON.stringify(o.params ?? {}) })
       .returning("id");
     const row = () => h.db("admin_operations").where({ id: op.id });
     await row().update({ status: "running", lease_owner: "t", lease_expires_at: ago(-60) });
-    await row().update({ status, lease_owner: null, lease_expires_at: null, finished_at: ago(daysAgo * 86_400) });
+    await row().update({
+      status,
+      lease_owner: null,
+      lease_expires_at: null,
+      finished_at: ago(daysAgo * 86_400),
+      result: o.result ? JSON.stringify(o.result) : null,
+    });
   };
+  const rehearsal = (status: string, daysAgo: number, result?: object) =>
+    operation("restore.rehearsal", status, daysAgo, { params: { snapshotId: "ab".repeat(32) }, result });
+  const verify = (status: string, daysAgo: number, check: string, manifest: string) =>
+    operation("backup.verify", status, daysAgo, {
+      params: manifest === "skipped" ? {} : { snapshotId: "ab".repeat(32) },
+      result: { check, manifest },
+    });
 
   beforeEach(async () => {
     versions = {};
     await h.db("service_heartbeats").delete();
-    await h.db("admin_operations").where({ kind: "restore.rehearsal" }).delete();
+    await h.db("admin_operations").whereIn("kind", ["restore.rehearsal", "backup.verify"]).delete();
     await h.db("backup_executor_state").update({
       executor: null,
       heartbeat_at: null,
@@ -418,14 +430,15 @@ describe("W-17 · versiones y comprobaciones", () => {
     expect(version("api")).toMatchObject({ result: "ok", reason: "reference", commit: API_COMMIT });
     expect(version("web")).toMatchObject({ result: "ok", reason: null });
     expect(version("arena-engine")).toMatchObject({
-      result: "warning",
-      reason: "different",
+      result: "different",
+      reason: "maybe_deliberate",
       commit: "fedcba9876543210",
     });
     expect(version("gateway")).toMatchObject({ result: "missing", reason: "no_identity", commit: null });
     expect(version("streamer")).toMatchObject({ result: "missing", reason: "no_identity", commit: null });
     expect(version("tournament-worker")).toMatchObject({ result: "ok", reason: null });
     expect(Date.now() - Date.parse(version("tournament-worker").observedAt!)).toBeGreaterThanOrEqual(10_000);
+    expect((await read()).body.summary).toMatchObject({ different: 1 });
     // Un latido viejo no dice qué corre ahora, aunque su versión coincida.
     expect(version("bot-build-worker")).toMatchObject({ result: "stale", reason: "no_signal" });
   });
@@ -435,6 +448,9 @@ describe("W-17 · versiones y comprobaciones", () => {
     for (const id of ["web", "gateway", "arena-engine", "replay-service", "map-service", "bot-manager", "streamer"]) {
       expect(version(id), id).toMatchObject({ result: "not_checkable", reason: "no_answer", observedAt: null });
     }
+    // El mismo criterio que «Estado y avisos»: sin latido registrado, el worker de validación no es un fallo.
+    expect(version("bot-build-worker")).toMatchObject({ result: "not_checkable", reason: "not_reported" });
+    expect(version("tournament-worker")).toMatchObject({ result: "missing", reason: "never_seen" });
     for (const id of ["backup", "third-party"]) expect(version(id).result).toBe("not_checkable");
     for (const id of [
       "storage.writable",
@@ -478,7 +494,7 @@ describe("W-17 · versiones y comprobaciones", () => {
       ["missing", "never_seen"],
       ["missing", "never_ran"],
       ["missing", "never_listed"],
-      ["missing", "never_rehearsed"],
+      ["missing", "never_reread"],
       ["missing", "never_rehearsed"],
     ]);
 
@@ -490,16 +506,16 @@ describe("W-17 · versiones y comprobaciones", () => {
     expect(Date.now() - Date.parse(check("backup.last_run_success").observedAt!)).toBeGreaterThan(7_000_000);
     expect(Date.now() - Date.parse(check("backup.restore_verified").observedAt!)).toBeGreaterThan(250_000_000);
 
-    // Antiguo.
+    // Antiguo. Del ensayo sólo se dice cuándo fue: no hay un plazo a partir del cual sea malo.
     await backup({ heartbeat_at: ago(600), last_run: run(30), snapshots: JSON.stringify([snapshot(30)]) });
     await h.db("admin_operations").where({ kind: "restore.rehearsal" }).delete();
-    await rehearsal("done", REHEARSAL_STALE_DAYS + 1);
+    await rehearsal("done", 400);
     expect(await states()).toEqual([
       ["stale", "no_signal"],
       ["stale", "copy_old"],
       ["stale", "copy_old"],
-      ["stale", "rehearsal_old"],
-      ["stale", "rehearsal_old"],
+      ["ok", null],
+      ["ok", null],
     ]);
 
     // Con fallo: manda el último resultado, aunque antes hubiera uno bueno. La copia de secretos no cuenta como datos.
@@ -521,6 +537,49 @@ describe("W-17 · versiones y comprobaciones", () => {
     expect((await states())[2]).toEqual(["warning", "empty_copy"]);
     await backup({ snapshots: JSON.stringify([snapshot(1, null)]) });
     expect((await states())[2]).toEqual(["missing", "unknown_size"]);
+  });
+
+  it("LOTEC_CHECKS_VERIFICAR: manda la última orden que releyó una copia, sea ensayo o verificación", async () => {
+    await backup({ last_run: run(2), snapshots: JSON.stringify([snapshot(2)]) });
+    const both = async () => {
+      const { check } = await read();
+      return ["backup.pg_dump_checksum_verified", "backup.restore_verified"].map((id) => check(id).reason);
+    };
+    await rehearsal("done", 5);
+    expect(await both()).toEqual([null, null]);
+    // Verificar sin elegir copia no relee ninguna: no dice nada de esta comprobación.
+    await verify("failed", 4, "failed", "skipped");
+    expect(await both()).toEqual([null, null]);
+    await verify("failed", 3, "ok", "failed");
+    expect(await both()).toEqual(["verify_failed", null]);
+    await verify("done", 2, "ok", "ok");
+    expect(await both()).toEqual([null, null]);
+    await rehearsal("failed", 1);
+    expect(await both()).toEqual(["rehearsal_failed", "rehearsal_failed"]);
+  });
+
+  it("LOTEC_CHECKS_REPOSITORIO: el fallo de la verificación no lo borra el listado siguiente, sí una verificación buena", async () => {
+    await verify("failed", 1, "failed", "skipped");
+    // El ejecutor acaba de listar el repositorio sin problemas.
+    await backup({ last_run: run(2), snapshots: JSON.stringify([snapshot(2)]) });
+    const c = (await read()).check("backup.last_snapshot_verified");
+    expect(c).toMatchObject({ result: "warning", reason: "integrity_failed" });
+    expect(Date.now() - Date.parse(c.observedAt!)).toBeGreaterThan(80_000_000);
+    // Una orden que no llegó a comprobar nada no lo tapa.
+    await operation("backup.verify", "failed", 0.5, { result: { error: "lease_expired" } });
+    expect((await read()).check("backup.last_snapshot_verified").reason).toBe("integrity_failed");
+    await verify("done", 0.1, "ok", "skipped");
+    expect((await read()).check("backup.last_snapshot_verified")).toMatchObject({ result: "ok", reason: null });
+  });
+
+  it("LOTEC_CHECKS_ESQUEMA: un ensayo de una copia con otro esquema no se da por bueno sin más", async () => {
+    await backup({ last_run: run(2), snapshots: JSON.stringify([snapshot(2)]) });
+    await rehearsal("done", 2, { migrations: { compatible: true } });
+    expect((await read()).check("backup.restore_verified")).toMatchObject({ result: "ok", reason: null });
+    await rehearsal("done", 1, { migrations: { compatible: false } });
+    const { check } = await read();
+    expect(check("backup.restore_verified")).toMatchObject({ result: "warning", reason: "rehearsal_other_schema" });
+    expect(check("backup.pg_dump_checksum_verified")).toMatchObject({ result: "ok", reason: null });
   });
 
   it("LOTEC_CHECKS_MIGRACIONES: avisa si falta una migración o hay una que esta versión no conoce", async () => {

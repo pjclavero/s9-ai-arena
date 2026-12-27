@@ -7,14 +7,14 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        a5b5e8855c06ffa576e3fd0e15a0ef9d52901432  (merge del PR #381)
+MAIN_SHA:        78d90f03b3e2fbffd85cf2855e11b519ef31d917  (merge del PR #382)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
 MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); seis huecos de la administración web (#382: api y web, juntos); otros tres (#383: backup, streamer, tournament-worker, api y web); y los dos últimos de prioridad media salvo el registro, con la migración 036 (#384: api, web y bot-build-worker)
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.43.0 en main (170 operaciones), 0.38.0 en producción · migraciones hasta la 036 en main, hasta la 035 en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    24 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    24 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `a5b5e885` (merge del PR #381). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
+| `main` | `78d90f03` (merge del PR #382). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-27 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -111,7 +111,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 24 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

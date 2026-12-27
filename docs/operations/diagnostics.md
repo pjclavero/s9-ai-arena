@@ -92,8 +92,9 @@ Cada aviso desaparece en cuanto se resuelve su condición: basta con pulsar **Ac
 
 **Administración → Versiones y comprobaciones** (`#/checks`) llama a `GET /api/v1/admin/platform-checks`, también de sólo
 lectura. Compara el commit de cada servicio con el de la API, y enseña el último resultado conocido de base de datos,
-migraciones, copias y ensayo de restauración, con su fecha. Avisa si es antiguo (copia de más de 26 h, ensayo de más de
-35 días) o si falta.
+migraciones, copias y ensayo de restauración, con su fecha. Avisa si falta, si falló o si la
+última copia tiene más de 26 h; del ensayo enseña la antigüedad, sin juzgarla. Una versión distinta de la de la API no
+cuenta como fallo.
 
 No sustituye a [readiness](readiness.md) ni al [escáner de deriva](runtime-drift-scanner.md): se ejecutan en el servidor
 y su resultado no llega a la API. Lo que sólo ellos saben sale como «No se puede comprobar desde aquí», y la pantalla no

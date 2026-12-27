@@ -38,17 +38,15 @@ import {
 } from "./admin-overview.js";
 import { snapshotViews } from "./admin-backups.js";
 
-/** Un ensayo de restauración con más de 35 días ya no dice gran cosa de las copias de hoy (uno al mes y margen). */
-export const REHEARSAL_STALE_DAYS = 35;
-
 /**
  * - `ok`: comprobado y correcto;
  * - `warning`: comprobado y no correcto;
+ * - `different`: otra versión que la API; puede ser a propósito (un despliegue parcial), así que no es un fallo;
  * - `stale`: hay un resultado, pero es antiguo;
  * - `missing`: se puede saber desde aquí y no consta ningún resultado;
  * - `not_checkable`: no se puede comprobar desde aquí (ni bien ni mal).
  */
-export type CheckResult = "ok" | "warning" | "stale" | "missing" | "not_checkable";
+export type CheckResult = "ok" | "warning" | "different" | "stale" | "missing" | "not_checkable";
 
 export interface VersionCheck {
   id: string;
@@ -117,25 +115,48 @@ function httpVersion(env: NodeJS.ProcessEnv, timeoutMs: number) {
   };
 }
 
-/** Copias: lo que publica su ejecutor y el último ensayo de restauración terminado. */
+/** Orden de copias ya terminada: si acabó bien y cuándo. */
+interface DoneOp {
+  kind: string;
+  ok: boolean;
+  at: string | null;
+  result: Record<string, unknown> | null;
+}
+
+/** La última orden terminada de esos tipos, con la condición que se pida. */
+async function lastOp(db: Db, kinds: string[], where = "true"): Promise<DoneOp | null> {
+  const r = (await db("admin_operations")
+    .whereIn("kind", kinds)
+    .whereIn("status", ["done", "failed"])
+    .whereNotNull("finished_at")
+    .whereRaw(where)
+    .orderBy("finished_at", "desc")
+    .first("kind", "status", "finished_at", "result")) as
+    { kind: string; status: string; finished_at: Date; result: Record<string, unknown> | null } | undefined;
+  return r ? { kind: r.kind, ok: r.status === "done", at: iso(r.finished_at), result: r.result } : null;
+}
+
+/** Copias: lo que publica su ejecutor y el resultado de las últimas verificaciones y ensayos. */
 async function backupFacts(db: Db) {
   const snapshot = await readBackupSnapshot(db);
   if (snapshot === null) return null;
   const row = (await db("backup_executor_state").first("repo", "snapshots", "snapshots_at")) as
     { repo: Record<string, unknown> | null; snapshots: unknown; snapshots_at: Date | null } | undefined;
   const latest = snapshotViews(row?.snapshots).find((s) => s.time !== null && s.tags.includes("s9-arena-data"));
-  const rehearsal = (await db("admin_operations")
-    .where({ kind: "restore.rehearsal" })
-    .whereIn("status", ["done", "failed"])
-    .whereNotNull("finished_at")
-    .orderBy("finished_at", "desc")
-    .first("status", "finished_at")) as { status: string; finished_at: Date } | undefined;
   return {
     snapshot,
     repoOk: typeof row?.repo?.ok === "boolean" ? row.repo.ok : null,
     listedAt: iso(row?.snapshots_at),
     latest: latest ? { time: latest.time, sizeBytes: latest.sizeBytes } : null,
-    rehearsal: rehearsal ? { ok: rehearsal.status === "done", at: iso(rehearsal.finished_at) } : null,
+    rehearsal: await lastOp(db, ["restore.rehearsal"]),
+    // Releer una copia entera lo hacen el ensayo y «Verificar» sobre una copia concreta: manda el más reciente.
+    reread: await lastOp(
+      db,
+      ["restore.rehearsal", "backup.verify"],
+      "(kind = 'restore.rehearsal' OR coalesce(params->>'snapshotId', '') <> '')",
+    ),
+    // El ejecutor pisa `repo` con cada listado: el fallo de `restic check` sólo queda en el resultado de su orden.
+    integrity: await lastOp(db, ["backup.verify"], "result->>'check' IN ('ok', 'failed')"),
   };
 }
 
@@ -158,14 +179,6 @@ function backupChecks(facts: Probe<Facts>, now: Date): PlatformCheck[] {
         ? verdict("not_checkable", "not_observable")
         : judge(facts.value)),
   });
-  /** Las dos cosas que demuestra un ensayo: que el volcado releído cuadra y que se puede restaurar. */
-  const rehearsal = (f: NonNullable<Facts>): Verdict => {
-    if (f.rehearsal === null) return verdict("missing", "never_rehearsed");
-    if (!f.rehearsal.ok) return verdict("warning", "rehearsal_failed", f.rehearsal.at);
-    return older(f.rehearsal.at, REHEARSAL_STALE_DAYS * 86_400)
-      ? verdict("stale", "rehearsal_old", f.rehearsal.at)
-      : verdict("ok", null, f.rehearsal.at);
-  };
   return [
     row("backup.process_alive", "El proceso de copias está activo", ({ snapshot }) => {
       const at = iso(snapshot.executorHeartbeatAt);
@@ -181,6 +194,7 @@ function backupChecks(facts: Probe<Facts>, now: Date): PlatformCheck[] {
     }),
     row("backup.last_snapshot_verified", "Hay una copia reciente y con datos en el repositorio", (f) => {
       if (f.repoOk === false) return verdict("warning", "repo_unreachable", f.listedAt);
+      if (f.integrity?.result?.check === "failed") return verdict("warning", "integrity_failed", f.integrity.at);
       if (f.listedAt === null) return verdict("missing", "never_listed");
       if (f.latest === null) return verdict("warning", "no_copies", f.listedAt);
       if (f.latest.sizeBytes === 0) return verdict("warning", "empty_copy", f.latest.time);
@@ -189,8 +203,20 @@ function backupChecks(facts: Probe<Facts>, now: Date): PlatformCheck[] {
         ? verdict("missing", "unknown_size", f.latest.time)
         : verdict("ok", null, f.latest.time);
     }),
-    row("backup.pg_dump_checksum_verified", "Lo guardado en la copia coincide con lo que se copió", rehearsal),
-    row("backup.restore_verified", "Una copia se ha podido restaurar (ensayo)", rehearsal),
+    row("backup.pg_dump_checksum_verified", "Lo guardado en la copia coincide con lo que se copió", ({ reread }) => {
+      if (reread === null) return verdict("missing", "never_reread");
+      if (reread.ok) return verdict("ok", null, reread.at);
+      return verdict("warning", reread.kind === "backup.verify" ? "verify_failed" : "rehearsal_failed", reread.at);
+    }),
+    // Sin juicio por antigüedad: la pantalla enseña cuándo fue, y cada cuánto se ensaya lo decide el operador.
+    row("backup.restore_verified", "Último ensayo de restauración de una copia", ({ rehearsal }) => {
+      if (rehearsal === null) return verdict("missing", "never_rehearsed");
+      if (!rehearsal.ok) return verdict("warning", "rehearsal_failed", rehearsal.at);
+      const migrations = rehearsal.result?.migrations as { compatible?: unknown } | undefined;
+      return migrations?.compatible === false
+        ? verdict("warning", "rehearsal_other_schema", rehearsal.at)
+        : verdict("ok", null, rehearsal.at);
+    }),
   ];
 }
 
@@ -230,12 +256,19 @@ export async function getPlatformChecks(db: Db, deps: PlatformCheckDeps = {}) {
         ? ["not_checkable", "no_reference"]
         : sameCommit(commit, api)
           ? ["ok", null]
-          : ["warning", "different"];
+          : ["different", "maybe_deliberate"];
 
   const beatRow = (id: string, label: string, beat: Probe<Awaited<ReturnType<typeof workerBeat>>>): VersionCheck => {
     if (!beat.ok) return { id, label, result: "not_checkable", reason: beat.reason, commit: null, observedAt: null };
     const { beatAt, commit } = beat.value;
-    if (beatAt === null) return { id, label, result: "missing", reason: "never_seen", commit: null, observedAt: null };
+    if (beatAt === null) {
+      // El worker de validación sin latido no es un fallo, como en «Estado y avisos»: puede ser una versión anterior.
+      const [result, reason] =
+        id === BUILD_WORKER_HEARTBEAT_NAME
+          ? (["not_checkable", "not_reported"] as const)
+          : (["missing", "never_seen"] as const);
+      return { id, label, result, reason, commit: null, observedAt: null };
+    }
     const old = (ageSeconds(beatAt, now) ?? Infinity) > WORKER_HEARTBEAT_STALE_S;
     const [result, reason] = old ? (["stale", "no_signal"] as const) : compare(commit);
     return { id, label, result, reason, commit, observedAt: beatAt };
@@ -292,7 +325,14 @@ export async function getPlatformChecks(db: Db, deps: PlatformCheckDeps = {}) {
     ...HOST_ONLY.map(([id, label]) => ({ id, label, ...verdict("not_checkable", "host_only") })),
   ];
 
-  const summary: Record<CheckResult, number> = { ok: 0, warning: 0, stale: 0, missing: 0, not_checkable: 0 };
+  const summary: Record<CheckResult, number> = {
+    ok: 0,
+    warning: 0,
+    different: 0,
+    stale: 0,
+    missing: 0,
+    not_checkable: 0,
+  };
   for (const r of [...versions, ...checks]) summary[r.result]++;
   return { generatedAt: at, summary, versions, checks };
 }

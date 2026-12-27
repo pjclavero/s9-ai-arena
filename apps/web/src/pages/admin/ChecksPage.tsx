@@ -8,7 +8,7 @@ import { api } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, Panel, StatusBadge, type StatusVariant } from "../../ui/primitives.js";
 
-export type CheckResult = "ok" | "warning" | "stale" | "missing" | "not_checkable";
+export type CheckResult = "ok" | "warning" | "different" | "stale" | "missing" | "not_checkable";
 export interface PlatformRow {
   id: string;
   label: string;
@@ -27,6 +27,7 @@ export interface PlatformChecks {
 const RESULT: Record<CheckResult, { text: string; variant: StatusVariant }> = {
   ok: { text: "Correcto", variant: "ok" },
   warning: { text: "Revisar", variant: "error" },
+  different: { text: "Distinta de la API", variant: "neutral" },
   stale: { text: "Antiguo", variant: "warn" },
   missing: { text: "Sin datos", variant: "warn" },
   not_checkable: { text: "No se puede comprobar desde aquí", variant: "neutral" },
@@ -37,12 +38,13 @@ export function checkReason(reason: string | null): string {
   if (!reason) return "";
   const map: Record<string, string> = {
     reference: "es la versión con la que se comparan las demás",
-    different: "corre otra versión que la API",
+    maybe_deliberate: "puede ser a propósito",
     no_identity: "no dice qué versión es",
     no_reference: "la API no sabe su propia versión: no hay con qué comparar",
     no_answer: "no contesta o no está desplegado",
     no_signal: "sin señal reciente",
     never_seen: "no consta ninguna señal",
+    not_reported: "todavía no ha publicado ninguna señal (versión anterior, o no desplegado)",
     host_only: "sólo se puede mirar en el servidor",
     database_down: "la base de datos no responde",
     timeout: "la base de datos tardó demasiado",
@@ -61,16 +63,34 @@ export function checkReason(reason: string | null): string {
     unknown_size: "no consta el tamaño de la última copia",
     never_rehearsed: "no se ha hecho ningún ensayo de restauración",
     rehearsal_failed: "el último ensayo de restauración falló",
-    rehearsal_old: "el último ensayo de restauración tiene más de 35 días",
+    rehearsal_other_schema:
+      "la copia se leyó bien, pero su base de datos es de otra versión: no se podría restaurar desde la web",
+    never_reread: "no se ha releído ninguna copia",
+    verify_failed: "la última verificación de una copia falló",
+    integrity_failed: "la última verificación encontró errores en el repositorio de copias",
   };
   return map[reason] ?? reason;
+}
+
+/** Fecha del resultado y, si pasa de un día, su antigüedad. */
+export function observedText(at: string | null, now: string): string {
+  if (!at) return "—";
+  const days = Math.floor((Date.parse(now) - Date.parse(at)) / 86_400_000);
+  return `${new Date(at).toLocaleString()}${days > 0 ? ` (hace ${days} ${days === 1 ? "día" : "días"})` : ""}`;
 }
 
 /** Filas que piden atención: las que se han podido mirar y no están bien, son antiguas o no tienen datos. */
 export const needsAttention = (d: PlatformChecks) =>
   [...d.versions, ...d.checks].filter((r) => ["warning", "stale", "missing"].includes(r.result)).length;
 
-function Rows(props: { testId: string; caption: string; head: string; rows: PlatformRow[]; withCommit: boolean }) {
+function Rows(props: {
+  testId: string;
+  caption: string;
+  head: string;
+  rows: PlatformRow[];
+  withCommit: boolean;
+  now: string;
+}) {
   return (
     <table className="stack-table" data-testid={props.testId}>
       <caption>{props.caption}</caption>
@@ -93,7 +113,7 @@ function Rows(props: { testId: string; caption: string; head: string; rows: Plat
                 <StatusBadge variant={res.variant}>{res.text}</StatusBadge>
                 {r.reason && `: ${checkReason(r.reason)}`}
               </td>
-              <td data-label="Último resultado">{r.observedAt ? new Date(r.observedAt).toLocaleString() : "—"}</td>
+              <td data-label="Último resultado">{observedText(r.observedAt, props.now)}</td>
             </tr>
           );
         })}
@@ -141,6 +161,7 @@ export function ChecksPage() {
                 head="Servicio"
                 rows={d.versions}
                 withCommit
+                now={d.generatedAt}
               />
               <Rows
                 testId="checks-list"
@@ -148,6 +169,7 @@ export function ChecksPage() {
                 head="Comprobación"
                 rows={d.checks}
                 withCommit={false}
+                now={d.generatedAt}
               />
               <p>
                 <small>
