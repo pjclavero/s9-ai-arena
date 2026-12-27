@@ -610,7 +610,10 @@ describe("W-17 · versiones y comprobaciones", () => {
     ]) {
       const [op] = await h.db("admin_operations").insert({ kind, status: from }).returning("id");
       await same(from!);
-      await h.db("admin_operations").where({ id: op.id }).update({ status: to, finished_at: ago(60) });
+      await h
+        .db("admin_operations")
+        .where({ id: op.id })
+        .update({ status: to, finished_at: ago(60) });
       await same(to!);
     }
     const [op] = await h.db("admin_operations").insert({ kind, status: "pending" }).returning("id");
