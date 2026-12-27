@@ -53,7 +53,7 @@ Reglas comunes de las batallas clásicas: **5 minutos** de juego, **sin fuego am
 
 ### Captura la bandera
 
-> **Deshabilitado temporalmente.** No se pueden crear batallas de práctica de este modo (ni con reglas clásicas, ni con el conjunto oficial, ni personalizado): la web no lo ofrece y `POST /battles` responde 400 `mode_disabled`. Es una medida provisional mientras se corrige y se valida el modo. Los torneos con este modo tampoco se pueden crear (400 `tournament_mode_not_allowed`). Las batallas existentes y sus replays siguen visibles. El operador la levanta con `S9_CTF_PRACTICE_ENABLED=1` (reinicio de la API).
+> **Deshabilitado temporalmente.** Por defecto no se pueden crear batallas de práctica de este modo (ni con reglas clásicas, ni con el conjunto oficial, ni personalizado): la web no lo ofrece y `POST /battles` responde 400 `mode_disabled`. Es una medida provisional mientras se corrige y se valida el modo. Los torneos con este modo tampoco se pueden crear (400 `tournament_mode_not_allowed`). Las batallas existentes y sus replays siguen visibles. Un administrador la levanta en [Administración → Ajustes](administration.md#captura-de-bandera-en-ajustes-del-sistema).
 
 - **Objetivo**: coger la bandera rival y llevarla a tu base.
 - **Inicio**: cada equipo tiene su base y su bandera; la tuya empieza en tu base.

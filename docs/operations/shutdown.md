@@ -97,7 +97,7 @@ cambiado: sólo los arranca.
 
 ## 5. Después de un apagado largo
 
-- La copia diaria corre a las 04:15 UTC (`BACKUP_CRON`); si la máquina estaba apagada, ese día no
+- La copia diaria corre a las 04:15 UTC (`BACKUP_CRON`) o a la hora guardada en Administración → Backups; si la máquina estaba apagada, ese día no
   hay copia. Con más de 26 h sin copia el contenedor `backup` arranca `unhealthy` («copia rancia»)
   hasta la siguiente copia correcta. Lanza una manual: [backup.md](backup.md#copia-manual).
 - En un arranque en frío el `tournament-worker` puede no registrar ninguna transición de Redis; no

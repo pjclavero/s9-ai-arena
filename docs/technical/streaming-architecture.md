@@ -221,8 +221,8 @@ recomprobaciones cubren las carreras (ADR-023). El Compose despliega una sola r�
   bitrate configurado, `-bufsize` = 2× el bitrate. En modo `rtmps` es **CBR real** desde 2026-12-07:
   además `-minrate` = bitrate y `-x264-params nal-hrd=cbr` (relleno hasta la tasa; antes era VBR con
   techo y una escena quieta bajaba a decenas de kbit/s, ver [streamer-cbr](../testing/streamer-cbr.md)).
-  En `record` (MP4) sigue siendo VBR con techo y `STREAM_RATE_CONTROL=capped` vuelve al techo también
-  en `rtmps` (al recrear el contenedor). Con NVENC se pide `-rc cbr`. `yuv420p`, GOP = 2 × FPS (un keyframe cada 2 s,
+  En `record` (MP4) sigue siendo VBR con techo. En `rtmps` se elige por emisión: la API manda `rateControl` (`cbr` o `capped`) en la orden
+  de inicio si hay un valor guardado, y si no vale `STREAM_RATE_CONTROL`. Con NVENC se pide `-rc cbr`. `yuv420p`, GOP = 2 × FPS (un keyframe cada 2 s,
   como pide YouTube) y AAC a 128 kbit/s. El preset 720p escala con `scale=…:flags=bicubic`. NVENC
   sólo se usa si el runtime lo confirma codificando un frame, y la imagen Alpine no lo incluye.
 - **Salida:** `-f flv pipe:3`. ffmpeg **no conoce** ni el destino ni la clave. Usa `-loglevel error`

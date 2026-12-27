@@ -107,6 +107,14 @@ afterEach(() => {
 });
 
 describe("ADM-4 · pantalla Batallas y cola", () => {
+  it("LOTEB_WEB_RETENIDA: una batalla que espera por el modo deshabilitado dice por qué, en las dos tablas", async () => {
+    const heldBy = { code: "mode_disabled", message: "Captura de bandera está deshabilitada: espera en la cola" };
+    route(lists([{ ...BATTLE, heldBy }], [{ ...JOB, heldBy }]));
+    render(<BattleQueuePage me={ME} />);
+    expect((await screen.findByTestId(`battle-held-${BID}`)).textContent).toContain("espera en la cola");
+    expect(screen.getByTestId(`job-held-${JID}`).textContent).toContain("espera en la cola");
+  });
+
   it("WEB_CANCELAR: frase del servidor + contraseña ⇒ POST con reautenticación y aviso de parada", async () => {
     const calls: { body: unknown; opts: unknown }[] = [];
     route({

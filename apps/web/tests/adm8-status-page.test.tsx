@@ -151,4 +151,12 @@ describe("ADM-8 · pantalla Estado y avisos", () => {
     expect(reasonText("not_observable")).toContain("no observable");
     expect(reasonText(null)).toBe("");
   });
+
+  it("LOTEB_WEB_PANEL: las batallas retenidas por el modo se cuentan aparte, con enlace a Ajustes", async () => {
+    apiMock.mockResolvedValue(overview({ queue: { ...overview().queue!, queued: 3, heldByMode: 2 } }));
+    render(<StatusPage me={ME} />);
+    const held = await screen.findByTestId("status-queue-held");
+    expect(held.textContent).toContain("2 de captura de bandera esperando");
+    expect(held.querySelector("a")!.getAttribute("href")).toBe("#/settings");
+  });
 });

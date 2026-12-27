@@ -81,7 +81,8 @@ Hay más datos sobre Redis que conviene saber:
 
 - Sin productor del aviso, la latencia mínima es el polling (~1 s).
 - Un trabajo `needs_review` exige intervención manual, desde la web: **Administración → Batallas y cola** (ADM-4) permite verlo, **reencolarlo** (intentos nuevos `max_attempts = attempts + base`, fallos por clase a cero, máx. 5 reencolados) o **descartarlo** (`failed`, terminal), con reautenticación, frase del servidor y auditoría.
-  - Un `run_battle` de un modo deshabilitado (`S9_CTF_PRACTICE_ENABLED`) no se reencola: 409 `mode_disabled`. Sí se descarta.
+  - Un `run_battle` de un modo deshabilitado (captura de bandera, ajuste `battles.ctf_enabled`; por defecto `S9_CTF_PRACTICE_ENABLED`) no se reencola: 409 `mode_disabled`. Sí se descarta.
+  - Si ya estaba en la cola, el claim no lo elige (`ctf-gate.ts`, en la misma sentencia): sigue `queued` sin gastar intentos, la web dice por qué (`heldBy`) y se juega al habilitar el modo. No cuenta como cola parada.
   - Un `bot_build` sólo se descarta (reencolar: 409 `job_kind_not_supported`). Se cierra el build que siguiera abierto y la versión `validating` pasa a `rejected`, salvo que tenga otro build abierto; el dueño la reenvía.
 - **Testigo de titularidad (ADM-4).** El final de un trabajo (`completeJob`, `failJobInfrastructure`, `failJobUnclassified`) sólo escribe si la fila sigue `running` con el mismo `locked_by` y `attempts` que dejó su claim. Si un admin canceló o descartó el trabajo, o el barrido lo reentregó, la escritura tardía del titular antiguo no pisa nada (antes devolvía a `queued` un trabajo cancelado).
 - `POST /battles` y `POST /battles/{id}/run` sólo encolan; hay un único camino de ejecución (el worker), con reserva atómica y dedupe `run_battle:<id>` ([TD-002](../roadmap/technical-debt.md#td-002), cerrada).

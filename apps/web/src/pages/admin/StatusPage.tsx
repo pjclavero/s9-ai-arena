@@ -51,6 +51,8 @@ export interface AdminOverview {
     needsReviewNew24h: number;
     queued: number;
     running: number;
+    /** W-11 · en cola pero retenidos por un modo deshabilitado; ausente en APIs antiguas. */
+    heldByMode?: number;
     oldestReadySeconds: number | null;
     stuckBattles: number;
     leaseExpiredBattles: number;
@@ -285,6 +287,13 @@ export function StatusPage(_props: { me: Me }) {
               {q.oldestReadySeconds !== null
                 ? ` · el más antiguo listo espera ${Math.round(q.oldestReadySeconds / 60)} min`
                 : ""}
+              {q.heldByMode ? (
+                <span data-testid="status-queue-held">
+                  {" "}
+                  · {q.heldByMode} de captura de bandera esperando a que se habilite el modo en{" "}
+                  <a href="#/settings">Ajustes</a>
+                </span>
+              ) : null}
             </li>
             <li>
               Batallas atascadas: {q.stuckBattles} (con el lease vencido: {q.leaseExpiredBattles})

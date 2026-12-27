@@ -21,6 +21,7 @@
  *    manual). Las derrotas deportivas terminan el trabajo en `done`.
  */
 import type { Knex } from "knex";
+import { CTF_ENABLED_SQL, CTF_JOB_SQL, ctfDefault } from "./ctf-gate.js";
 import { workerMetrics } from "./worker-metrics.js";
 import { classifyFailure, hasOwnRetryPolicy, retryPolicyFor, type FailureCode, type RetryOverrides } from "./errors.js";
 
@@ -138,6 +139,8 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
         -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no se reclama NADA, en la MISMA sentencia.
         -- V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta (caduca solo, aunque nadie lo haya cerrado).
         AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
+        -- W-11 · con la captura de bandera deshabilitada sus batallas esperan en la cola (ctf-gate.ts).
+        AND (${CTF_ENABLED_SQL} OR NOT ${CTF_JOB_SQL})
       ORDER BY created_at, id
       LIMIT 1
       FOR UPDATE SKIP LOCKED
@@ -148,7 +151,15 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
     UNION ALL
     SELECT 'parked' AS _src, p.* FROM parked p
     `,
-    { workerId: opts.workerId, now, kinds, staleBefore, parkMsg: PARK_MESSAGE, parkReason: EXHAUSTED_ORPHAN_REASON },
+    {
+      workerId: opts.workerId,
+      now,
+      kinds,
+      staleBefore,
+      parkMsg: PARK_MESSAGE,
+      parkReason: EXHAUSTED_ORPHAN_REASON,
+      ctfDefault: ctfDefault(),
+    },
   );
   const all = (rows.rows ?? []) as (JobRow & { _src?: string })[];
   const strip = ({ _src, ...j }: JobRow & { _src?: string }): JobRow => (void _src, j as JobRow);

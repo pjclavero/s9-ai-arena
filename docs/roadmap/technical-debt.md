@@ -1525,7 +1525,7 @@ Estados posibles:
 - **Mitigación:** descartar esos trabajos en vez de reencolarlos.
 - **Solución prevista:** que `requeueJob` y `reviewBlockers` rechacen los modos deshabilitados con el mismo motivo que la creación, y que la fila muestre el modo.
 - **Condición de cierre:** un test reencola una batalla CTF con el modo deshabilitado y recibe 409; el descarte del mismo trabajo sigue funcionando.
-- **Cierre (#376):** `requeueJob` responde 409 `mode_disabled` con el mensaje de la creación, `blockedBy.requeue` lo anticipa y la fila muestra el modo. Tests `COLA_CTF_DESHABILITADO`, `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` (`adm4-battles-queue.test.ts`) y `WEB_MODO_DESHABILITADO`; mutantes N44 a N47 y N53 de `scripts/adm4-mutants.py`.
+- **Cierre (#376):** `requeueJob` responde 409 `mode_disabled` con el mensaje de la creación, `blockedBy.requeue` lo anticipa y la fila muestra el modo. Tests `COLA_CTF_DESHABILITADO`, `COLA_CTF_HABILITADO` y `COLA_OTROS_MODOS` (`adm4-battles-queue.test.ts`) y `WEB_MODO_DESHABILITADO`; mutantes N44 a N47 y N53 de `scripts/adm4-mutants.py`. Desde #383 el worker también lo comprueba: con el modo deshabilitado no reclama las ya encoladas.
 
 <a id="td-077"></a>
 ## TD-077 — Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio

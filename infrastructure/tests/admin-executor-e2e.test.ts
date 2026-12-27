@@ -172,6 +172,51 @@ afterAll(async () => {
   if (root) d("run", "--rm", "-v", `${root}:/x`, "--entrypoint", "sh", IMAGE, "-c", "rm -rf /x/*");
 });
 
+describe.skipIf(!RUN)("W-14 · crond de la imagen backup real", () => {
+  it("[LOTEB_W14_CROND] recoge un horario nuevo sin reiniciarse, respeta las guardas de fecha y pasa la retención", async () => {
+    const name = "loteb-e2e-crond";
+    const spy = join(root, "backup-spy.sh");
+    writeFileSync(spy, '#!/bin/sh\necho "$REPLAY_RETENTION_DAYS" >> /textfile/ejecuciones\n', { mode: 0o755 });
+    d("rm", "-f", name);
+    const up = d(
+      "run",
+      "-d",
+      "--name",
+      name,
+      "-v",
+      `${dirs.metrics}:/textfile`,
+      "-v",
+      `${spy}:/usr/local/bin/backup.sh:ro`,
+      "--entrypoint",
+      "/bin/bash",
+      IMAGE,
+      "-c",
+      "echo '0 0 1 1 * true' > /etc/crontabs/root; exec crond -f -l 2",
+    );
+    expect(up.status, up.stderr).toBe(0);
+    try {
+      await new Promise((r) => setTimeout(r, 2_000));
+      // Cada minuto, dos líneas: la vigente (rige hasta un día lejano, retención 7) y la siguiente (aún no toca).
+      const change = [
+        "source /usr/local/bin/lib/schedule.sh",
+        "sched_cron_of() { printf '* * * * *'; }",
+        "SCHED_ACTIVE=env SCHED_NEXT=05:30 SCHED_FROM=29990101 SCHED_RETENTION=7",
+        "sched_install",
+      ].join("; ");
+      const inst = d("exec", name, "/bin/bash", "-c", change);
+      expect(inst.status, inst.stderr).toBe(0);
+      const lines = d("exec", name, "cat", "/etc/crontabs/root").stdout.trim().split("\n");
+      expect(lines).toHaveLength(2);
+      const ran = () => d("exec", name, "cat", "/textfile/ejecuciones").stdout.trim();
+      for (let i = 0; i < 75 && ran() === ""; i++) await new Promise((r) => setTimeout(r, 2_000));
+      // Una sola por minuto: la otra línea no ha pasado su guarda.
+      expect(ran(), d("logs", name).stderr).toBe("7");
+    } finally {
+      d("rm", "-f", name);
+    }
+  }, 240_000);
+});
+
 describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
   let S1 = "";
   it("[ADM6_E2E_COPIA] backup.sh real crea un snapshot y el ejecutor lo publica", async () => {

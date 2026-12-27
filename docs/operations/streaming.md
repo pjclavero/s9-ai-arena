@@ -46,7 +46,7 @@ las líneas del log del contenedor son JSON (Xvfb escribe una). Ver
   - Medido con FFmpeg real: una escena estática a 6800k da 51 kbit/s con techo y 6802 kbit/s exactos cada segundo con CBR. La CPU y la memoria no cambian.
 - **Excepciones:**
   - el modo `record` (MP4) sigue con techo;
-  - `STREAM_RATE_CONTROL=capped` vuelve al comportamiento anterior sin redesplegar código, al recrear el contenedor (no es un cambio en caliente).
+  - se puede volver al techo en **Administración → Streaming → Configuración avanzada → Control de tasa**. Vale desde la siguiente emisión o reinicio, sin recrear nada. `STREAM_RATE_CONTROL` es el valor por defecto mientras no haya uno guardado, y el único que usa `STREAM_AUTOSTART`.
 - **Ancho de banda:** la subida necesaria pasa a ser **siempre** la tasa configurada más el audio (128k) y la sobrecarga RTMP/TLS: unos 7,1 Mbit/s a 6800k y unos 4,8 a 4500k. Ya no es solo el peor caso.
 - **Evidencia:** `docs/testing/streamer-cbr.md`.
 

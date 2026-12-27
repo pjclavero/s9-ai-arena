@@ -1,5 +1,6 @@
 /**
- * V1 · BLOQUEO TEMPORAL de la creación de batallas CTF (S9_CTF_PRACTICE_ENABLED).
+ * V1 · BLOQUEO TEMPORAL de la creación de batallas CTF (S9_CTF_PRACTICE_ENABLED, sin valor guardado en la web;
+ * el ajuste guardado se prueba en admin-web-lote-b.test.ts).
  *
  *  - POST /battles con modo capture_the_flag (clásico, preset o personalizado) ⇒ 400
  *    mode_disabled, sin crear batalla ni trabajo;

@@ -207,7 +207,8 @@ services:
       # MG · valor INICIAL (bootstrap) de los ajustes de runtime; después manda la BD.
       S9_PUBLIC_SPECTATE_ENABLED: ${S9_PUBLIC_SPECTATE_ENABLED:-}
       S9_PUBLIC_REPLAYS_ENABLED: ${S9_PUBLIC_REPLAYS_ENABLED:-}
-      # V1 · BLOQUEO TEMPORAL de la creación de batallas CTF: vacío/0 = bloqueado (defecto); 1 = permitido.
+      # W-11 · valor por DEFECTO de «captura de bandera habilitada» (vacío/0 = no; 1 = sí) mientras no haya uno guardado
+      # en Administración → Ajustes. La reciben la API y el tournament-worker: deben coincidir.
       S9_CTF_PRACTICE_ENABLED: ${S9_CTF_PRACTICE_ENABLED:-}
       S9_RUNTIME_SETTINGS_REFRESH_MS: ${S9_RUNTIME_SETTINGS_REFRESH_MS:-}
       S9_METRICS_ENABLED: ${S9_METRICS_ENABLED:-}
@@ -415,6 +416,8 @@ services:
       # S9_RUNTIME_SETTINGS_REFRESH_MS y no la crea.
       S9_PUBLIC_SPECTATE_ENABLED: ${S9_PUBLIC_SPECTATE_ENABLED:-}
       S9_PUBLIC_REPLAYS_ENABLED: ${S9_PUBLIC_REPLAYS_ENABLED:-}
+      # W-11 · la MISMA variable que la API: valor por defecto de «captura de bandera habilitada» sin valor guardado.
+      S9_CTF_PRACTICE_ENABLED: ${S9_CTF_PRACTICE_ENABLED:-}
       S9_RUNTIME_SETTINGS_REFRESH_MS: ${S9_RUNTIME_SETTINGS_REFRESH_MS:-}
       SPECTATE_PORT: "8081"
       REPLAYS_DIR: /data/replays

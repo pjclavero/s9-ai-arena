@@ -36,6 +36,8 @@ export interface AdminBattle {
   lease: { state: "none" | "live" | "expired"; expiresAt: string | null };
   createdAt: string;
   job: AdminJobSummary | null;
+  /** W-11 · por qué el worker no la va a ejecutar ahora (modo deshabilitado); ausente en APIs antiguas. */
+  heldBy?: ReviewBlocker | null;
   actions: { cancel: boolean; requeue: boolean; discard: boolean };
   confirmPhrases: { cancel: string };
 }
@@ -57,6 +59,8 @@ export interface AdminJob extends AdminJobSummary {
   blockedBy?: { requeue: ReviewBlocker | null; discard: ReviewBlocker | null };
   /** P1-COLA · más intentos que el máximo: sólo con el worker anterior al 22-nov. */
   attemptsOverMax?: boolean;
+  /** W-11 · por qué el worker no lo va a ejecutar ahora (modo deshabilitado); ausente en APIs antiguas. */
+  heldBy?: ReviewBlocker | null;
   confirmPhrases: { requeue: string; discard: string };
 }
 
@@ -619,6 +623,14 @@ export function BattleQueuePage(props: { me: Me }) {
                           <small>{b.job.lastError}</small>
                         </>
                       )}
+                      {b.heldBy && (
+                        <>
+                          <br />
+                          <small className="warn" data-testid={`battle-held-${b.id}`}>
+                            {b.heldBy.message}
+                          </small>
+                        </>
+                      )}
                     </>
                   ) : (
                     "—"
@@ -716,6 +728,14 @@ export function BattleQueuePage(props: { me: Me }) {
                   )}
                 </td>
                 <td data-label="Último error">
+                  {j.heldBy && (
+                    <>
+                      <small className="warn" data-testid={`job-held-${j.id}`}>
+                        {j.heldBy.message}
+                      </small>
+                      <br />
+                    </>
+                  )}
                   <small>{j.lastError ?? "—"}</small>
                 </td>
                 <td data-label="Acciones">

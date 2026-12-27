@@ -26,6 +26,7 @@ sistema, ver [../technical/index.md](../technical/index.md) y
 | [ADR-025](ADR-025-torneos-por-invitacion.md) | Torneos por invitación: la modalidad decide la inscripción, no la visibilidad (D-OP-43) | propuesto | rama `feat/v1-tournament-invitation`, sin integrar |
 | [ADR-026](ADR-026-anuncios-sin-efecto.md) | Lo que el motor no aplica no se anuncia ni se acepta en silencio, sin subir la versión del motor | propuesto | #232 y #233 |
 | [ADR-027](ADR-027-cuando-se-revela-la-semilla.md) | La semilla de una batalla se revela al terminar; el lote del torneo, al terminar el torneo | aceptado | issue #264; `apps/api/src/seed-disclosure.ts` |
+| [ADR-028](ADR-028-ajustes-de-operacion-en-la-web.md) | Captura de bandera, control de tasa y horario de copias se guardan en `system_settings`; el entorno queda como valor por defecto | propuesto | #383 |
 | [ADR-E7-001](ADR-E7-001-migraciones-knex.md) | Migraciones con Knex (programático) | aceptado | vigente: `apps/api/src/db/migrations.ts` |
 | [ADR-E7-002](ADR-E7-002-postgres-embebido-en-tests.md) | PostgreSQL embebido en tests | aceptado | vigente ([../development/testing.md](../development/testing.md)) |
 | [ADR-E7-003](ADR-E7-003-panel-react-vite.md) | Panel web: React + Vite | aceptado | vigente |

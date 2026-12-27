@@ -44,7 +44,7 @@ import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
 import { battleSeedFields } from "../seed-disclosure.js";
-import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfPracticeEnabledFromEnv } from "../ctf-practice.js";
+import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfEnabled } from "../ctf-practice.js";
 import type { Request } from "express";
 
 const SPECTATE_TICKET_TTL_S = 60;
@@ -636,10 +636,10 @@ export function battleRoutes(
     if (!["deathmatch", "team_deathmatch", "capture_the_flag", "zone_control"].includes(mode)) {
       throw badRequest("mode inválido");
     }
-    // V1 · BLOQUEO TEMPORAL de CTF (S9_CTF_PRACTICE_ENABLED). Antes de cualquier otra
+    // W-11 · CTF deshabilitada (ctf-practice.ts). Antes de cualquier otra
     // comprobación: cubre reglas clásicas, preset y personalizado (el modo de las reglas
     // debe coincidir con `mode`, rules_mode_mismatch).
-    if (mode === CTF_MODE && !ctfPracticeEnabledFromEnv()) {
+    if (mode === CTF_MODE && !(await ctfEnabled(db))) {
       throw new ApiError(400, CTF_DISABLED_CODE, CTF_DISABLED_REASON);
     }
     if (!Array.isArray(participants) || participants.length < 1 || participants.length > 8) {

@@ -30,7 +30,7 @@ import { audit } from "../audit.js";
 import { badRequest, conflict, notFound } from "../errors.js";
 import { isUuid } from "../params.js";
 import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, runCursorQuery } from "../serialize.js";
-import { CTF_DISABLED_CODE, disabledModeReason } from "../ctf-practice.js";
+import { CTF_DISABLED_CODE, CTF_HELD_REASON, ctfEnabled, disabledModeReason } from "../ctf-practice.js";
 import {
   isTournamentModeAllowed,
   tournamentModeNotAllowedReason,
@@ -380,7 +380,7 @@ function jobSummary(j: JobRow | null | undefined) {
 }
 
 /** Acciones que el SERVIDOR considera aplicables ahora (la web sólo las muestra; la API vuelve a comprobarlo). */
-function battleActions(b: BattleRow, job: JobRow | null) {
+function battleActions(b: BattleRow, job: JobRow | null, ctfOn: boolean) {
   const open = b.status === "scheduled" || b.status === "running";
   return {
     cancel: open,
@@ -389,12 +389,32 @@ function battleActions(b: BattleRow, job: JobRow | null) {
       b.status !== "finished" &&
       b.failure_kind !== "cancelled" &&
       !liveLease(b) &&
-      disabledModeReason(b.mode) === null,
+      disabledModeReason(b.mode, ctfOn) === null,
     discard: job?.status === "needs_review" && !liveLease(b),
   };
 }
 
-function battleView(b: BattleRow & { tournament_name?: string | null }, job: JobRow | null) {
+/**
+ * W-11 · Por qué un `run_battle` pendiente NO se va a ejecutar ahora aunque haya worker (`null` = nada lo retiene). Es
+ * la misma condición que aplica el claim del worker (queue.ts): modo deshabilitado y nadie ejecutándola. No cambia
+ * ningún estado: el trabajo sigue `queued` y la batalla `scheduled`, y se juega sola al habilitar el modo.
+ */
+function heldBy(
+  jobStatus: string | undefined,
+  battle: Pick<BattleRow, "status" | "claimed_by" | "lease_expires_at" | "mode"> | null,
+  ctfOn: boolean,
+): ReviewBlocker | null {
+  if (!battle || liveLease(battle)) return null;
+  // En cola, o huérfana (su worker murió): un trabajo recién reclamado con la batalla aún `scheduled` está arrancando.
+  const waiting =
+    jobStatus === "queued"
+      ? battle.status === "scheduled" || battle.status === "running"
+      : jobStatus === "running" && battle.status === "running";
+  if (!waiting) return null;
+  return disabledModeReason(battle.mode, ctfOn) === null ? null : { code: CTF_DISABLED_CODE, message: CTF_HELD_REASON };
+}
+
+function battleView(b: BattleRow & { tournament_name?: string | null }, job: JobRow | null, ctfOn: boolean) {
   return {
     id: b.id,
     status: b.status,
@@ -409,7 +429,8 @@ function battleView(b: BattleRow & { tournament_name?: string | null }, job: Job
     startedAt: iso(b.started_at),
     finishedAt: iso(b.finished_at),
     job: jobSummary(job),
-    actions: battleActions(b, job),
+    heldBy: heldBy(job?.status, b, ctfOn),
+    actions: battleActions(b, job, ctfOn),
     confirmPhrases: { cancel: battleCancelPhrase(b.id) },
   };
 }
@@ -449,6 +470,7 @@ const kindNotDiscardable = (kind: string): ReviewBlocker => ({
 export function reviewBlockers(
   j: Pick<JobRow, "status" | "kind" | "payload" | "last_error">,
   c: ReviewContext,
+  ctfOn: boolean,
 ): { requeue: ReviewBlocker | null; discard: ReviewBlocker | null } {
   if (j.status !== "needs_review") {
     const b = { code: "job_not_in_review", message: `El trabajo está ${j.status}: sólo se actúa sobre needs_review` };
@@ -467,7 +489,7 @@ export function reviewBlockers(
     ? { code: "battle_busy", message: "La batalla se está ejecutando ahora mismo: cancélala en lugar de descartar" }
     : null;
   const requeues = requeuesOf(j);
-  const modeDisabled = battle ? disabledModeReason(battle.mode) : null;
+  const modeDisabled = battle ? disabledModeReason(battle.mode, ctfOn) : null;
   let requeue: ReviewBlocker | null = null;
   if (requeues >= MAX_ADMIN_REQUEUES) {
     requeue = {
@@ -536,10 +558,10 @@ function reviewContextOf(j: JobRow, ctxs: Map<string, ReviewContext>): ReviewCon
   return (bid && ctxs.get(bid)) || { battle: null, tournamentState: null, matchState: null };
 }
 
-function jobView(j: JobRow, battle: BattleRow | null, review: ReviewContext) {
+function jobView(j: JobRow, battle: BattleRow | null, review: ReviewContext, ctfOn: boolean) {
   const p = payloadOf(j);
   const lockedAt = j.locked_at ? new Date(j.locked_at).getTime() : null;
-  const blocked = reviewBlockers(j, review);
+  const blocked = reviewBlockers(j, review, ctfOn);
   return {
     id: j.id,
     kind: j.kind,
@@ -550,6 +572,7 @@ function jobView(j: JobRow, battle: BattleRow | null, review: ReviewContext) {
     lastError: redactError(j.last_error),
     battleId: uuidOrNull(p.battleId),
     battleMode: review.battle?.mode ?? null,
+    heldBy: j.kind === "run_battle" ? heldBy(j.status, review.battle, ctfOn) : null,
     tournamentId: uuidOrNull(p.tournamentId) ?? battle?.tournament_id ?? null,
     adminRequeues: requeuesOf(j),
     lock: { held: j.status === "running" && lockedAt !== null, lockedAt: iso(j.locked_at) },
@@ -618,6 +641,7 @@ export async function listAdminBattles(db: Db, q: Record<string, unknown>, limit
     );
   const rows = (await runCursorQuery(query, cursor)) as Record<string, unknown>[];
   const page = rows.slice(0, limit);
+  const ctfOn = await ctfEnabled(db);
   const items = page.map((r) => {
     const job = r.j_id
       ? ({
@@ -631,7 +655,7 @@ export async function listAdminBattles(db: Db, q: Record<string, unknown>, limit
           payload: r.j_payload,
         } as unknown as JobRow)
       : null;
-    return battleView(r as unknown as BattleRow & { tournament_name: string | null }, job);
+    return battleView(r as unknown as BattleRow & { tournament_name: string | null }, job, ctfOn);
   });
   const last = page.at(-1);
   return {
@@ -672,8 +696,9 @@ export async function listAdminJobs(db: Db, q: Record<string, unknown>, limit: n
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   const ctxs = await loadReviewContexts(db, page);
+  const ctfOn = await ctfEnabled(db);
   return {
-    items: page.map((j) => jobView(j, null, reviewContextOf(j, ctxs))),
+    items: page.map((j) => jobView(j, null, reviewContextOf(j, ctxs), ctfOn)),
     ...(rows.length > limit && last ? { nextCursor: encodeCursor(last, [last.id]) } : {}),
   };
 }
@@ -686,7 +711,7 @@ export async function getAdminJob(db: Db, jobId: string) {
   const b = bid ? ((await db("battles").where({ id: bid }).first()) as BattleRow | undefined) : undefined;
   const ctxs = await loadReviewContexts(db, [j]);
   return {
-    ...jobView(j, b ?? null, reviewContextOf(j, ctxs)),
+    ...jobView(j, b ?? null, reviewContextOf(j, ctxs), await ctfEnabled(db)),
     failureCounts: failureCountsOf(j),
     battle: b
       ? {
@@ -876,7 +901,7 @@ export async function requeueJob(db: Db, ctx: Ctx, jobId: string) {
       if (liveLease(battle)) {
         throw conflict("battle_busy", "La batalla se está ejecutando ahora mismo: no se reencola (evita duplicarla)");
       }
-      const modeDisabled = disabledModeReason(battle.mode);
+      const modeDisabled = disabledModeReason(battle.mode, await ctfEnabled(t));
       if (modeDisabled !== null) throw conflict(CTF_DISABLED_CODE, modeDisabled, { mode: battle.mode });
       if (battle.tournament_id) await assertBattleReopenable(t, battle);
       battlePrev = battle.status;
