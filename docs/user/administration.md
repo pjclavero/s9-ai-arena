@@ -111,7 +111,7 @@ Sólo **administrador**, y sólo lectura. Tiene dos tablas:
 | **Sin datos** | No consta que se haya hecho nunca. |
 | **No se puede comprobar desde aquí** | La web no tiene forma de saberlo. No quiere decir que esté bien ni mal: lo comprueba el operador en el servidor. |
 
-Del último ensayo de restauración se enseñan la fecha y la antigüedad, sin decir si es demasiado viejo. Si la copia ensayada es de otra versión de la base de datos, la fila lo dice: se leyó bien, pero no se podría restaurar desde la web.
+Del último ensayo de restauración se enseñan la fecha y la antigüedad, sin decir si es demasiado viejo. Si la copia ensayada es de otra versión de la base de datos, también porque la plataforma se actualizó después del ensayo, la fila lo dice: se leyó bien, pero no se podría restaurar desde la web. Se arregla con una copia y un ensayo nuevos.
 
 ## Roles y permisos
 

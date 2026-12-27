@@ -578,6 +578,52 @@ describe("W-17 · versiones y comprobaciones", () => {
     expect(check("backup.pg_dump_checksum_verified")).toMatchObject({ result: "ok", reason: null });
   });
 
+  it("LOTEC_CHECKS_MIGRADA: un ensayo anterior a la última migración deja de darse por bueno", async () => {
+    await backup({ last_run: run(2), snapshots: JSON.stringify([snapshot(2)]) });
+    const applied = (await h.db("knex_migrations").select("name")).length;
+    await rehearsal("done", 2, { migrations: { compatible: true, snapshot: applied, live: applied } });
+    expect((await read()).check("backup.restore_verified")).toMatchObject({ result: "ok", reason: null });
+    await h.db("knex_migrations").insert({ name: "999_posterior", batch: 99, migration_time: new Date() });
+    try {
+      const { check } = await read();
+      expect(check("backup.restore_verified")).toMatchObject({ result: "warning", reason: "rehearsal_other_schema" });
+      expect(check("backup.pg_dump_checksum_verified")).toMatchObject({ result: "ok", reason: null });
+    } finally {
+      await h.db("knex_migrations").where({ name: "999_posterior" }).delete();
+    }
+  });
+
+  it("LOTEC_CHECKS_SIN_TERMINAR: una orden en curso, cancelada o caducada no tapa el resultado anterior", async () => {
+    await backup({ last_run: run(2), snapshots: JSON.stringify([snapshot(2)]) });
+    await rehearsal("done", 3);
+    const before = (await read()).check("backup.restore_verified");
+    expect(before).toMatchObject({ result: "ok", reason: null });
+    const ids = ["backup.pg_dump_checksum_verified", "backup.restore_verified"];
+    const same = async (when: string) => {
+      const { check } = await read();
+      for (const id of ids) expect(check(id), when).toMatchObject({ result: "ok", observedAt: before.observedAt });
+    };
+    const kind = "restore.rehearsal";
+    for (const [from, to] of [
+      ["pending", "cancelled"],
+      ["awaiting_confirmation", "expired"],
+    ]) {
+      const [op] = await h.db("admin_operations").insert({ kind, status: from }).returning("id");
+      await same(from!);
+      await h
+        .db("admin_operations")
+        .where({ id: op.id })
+        .update({ status: to, finished_at: ago(60) });
+      await same(to!);
+    }
+    const [op] = await h.db("admin_operations").insert({ kind, status: "pending" }).returning("id");
+    await h
+      .db("admin_operations")
+      .where({ id: op.id })
+      .update({ status: "running", lease_owner: "t", lease_expires_at: ago(-60), started_at: ago(5) });
+    await same("running");
+  });
+
   it("LOTEC_CHECKS_MIGRACIONES: avisa si falta una migración o hay una que esta versión no conoce", async () => {
     expect((await read()).check("database.migrations")).toMatchObject({ result: "ok", reason: null });
     const [last] = await h.db("knex_migrations").orderBy("id", "desc").limit(1);

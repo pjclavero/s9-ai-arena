@@ -621,7 +621,7 @@ de recuperación de datos.
 - **Latido de `bot-build-worker` (migración 036, `036_build_worker_heartbeat`):**
   - **Migración 036:** amplía el CHECK de `service_heartbeats` para admitir `bot-build-worker`. No toca filas ni columnas. Probada en `apps/api/src/db/migration-036.test.ts`.
   - **Orden:** la 036 antes de recrear la API ([Migraciones](#migraciones)); `api` y `web` juntos; `bot-build-worker` después. Mientras el worker de validación no haya latido nunca, sale como desconocido y sin alarma; y uno nuevo sin la 036 lo registra una vez y sigue validando. Con la API nueva y sin la 036, «Estado y avisos» dice que falta una migración; y si el worker ya había latido, pararlo más de 120 s sí da el aviso crítico.
-  - **Después, una copia nueva.** Las copias anteriores tienen otro esquema, y **Restaurar en vivo** sólo admite las del mismo.
+  - **Después, una copia nueva.** Las copias anteriores tienen otro esquema, y **Restaurar en vivo** sólo admite las del mismo. Hasta que se ensaye la nueva, «Versiones y comprobaciones» marca el último ensayo para revisar.
   - **Vuelta atrás:** el código anterior funciona con la 036 aplicada, así que **no hace falta deshacerla**. La excepción es volver atrás **sólo** `bot-build-worker` y conservar la API: su última señal envejece y sale un aviso crítico falso. Se quita con `rollback:name 036_build_worker_heartbeat`, que borra esa señal; con la API nueva, «Estado y avisos» dirá entonces que hay una migración pendiente.
 
 ## Errores / limitaciones
