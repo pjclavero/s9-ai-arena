@@ -85,14 +85,14 @@ Todas las acciones registradas, de la más reciente a la más antigua: fecha, ac
 
 Lo que hay que resolver ahora y cómo está cada servicio. **«Actualizar»** vuelve a comprobarlo; si falla, lo anterior sigue en pantalla con un aviso.
 
-El **worker de validación de bots** es el servicio que comprueba cada versión de un bot antes de poder publicarla. Aquí se ve:
+La **validación de bots** es el servicio que comprueba cada versión de un bot antes de poder publicarla. Aquí se ve:
 
 - **Correcto:** da señal y toma trabajo.
 - **Caído:** ha dejado de dar señal. Las versiones enviadas esperan; no se pierden.
 - **Degradado:** da señal, pero hay versiones esperando más de diez minutos y no toma ninguna.
 - **Desconocido:** todavía no ha publicado ninguna señal, por ejemplo a mitad de una actualización. No es un fallo.
 
-Debajo, cuántas versiones esperan, desde cuándo la más antigua y si hay una en curso. Si el worker está caído o no toma trabajo, avisa al operador del servidor.
+Debajo, cuántas versiones esperan, desde cuándo la más antigua y si hay una en curso. Si la validación está caída o no toma trabajo, avisa al operador del servidor.
 
 ## Versiones y comprobaciones
 
