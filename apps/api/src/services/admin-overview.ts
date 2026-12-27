@@ -1025,11 +1025,10 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     : // Lo que la API no puede observar por diseño (backup sin ADM-6, worker de builds anterior a su latido) no degrada
       // por sí solo: se ve como «desconocido».
       services.some(
-        (s) =>
-          s.state === "degraded" ||
-          (s.state === "unknown" && s.reason !== "not_observable" && s.reason !== "not_reported"),
-      ) ||
-        alerts.length > 0
+          (s) =>
+            s.state === "degraded" ||
+            (s.state === "unknown" && s.reason !== "not_observable" && s.reason !== "not_reported"),
+        ) || alerts.length > 0
       ? "degraded"
       : "ok";
 

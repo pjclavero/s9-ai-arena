@@ -20,17 +20,7 @@ import { parseIsoDateTime } from "../serialize.js";
  * - `group`: objeto cuyos campos pasan por esta misma lista.
  */
 type Kind =
-  | "code"
-  | "text"
-  | "short"
-  | "scalar"
-  | "number"
-  | "bool"
-  | "date"
-  | "ip"
-  | "settingKey"
-  | "setting"
-  | "group";
+  "code" | "text" | "short" | "scalar" | "number" | "bool" | "date" | "ip" | "settingKey" | "setting" | "group";
 
 const kinds = (kind: Kind, names: string): [string, Kind][] =>
   names
@@ -152,7 +142,10 @@ function valueOf(kind: Kind, v: unknown): string | number | boolean | null {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-export function auditDetailView(detail: unknown, registry: SettingsRegistry = SYSTEM_SETTINGS_REGISTRY): AuditDetailView {
+export function auditDetailView(
+  detail: unknown,
+  registry: SettingsRegistry = SYSTEM_SETTINGS_REGISTRY,
+): AuditDetailView {
   const out: AuditDetailView = { fields: [], hidden: 0 };
   if (detail === null || detail === undefined) return out;
   if (!isObject(detail)) return { fields: [], hidden: 1 };

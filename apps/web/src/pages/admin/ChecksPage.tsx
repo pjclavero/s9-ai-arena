@@ -130,7 +130,9 @@ export function ChecksPage() {
                 </p>
               )}
               <p role="status" className={attention > 0 ? "warn" : undefined} data-testid="checks-summary">
-                {attention === 0 ? "Nada que revisar entre lo que se puede ver desde aquí" : `Para revisar: ${attention}`}
+                {attention === 0
+                  ? "Nada que revisar entre lo que se puede ver desde aquí"
+                  : `Para revisar: ${attention}`}
                 . Sin comprobar desde aquí: {unknown}. Actualizado el {new Date(d.generatedAt).toLocaleString()}.
               </p>
               <Rows
@@ -149,8 +151,8 @@ export function ChecksPage() {
               />
               <p>
                 <small>
-                  Los avisos del día a día están en <a href="#/status">Estado y avisos</a>, y las copias y los ensayos de
-                  restauración se lanzan desde <a href="#/backups">Backups</a>.
+                  Los avisos del día a día están en <a href="#/status">Estado y avisos</a>, y las copias y los ensayos
+                  de restauración se lanzan desde <a href="#/backups">Backups</a>.
                 </small>
               </p>
             </>

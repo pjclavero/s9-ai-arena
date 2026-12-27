@@ -191,7 +191,13 @@ const checks = (o: Partial<PlatformChecks> = {}): PlatformChecks => ({
     { id: "backup", label: "Copias", result: "not_checkable", reason: "host_only", commit: null, observedAt: null },
   ],
   checks: [
-    { id: "security.secret_mounted", label: "Secretos", result: "not_checkable", reason: "host_only", observedAt: null },
+    {
+      id: "security.secret_mounted",
+      label: "Secretos",
+      result: "not_checkable",
+      reason: "host_only",
+      observedAt: null,
+    },
   ],
   ...o,
 });
@@ -254,7 +260,13 @@ describe("worker de validación de bots en «Estado y avisos»", () => {
     generatedAt: "2026-12-01T10:00:00.000Z",
     overall: "ok",
     services: [
-      { id: "build-worker", label: "Worker de validación de bots", state: "unknown", reason: "not_reported", lastSeenAt: null },
+      {
+        id: "build-worker",
+        label: "Worker de validación de bots",
+        state: "unknown",
+        reason: "not_reported",
+        lastSeenAt: null,
+      },
     ],
     alerts: [],
     version: {

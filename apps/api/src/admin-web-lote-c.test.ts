@@ -380,7 +380,10 @@ describe("W-17 · versiones y comprobaciones", () => {
   });
   /** La BD sólo admite el camino real de una orden: pendiente, en curso y terminada. */
   const rehearsal = async (status: string, daysAgo: number) => {
-    const [op] = await h.db("admin_operations").insert({ kind: "restore.rehearsal", status: "pending" }).returning("id");
+    const [op] = await h
+      .db("admin_operations")
+      .insert({ kind: "restore.rehearsal", status: "pending" })
+      .returning("id");
     const row = () => h.db("admin_operations").where({ id: op.id });
     await row().update({ status: "running", lease_owner: "t", lease_expires_at: ago(-60) });
     await row().update({ status, lease_owner: null, lease_expires_at: null, finished_at: ago(daysAgo * 86_400) });
@@ -414,7 +417,11 @@ describe("W-17 · versiones y comprobaciones", () => {
     const { version } = await read();
     expect(version("api")).toMatchObject({ result: "ok", reason: "reference", commit: API_COMMIT });
     expect(version("web")).toMatchObject({ result: "ok", reason: null });
-    expect(version("arena-engine")).toMatchObject({ result: "warning", reason: "different", commit: "fedcba9876543210" });
+    expect(version("arena-engine")).toMatchObject({
+      result: "warning",
+      reason: "different",
+      commit: "fedcba9876543210",
+    });
     expect(version("gateway")).toMatchObject({ result: "missing", reason: "no_identity", commit: null });
     expect(version("streamer")).toMatchObject({ result: "missing", reason: "no_identity", commit: null });
     expect(version("tournament-worker")).toMatchObject({ result: "ok", reason: null });

@@ -109,8 +109,8 @@ function EntryDetail({ e }: { e: AuditEntry }) {
       {fields.length === 0 && hidden === 0 && <p>Esta entrada no guarda nada más.</p>}
       {hidden > 0 && (
         <p data-testid={`audit-hidden-${e.id}`}>
-          {hidden === 1 ? "Hay 1 dato guardado que no se enseña" : `Hay ${hidden} datos guardados que no se enseñan`}: no
-          están en la lista de los que se pueden mostrar aquí.
+          {hidden === 1 ? "Hay 1 dato guardado que no se enseña" : `Hay ${hidden} datos guardados que no se enseñan`}:
+          no están en la lista de los que se pueden mostrar aquí.
         </p>
       )}
       {(e.actorId || e.correlationId) && (
