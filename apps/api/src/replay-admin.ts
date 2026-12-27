@@ -208,7 +208,7 @@ export async function listAdminReplays(db: Db, q: Record<string, unknown>, limit
   if (search !== undefined && !/^[0-9a-f-]{1,36}$/.test(search)) {
     throw badRequest("q es un prefijo del identificador de la batalla (hexadecimal y guiones)");
   }
-  const cursor = decodeCursor(q.cursor, ["uuid"]);
+  const cursor = decodeCursor(q.cursor as string | undefined, ["uuid"]);
   const query = db("replay_artifacts as ra")
     .join("battles as b", "b.id", "ra.battle_id")
     .modify((qb) => {
