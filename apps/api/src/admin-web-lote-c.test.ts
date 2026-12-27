@@ -23,11 +23,7 @@ import { DEFAULT_LOCK_TIMEOUT_MS } from "../../bot-manager/src/build-worker.js";
 import { BUILD_LOCK_S } from "./services/admin-overview.js";
 import { READINESS_CHECKS } from "../../../packages/readiness/checks.js";
 import { REPLAYS_QUOTA_MIN_FREE_BYTES } from "../../../packages/system-settings/replay-settings.js";
-import {
-  getPlatformChecks,
-  sameCommit,
-  type PlatformCheckDeps,
-} from "./services/platform-checks.js";
+import { getPlatformChecks, sameCommit, type PlatformCheckDeps } from "./services/platform-checks.js";
 
 const API_COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });

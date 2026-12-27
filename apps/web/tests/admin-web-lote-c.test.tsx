@@ -223,9 +223,7 @@ describe("W-17 · Versiones y comprobaciones", () => {
     const at = "2026-10-01T10:00:00.000Z";
     apiMock.mockResolvedValue(
       checks({
-        versions: [
-          { id: "web", label: "Web", result: "missing", reason: "no_identity", commit: null, observedAt: at },
-        ],
+        versions: [{ id: "web", label: "Web", result: "missing", reason: "no_identity", commit: null, observedAt: at }],
         checks: [
           { id: "a", label: "A", result: "stale", reason: "copy_old", observedAt: at },
           { id: "b", label: "B", result: "missing", reason: "never_ran", observedAt: null },
@@ -246,7 +244,14 @@ describe("W-17 · Versiones y comprobaciones", () => {
     apiMock.mockResolvedValue(
       checks({
         versions: [
-          { id: "web", label: "Web", result: "different", reason: "maybe_deliberate", commit: "abcdef1", observedAt: at },
+          {
+            id: "web",
+            label: "Web",
+            result: "different",
+            reason: "maybe_deliberate",
+            commit: "abcdef1",
+            observedAt: at,
+          },
         ],
       }),
     );
