@@ -105,7 +105,7 @@ const MUTANTS = [
   {
     id: "M7",
     name: "la inscripción individual ignora el presupuesto del torneo",
-    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], budgetCredits, viewer);", to: "" }],
+    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);", to: "" }],
     tests: [API],
     kill: "B4_ENROLL_REJECT",
   },
@@ -122,8 +122,8 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: 'if (typeof budgetCredits !== "number" || !Number.isFinite(budgetCredits) || refs.length === 0) return out;',
-        to: "if (refs.length === 0) return out; budgetCredits = budgetCredits ?? 0;",
+        from: 'const budget = typeof budgetCredits === "number" && Number.isFinite(budgetCredits) ? budgetCredits : null;',
+        to: "const budget = budgetCredits ?? 0;",
       },
     ],
     tests: [API],
@@ -148,7 +148,7 @@ const MUTANTS = [
     edits: [
       {
         file: T,
-        from: "await assertTournamentEligible(tx, v, { userId, staff: false }, t.budget_credits as number | null | undefined);",
+        from: "await assertTournamentEligible(tx, v, { userId, staff: false }, tournamentLimitsOf(t));",
         to: "await assertTournamentEligible(tx, v, { userId, staff: false });",
       },
     ],
@@ -184,8 +184,8 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: "      loadoutRevision: Number(e.loadout_revision),\n    })),\n    tournament.budget_credits",
-        to: "      loadoutRevision: 999,\n    })),\n    tournament.budget_credits",
+        from: "      loadoutRevision: Number(e.loadout_revision),\n    })),\n    limits.budgetCredits",
+        to: "      loadoutRevision: 999,\n    })),\n    limits.budgetCredits",
       },
     ],
     tests: [TAMPER],
@@ -207,7 +207,7 @@ const MUTANTS = [
   {
     id: "M17",
     name: "cambiar de versión a una más cara entra: inscripción sin comprobación",
-    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], budgetCredits, viewer);", to: "" }],
+    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);", to: "" }],
     tests: [TAMPER],
     kill: "B4_TAMPER_VERSION",
   },
@@ -255,11 +255,11 @@ const MUTANTS = [
     id: "M21",
     name: "el worker descalifica también sin presupuesto propio (null tratado como 0)",
     edits: [
-      { file: WR, from: 'if (typeof budget === "number") {', to: "if (true) {" },
+      { file: WR, from: "if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {", to: "if (true) {" },
       {
         file: WR,
-        from: "        budget,\n      );\n      for (const p of live)",
-        to: "        budget ?? 0,\n      );\n      for (const p of live)",
+        from: "        limits.budgetCredits,\n",
+        to: "        limits.budgetCredits ?? 0,\n",
       },
     ],
     tests: [EXEC],
@@ -303,8 +303,8 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: "      loadoutRevision: Number(e.loadout_revision),\n    })),\n    tournament.budget_credits",
-        to: "      loadoutRevision: undefined,\n    })),\n    tournament.budget_credits",
+        from: "      loadoutRevision: Number(e.loadout_revision),\n    })),\n    limits.budgetCredits",
+        to: "      loadoutRevision: undefined,\n    })),\n    limits.budgetCredits",
       },
     ],
     tests: [R2],

@@ -5,6 +5,7 @@
  *  - LOTEE_RATING_* · W-06 · temporadas que ofrece la ficha del bot.
  *  - LOTEE_DRY_*    · W-08 · informe de la simulación: sólo quien administra el torneo, y sin identificadores.
  *  - LOTEE_RULES_*  · W-19 · reglas de plataforma: vista previa, conflicto, auditoría y qué no cambia.
+ *  - LOTEE_PIN_*    · W-19 · un torneo conserva el presupuesto y las categorías con que nació, también en carrera.
  *  - LOTEE_LIMIT_*  · W-20 · límites de uso: defecto, cambio inmediato, márgenes y valor corrupto.
  * La exportación e importación del panel (W-18) se prueba en portable-panel.test.ts.
  */
@@ -19,6 +20,8 @@ import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
 import { auditDetailView } from "./services/audit-detail.js";
 import { limitFrom } from "./services/limits.js";
+import { buildBattleRules } from "./services/battle-rules.js";
+import { getPlatformRules } from "./services/platform-rules.js";
 import { legacyBudgetOf } from "./services/battle-ruleset-resolver.js";
 import { LIMIT_SETTING_DEFS } from "../../../packages/system-settings/limit-settings.js";
 import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
@@ -324,7 +327,10 @@ describe("W-19 · reglas de plataforma", () => {
     const row = await h.db("audit_log").where({ action: "rules.platform.update" }).orderBy("id", "desc").first();
     const view = auditDetailView(row.detail);
     expect(view.hidden).toBe(0);
-    expect(Object.fromEntries(view.fields.map((f) => [f.field, f.value]))).toEqual({
+    const fields = Object.fromEntries(view.fields.map((f) => [f.field, f.value]));
+    // Lo que tenía CADA fila sobrescrita, con sus valores.
+    for (const f of factory) expect(fields.overwritten).toContain(`${f.id}: 1000 créditos; prohibidas: ninguna`);
+    expect(fields).toMatchObject({
       "before.budgetCredits": 1000,
       "before.forbiddenCategories": "ninguna",
       "after.budgetCredits": 900,
@@ -374,6 +380,193 @@ describe("W-19 · reglas de plataforma", () => {
     const { legacyBudgetCredits, ...rest } = now.config;
     expect(legacyBudgetCredits).toBe(1000);
     expect(rest).toEqual(factory.find((r) => r.id === DEFAULT_RULESET_ID)!.config);
+  });
+});
+
+describe("W-19 · los torneos conservan las reglas con las que nacieron", () => {
+  let org: { id: string; token: string };
+  let factory: Record<string, unknown>[];
+  const setRows = (budget: number) => h.db("rulesets").update({ budget_credits: budget });
+  const change = async (budgetCredits: number, forbiddenCategories: string[] = []) => {
+    const { revision } = await getPlatformRules(h.db);
+    const body = { budgetCredits, forbiddenCategories, expectedRevision: revision };
+    const r = await request(app).put("/admin/platform-rules").set(auth(admin)).send(body);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+  };
+  const create = (extra = {}) =>
+    request(app)
+      .post("/tournaments")
+      .set(auth(org.token))
+      .send({
+        name: `reglas ${++seq}`,
+        format: "round_robin",
+        mode: "deathmatch",
+        rulesetId: DEFAULT_RULESET_ID,
+        ...extra,
+      })
+      .then((r) => {
+        expect(r.status, JSON.stringify(r.body)).toBe(201);
+        return r.body;
+      });
+  const sheet = async (id: string) => (await request(app).get(`/tournaments/${id}`).set(auth(org.token))).body;
+  /** Bot publicado de 900 créditos, con blindaje, que intenta entrar en el torneo. */
+  async function enter(id: string) {
+    const u = await newUser("user");
+    const bot = await createPublishedBot(h.db, `entra-${++seq}`, { ownerId: u.id });
+    return request(app).post(`/tournaments/${id}/entries`).set(auth(u.token)).send({ botId: bot.botId, version: 1 });
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  beforeEach(async () => {
+    org = await newUser("organizer");
+    factory = await h.db("rulesets").select("id", "budget_credits", "forbidden_categories", "config");
+  });
+  afterEach(async () => {
+    for (const r of factory) {
+      await h
+        .db("rulesets")
+        .where({ id: r.id })
+        .update({
+          budget_credits: r.budget_credits,
+          forbidden_categories: JSON.stringify(r.forbidden_categories),
+          config: JSON.stringify(r.config),
+        });
+    }
+  });
+
+  it("LOTEE_PIN_BUDGET subir el presupuesto no deja entrar bots más caros en un torneo ya abierto", async () => {
+    await setRows(800); // como si fuera el valor de fábrica: todavía no hubo ningún cambio
+    const open = await create();
+    expect(open.budgetCredits).toBeUndefined();
+    const [own, done] = [await create({ budgetCredits: 950 }), await create()];
+    await h.db("tournaments").where({ id: done.id }).update({ state: "finished" });
+    await change(1200);
+    const r = await enter(open.id);
+    expect([r.status, r.body.error, r.body.details?.reason ?? r.body.reason]).toEqual([
+      409,
+      "bot_version_not_eligible",
+      "exceeds_tournament_budget",
+    ]);
+    // La ficha dice con cuánto se juega de verdad; lo que tenía presupuesto propio y lo terminado, como estaba.
+    expect((await sheet(open.id)).budgetCredits).toBe(800);
+    expect((await sheet(own.id)).budgetCredits).toBe(950);
+    expect((await sheet(done.id)).budgetCredits).toBeUndefined();
+    const audit = await h.db("audit_log").where({ action: "rules.platform.update" }).orderBy("id", "desc").first();
+    expect(audit.detail.pinnedTournaments).toBeGreaterThan(0);
+    // Uno nuevo nace con las de ahora.
+    const later = await create();
+    expect([later.budgetCredits, (await enter(later.id)).status]).toEqual([1200, 201]);
+  });
+
+  it("LOTEE_PIN_BORN un torneo creado tras un cambio conserva el suyo en el siguiente", async () => {
+    await change(800);
+    const t = await create();
+    expect(t.budgetCredits).toBe(800);
+    await change(1200);
+    expect((await enter(t.id)).status).toBe(409);
+    expect((await sheet(t.id)).budgetCredits).toBe(800);
+  });
+
+  it("LOTEE_PIN_CATEGORY una categoría prohibida al crearlo sigue prohibida en él aunque se levante", async () => {
+    const before = await create();
+    await change(1000, ["armor"]);
+    const t = await create();
+    expect(t.rules.forbiddenCategories).toEqual(["armor"]);
+    await change(1000, []);
+    const r = await enter(t.id);
+    expect([r.status, r.body.error]).toEqual([409, "bot_version_not_eligible"]);
+    expect(JSON.stringify(r.body)).toContain("forbidden_in_tournament");
+    expect((await sheet(t.id)).rules.forbiddenCategories).toEqual(["armor"]);
+    // El que nació sin ella y el que nace después la admiten.
+    expect(before.rules.forbiddenCategories).toBeUndefined();
+    for (const id of [before.id, (await create()).id]) expect((await enter(id)).status).toBe(201);
+  });
+
+  it("LOTEE_PIN_CLOSE el cierre aplica la misma categoría prohibida a lo ya inscrito", async () => {
+    await change(1000, ["armor"]);
+    const t = await create();
+    for (const bot of [await createPublishedBot(h.db, `c-${++seq}`), await createPublishedBot(h.db, `c-${++seq}`)]) {
+      await h
+        .db("entries")
+        .insert({ tournament_id: t.id, bot_id: bot.botId, version: 1, loadout_revision: 1, frozen: false });
+    }
+    const r = await request(app).post(`/tournaments/${t.id}/actions/close-entries`).set(auth(org.token)).send({});
+    expect([r.status, r.body.error]).toEqual([409, "entries_not_eligible"]);
+  });
+
+  it("LOTEE_PIN_RACE_CHANGE el cambio espera al torneo que se está creando y también lo fija", async () => {
+    let id = "";
+    let changing: Promise<void> | undefined;
+    let finished = false;
+    await h.db.transaction(async (trx) => {
+      const row = await trx("rulesets").where({ id: DEFAULT_RULESET_ID }).forShare().first();
+      changing = change(1300).then(() => {
+        finished = true;
+      });
+      await wait(300);
+      expect(finished).toBe(false);
+      [{ id }] = await trx("tournaments")
+        .insert({
+          name: "a la vez",
+          format: "round_robin",
+          mode: "deathmatch",
+          ruleset_id: row.id,
+          state: "open",
+          created_by: org.id,
+        })
+        .returning("id");
+    });
+    await changing;
+    expect((await sheet(id)).budgetCredits).toBe(1000);
+  });
+
+  it("LOTEE_PIN_RACE_CREATE el torneo que se crea durante un cambio espera y nace con el valor nuevo", async () => {
+    let creating: Promise<{ budgetCredits?: number }> | undefined;
+    await h.db.transaction(async (trx) => {
+      const rows = await trx("rulesets").forNoKeyUpdate();
+      for (const r of rows) {
+        await trx("rulesets")
+          .where({ id: r.id })
+          .update({ budget_credits: 1300, config: JSON.stringify({ ...r.config, legacyBudgetCredits: 1000 }) });
+      }
+      creating = create();
+      await wait(300);
+    });
+    expect((await creating!).budgetCredits).toBe(1300);
+  });
+
+  it("LOTEE_RULES_OVERWRITES la vista previa y la auditoría dicen lo que tenía cada fila, no sólo la que manda", async () => {
+    const other = String(factory.find((r) => r.id !== DEFAULT_RULESET_ID)!.id);
+    await h
+      .db("rulesets")
+      .where({ id: other })
+      .update({ budget_credits: 700, forbidden_categories: JSON.stringify(["mine"]) });
+    const r = await request(app)
+      .post("/admin/platform-rules/preview")
+      .set(auth(admin))
+      .send({ budgetCredits: 1000, forbiddenCategories: [] });
+    expect(r.body.overwrites).toEqual([
+      { id: other, name: expect.any(String), budgetCredits: 700, forbiddenCategories: ["mine"] },
+    ]);
+    await change(1000);
+    const row = await h.db("audit_log").where({ action: "rules.platform.update" }).orderBy("id", "desc").first();
+    expect(row.detail.overwritten).toEqual([`${other}: 700 créditos; prohibidas: mine`]);
+  });
+
+  it("LOTEE_RULES_ANNOUNCED una batalla con preajuste anuncia el presupuesto vigente, no 1000 fijo", async () => {
+    const input = {
+      mode: "deathmatch",
+      rulesetId: DEFAULT_RULESET_ID,
+      rules: { preset: "duel", teamSize: 1 },
+      participants: [
+        { botId: (await createPublishedBot(h.db, `p-${++seq}`)).botId, version: 1, team: "A" },
+        { botId: (await createPublishedBot(h.db, `p-${++seq}`)).botId, version: 1, team: "B" },
+      ],
+    };
+    const announced = async () => (await buildBattleRules(h.db, input)).snapshot!.engineRuleset.budgetCredits;
+    expect(await announced()).toBe(1000);
+    await change(1300);
+    expect(await announced()).toBe(1300);
   });
 });
 

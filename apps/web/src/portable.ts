@@ -29,6 +29,7 @@ export class PanelClient {
   writes = 0;
   private stopped = false;
   private wake: (() => void) | null = null;
+  private uploaded = 0;
 
   constructor(private readonly log: (message: string) => void = () => {}) {}
 
@@ -63,10 +64,12 @@ export class PanelClient {
     }
   }
 
-  json(method: string, path: string, opts: RequestOptions = {}): Promise<any> {
-    return this.send(method, () =>
+  async json(method: string, path: string, opts: RequestOptions = {}): Promise<any> {
+    const reply = await this.send(method, () =>
       api(method, path, opts.json, opts.form ? { formData: opts.form, timeoutMs: 120_000 } : {}),
     );
+    if (opts.form) this.log(`Versiones subidas: ${++this.uploaded}.`);
+    return reply;
   }
 
   async request(method: string, path: string) {
@@ -106,7 +109,11 @@ export interface ExportResult {
   warnings: string[];
 }
 
-export function exportPackage(client: PanelClient, log: (message: string) => void): Promise<ExportResult> {
+/*
+ * Los mensajes de `runExport` y `runImport` son para una consola (órdenes, el tope de fábrica): el panel no los pide.
+ * Lo que enseña mientras trabaja lo dice su cliente.
+ */
+export function exportPackage(client: PanelClient): Promise<ExportResult> {
   return withFolder(async (dir) => {
     const detected = await detectEngineVersion(client);
     // Sin ninguna batalla de la que leerlo vale el motor de esta misma instalación, que es la que sirve el panel.
@@ -120,7 +127,6 @@ export function exportPackage(client: PanelClient, log: (message: string) => voi
       sourceSha: status?.commit ?? "unknown",
       ...engine,
       limits: LIMITS,
-      log,
     });
     const entries = [...memory.files]
       .filter(([path]) => path.startsWith(`${dir}/`))
@@ -150,10 +156,9 @@ export function importPackage(
   client: PanelClient,
   data: Uint8Array,
   options: ImportOptions,
-  log: (message: string) => void,
 ): Promise<ImportReport> {
   return withFolder((dir) => {
     for (const [path, bytes] of readTar(data)) memory.writeFileSync(`${dir}/${path}`, bytes);
-    return runImport({ client, src: dir, targetEngine: engineDeps.engine.version, limits: LIMITS, log, ...options });
+    return runImport({ client, src: dir, targetEngine: engineDeps.engine.version, limits: LIMITS, ...options });
   });
 }

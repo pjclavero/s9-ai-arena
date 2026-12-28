@@ -10,7 +10,6 @@ import {
   exportPackage,
   importPackage,
   type ExportResult,
-  type ImportOptions,
   type ImportReport,
 } from "../portable.js";
 import { Button, Field, Panel } from "../ui/primitives.js";
@@ -19,7 +18,8 @@ type Busy = "export" | "check" | "import" | null;
 
 const errorText = (e: unknown) => {
   const d = describeApiError(e);
-  return d.kind === "unknown" ? d.detail : `${d.title}: ${d.detail}`;
+  // El formato es el del script: sus errores pueden acabar en «Ver --opción.», que aquí no existe.
+  return d.kind === "unknown" ? d.detail.replace(/ Ver --[\w-]+\.?/, "") : `${d.title}: ${d.detail}`;
 };
 const newVersions = (r: ImportReport) =>
   r.bots.reduce((n, b) => n + b.versions.filter((v) => /create/.test(v.action)).length, 0);
@@ -74,13 +74,10 @@ export function PortableSection() {
   const onExport = () =>
     run("export", async (client) => {
       setExported(null);
-      const r = await exportPackage(client, setProgress);
+      const r = await exportPackage(client);
       download(r.parts);
       setExported({ ...r, parts: [] });
     });
-
-  const importWith = (client: PanelClient, data: Uint8Array, o: ImportOptions) =>
-    importPackage(client, data, o, setProgress);
 
   const onFile = (file: File) =>
     run("check", async (client) => {
@@ -90,7 +87,7 @@ export function PortableSection() {
         throw new Error(`El fichero pasa de ${MAX_PACKAGE_BYTES / 1024 / 1024} MB: impórtalo con el script.`);
       }
       const data = new Uint8Array(await file.arrayBuffer());
-      const preview = await importWith(client, data, { dryRun: true, submit: false, restoreVisibility: false });
+      const preview = await importPackage(client, data, { dryRun: true, submit: false, restoreVisibility: false });
       setPack({ name: file.name, data, preview });
     });
 
@@ -98,7 +95,7 @@ export function PortableSection() {
     run("import", async (client) => {
       if (!pack) return;
       try {
-        const report = await importWith(client, pack.data, { dryRun: false, ...options });
+        const report = await importPackage(client, pack.data, { dryRun: false, ...options });
         setResult({ report, stopped: client.isStopped });
       } catch (e) {
         if (!client.isStopped) throw e;
@@ -203,8 +200,8 @@ export function PortableSection() {
           </ul>
           <Notes items={[...pack.preview.errors.map((e) => e.message), ...pack.preview.exportNotes.warnings]} />
           <p>
-            Los bots entran como privados y las versiones como borrador: no se publica nada. Se pueden subir unas pocas
-            decenas de versiones por hora; si hay más, la importación espera y sigue sola.
+            Los bots entran como privados y las versiones como borrador: no se publica nada. Hay un tope de versiones por
+            hora: si se alcanza, la importación espera y sigue sola.
           </p>
           {option("submit", "Enviar a validación las versiones que estaban publicadas o validadas")}
           {option("restoreVisibility", "Dejar públicos los bots y el código que lo eran")}

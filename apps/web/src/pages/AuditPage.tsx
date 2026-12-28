@@ -87,6 +87,8 @@ const FIELD_LABELS: Record<string, string> = {
   roles: "roles",
   sessionsRevoked: "sesiones cerradas",
   status: "estado",
+  overwritten: "valores sobrescritos",
+  pinnedTournaments: "torneos que conservan el presupuesto anterior",
   summary: "resumen",
   to: "a",
   total: "total",

@@ -24,6 +24,7 @@ interface Preview {
   changes: boolean;
   before: Values;
   after: Values;
+  overwrites: (Values & { id: string; name: string })[];
   affectedBots: { total: number; items: { botId: string; name: string; reasons: string[] }[] };
 }
 
@@ -46,7 +47,7 @@ export function PlatformRulesPanel() {
       <p>
         Con cuántos créditos y con qué módulos se puede equipar un bot. Valen para los equipamientos y las versiones que
         se creen, se envíen a validación o se publiquen desde que las cambies. Las versiones ya publicadas siguen
-        jugando, y las batallas y los torneos ya creados no cambian.
+        jugando, y las batallas y los torneos ya creados no cambian. Un torneo nuevo nace con las reglas de ese momento.
       </p>
       <p role="status" ref={status} tabIndex={-1} data-testid="platform-rules-notice">
         {notice}
@@ -200,6 +201,19 @@ function RulesForm(props: { rules: PlatformRules; onSaved: () => void; onConflic
                   <strong>{listOf(preview.after.forbiddenCategories)}</strong>
                 </li>
               </ul>
+              {!rules.uniform && (
+                <>
+                  <p className="warn">Se sobrescriben estos valores, que no eran iguales:</p>
+                  <ul data-testid="platform-rules-overwrites">
+                    {preview.overwrites.map((r) => (
+                      <li key={r.id}>
+                        <strong>{r.name}</strong>: {r.budgetCredits} créditos; categorías prohibidas:{" "}
+                        {listOf(r.forbiddenCategories)}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
               {preview.affectedBots.total === 0 ? (
                 <p>Ningún bot en uso se queda con un equipamiento no válido.</p>
               ) : (

@@ -28,6 +28,7 @@ import { computeLive } from "../src/pages/LoadoutEditor.js";
 import { PortableSection } from "../src/pages/PortableSection.js";
 import { ReplayVerify, verifyOutcome } from "../src/pages/ReplayVerify.js";
 import { TournamentDryRun } from "../src/pages/TournamentDryRun.js";
+import { TournamentSettings } from "../src/pages/TournamentOptions.js";
 import { CleanupPlanItems } from "../src/pages/admin/CleanupPlanItems.js";
 import { PlatformRulesPanel } from "../src/pages/admin/PlatformRulesPanel.js";
 import { SettingsPage, type SystemSetting } from "../src/pages/admin/SettingsPage.js";
@@ -147,10 +148,21 @@ describe("W-07 · integridad de un replay", () => {
   it("WEB_VERIFY_OUTCOME sólo se llama «alterado» a lo que lo está", () => {
     const outcome = (reason: string) => verifyOutcome({ matches: false, valid: false, reason });
     expect(verifyOutcome({ matches: true, valid: true })).toBe("correct");
-    for (const r of ["checksum_mismatch", "final_state_hash_mismatch_with_db", "corrupt_file: bad crc"])
+    for (const r of ["checksum_mismatch", "final_state_hash_mismatch_with_db", "corrupt_file: crc_mismatch"])
       expect(outcome(r), r).toBe("altered");
     expect(verifyOutcome({ matches: false, divergedAtTick: 9 })).toBe("altered");
-    for (const r of ["corrupt_file: unreadable", "engine_version_mismatch", "truncated", "algo_nuevo"])
+    for (const r of [
+      "corrupt_file: unreadable",
+      "corrupt_file: unsupported_format",
+      "corrupt_file: unsupported_algo",
+      "corrupt_file: storage_io",
+      "corrupt_file: storage_error",
+      "corrupt_file: EIO",
+      "corrupt_file: bad_recipe",
+      "engine_version_mismatch",
+      "truncated",
+      "algo_nuevo",
+    ])
       expect(outcome(r), r).toBe("unverifiable");
     expect(verifyOutcome({})).toBe("unverifiable");
   });
@@ -167,6 +179,11 @@ describe("W-07 · integridad de un replay", () => {
     click("replay-verify");
     expect(await screen.findByTestId("replay-verify-error")).toBeTruthy();
     expect(screen.getByTestId("replay-verify-result").dataset.outcome).toBeUndefined();
+    // Ya hay otra en marcha: se dice en llano, no como «demasiadas peticiones».
+    answer = fail(httpError(429, "verify_busy", "ocupado"));
+    click("replay-verify");
+    expect((await screen.findByTestId("replay-verify-busy")).textContent).toContain("de uno en uno");
+    expect(screen.queryByTestId("replay-verify-error")).toBeNull();
   });
 });
 
@@ -290,7 +307,34 @@ describe("W-19 · reglas de plataforma", () => {
     changes: true,
     before: { budgetCredits: 1000, forbiddenCategories: [] },
     after: b,
+    overwrites: [{ id: "x", name: "Captura", budgetCredits: 700, forbiddenCategories: ["mine"] }],
     affectedBots: { total: 51, items: [{ botId: "b1", name: "Alfa", reasons: ["supera el presupuesto"] }] },
+  });
+
+  it("WEB_RULES_OVERWRITES si las filas no eran iguales, enseña lo que se sobrescribe", async () => {
+    let uniform = false;
+    route({
+      [`GET ${PATH}`]: () => rules(1000, "r1", { uniform }),
+      [`POST ${PATH}/preview`]: (b) => previewOf(b as never),
+    });
+    const view = render(<PlatformRulesPanel />);
+    await screen.findByTestId("platform-rules-mixed");
+    click("platform-rules-preview");
+    expect((await screen.findByTestId("platform-rules-overwrites")).textContent).toMatch(/Captura: 700 .*Minas/);
+    view.unmount();
+    uniform = true;
+    render(<PlatformRulesPanel />);
+    await screen.findByTestId("platform-rules-budget");
+    click("platform-rules-preview");
+    await screen.findByTestId("platform-rules-result");
+    expect(screen.queryByTestId("platform-rules-overwrites")).toBeNull();
+  });
+
+  it("WEB_TOURNAMENT_FORBIDDEN la ficha dice qué categorías prohíbe el torneo, y calla si no prohíbe ninguna", () => {
+    const view = render(<TournamentSettings tournament={{ rules: { forbiddenCategories: ["mine"] } }} />);
+    expect(screen.getByTestId("tournament-settings-forbidden").textContent).toBe("Minas");
+    view.rerender(<TournamentSettings tournament={{}} />);
+    expect(screen.queryByTestId("tournament-settings-forbidden")).toBeNull();
   });
 
   it("WEB_RULES_FLOW sólo se guarda lo que enseñó la vista previa", async () => {
@@ -440,10 +484,13 @@ describe("W-18 · exportar e importar", () => {
   });
 
   it("WEB_IMPORT_BAD un fichero que no vale dice por qué y no deja importar", async () => {
-    importMock.mockRejectedValueOnce(new Error("El paquete está cortado: falta contenido."));
+    importMock.mockRejectedValueOnce(new Error("El export supera el tope total (9 bytes). Ver --max-total-mb."));
     render(<PortableSection />);
     choose();
-    expect((await screen.findByTestId("portable-import-error")).textContent).toContain("está cortado");
+    // Sin la opción de la consola, que aquí no existe.
+    expect((await screen.findByTestId("portable-import-error")).textContent).toBe(
+      "El export supera el tope total (9 bytes).",
+    );
     expect(screen.queryByTestId("portable-import")).toBeNull();
   });
 

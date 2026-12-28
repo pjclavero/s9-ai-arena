@@ -240,6 +240,9 @@ export async function buildBattleRules(
         { teamSize: n, sides: Object.fromEntries(sizes) },
       );
     }
+    // W-19 · sin tope propio por bot, el presupuesto que se anuncia es el vigente de la plataforma.
+    const platform = await db("rulesets").where({ id: input.rulesetId }).first("budget_credits");
+    const budgetCredits = r.params.botCredits ?? (platform?.budget_credits as number | undefined);
     snapshot = {
       schema: BATTLE_RULES_SCHEMA,
       source: r.source,
@@ -251,7 +254,7 @@ export async function buildBattleRules(
       params: r.params,
       composition: limitsOf(r.params),
       catalogVersion,
-      engineRuleset: r.engineRuleset,
+      engineRuleset: budgetCredits ? { ...r.engineRuleset, budgetCredits } : r.engineRuleset,
       engineVersion: engineDeps.engine.version,
     };
   }
@@ -329,6 +332,7 @@ export function rulesToJson(s: BattleRulesSnapshot | null) {
     composition: s.composition,
     catalogVersion: s.catalogVersion,
     engineVersion: s.engineVersion,
+    ...(s.forbiddenCategories ? { forbiddenCategories: s.forbiddenCategories } : {}),
     profile: statsProfileOf(s),
     summary: s.params ? summarizeParams(s.params) : [],
     // ADR-022 · lectura humana del respawn y del desempate (lo que enseña la UI).

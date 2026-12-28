@@ -2552,6 +2552,9 @@ paths:
                   recordedWith: { type: string, description: "ADR-022 · versión del motor grabada en la cabecera del replay" }
                   verifiedWith: { type: string, description: "ADR-022 · versión del motor que re-simuló el replay; sólo si es distinta de la grabada (compatibilidad declarada en engine.reproduces)" }
         '404': { $ref: '#/components/responses/NotFound' }
+        '429':
+          description: 'Cuota superada (`too_many_requests`), o ya se está comprobando otro replay (`verify_busy`): una a la vez por proceso'
+          content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   # ------------------------------------------------------------- STANDINGS
   /standings:
@@ -4882,6 +4885,7 @@ components:
         composition: { type: object, additionalProperties: { type: integer, nullable: true } }
         catalogVersion: { type: string, nullable: true }
         engineVersion: { type: string }
+        forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' }, description: 'W-19 · sólo en torneos: categorías que la plataforma prohibía al crearlo. Ausente = ninguna.' }
         profile: { enum: [elimination, limited_respawn, deathmatch, time, capture_the_flag, classic], description: 'Métricas que tienen sentido (FASE 13).' }
         summary: { type: array, items: { type: string } }
         respawnLabel: { type: string, nullable: true, description: 'ADR-022 · lectura humana de maxRespawns, p. ej. «2 reapariciones por bot (3 vidas en total)»' }
@@ -5218,12 +5222,23 @@ components:
         forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' } }
     PlatformRulesPreview:
       type: object
-      required: [revision, changes, before, after, affectedBots]
+      required: [revision, changes, before, after, overwrites, affectedBots]
       properties:
         revision: { type: string, description: 'Se envía como `expectedRevision` al guardar' }
         changes: { type: boolean, description: 'false: ya está guardado así' }
         before: { $ref: '#/components/schemas/PlatformRulesValues' }
         after: { $ref: '#/components/schemas/PlatformRulesValues' }
+        overwrites:
+          type: array
+          description: Lo que tiene ahora cada fila de `rulesets` que se sobrescribiría
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/PlatformRulesValues' }
+              - type: object
+                required: [id, name]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
         affectedBots:
           type: object
           description: Bots en uso cuyo último equipamiento vale hoy y dejaría de valer para versiones nuevas

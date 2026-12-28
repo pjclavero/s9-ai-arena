@@ -72,17 +72,20 @@ export const BUDGET_VIOLATION_CODES: ReadonlySet<Violation["code"]> = new Set([
 ]);
 
 /**
- * V1 · B4 · ÚNICO cálculo de presupuesto de torneo (inscripción, cierre y ejecución, D-OP-18/19):
- * las violaciones de PRESUPUESTO que da `validateLoadout` con `budgetCredits` (total del loadout
- * y tope por pieza = MAX_MODULE_COST_FRACTION × presupuesto; el contrato ya existente, sin
- * límites nuevos). Ignora las demás violaciones (otra capa, `elegibilidad`).
+ * V1 · B4 · ÚNICO cálculo de los límites de un torneo (inscripción, cierre y ejecución, D-OP-18/19): de las violaciones
+ * de `validateLoadout`, las de PRESUPUESTO (total del loadout y tope por pieza = MAX_MODULE_COST_FRACTION ×
+ * presupuesto; `null` = sin presupuesto propio) y las de categoría prohibida en el torneo (W-19). Ignora las demás
+ * (otra capa, `elegibilidad`).
  */
-export function budgetViolations(
+export function tournamentViolations(
   loadout: LoadoutInput,
   catalog: ModuleDefinition[],
-  budgetCredits: number,
+  budgetCredits: number | null,
+  forbiddenCategories: ModuleCategory[] = [],
 ): Violation[] {
-  return validateLoadout(loadout, catalog, budgetCredits).filter((v) => BUDGET_VIOLATION_CODES.has(v.code));
+  return validateLoadout(loadout, catalog, budgetCredits ?? Infinity, forbiddenCategories).filter(
+    (v) => BUDGET_VIOLATION_CODES.has(v.code) || v.code === "category_forbidden_by_ruleset",
+  );
 }
 
 const SIZE_RANK: Record<Size, number> = { S: 0, M: 1, L: 2, XL: 3 };

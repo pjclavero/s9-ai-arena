@@ -89,7 +89,7 @@ Se indica el **proceso** que ejecuta el código. Por ejemplo, `battle_stats` lo 
 | `roles` | sólo la migración (valores fijos) | api |
 | `teams`, `team_members` | api; CLI `demo-teams` | api |
 | `catalog_versions`, `module_definitions` | api; `bootstrap` | api, tournament-worker |
-| `rulesets` | **sólo `bootstrap`/`seed`**; ninguna ruta de la API crea rulesets | api, tournament-worker |
+| `rulesets` | `bootstrap`/`seed` crean las filas; la **api** cambia presupuesto, categorías prohibidas y `config.legacyBudgetCredits` (`PUT /admin/platform-rules`), y ninguna ruta crea ni borra | api, tournament-worker |
 | `maps`, `map_versions` | **api** (import, borrador, generación, publicación); `bootstrap` | api, tournament-worker |
 | `bots`, `bot_loadouts`, `loadout_modules` | api | api, tournament-worker |
 | `bot_versions` | api (alta y transiciones); bot-build-worker (resultado del build) | api, tournament-worker |

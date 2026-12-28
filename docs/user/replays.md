@@ -26,6 +26,8 @@ Con el acceso público activado, **Replays** también se ve sin cuenta, con la l
 - **Alterado**: está dañado, no es el que se guardó o no reproduce el resultado oficial.
 - **No verificable**: no se ha podido comprobar, por ejemplo porque se grabó con otra versión del motor. No significa que esté alterado.
 
+Sólo se comprueba un replay a la vez. Si hay otro en marcha, te lo dice: espera a que termine y vuelve a pulsar.
+
 La **descarga pública** (`/public/replays/<id>/download`, sólo con el acceso público activado) entrega un documento JSON con la proyección de la batalla entera, no el fichero completo.
 
 En cualquier otro caso el replay **no existe para ti**: la lista no lo muestra y el reproductor dice «no existe o no está disponible», exactamente igual que con un identificador inventado. Un enlace a un replay público se abre sin cuenta.

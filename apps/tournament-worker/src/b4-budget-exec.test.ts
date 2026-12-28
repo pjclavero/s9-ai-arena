@@ -101,6 +101,18 @@ describe("B4 · ejecución: presupuesto del torneo", () => {
     expect(practice.log).toEqual([practice.id]);
   });
 
+  it("LOTEE_EXEC_CATEGORY · W-19 · una categoría prohibida en la copia del torneo tampoco juega", async () => {
+    const t = await tournamentWith(null, bots[2], bots[3]);
+    const rules = { schema: 2, engineRuleset: {}, params: null, forbiddenCategories: ["armor"] };
+    await h
+      .db("tournaments")
+      .where({ id: t })
+      .update({ rules: JSON.stringify(rules) });
+    const { id, log } = await run(t, bots[2], bots[3]);
+    expect(log).toEqual([]);
+    expect((await h.db("battles").where({ id }).first()).result.endReason).toBe("walkover");
+  });
+
   it("B4_EXEC_PINNED · manda la revisión FIJADA en la inscripción, no la actual de la versión", async () => {
     // La versión apunta a la rev. 1 (900 cr) pero la inscripción fijó la rev. 2 (barata): con 880
     // de presupuesto juega. Con la revisión actual de la versión se descalificaría (control en B4_EXEC_GUARD).

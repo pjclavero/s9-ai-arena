@@ -4,7 +4,8 @@
  * Es UN par de valores para toda la instalación, guardado en todas las filas de `rulesets`. Lo aplica el validador de
  * equipamiento al guardar una revisión, al crear una versión, al enviarla y al publicarla. No cambia nada de lo ya
  * creado: las versiones publicadas siguen jugando, y cada batalla y cada torneo juega con la copia de reglas que se hizo
- * al crearlo (ADR-021, ADR-022). Los anteriores a esas copias leen `rulesets`: para ellos se guarda, al cambiar el
+ * al crearlo (ADR-021, ADR-022). Un torneo sin presupuesto propio recibe, al cambiarlo, el que regía. Los anteriores a
+ * esas copias leen `rulesets`: para ellos se guarda, al cambiar el
  * presupuesto por primera vez, el que tenían (`legacyBudgetOf`, battle-ruleset-resolver.ts).
  */
 import { createHash } from "node:crypto";
@@ -65,6 +66,10 @@ const auditOf = (r: PlatformRules) => ({
   budgetCredits: r.budgetCredits,
   forbiddenCategories: r.forbiddenCategories.length > 0 ? r.forbiddenCategories : "ninguna",
 });
+
+/** Lo que tenía cada fila que se va a sobrescribir: puede no coincidir con lo que manda si alguien la cambió a mano. */
+const overwrittenBy = (rows: RulesetRow[], next: PlatformRules) =>
+  rows.filter((r) => !same(rulesOfRow(r), next)).map((r) => ({ id: r.id, name: r.name, ...rulesOfRow(r) }));
 
 const readRows = (db: Db): Promise<RulesetRow[]> => db("rulesets").orderBy("id", "asc");
 
@@ -148,6 +153,7 @@ export async function previewPlatformRules(db: Db, body: unknown) {
     changes: rows.some((r) => !same(rulesOfRow(r), next)),
     before: current,
     after: next,
+    overwrites: overwrittenBy(rows, next),
     affectedBots: await affectedBots(db, current, next),
   };
 }
@@ -161,13 +167,23 @@ export async function updatePlatformRules(
   const expected = (body as { expectedRevision?: unknown }).expectedRevision;
   if (typeof expected !== "string") throw badRequest("Falta expectedRevision: pide antes la vista previa");
   return db.transaction(async (trx) => {
-    const rows = (await trx("rulesets").orderBy("id", "asc").forUpdate()) as RulesetRow[];
+    // NO KEY: no estorba a quien crea batallas (la clave ajena), pero sí hace esperar a quien crea un torneo (FOR SHARE).
+    const rows = (await trx("rulesets").orderBy("id", "asc").forNoKeyUpdate()) as RulesetRow[];
     if (revisionOf(rows) !== expected) {
       throw conflict("version_conflict", "Las reglas cambiaron mientras las editabas: revisa las de ahora");
     }
     const before = currentOf(rows);
     if (rows.every((r) => same(rulesOfRow(r), next))) return view(rows);
+    let pinned = 0;
     for (const r of rows) {
+      if (r.budget_credits !== next.budgetCredits) {
+        // Un torneo sin presupuesto propio pasaría a admitir (o a anunciar) el nuevo: conserva el que regía.
+        pinned += await trx("tournaments")
+          .where({ ruleset_id: r.id })
+          .whereNull("budget_credits")
+          .whereNotIn("state", ["finished", "cancelled"])
+          .update({ budget_credits: r.budget_credits });
+      }
       const config = (parsed(r.config) ?? {}) as Record<string, unknown>;
       const keep = r.budget_credits !== next.budgetCredits && config.legacyBudgetCredits === undefined;
       await trx("rulesets")
@@ -182,7 +198,14 @@ export async function updatePlatformRules(
       actorId: ctx.actorId,
       action: "rules.platform.update",
       target: "rules:platform",
-      detail: { before: auditOf(before), after: auditOf(next) },
+      detail: {
+        before: auditOf(before),
+        after: auditOf(next),
+        overwritten: overwrittenBy(rows, next).map(
+          (r) => `${r.id}: ${r.budgetCredits} créditos; prohibidas: ${r.forbiddenCategories.join(", ") || "ninguna"}`,
+        ),
+        ...(pinned > 0 ? { pinnedTournaments: pinned } : {}),
+      },
       correlationId: ctx.correlationId,
     });
     return view(await readRows(trx));

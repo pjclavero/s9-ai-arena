@@ -33,10 +33,12 @@ import {
   isCompetitionState,
   replaceIneligibleEntry,
   teamSizeOf,
+  tournamentLimitsOf,
 } from "../services/version-eligibility.js";
 import { pathParam } from "../params.js";
-import { engineRulesetIdFromRow } from "../services/battle-ruleset-resolver.js";
+import { engineRulesetIdFromRow, platformBudgetChanged } from "../services/battle-ruleset-resolver.js";
 import { loadRuleset } from "../../../../packages/game-rules/index.js";
+import type { ModuleCategory } from "../../../../packages/module-catalog/types.js";
 import {
   TOURNAMENT_ALLOWED_MODES,
   TOURNAMENT_MODE_NOT_ALLOWED,
@@ -321,41 +323,53 @@ export function tournamentRoutes(
     // V1 MOD-WEB · un catálogo o un mapa RETIRADOS no se eligen para torneos NUEVOS (409 catalog_retired / map_retired).
     await assertCatalogSelectable(db, catalogVersion);
     await assertMapPoolSelectable(db, mapPool);
-    // ADR-022 · COPIA INMUTABLE de las reglas del torneo (preset, personalizado o clásico).
-    // El scheduler la copia en cada batalla: nada posterior la reinterpreta.
-    const snapshot = await buildTournamentRules(db, {
-      mode,
-      rulesetId,
-      format,
-      rules,
-      budgetCredits: budgetCredits ?? null,
-      catalogVersion: catalogVersion ?? null,
-    });
-    const [t] = await db("tournaments")
-      .insert({
-        name,
-        format,
+    const t = await db.transaction(async (trx) => {
+      // W-19 (ADR-031) · un torneo nace con las reglas de plataforma de este momento y las conserva. FOR SHARE: si un
+      // administrador las está cambiando, uno de los dos espera, y ninguno se queda con valores mezclados.
+      const platform = await trx("rulesets").where({ id: rulesetId }).forShare().first();
+      if (!platform) throw badRequest("rulesetId desconocido");
+      // De fábrica no se fija nada, como siempre: lo fija el primer cambio (services/platform-rules.ts).
+      const budget: number | null =
+        budgetCredits ?? (platformBudgetChanged(platform) ? (platform.budget_credits as number) : null);
+      const forbidden = (platform.forbidden_categories ?? []) as ModuleCategory[];
+      // ADR-022 · COPIA INMUTABLE de las reglas del torneo (preset, personalizado o clásico).
+      // El scheduler la copia en cada batalla: nada posterior la reinterpreta.
+      const snapshot = await buildTournamentRules(trx, {
         mode,
-        rules: snapshot ? JSON.stringify(snapshot) : null,
-        ruleset_id: rulesetId,
-        budget_credits: budgetCredits ?? null,
-        catalog_version: catalogVersion ?? null,
-        map_pool: JSON.stringify(mapPool ?? []),
-        rounds_per_pairing: roundsPerPairing ?? null,
-        entries_close_at: entriesCloseDate,
-        seed_commitment: seedCommitment ?? null,
-        state: "open",
-        broadcast: broadcast === true,
-        enrollment: enrollment ?? "open",
-        created_by: req.auth!.userId,
-      })
-      .returning("*");
-    await audit(db, {
-      actorId: req.auth!.userId,
-      action: "tournament.created",
-      target: `tournament:${t.id}`,
-      detail: { broadcast: t.broadcast === true, enrollment: enrollmentOf(t) },
-      correlationId: req.correlationId,
+        rulesetId,
+        format,
+        rules,
+        budgetCredits: budget,
+        catalogVersion: catalogVersion ?? null,
+      });
+      if (snapshot && forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
+      const [row] = await trx("tournaments")
+        .insert({
+          name,
+          format,
+          mode,
+          rules: snapshot ? JSON.stringify(snapshot) : null,
+          ruleset_id: rulesetId,
+          budget_credits: budget,
+          catalog_version: catalogVersion ?? null,
+          map_pool: JSON.stringify(mapPool ?? []),
+          rounds_per_pairing: roundsPerPairing ?? null,
+          entries_close_at: entriesCloseDate,
+          seed_commitment: seedCommitment ?? null,
+          state: "open",
+          broadcast: broadcast === true,
+          enrollment: enrollment ?? "open",
+          created_by: req.auth!.userId,
+        })
+        .returning("*");
+      await audit(trx, {
+        actorId: req.auth!.userId,
+        action: "tournament.created",
+        target: `tournament:${row.id}`,
+        detail: { broadcast: row.broadcast === true, enrollment: enrollmentOf(row) },
+        correlationId: req.correlationId,
+      });
+      return row;
     });
     res.status(201).json(tournamentToJson(t));
   });
@@ -654,7 +668,7 @@ export function tournamentRoutes(
           db,
           v,
           { userId: req.auth!.userId, staff: false },
-          t.budget_credits as number | null | undefined,
+          tournamentLimitsOf(t),
         );
         // ELIG · H8: publicada ≠ elegible; y una inscripción pendiente que ya no compite se
         // puede cambiar por otra versión válida (nunca se sustituye sola).
@@ -850,10 +864,9 @@ export function tournamentRoutes(
         }
         // OLA 2 (EQUIPMENT_PRIVATE) · el detalle del 409 sólo para los bots propios del solicitante.
         await assertVersionsEligible(trx, roster, { userId, staff: false });
-        await assertWithinTournamentBudget(trx, roster, t.budget_credits as number | null | undefined, {
-          userId,
-          staff: false,
-        }); // B4
+        const limits = tournamentLimitsOf(t);
+        const viewer = { userId, staff: false };
+        await assertWithinTournamentBudget(trx, roster, limits.budgetCredits, viewer, limits.forbiddenCategories); // B4
         if (await trx("entries").where({ tournament_id: t.id, team_id: teamId }).first()) {
           throw conflict("team_already_entered", "El equipo ya está inscrito en este torneo");
         }
@@ -1134,7 +1147,7 @@ export function tournamentRoutes(
         throw conflict("already_entered", "El bot ya está inscrito: retira antes la autorización para cambiarla");
       }
       const v = await tx("bot_versions").where({ bot_id: botId, version }).first();
-      await assertTournamentEligible(tx, v, { userId, staff: false }, t.budget_credits as number | null | undefined); // la regla única de #283 (estado + loadout)
+      await assertTournamentEligible(tx, v, { userId, staff: false }, tournamentLimitsOf(t)); // la regla única de #283 (estado + loadout)
       await tx("team_entry_consents")
         .insert({ tournament_id: t.id, bot_id: botId, team_id: teamId, version, owner_id: userId })
         .onConflict(["tournament_id", "bot_id"])

@@ -171,6 +171,8 @@ Cualquier `/replays*` o `/retention/sweep` responde 404, con o sin credencial (`
 
 ## Verificación de un replay
 
+Volver a simular ocupa CPU: la API hace **una comprobación a la vez por proceso** (429 `verify_busy` si hay otra, aunque el cliente de la primera se haya ido) y cede el turno cada 30 ticks para seguir atendiendo.
+
 `verifyReplay` (API, `verifyRecipe` en `apps/api/src/replay-s9r.ts`):
 
 1. Integridad completa de la receta contra `battles.replay_hash`, en una pasada en streaming; si no coincide, `checksum_mismatch`; si el contenedor es inválido, `corrupt_file`.

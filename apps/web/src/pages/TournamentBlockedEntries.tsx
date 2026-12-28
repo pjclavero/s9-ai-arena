@@ -33,7 +33,7 @@ export function blockReasonText(reason: BlockReason, teamSize: number | null): s
     return "ya no puede jugar con su equipo: salió o cambió de equipo, se retiró, no tiene equipo o su dueño retiró la autorización";
   if (reason === "rules_team_size")
     return `su equipo no tiene inscritos exactamente los ${teamSize === null ? "" : `${teamSize} `}bots que piden las reglas`;
-  return "su versión ya no compite: no está publicada ni congelada, su equipamiento ya no es válido o supera el presupuesto del torneo";
+  return "su versión ya no compite: no está publicada ni congelada, su equipamiento ya no es válido, supera el presupuesto del torneo o lleva una categoría que el torneo prohíbe";
 }
 
 /** Un bot que no se puede ver se distingue por el principio del id de su inscripción. */

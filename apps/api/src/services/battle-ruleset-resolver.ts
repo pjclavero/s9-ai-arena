@@ -146,6 +146,12 @@ export async function resolveBattleRuleset(db: Db, mode: unknown, rulesetId: unk
   return { ok: true, ruleset };
 }
 
+/** W-19 · ¿Ha cambiado alguna vez un administrador el presupuesto de plataforma? */
+export function platformBudgetChanged(row: Record<string, unknown>): boolean {
+  const config = typeof row.config === "string" ? JSON.parse(row.config) : row.config;
+  return config?.legacyBudgetCredits !== undefined;
+}
+
 /**
  * W-19 · Presupuesto de una batalla o un torneo SIN copia de reglas (anteriores a ADR-021): el que tenía el ruleset
  * antes de que un administrador cambiara por primera vez las reglas de plataforma (services/platform-rules.ts).

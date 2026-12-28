@@ -109,6 +109,7 @@ reinicios:
 | Crear versión / enviar a validación | 60/h cada uno (ajustable) | usuario |
 | Bloqueo de login | **20 fallos** (ajustable) ⇒ bloqueo de 15 min; los fallos caducan en 1 h | `ip\|email` |
 | Cuota anónima (lecturas públicas, re-verificación de replays) | `anon-quota` | IP |
+| Comprobar un replay (vuelve a simular la batalla) | 1 a la vez; si no, 429 `verify_busy` | proceso de la API |
 | Espectadores a la vez | 100 (ajustable) | batalla; en memoria del `tournament-worker` |
 
 Los «ajustables» son las claves `limits.*` de **Administración → Ajustes**, con márgenes que no dejan quitar la protección (`packages/system-settings/limit-settings.ts`). La API lee el tope cada vez que cuenta, así que un cambio vale para la petición siguiente en todas las réplicas; el de espectadores lo relee el worker cada pocos segundos. Un valor guardado que no se entiende vuelve al de fábrica, nunca a «sin límite». Cada cambio queda en la auditoría.

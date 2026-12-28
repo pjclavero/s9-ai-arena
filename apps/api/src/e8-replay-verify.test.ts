@@ -4,7 +4,7 @@
  * replay-service, referenciado por battles.replay_ref en PostgreSQL real (embebido,
  * ADR-E7-002) y verificado por re-simulación a través de la API pública.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { gunzipSync } from "node:zlib";
@@ -25,6 +25,7 @@ import { emptyArena, gunnerLoadout, scoutLoadout } from "../../arena-engine/src/
 import { HunterBot } from "../../arena-engine/src/stubs.js";
 import type { S9rFixture as StoredReplay } from "../../replay-service/src/testing/s9r-fixture.js";
 import { writeS9rReplay } from "../../replay-service/src/testing/s9r-fixture.js";
+import { YIELD_EVERY_TICKS, verifyRecipePath } from "../../replay-service/src/recipe-verify.js";
 import { implementedOperations } from "./registry.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,19 @@ describe("verifyReplay (operación 53/53 del contrato de E1)", () => {
     expect(r.body.valid).toBe(true);
     expect(r.body.officialHash).toBe(replay.result.finalStateHash);
     expect(r.body.recomputedHash).toBe(replay.result.finalStateHash);
+  }, 120000);
+
+  it("VERIFY_YIELD la re-simulación cede el turno cada pocos ticks y da el mismo resultado", async () => {
+    const turns = vi.spyOn(globalThis, "setImmediate");
+    try {
+      const out = await verifyRecipePath(stored.path);
+      expect(out.verification.matches).toBe(true);
+      expect(out.verification.recomputedHash).toBe(replay.result.finalStateHash);
+      expect(replay.result.ticks).toBeGreaterThan(2 * YIELD_EVERY_TICKS);
+      expect(turns.mock.calls.length).toBeGreaterThanOrEqual(Math.floor(replay.result.ticks / YIELD_EVERY_TICKS));
+    } finally {
+      turns.mockRestore();
+    }
   }, 120000);
 
   it("replay manipulado en disco ⇒ matches=false por checksum, sin re-simular", async () => {

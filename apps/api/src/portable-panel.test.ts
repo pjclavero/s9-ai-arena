@@ -31,6 +31,7 @@ let A: TestDbHandle;
 let B: TestDbHandle;
 let tmp: string;
 let pack: Uint8Array;
+let exportError: unknown;
 /** Bytes que no son UTF-8, una marca BOM y caracteres con tilde: el código tiene que llegar igual. */
 const CODE = Buffer.concat([
   Buffer.from([0xef, 0xbb, 0xbf]),
@@ -40,7 +41,6 @@ const CODE = Buffer.concat([
 /** Lo que hace la pasarela: `/api/v1/x` es `/x` en la API de la instalación elegida. */
 const toServer = (url: string, init?: RequestInit) =>
   realFetch(`${urls[target]}${url.replace(/^\/api\/v1/, "")}`, init);
-const silent = () => {};
 const at = (installation: "A" | "B") => {
   target = installation;
   setToken(tokens[installation]);
@@ -48,7 +48,7 @@ const at = (installation: "A" | "B") => {
 const joined = (parts: Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
 const WRITE = { dryRun: false, submit: false, restoreVisibility: false };
 const load = (data: Uint8Array, options = WRITE, client = new PanelClient()) =>
-  importPackage(client, data, options, silent);
+  importPackage(client, data, options);
 
 async function serve(h: TestDbHandle): Promise<string> {
   const app = createApp({ db: h.db, anonQuota: { max: 100_000, windowMs: 3_600_000 } });
@@ -103,7 +103,13 @@ beforeAll(async () => {
   }
   const team = await client.json("POST", "/teams", { json: { name: "Equipo Uno" } });
   for (const botId of ids) await client.json("POST", `/teams/${team.id}/bots`, { json: { botId } });
-  pack = joined((await exportPackage(new PanelClient(), silent)).parts);
+  // Un fallo aquí lo cuenta PANEL_EXPORT, con su nombre, en vez de tumbar la preparación.
+  try {
+    pack = joined((await exportPackage(new PanelClient())).parts);
+  } catch (e) {
+    exportError = e;
+    pack = new Uint8Array(0);
+  }
 }, 240_000);
 
 afterAll(async () => {
@@ -152,6 +158,12 @@ describe("W-18 · piezas del navegador", () => {
 });
 
 describe("W-18 · equivalencia con el script", () => {
+  it("PANEL_EXPORT la exportación termina y lleva el código byte a byte, aunque no sea texto", () => {
+    expect(exportError).toBeUndefined();
+    const code = readTar(pack).get("bots/alfa-n/versions/v1/source.bin");
+    expect(Buffer.from(code!).equals(CODE)).toBe(true);
+  });
+
   it("PANEL_TO_SCRIPT el script da por bueno lo que exporta el panel, byte a byte", () => {
     const dir = join(tmp, "del-panel");
     mkdirSync(dir);
@@ -197,7 +209,8 @@ describe("W-18 · importar desde el panel", () => {
   });
 
   it("PANEL_STOP detenida a medias se queda con lo hecho, y continuar no duplica nada", async () => {
-    const client = new PanelClient();
+    const seen: string[] = [];
+    const client = new PanelClient((m) => seen.push(m));
     const real = client.json.bind(client);
     client.json = async (method, path, opts) => {
       const r = await real(method, path, opts);
@@ -206,6 +219,7 @@ describe("W-18 · importar desde el panel", () => {
     };
     await expect(load(pack, WRITE, client)).rejects.toThrow(STOPPED);
     expect(await rows(B)).toEqual({ bots: 1, versions: 1, loadouts: 1 });
+    expect(seen).toEqual(["Versiones subidas: 1."]); // sólo lo que dice el panel, nada de la consola
 
     const second = await load(pack);
     expect(second.errors).toEqual([]);

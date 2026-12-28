@@ -52,7 +52,7 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
      tournamentId trigger vector via`,
   ),
   ...kinds("text", "note previousReason reason summary"),
-  ...kinds("texts", "failures guardFailures"),
+  ...kinds("texts", "failures guardFailures overwritten"),
   ...kinds("members", "members"),
   ...kinds("short", "snapshotId"),
   ...kinds("scalar", "cap from status to"),
@@ -63,7 +63,7 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
     `adminRequeues admins afterVersion attempt attempts battles beforeVersion blocked budgetCredits bytes candidates
      closedBattles count durationMinutes entries errors existingAdmins expiresInHours expiresInMinutes files fps
      fromVersion inserted loadoutRevision maxAgeDays maxAttempts maxDeletesPerRun maxFractionPerRun maxTotalBytes moved newMaxAttempts
-     officialDays otherSessionsRevoked otherTokensVoided practiceDays preservedAuditRows previousAttempts
+     officialDays otherSessionsRevoked otherTokensVoided pinnedTournaments practiceDays preservedAuditRows previousAttempts
      previousMaxAttempts previousTokensVoided publishedTotal purged recoveryCodes recoveryTokensVoided restored
      revokedInvitations revokedPrevious runAttempts sessionsRevoked sizeBytes skipped toVersion total tournamentDays
      trashDays trashed unchanged version videoBitrateKbps withdrawnEntries`,

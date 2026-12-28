@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { api } from "../api.js";
 import { modeName } from "../battle-result.js";
+import { categoryName } from "../help/names.js";
 import { useResource } from "../resource.js";
 import { Button, Field } from "../ui/primitives.js";
 
@@ -227,10 +228,17 @@ export function TournamentOptionsFields(props: {
 
 /** W-21 · lo que el torneo guardó, en su ficha; lo que no se fijó dice qué se aplica. */
 export function TournamentSettings(props: {
-  tournament: { mapPool?: string[]; budgetCredits?: number; roundsPerPairing?: number; entriesCloseAt?: string };
+  tournament: {
+    mapPool?: string[];
+    budgetCredits?: number;
+    roundsPerPairing?: number;
+    entriesCloseAt?: string;
+    rules?: { forbiddenCategories?: string[] };
+  };
 }) {
   const t = props.tournament;
   const maps = t.mapPool ?? [];
+  const forbidden = t.rules?.forbiddenCategories ?? [];
   return (
     <dl data-testid="tournament-settings">
       <dt>Mapas</dt>
@@ -241,6 +249,12 @@ export function TournamentSettings(props: {
       <dd data-testid="tournament-settings-budget">
         {t.budgetCredits != null ? `${t.budgetCredits} créditos` : "el del ruleset"}
       </dd>
+      {forbidden.length > 0 && (
+        <>
+          <dt>Categorías de módulo prohibidas</dt>
+          <dd data-testid="tournament-settings-forbidden">{forbidden.map(categoryName).join(", ")}</dd>
+        </>
+      )}
       <dt>Partidas por enfrentamiento</dt>
       <dd data-testid="tournament-settings-rounds">{t.roundsPerPairing ?? "1 (predeterminado)"}</dd>
       <dt>Cierre de inscripciones previsto</dt>

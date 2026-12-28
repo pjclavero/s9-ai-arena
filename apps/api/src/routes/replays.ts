@@ -38,6 +38,7 @@ import { applyReplayListFilters, assertCursorShape, parseReplayListFilters } fro
 import { projectIndex, rawReplayAllowed } from "../replay-projection.js";
 import {
   MAX_SEGMENT_TICKS,
+  acquireVerifySlot,
   isS9rReplayRef,
   openView,
   parseRange,
@@ -312,7 +313,20 @@ export function replayRoutes(
     "verifyReplay",
     async (req, res) => {
       const battle = await readableS9r(req);
-      noStore(res).json(await verifyRecipe(battle));
+      const release = acquireVerifySlot();
+      if (!release) {
+        throw new ApiError(
+          429,
+          "verify_busy",
+          "Ahora mismo se está comprobando otro replay. Espera a que termine y vuelve a intentarlo.",
+        );
+      }
+      try {
+        // Si el cliente se va, la simulación sigue: el hueco no se libera hasta que acaba de verdad.
+        noStore(res).json(await verifyRecipe(battle));
+      } finally {
+        release();
+      }
     },
     (req, res, next) => anonQuota(db, "replay-verify", quota)(req, res, next),
   );
