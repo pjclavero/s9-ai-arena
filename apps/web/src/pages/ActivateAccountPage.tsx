@@ -12,11 +12,15 @@ import { PASSWORD_MIN } from "./LoginPage.js";
 type Failure = { field: "password" | "repeat" | null; text: string };
 
 const DEAD_LINK =
-  "Este enlace ya no vale: ha caducado, ya se usó o te han dado otro después. Pide uno nuevo a un administrador.";
+  "Este enlace ya no vale: ha caducado, ya se usó o te han dado otro después. Si ya elegiste contraseña, prueba a " +
+  "entrar. Si no, pide uno nuevo a un administrador.";
 const TAKEN =
   "Ya hay una cuenta con ese correo. Entra con ella; si no recuerdas la contraseña, pide ayuda a un administrador.";
 
-export function ActivateAccountPage() {
+export function ActivateAccountPage(props: {
+  /** Sesión de otra cuenta abierta en este navegador (al activar no se entra: seguiría siendo la de antes). */
+  session?: { displayName: string; onLogout: () => void } | null;
+}) {
   const [token, setToken] = useState<string | null>(() => {
     captureActivationFromLocation();
     return pendingActivation();
@@ -42,10 +46,12 @@ export function ActivateAccountPage() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  // El formulario desaparece al terminar: el foco pasa al resultado.
+  // El formulario desaparece al terminar, y el botón al cerrar la otra sesión: el foco pasa al resultado.
+  const otherSession = props.session ?? null;
+  const hasOtherSession = otherSession !== null;
   useEffect(() => {
     if (email !== null) doneRef.current?.focus();
-  }, [email]);
+  }, [email, hasOtherSession]);
 
   function reject(field: "password" | "repeat", text: string) {
     setFailure({ field, text });
@@ -62,7 +68,7 @@ export function ActivateAccountPage() {
     if (password !== repeat) return reject("repeat", "Las dos contraseñas no coinciden.");
     setBusy(true);
     try {
-      const r = await api<{ email: string }>("POST", "/auth/activate", { token, password });
+      const r = await api<{ email: string }>("POST", "/auth/activate", { token, password }, { anonymous: true });
       clearActivation();
       setPassword("");
       setRepeat("");
@@ -91,9 +97,21 @@ export function ActivateAccountPage() {
         <p role="status">
           Ya puedes entrar con el correo <strong>{email}</strong> y la contraseña que acabas de elegir.
         </p>
-        <p>
-          <a href="#/">Ir al inicio de sesión</a>
-        </p>
+        {otherSession ? (
+          <div data-testid="activate-other-session">
+            <p className="warn">
+              En este navegador sigue abierta la sesión de <strong>{otherSession.displayName}</strong>. Ciérrala antes
+              de entrar con la cuenta nueva.
+            </p>
+            <button type="button" data-testid="activate-close-session" onClick={otherSession.onLogout}>
+              Cerrar esa sesión
+            </button>
+          </div>
+        ) : (
+          <p>
+            <a href="#/">Ir al inicio de sesión</a>
+          </p>
+        )}
       </div>
     );
   }

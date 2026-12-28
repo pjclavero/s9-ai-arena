@@ -75,8 +75,9 @@ curl -s -H 'content-type: application/json' \
   http://127.0.0.1:${HTTP_PORT:-80}/api/v1/auth/register
 ```
 
-Toda cuenta registrada recibe `user` y `developer`. El registro es **abierto** a cualquiera que
-alcance la web ([TD-012](../roadmap/technical-debt.md#td-012)).
+Toda cuenta registrada recibe `user` y `developer`. El registro nace **abierto** a cualquiera que
+alcance la web; un administrador lo cierra en **Administración → Ajustes → Registro de cuentas**, y entonces crea él
+las cuentas desde **Usuarios y seguridad**. Cerrarlo no afecta al asistente de primer arranque ni a `create-admin`.
 
 ## 3. Primer administrador
 
@@ -262,7 +263,7 @@ la instalación. El diseño original está archivado en
   SQL), `--init-repo`. Recomendado antes de publicar: activar la 2FA del administrador (Mi cuenta →
   «Verificación en dos pasos») y generar y guardar fuera del servidor su kit de recuperación.
 - **PARCIAL:** readiness (CLI, sin `READY` posible).
-- **PENDIENTE:** cierre del registro abierto; readiness desplegado
+- **PENDIENTE:** readiness desplegado; IP real de los clientes tras un proxy
   ([TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).
 
 ## Documentación relacionada

@@ -14,7 +14,7 @@ Si el registro está cerrado, la pantalla te lo dice en lugar de enseñar el for
 
 1. Abre **entero** el enlace que te ha dado. No hace falta que el registro esté abierto.
 2. Elige tu contraseña (mínimo 12 caracteres), repítela y pulsa **«Activar la cuenta»**. El administrador no la conoce.
-3. Pulsa **«Ir al inicio de sesión»** y entra con el correo que te enseña la pantalla.
+3. Pulsa **«Ir al inicio de sesión»** y entra con el correo que te enseña la pantalla. Si en ese navegador hay otra cuenta abierta, la pantalla lo dice y te deja cerrarla antes.
 
 El enlace sirve **una sola vez** y caduca. Si no funciona, pide otro. Hasta que la actives no puedes entrar ni recuperar la contraseña.
 
@@ -112,7 +112,7 @@ Los roles de organizador o superiores los concede un administrador ([Administrac
 | «La contraseña no puede basarse en tu email o nombre visible» | Es tu email, tu nombre o ese texto con cifras al final. |
 | «Ya existe una cuenta con ese email» | El email ya está registrado. |
 | «El registro está cerrado…» | Pide a un administrador que te cree la cuenta. |
-| «Este enlace ya no vale…» | El enlace de activación caducó, ya se usó o te dieron otro después. Pide uno nuevo a un administrador. |
+| «Este enlace ya no vale…» | El enlace de activación caducó, ya se usó o te dieron otro después. Si ya elegiste contraseña, prueba a entrar. Si no, pide uno nuevo a un administrador. |
 | «email inválido» / «displayName obligatorio (máx. 48)» | Datos del formulario no válidos. |
 | «Credenciales inválidas» | Email o contraseña incorrectos. |
 | «Se requiere un código TOTP válido (2FA activo)» | Falta el código de dos pasos o es incorrecto. |

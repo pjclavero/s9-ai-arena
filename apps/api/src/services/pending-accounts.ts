@@ -59,7 +59,7 @@ const view = (r: Row): PendingAccountView => ({
 
 const newLinkToken = (): string => randomBytes(24).toString("base64url");
 const isUniqueViolation = (e: unknown): boolean => (e as { code?: string }).code === "23505";
-const emailTaken = () => conflict("email_taken", EMAIL_TAKEN);
+export const emailTaken = () => conflict("email_taken", EMAIL_TAKEN);
 
 /** Alta de un usuario normal, con los roles de siempre. La usan el registro y la activación. */
 export async function insertUserAccount(

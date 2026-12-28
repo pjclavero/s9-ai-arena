@@ -9,6 +9,7 @@
  * La migración 037 se prueba en db/migration-037.test.ts.
  */
 import { randomUUID } from "node:crypto";
+import { inspect } from "node:util";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
@@ -18,6 +19,21 @@ import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { hashToken } from "./auth/tokens.js";
 import { createPasswordReset } from "./services/account-recovery.js";
+
+/** Se ejecuta una vez, justo antes de calcular la huella de una contraseña: abre la ventana de las carreras. */
+let beforeHash: (() => Promise<unknown>) | null = null;
+vi.mock("./auth/passwords.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./auth/passwords.js")>();
+  return {
+    ...real,
+    hashPassword: async (plain: string) => {
+      const hook = beforeHash;
+      beforeHash = null;
+      await hook?.();
+      return real.hashPassword(plain);
+    },
+  };
+});
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const PASSWORD = `clave-${randomUUID()}`;
@@ -97,6 +113,19 @@ describe("W-13 · registro abierto o cerrado", () => {
     expect(seen[2]).toEqual(seen[0]);
   });
 
+  it("LOTED_REG_RACE cerrado, o el correo reservado, mientras se registraba: no crea la cuenta", async () => {
+    const late = freshEmail();
+    beforeHash = () => setOpen(false);
+    const closed = await signUp(late);
+    expect([closed.status, closed.body.error]).toEqual([403, "registration_closed"]);
+    await setOpen(true);
+    beforeHash = () => create(late);
+    const reserved = await signUp(late);
+    expect([reserved.status, reserved.body.error]).toEqual([409, "email_taken"]);
+    expect(await h.db("users").where({ email: late }).first()).toBeUndefined();
+    expect(await list()).toHaveLength(1);
+  });
+
   it("LOTED_REG_CORRUPT un valor guardado que no se entiende cuenta como cerrado", async () => {
     for (const value of ["true", 1, null, { open: true }]) {
       await h.db("system_settings").where({ key: "accounts.registration_open" }).delete();
@@ -113,11 +142,8 @@ describe("W-13 · registro abierto o cerrado", () => {
     expect(created.status).toBe(201);
     expect((await activate(created.body.token)).status).toBe(200);
     expect((await signIn(email)).status).toBe(200);
-    // Las dos únicas altas públicas del contrato, aparte de la activación: el registro (403) y el primer arranque.
-    const users = await h.db("users").count({ n: "*" }).first();
+    // El primer arranque con el registro cerrado se prueba en setup-web.test.ts ([T11-registro-cerrado]).
     expect((await signUp(freshEmail())).status).toBe(403);
-    expect((await request(app).post("/setup/admin").send({})).status).toBeGreaterThanOrEqual(400);
-    expect(await h.db("users").count({ n: "*" }).first()).toEqual(users);
   });
 });
 
@@ -350,7 +376,7 @@ describe("W-13 · secretos y permisos", () => {
       vi.spyOn(process.stdout, "write").mockImplementation((c) => (written.push(String(c)), true)),
       vi.spyOn(process.stderr, "write").mockImplementation((c) => (written.push(String(c)), true)),
       ...(["log", "info", "warn", "error"] as const).map((m) =>
-        vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void written.push(a.map(String).join(" "))),
+        vi.spyOn(console, m).mockImplementation((...a: unknown[]) => void written.push(inspect(a))),
       ),
     ];
     const secrets: string[] = [];
@@ -377,6 +403,26 @@ describe("W-13 · secretos y permisos", () => {
       }
     }
     expect(audited).toContain("admin.account.link_regenerated");
+  });
+
+  it("LOTED_LEAK_ERROR un fallo de la base de datos deja rastro, pero sin el correo ni la huella", async () => {
+    const written: string[] = [];
+    const email = freshEmail();
+    await h.db.raw("ALTER TABLE pending_accounts ADD CONSTRAINT loted_fallo CHECK (display_name <> 'Falla')");
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void written.push(inspect(a)));
+    try {
+      const r = await create(email, "Falla");
+      expect(r.status).toBe(500);
+      expect(JSON.stringify(r.body)).not.toContain(email);
+    } finally {
+      spy.mockRestore();
+      await h.db.raw("ALTER TABLE pending_accounts DROP CONSTRAINT loted_fallo");
+    }
+    const log = written.join("\n");
+    expect(log).toContain("loted_fallo");
+    expect(log).toContain("$1");
+    expect(log).not.toContain(email);
+    expect(log).not.toMatch(/[0-9a-f]{64}/);
   });
 
   it("LOTED_LEAK_HASHED mientras vale, en la base de datos sólo está su huella", async () => {

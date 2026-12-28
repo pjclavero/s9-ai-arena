@@ -306,7 +306,7 @@ Verificado contra `27f70bb`.
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
 | 8 extensiones con `defineExtension` | CODE_VERIFIED | `routes/auth.ts:297,384,399`; `routes/keys.ts:19`; `routes/bots.ts:217,236`; `routes/tournaments.ts:129,143` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |
-| Registro abierto con `user`+`developer` | CODE_VERIFIED | `apps/api/src/routes/auth.ts:148-174` |
+| Registro con `user`+`developer`, que se puede cerrar | CODE_VERIFIED + TEST | `apps/api/src/routes/auth.ts` (`register`); `apps/api/src/admin-web-lote-d.test.ts` |
 | Bloqueo tras 20 fallos y límites de ritmo | CODE_VERIFIED | `apps/api/src/middleware/shared-rate-limit.ts:115-155`; `apps/api/src/app.ts:126-151` |
 | 12 fallos sin 429 | RUNTIME_VERIFIED | Auditoría 2026-10-15, B pasada 2 §5 |
 | Rotación de refresh con revocación de familia | CODE_VERIFIED / RUNTIME_VERIFIED | `routes/auth.ts:229-292`; auditoría B p2 §5 |

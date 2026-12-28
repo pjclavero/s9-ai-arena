@@ -343,7 +343,9 @@ export function App() {
       ) : publicView.kind === "reset" ? (
         <ResetPasswordPage />
       ) : publicView.kind === "activate" ? (
-        <ActivateAccountPage />
+        <ActivateAccountPage
+          session={me && getToken() ? { displayName: me.displayName, onLogout: doLogout } : null}
+        />
       ) : publicView.kind === "setup" ? (
         <SetupPage
           onLogin={(who) => {

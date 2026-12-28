@@ -264,9 +264,50 @@ describe("W-13 · Activar la cuenta", () => {
     submit();
     const done = await screen.findByTestId("activate-done");
     expect(done.textContent).toContain("p1@example.test");
-    expect(apiMock.mock.calls).toEqual([["POST", "/auth/activate", { token: TOKEN, password: PASSWORD }]]);
+    expect(apiMock.mock.calls).toEqual([
+      ["POST", "/auth/activate", { token: TOKEN, password: PASSWORD }, { anonymous: true }],
+    ]);
     expect(document.activeElement?.textContent).toBe("Cuenta activada");
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("LOTED_WEB_STALE_SESSION con una sesión caducada en este navegador, el enlace vivo activa igual", async () => {
+    const real = await vi.importActual<typeof import("../src/api.js")>("../src/api.js");
+    // Como la API: un token que no vale da 401 en cualquier ruta, también en las públicas.
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const stale = "Authorization" in (init.headers as Record<string, string>);
+      return new Response(JSON.stringify(stale ? { message: "Sesión revocada" } : { email: "p1@example.test" }), {
+        status: stale ? 401 : 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    real.setToken("token-caducado");
+    apiMock.mockImplementation(real.api);
+    try {
+      open();
+      submit();
+      expect((await screen.findByTestId("activate-done")).textContent).toContain("p1@example.test");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      real.setToken(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("LOTED_WEB_OTHER_SESSION con otra cuenta abierta, lo dice y ofrece cerrarla antes de entrar", async () => {
+    route({ "POST /auth/activate": () => ({ email: "p1@example.test" }) });
+    window.history.replaceState(null, "", `/#/activate/${TOKEN}`);
+    const onLogout = vi.fn();
+    const view = render(<ActivateAccountPage session={{ displayName: "Ana", onLogout }} />);
+    submit();
+    expect((await screen.findByTestId("activate-other-session")).textContent).toMatch(/sigue abierta la sesión de Ana/);
+    expect(screen.queryByRole("link", { name: "Ir al inicio de sesión" })).toBeNull();
+    fireEvent.click(screen.getByTestId("activate-close-session"));
+    expect(onLogout).toHaveBeenCalledTimes(1);
+    view.rerender(<ActivateAccountPage session={null} />);
+    expect(screen.getByRole("link", { name: "Ir al inicio de sesión" })).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("Cuenta activada");
   });
 
   it("LOTED_WEB_RELOAD recargar la página no pierde el enlace; uno cortado no reutiliza el anterior", () => {
@@ -295,7 +336,7 @@ describe("W-13 · Activar la cuenta", () => {
     route({ "POST /auth/activate": () => fail(error)() });
     open();
     submit();
-    expect((await screen.findByTestId("activate-error")).textContent).toMatch(/Pide uno nuevo a un administrador/);
+    expect((await screen.findByTestId("activate-error")).textContent).toMatch(/prueba a entrar\. Si no, pide/);
     error = httpError(409, "email_taken", "ya existe");
     fireEvent.click(screen.getByTestId("activate-submit"));
     await waitFor(() => expect(screen.getByTestId("activate-error").textContent).toMatch(/Ya hay una cuenta/));

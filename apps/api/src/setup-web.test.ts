@@ -259,6 +259,20 @@ describe("V1 ADM-SETUP · asistente de primer arranque", () => {
     expect((e2 as { code?: string }).code).toBe("invalid_input");
   });
 
+  it("[T11-registro-cerrado] con el registro de cuentas cerrado, el primer arranque crea el administrador igual", async () => {
+    await h.db("system_settings").insert({ key: "accounts.registration_open", value: "false" });
+    try {
+      const b = body("cerrado");
+      const signUp = { email: email("registro"), password: PW, displayName: "Otra persona" };
+      expect((await request(app).post("/auth/register").send(signUp)).status).toBe(403);
+      expect((await post(b)).status).toBe(201);
+      expect(await adminCount()).toBe(1);
+      expect((await request(app).post("/auth/login").send({ email: b.email, password: PW })).status).toBe(200);
+    } finally {
+      await h.db("system_settings").where({ key: "accounts.registration_open" }).del();
+    }
+  });
+
   it("[T9-log-sin-token] el aviso de arranque lleva la huella y NUNCA el token; ninguna petición lo escribe en stdout/stderr", async () => {
     const lines: string[] = [];
     expect(

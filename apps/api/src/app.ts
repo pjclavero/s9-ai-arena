@@ -377,6 +377,8 @@ export function createApp(cfg: AppConfig): express.Express {
       res.status(400).json({ error: "bad_request", message: "JSON inválido", correlationId: req.correlationId });
       return;
     }
+    // El `detail` de PostgreSQL copia la fila rechazada, con sus datos: no va al registro. Quedan código y regla.
+    if (err && typeof err === "object" && "detail" in err) delete (err as { detail?: unknown }).detail;
     console.error(`[${req.correlationId}]`, err);
     res.status(500).json({ error: "internal", message: "Error interno", correlationId: req.correlationId });
   });

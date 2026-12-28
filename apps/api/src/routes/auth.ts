@@ -38,7 +38,7 @@ import { sessionViewToJson } from "../auth/session-view.js";
 import { ROLE_RANK } from "../openapi.js";
 import { isUuid } from "../params.js";
 import { redeemRecoveryToken } from "../services/account-recovery.js";
-import { emailReservedByLink, insertUserAccount } from "../services/pending-accounts.js";
+import { emailReservedByLink, emailTaken, insertUserAccount } from "../services/pending-accounts.js";
 import { requireRegistrationOpen } from "../services/registration.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -309,12 +309,15 @@ export function authRoutes(deps: AuthDeps): Router {
       }
       const normalized = email.toLowerCase();
       if ((await db("users").where({ email: normalized }).first()) || (await emailReservedByLink(db, normalized))) {
-        throw conflict("email_taken", "Ya existe una cuenta con ese email");
+        throw emailTaken();
       }
-      const user = await insertUserAccount(db, {
-        email: normalized,
-        passwordHash: await hashPassword(password),
-        displayName,
+      const passwordHash = await hashPassword(password);
+      const user = await db.transaction(async (trx) => {
+        const t = trx as unknown as Db;
+        // Calcular la huella tarda: mientras, un administrador pudo cerrar el registro o reservar el correo.
+        await requireRegistrationOpen(t);
+        if (await emailReservedByLink(t, normalized)) throw emailTaken();
+        return insertUserAccount(t, { email: normalized, passwordHash, displayName });
       });
       res.status(201).json(userToJson(user, ["user", "developer"], { includePrivate: true }));
     },
