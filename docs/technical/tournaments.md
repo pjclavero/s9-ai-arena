@@ -58,7 +58,7 @@ Datos principales de `tournaments`:
    - pone `state='closed'` y encola `generate_schedule`.
 4. **Calendario** (worker, `scheduler.ts`): ver [abajo](#calendario-y-batallas). Al terminar, `state='running'`.
 5. **Resultados** (worker, `results.ts`): `process_result` por batalla y `update_standings`. Al final, campeón y `finished`.
-6. **Dry-run** (`POST …/actions/dry-run`, `organizer` y quien creó el torneo o staff, #291): encola `tournament_dry_run` con bots de ejemplo. Sin pantalla en la web.
+6. **Dry-run** (`POST …/actions/dry-run`, `organizer` y quien creó el torneo o staff, #291): encola `tournament_dry_run` con los bots inscritos, o con bots de ejemplo si hay menos de dos. El informe queda en el trabajo y se lee con `GET` en la misma ruta; en la web, **Simular el torneo**.
 7. **Cancelar** (`POST …/actions/cancel`, `organizer` + dueño del torneo —`created_by`— o staff, `moderator`+; #289, mismo predicado `canManageTournament` de #291). Ver [abajo](#cancelación).
 
 ### Cuándo se publican las semillas

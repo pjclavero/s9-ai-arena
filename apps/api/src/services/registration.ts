@@ -14,7 +14,8 @@ import { effectiveValue, SYSTEM_SETTINGS_REGISTRY } from "../../../../packages/s
 import { ACTIVATION_LINK_HOURS, REGISTRATION_OPEN } from "../../../../packages/system-settings/account-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 
-async function storedSetting(db: Db, key: string) {
+/** Valor vigente de un ajuste, leído ahora. `invalid`: hay algo guardado que no se entiende y vale el de fábrica. */
+export async function storedSetting(db: Db, key: string) {
   const row = (await db(SYSTEM_SETTINGS_TABLE).where({ key }).first("value")) as { value: unknown } | undefined;
   return effectiveValue(SYSTEM_SETTINGS_REGISTRY.get(key)!, row?.value);
 }

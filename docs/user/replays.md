@@ -18,6 +18,14 @@ Lo que reproduce el visor (y lo que entrega la descarga pública) es la **proyec
 
 El **fichero completo** del replay (con semilla y órdenes de todos los bots) sólo lo reciben **moderadores y administradores**, y tú si **todos** los bots de la batalla son tuyos. En una batalla contra bots de otras personas recibes la proyección, como el resto: el fichero llevaría también las órdenes y el equipamiento de tus rivales. Un organizador ve los replays de **sus** torneos, también proyectados (nunca el fichero completo); para comprobar una batalla está la verificación en servidor, que no necesita el fichero.
 
+Con el acceso público activado, **Replays** también se ve sin cuenta, con la lista de los replays públicos. Desactivado, no hay enlace ni lista.
+
+**«Comprobar integridad»**, en el reproductor, compara el archivo con la huella que se guardó y vuelve a simular la batalla:
+
+- **Correcto**: el archivo es el original y sale el mismo resultado.
+- **Alterado**: está dañado, no es el que se guardó o no reproduce el resultado oficial.
+- **No verificable**: no se ha podido comprobar, por ejemplo porque se grabó con otra versión del motor. No significa que esté alterado.
+
 La **descarga pública** (`/public/replays/<id>/download`, sólo con el acceso público activado) entrega un documento JSON con la proyección de la batalla entera, no el fichero completo.
 
 En cualquier otro caso el replay **no existe para ti**: la lista no lo muestra y el reproductor dice «no existe o no está disponible», exactamente igual que con un identificador inventado. Un enlace a un replay público se abre sin cuenta.

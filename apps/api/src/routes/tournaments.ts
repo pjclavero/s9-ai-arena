@@ -213,6 +213,8 @@ function botIdsOfMatch(m: Record<string, unknown>): unknown[] {
 }
 
 const NO_STORE = "private, no-store";
+/** W-08 · estado del trabajo de simulación, en palabras de la API. Uno que quedó por revisar no dará informe. */
+const DRY_RUN_STATUS: Record<string, string> = { queued: "queued", running: "running", done: "done", failed: "failed" };
 /** Máximo de `integer` en PostgreSQL (`tournaments.rounds_per_pairing`). */
 const MAX_INT4 = 2_147_483_647;
 
@@ -1246,6 +1248,51 @@ export function tournamentRoutes(
     // Simulacro con bots de ejemplo (E9.M): lo consume el tournament-worker de E9.
     await db("jobs").insert({ kind: "tournament_dry_run", payload: JSON.stringify({ tournamentId: t.id }) });
     res.status(202).json({ status: "queued" });
+  });
+
+  /**
+   * W-08 · La última simulación del torneo y, cuando acaba, su informe. El worker lo deja en el propio trabajo
+   * (`payload.report`); aquí sale campo a campo.
+   */
+  defineOperation(router, "getTournamentDryRun", async (req, res) => {
+    const t = await db("tournaments")
+      .where({ id: req.params.tournamentId })
+      .first()
+      .catch(() => null);
+    if (!t) throw notFound();
+    assertCanManageTournament(req.auth, t);
+    res.setHeader("Cache-Control", NO_STORE);
+    const job = await db("jobs")
+      .where({ kind: "tournament_dry_run" })
+      .whereRaw("payload->>'tournamentId' = ?", [t.id])
+      .orderBy([
+        { column: "created_at", order: "desc" },
+        { column: "id", order: "desc" },
+      ])
+      .first("status", "created_at", "payload");
+    if (!job) {
+      res.json({ run: null });
+      return;
+    }
+    const r = (typeof job.payload === "string" ? JSON.parse(job.payload) : job.payload).report;
+    const status = DRY_RUN_STATUS[job.status as string] ?? "failed";
+    let report: Record<string, unknown> | undefined;
+    if (status === "done" && r) {
+      const champion = typeof r.champion === "string" ? r.champion : null;
+      const isBot = champion !== null && !r.usedExampleBots;
+      // Quien llega aquí (quien creó el torneo o el staff) ya identifica a los inscritos en el cuadro.
+      const bot = isBot ? await db("bots").where({ id: champion }).first("name") : undefined;
+      report = {
+        complete: r.ok === true,
+        entrants: Number(r.entrants),
+        usedExampleBots: r.usedExampleBots === true,
+        matches: Number(r.matches),
+        simulatedBattles: Number(r.simulatedBattles),
+        champion: champion === null ? null : isBot ? (bot?.name ?? "un bot que ya no existe") : "un bot de ejemplo",
+        finishedAt: r.at,
+      };
+    }
+    res.json({ run: { status, requestedAt: (job.created_at as Date).toISOString(), report } });
   });
 
   /**

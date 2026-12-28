@@ -145,3 +145,14 @@ export async function resolveBattleRuleset(db: Db, mode: unknown, rulesetId: unk
   }
   return { ok: true, ruleset };
 }
+
+/**
+ * W-19 · Presupuesto de una batalla o un torneo SIN copia de reglas (anteriores a ADR-021): el que tenía el ruleset
+ * antes de que un administrador cambiara por primera vez las reglas de plataforma (services/platform-rules.ts).
+ */
+export function legacyBudgetOf(row: Record<string, unknown> | null | undefined): number | undefined {
+  if (!row) return undefined;
+  const config = typeof row.config === "string" ? JSON.parse(row.config) : row.config;
+  const kept = config?.legacyBudgetCredits;
+  return typeof kept === "number" ? kept : (row.budget_credits as number | undefined);
+}

@@ -179,6 +179,7 @@ test.describe("@fase1 #255 Bots, Equipos y Batallas", () => {
       versiones: "versions-card",
       batallas: "bot-battles",
       replays: "bot-replays",
+      puntuacion: "bot-rating",
     };
     for (const sec of Object.keys(marks)) {
       await visit(page, sec === "resumen" ? `#/bots/${ID[A]}` : `#/bots/${ID[A]}/${sec}`);

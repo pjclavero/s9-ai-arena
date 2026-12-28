@@ -245,7 +245,11 @@ info:
   # `email_taken` también si el correo tiene un enlace de activación vivo. updateSystemSettings admite
   # `accounts.registration_open` y `accounts.activation_link_hours`. El token de activación sólo sale en la respuesta que
   # lo genera. Migración 037.
-  version: 0.44.0
+  # 0.45.0 · W-06, W-08, W-19, W-20 y W-22 (aditivo; 4 operaciones nuevas): getTournamentDryRun (organizer: el informe de
+  # la última simulación), y getPlatformRules, previewPlatformRules y updatePlatformRules (admin). getBotRatingHistory
+  # gana `seasons`. updateBot trata el nombre como createBot: lo recorta, y responde 409 `bot_name_taken` si el dueño ya
+  # tiene otro bot con ese nombre (antes, 500). updateSystemSettings admite cinco claves `limits.*`. Sin migración.
+  version: 0.45.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -972,7 +976,9 @@ paths:
                 retired: { type: boolean, description: 'EQ4 · true retira el bot de la lista principal (conserva la fecha si ya lo estaba); false lo reactiva. Organizativo.' }
       responses:
         '200': { description: Actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/Bot' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: '`bot_name_taken`: el dueño ya tiene otro bot con ese nombre.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   # OLA 2 · EQUIPMENT_PRIVATE: la extensión GET /bots/{botId}/loadouts (listBotLoadouts, fuera del
   # contrato) sólo responde al dueño y al staff; para cualquier otro es 404 uniforme, también
@@ -2026,6 +2032,16 @@ paths:
       responses:
         '202': { description: Simulacro encolado }
         '403': { description: '#291 · Ni quien creó el torneo ni staff (moderator+): no se encola nada', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    get:
+      tags: [tournaments]
+      operationId: getTournamentDryRun
+      summary: 'W-08 · Estado de la última simulación del torneo y, cuando acaba, su informe. Sólo quien creó el torneo o el staff.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Última simulación, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentDryRun' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   /tournaments/{tournamentId}/matches:
     get:
@@ -3966,6 +3982,58 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  # ------------------------------------------------ REGLAS DE PLATAFORMA (W-19)
+  /admin/platform-rules:
+    get:
+      tags: [catalog]
+      operationId: getPlatformRules
+      summary: W-19 · Presupuesto y categorías prohibidas con los que se valida hoy el equipamiento de los bots
+      x-min-role: admin
+      responses:
+        '200': { description: Reglas vigentes, content: { application/json: { schema: { $ref: '#/components/schemas/PlatformRules' } } } }
+    put:
+      tags: [catalog]
+      operationId: updatePlatformRules
+      summary: >-
+        W-19 · Cambia el presupuesto y las categorías prohibidas de toda la plataforma. Vale para equipamientos y
+        versiones nuevas; las versiones publicadas, las batallas y los torneos ya creados no cambian. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [budgetCredits, forbiddenCategories, expectedRevision]
+              properties:
+                budgetCredits: { type: integer, minimum: 200, maximum: 5000 }
+                forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' } }
+                expectedRevision: { type: string, description: '`revision` de la vista previa' }
+      responses:
+        '200': { description: Reglas guardadas, content: { application/json: { schema: { $ref: '#/components/schemas/PlatformRules' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: '`version_conflict`: otro administrador las cambió entretanto; no se guarda nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/platform-rules/preview:
+    post:
+      tags: [catalog]
+      operationId: previewPlatformRules
+      summary: W-19 · Qué cambiaría con esos valores, sin guardar nada
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [budgetCredits, forbiddenCategories]
+              properties:
+                budgetCredits: { type: integer, minimum: 200, maximum: 5000 }
+                forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' } }
+      responses:
+        '200': { description: Vista previa, content: { application/json: { schema: { $ref: '#/components/schemas/PlatformRulesPreview' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
   # --------------------------------------------------------------- SYSTEM (R8)
   /admin/platform-checks:
     get:
@@ -5120,7 +5188,7 @@ components:
 
     RatingHistory:
       type: object
-      required: [botId, seasonId, mode, rating, events]
+      required: [botId, seasonId, mode, rating, events, seasons]
       properties:
         botId: { type: string }
         seasonId: { type: string }
@@ -5128,6 +5196,75 @@ components:
         rating: { type: number, description: 'Rating vigente (1000 si el bot aún no tiene eventos)' }
         ratingAt: { type: number, description: 'Solo si se pidió ?at=: rating reconstruido a esa fecha' }
         events: { type: array, items: { $ref: '#/components/schemas/RatingEvent' } }
+        seasons: { type: array, items: { type: string }, description: 'Temporadas que se pueden consultar: la vigente, primero, y las que tienen eventos de este bot en cualquier modo' }
+
+    # W-19 · reglas de plataforma. Sin `chassis`: sin chasis no hay bot.
+    ForbiddableCategory: { enum: [movement, power, sensor, weapon, ammo, mine, armor, radio, utility] }
+    PlatformRules:
+      type: object
+      required: [budgetCredits, forbiddenCategories, revision, uniform, limits, categories]
+      properties:
+        budgetCredits: { type: integer }
+        forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' } }
+        revision: { type: string, description: 'Huella de lo guardado: cambia con cada cambio' }
+        uniform: { type: boolean, description: 'false: algún ruleset se cambió a mano y tiene otros valores; guardar los iguala' }
+        limits: { type: object, properties: { min: { type: integer }, max: { type: integer } } }
+        categories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' }, description: 'Las que se pueden prohibir' }
+    PlatformRulesValues:
+      type: object
+      required: [budgetCredits, forbiddenCategories]
+      properties:
+        budgetCredits: { type: integer }
+        forbiddenCategories: { type: array, items: { $ref: '#/components/schemas/ForbiddableCategory' } }
+    PlatformRulesPreview:
+      type: object
+      required: [revision, changes, before, after, affectedBots]
+      properties:
+        revision: { type: string, description: 'Se envía como `expectedRevision` al guardar' }
+        changes: { type: boolean, description: 'false: ya está guardado así' }
+        before: { $ref: '#/components/schemas/PlatformRulesValues' }
+        after: { $ref: '#/components/schemas/PlatformRulesValues' }
+        affectedBots:
+          type: object
+          description: Bots en uso cuyo último equipamiento vale hoy y dejaría de valer para versiones nuevas
+          required: [total, items]
+          properties:
+            total: { type: integer }
+            items:
+              type: array
+              description: Los 50 primeros por nombre
+              items:
+                type: object
+                properties:
+                  botId: { type: string }
+                  name: { type: string }
+                  reasons: { type: array, items: { type: string } }
+
+    # W-08 · los resultados son inventados: no crea batallas ni cambia puntuaciones.
+    TournamentDryRun:
+      type: object
+      required: [run]
+      properties:
+        run:
+          type: object
+          nullable: true
+          description: null si el torneo no se ha simulado nunca
+          required: [status, requestedAt]
+          properties:
+            status: { enum: [queued, running, done, failed] }
+            requestedAt: { type: string, format: date-time }
+            report:
+              type: object
+              description: 'Sólo con `done`'
+              required: [complete, entrants, usedExampleBots, matches, simulatedBattles, champion, finishedAt]
+              properties:
+                complete: { type: boolean, description: 'El calendario llega hasta el final' }
+                entrants: { type: integer }
+                usedExampleBots: { type: boolean, description: 'Con menos de dos inscritos se simula con bots de ejemplo' }
+                matches: { type: integer, description: 'Enfrentamientos del calendario' }
+                simulatedBattles: { type: integer }
+                champion: { type: string, nullable: true, description: 'Nombre del ganador inventado; null si el formato no tiene final' }
+                finishedAt: { type: string, format: date-time }
 
     # H6 (issue #10) · Fila de la tabla por equipos (leagueTable de E9, isTeams).
     TeamStanding:

@@ -6,8 +6,7 @@
  * credenciales de streaming. Termina verificando lo escrito; si algo no cuadra, falla y deja el
  * marcador `.export-incomplete` para que el import lo rechace.
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { Bytes, existsSync, join, mkdirSync, readdirSync, rmSync, writeFileSync } from "./platform.mjs";
 import { filenameFromDisposition } from "./api.mjs";
 import {
   CHECKSUMS,
@@ -117,7 +116,7 @@ export async function runExport({
 
   const files = []; // { path, sha256, bytes }
   const put = (rel, content) => {
-    const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
+    const buf = Bytes.isBuffer(content) ? content : Bytes.from(content, "utf8");
     const full = join(dest, ...rel.split("/"));
     mkdirSync(join(full, ".."), { recursive: true });
     writeFileSync(full, buf);
@@ -169,7 +168,7 @@ export async function runExport({
       if (detail.canReadSource === false) {
         throw new PortableError("source_unreadable", `${slug} v${v.version}: la API no permite leer el código.`);
       }
-      const bytes = src.bytes ?? Buffer.alloc(0);
+      const bytes = src.bytes ?? Bytes.alloc(0);
       const sha = sha256Hex(bytes);
       if (!detail.sourceSha256 || detail.sourceSha256 !== sha) {
         throw new PortableError(
@@ -320,7 +319,7 @@ export async function runExport({
   };
   const manifestText = canonicalJson(manifest);
   writeFileSync(join(dest, MANIFEST), manifestText);
-  const lines = [...files.map((f) => `${f.sha256}  ${f.path}`), `${sha256Hex(Buffer.from(manifestText))}  ${MANIFEST}`];
+  const lines = [...files.map((f) => `${f.sha256}  ${f.path}`), `${sha256Hex(Bytes.from(manifestText))}  ${MANIFEST}`];
   lines.sort((a, b) => (a.slice(66) < b.slice(66) ? -1 : 1));
   writeFileSync(join(dest, CHECKSUMS), lines.join("\n") + "\n");
 

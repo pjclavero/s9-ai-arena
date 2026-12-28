@@ -10,6 +10,15 @@ límites los aplica la propia aplicación). Sirve para reinstalar desde cero con
 No migra: batallas, replays, torneos, rankings, estadísticas, usuarios, sesiones, roles, mapas, rulesets ni la
 configuración de streaming. Eso se recrea en la instalación nueva.
 
+**También desde la web:** **Mi cuenta → Exportar e importar bots y equipos** hace lo mismo con la sesión abierta, sin
+credenciales en ficheros. Usa el mismo código y el mismo formato; la carpeta va en un `.tar` sin comprimir:
+
+- del panel al script: `mkdir export && tar -xf s9-bots-<fecha>.tar -C export`, y `verify` o `import --from export`;
+- del script al panel: `tar -cf paquete.tar -C <carpeta> .`.
+
+El panel exporta siempre todas las versiones y admite paquetes de hasta 256 MiB; para uno mayor, `--versions heads` o
+forzar el motor hace falta el script. Sin batallas de las que leer el motor, el panel declara el de su propia versión.
+
 La herramienta se ejecuta **fuera** de la máquina de producción, contra su API: no necesita Node ni nada
 instalado allí.
 
@@ -118,7 +127,7 @@ caso en que no se puede perder nada: las **versiones congeladas en torneos** (la
 que fueron la cabeza jugable antes de otra posterior sólo sobreviven a una reinstalación si viajan. Con la
 política anterior (`heads`) esas versiones se descartaban en cuanto había una publicada posterior.
 
-El coste es el límite de la API de **60 versiones creadas por hora y usuario**: el import espera y continúa solo
+El coste es el límite de la API de **60 versiones creadas por hora y usuario** (se puede subir en **Ajustes → Límites**): el import espera y continúa solo
 (ver «Duración»).
 
 `--versions heads` (opcional, para copias parciales deliberadas) exporta por bot:

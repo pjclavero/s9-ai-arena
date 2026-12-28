@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { seedDev } from "../../api/src/db/seeds/dev.js";
 import { buildBattleRules, buildTournamentRules } from "../../api/src/services/battle-rules.js";
+import { getPlatformRules, updatePlatformRules } from "../../api/src/services/platform-rules.js";
 import { materializeBattles } from "./scheduler.js";
 import { HunterBot } from "../../arena-engine/src/stubs.js";
 import { mkdtempSync } from "node:fs";
@@ -141,6 +142,37 @@ describe("worker · copia de reglas", () => {
     );
     expect(out.versions.rulesetEngine).toBe("tdm_mvp@1");
     expect(out.versions.catalog).toBe("latest");
+  }, 120_000);
+
+  it("LOTEE_LEGACY_RUN · W-19 · una batalla SIN copia juega con el presupuesto de antes de cambiar las reglas", async () => {
+    const { battle, participants } = await insertBattle(null);
+    const [admin] = await h
+      .db("users")
+      .insert({ email: "reglas@test.local", password_hash: "x", display_name: "reglas" })
+      .returning("id");
+    const before = await h.db("rulesets").select("id", "budget_credits", "config");
+    const { revision } = await getPlatformRules(h.db);
+    await updatePlatformRules(
+      h.db,
+      { budgetCredits: 600, forbiddenCategories: [], expectedRevision: revision },
+      { actorId: admin.id },
+    );
+    try {
+      const out = await makeEngineExecutor({
+        db: h.db,
+        agentResolver: (botId) => new HunterBot(botId),
+        rulesetOverrides: { timeLimitTicks: 300 },
+        replaysDir,
+      })(ctx(battle, participants));
+      expect((await recipeHeaderOf(out)).ruleset.budgetCredits).toBe(1000);
+    } finally {
+      for (const r of before) {
+        await h
+          .db("rulesets")
+          .where({ id: r.id })
+          .update({ budget_credits: r.budget_credits, config: JSON.stringify(r.config) });
+      }
+    }
   }, 120_000);
 });
 

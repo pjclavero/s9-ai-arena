@@ -29,10 +29,21 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Administración → **Usuarios y seguridad**: crear cuentas, también con el registro cerrado. El administrador entrega a
   mano un enlace de activación de un solo uso, que puede regenerar o revocar y cuya caducidad se elige en Ajustes; la
   persona pone su contraseña. No hace falta correo. **Trae la migración 037** (#385).
+- Ficha del bot: cambiarle el nombre, y sección **Puntuación** con su evolución por temporada y modo (#386).
+- Replays: **Comprobar integridad** dice si es correcto, está alterado o no se puede verificar (#386).
+- Torneos: **Simular el torneo** comprueba el calendario y enseña el informe, sin crear batallas (#386).
+- Mi cuenta: exportar e importar bots y equipos en un fichero compatible con el script de siempre (#386).
+- Administración → **Catálogo y mapas**: reglas de plataforma (presupuesto y categorías prohibidas), con vista previa.
+  Lo ya creado no cambia (#386).
+- Administración → **Ajustes**: límites de registro, inicio de sesión, versiones por hora y espectadores, sin reiniciar.
+  De fábrica son los de siempre (#386).
+- Administración → **Replays**: la simulación de limpieza se puede recorrer entera, no sólo los 50 primeros (#386).
+- Con los replays públicos activados, un visitante sin cuenta ve la lista en **Replays** (#386).
 - Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
   migración 036** (#384).
 
 ### Corregido
+- Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).
 - Estado y avisos: si falla **Actualizar**, los datos anteriores siguen en pantalla con un aviso (#384).

@@ -101,14 +101,17 @@ reinicios:
 
 | Límite | Valor | Clave |
 |---|---|---|
-| Registro | 30/min | IP |
+| Registro | 30/min (ajustable) | IP |
 | Activación de cuenta | 30/min | IP |
-| Login | 60/min | IP |
+| Login | 60/min (ajustable) | IP |
 | Refresh | 60/min | IP |
 | Recuperación | usa el limitador de login | IP |
-| Crear versión / enviar a validación | 60/h cada uno | — |
-| Bloqueo de login | **20 fallos** ⇒ bloqueo de 15 min; los fallos caducan en 1 h | `ip\|email` |
+| Crear versión / enviar a validación | 60/h cada uno (ajustable) | usuario |
+| Bloqueo de login | **20 fallos** (ajustable) ⇒ bloqueo de 15 min; los fallos caducan en 1 h | `ip\|email` |
 | Cuota anónima (lecturas públicas, re-verificación de replays) | `anon-quota` | IP |
+| Espectadores a la vez | 100 (ajustable) | batalla; en memoria del `tournament-worker` |
+
+Los «ajustables» son las claves `limits.*` de **Administración → Ajustes**, con márgenes que no dejan quitar la protección (`packages/system-settings/limit-settings.ts`). La API lee el tope cada vez que cuenta, así que un cambio vale para la petición siguiente en todas las réplicas; el de espectadores lo relee el worker cada pocos segundos. Un valor guardado que no se entiende vuelve al de fábrica, nunca a «sin límite». Cada cambio queda en la auditoría.
 
 Todas las claves usan `req.ip`. Con un salto de proxy sin contar, colapsan en una única IP
 ([TD-012](../roadmap/technical-debt.md#td-012)).

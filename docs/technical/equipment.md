@@ -34,7 +34,7 @@ La clasificación ACTIVE / PARTIAL / FUTURE de cada propiedad vive en código (`
 ## Cómo funciona
 
 1. La web (`LoadoutEditor`) usa el validador compilado al navegador para mostrar coste, energía y violaciones en vivo.
-2. `POST /bots/{id}/loadouts` vuelve a validar en servidor contra el ruleset `mvp-default` (presupuesto 1000). Responde `422 loadout_invalid` con `violations` o `201` con una nueva revisión. Las revisiones guardadas son inmutables: si una antigua ya no valida (p. ej. cañón con munición estándar), se conserva, pero crear, clonar, enviar a build o publicar una versión con ella responde `422 loadout_invalid`; el pipeline también la para en `structure`.
+2. `POST /bots/{id}/loadouts` vuelve a validar en servidor contra el ruleset `mvp-default` (presupuesto 1000 de fábrica; se cambia en **Reglas de plataforma**, [ADR-031](../adr/ADR-031-reglas-de-plataforma.md)). Responde `422 loadout_invalid` con `violations` o `201` con una nueva revisión. Las revisiones guardadas son inmutables: si una antigua ya no valida (p. ej. cañón con munición estándar), se conserva, pero crear, clonar, enviar a build o publicar una versión con ella responde `422 loadout_invalid`; el pipeline también la para en `structure`.
 3. Cada versión de código fija una `loadout_revision`. En torneo, la inscripción congela la pareja código+loadout.
 4. **Elegibilidad** (ELIG): ver [abajo](#elegibilidad-de-versiones-históricas).
 5. Al empezar la batalla, el worker lee el loadout y llama a `resolveVehicle(loadout, catalog)`, que produce el `VehicleSpec`. La masa total es la del chasis más la de los módulos.

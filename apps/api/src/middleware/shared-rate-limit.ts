@@ -26,8 +26,12 @@ export interface RateLimiterLike {
   hit(key: string, now?: number): boolean | Promise<boolean>;
 }
 
+/** Un tope fijo, o uno que se consulta cada vez que se cuenta (W-20: ajustes de la web). */
+export type LimitSource = number | (() => Promise<number>);
+const limitNow = async (l: LimitSource): Promise<number> => (typeof l === "function" ? l() : l);
+
 export interface SharedLimiterOptions {
-  max: number;
+  max: LimitSource;
   windowMs: number;
   /** Cuánto sobrevive una ventana pasada su fin antes de podarse (por defecto 1 ventana más). */
   retentionMs?: number;
@@ -36,7 +40,7 @@ export interface SharedLimiterOptions {
 }
 
 export class SharedRateLimiter implements RateLimiterLike {
-  private max: number;
+  private max: LimitSource;
   private windowMs: number;
   private retentionMs: number;
   private maxKeys: number;
@@ -78,7 +82,7 @@ export class SharedRateLimiter implements RateLimiterLike {
         .del();
     }
 
-    return Number(row.count) <= this.max;
+    return Number(row.count) <= (await limitNow(this.max));
   }
 }
 
@@ -115,7 +119,7 @@ const EPOCH = new Date(0);
 export class SharedFailedLoginGuard implements LoginGuardLike {
   constructor(
     private db: Db,
-    public maxFailures = 20,
+    public maxFailures: LimitSource = 20,
     public blockMs = 15 * 60 * 1000,
     /** Sin fallos nuevos durante este tiempo, el contador caduca. */
     public failureTtlMs = 60 * 60 * 1000,
@@ -141,7 +145,7 @@ export class SharedFailedLoginGuard implements LoginGuardLike {
         expires_at: expiresAt,
       })
       .returning(["count", "blocked_until"]);
-    if (Number(row.count) >= this.maxFailures) {
+    if (Number(row.count) >= (await limitNow(this.maxFailures))) {
       const blockedUntil = new Date(now + this.blockMs);
       await this.db("api_usage")
         .where({ actor_key: key, route: LOGIN_FAILURES_ROUTE, window_start: EPOCH })

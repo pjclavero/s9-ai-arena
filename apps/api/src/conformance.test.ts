@@ -68,8 +68,9 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   // + 1 de versiones y comprobaciones (W-17, contrato 0.43.0: getPlatformChecks).
   // + 6 de registro de cuentas (W-13, contrato 0.44.0: getRegistrationStatus, activateAccount, listPendingAccounts,
   //   createPendingAccount, regenerateActivationLink, revokeActivationLink).
-  it("el contrato tiene 176 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 1 ADM-8 + 5 MOD-WEB + 4 ADM-7 + 1 W-17 + 6 W-13)", () => {
-    expect(loadContract().operations.length).toBe(176);
+  // + 4 del lote E (contrato 0.45.0: getTournamentDryRun, getPlatformRules, previewPlatformRules, updatePlatformRules).
+  it("el contrato tiene 180 operaciones (65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 1 ADM-8 + 5 MOD-WEB + 4 ADM-7 + 1 W-17 + 6 W-13 + 1 W-08 + 3 W-19)", () => {
+    expect(loadContract().operations.length).toBe(180);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

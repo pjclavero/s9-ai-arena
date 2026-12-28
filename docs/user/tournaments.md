@@ -93,6 +93,10 @@ Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un b
 - En los torneos **por equipos** con tamaño (2 vs 2, 3 vs 3, 4 vs 4), abiertos o por invitación, si un bot que inscribiste con tu equipo deja de tener una versión elegible verás también **«Cambiar la versión de tu bot inscrito»**: cambia la versión de ese bot sin volver a inscribir el equipo.
 - Comprobar enlaces o inscribirse con un enlace tiene un límite de intentos por minuto; si lo superas, espera un poco y vuelve a intentarlo.
 
+## Simular el torneo (organizadores)
+
+En la ficha del torneo, **«Simular el torneo»** comprueba que el calendario se puede jugar de principio a fin. Usa los bots inscritos, o bots de ejemplo si hay menos de dos. Al terminar enseña cuántos enfrentamientos y batallas saldrían y si se completa. **Los resultados son inventados**: no predicen quién ganará, no crean batallas ni cambian puntuaciones. Lo ven quien creó el torneo y el equipo de moderación.
+
 ## Cerrar inscripciones (organizadores)
 
 El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas fijadas. Se publicarán al terminar el torneo.».

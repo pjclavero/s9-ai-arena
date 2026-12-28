@@ -10,7 +10,7 @@ import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
 // H6 (issue #10) · Se expone el libro mayor REAL de E9, no una reimplementación.
 import { INITIAL_RATING, ratingAt, ratingHistory } from "../../../tournament-worker/src/ratings.js";
 // TD-029 · STAT_SEASON: ÚNICA fuente de la temporada activa (la comparte el worker).
-import { resolveSeasonId } from "../../../tournament-worker/src/season.js";
+import { ACTIVE_SEASON_ID, resolveSeasonId } from "../../../tournament-worker/src/season.js";
 
 const MODES = ["deathmatch", "team_deathmatch", "capture_the_flag", "zone_control"];
 
@@ -68,12 +68,19 @@ export function standingsRoutes(db: Db): Router {
 
     const events = await ratingHistory(db, botId, seasonId, mode);
     const current = await db("ratings").where({ bot_id: botId, season_id: seasonId, mode }).first();
+    // W-06 · temporadas que la ficha del bot puede ofrecer: la vigente y las que tienen algo de este bot.
+    const played = await db("rating_events")
+      .where({ bot_id: botId })
+      .distinct("season_id")
+      .orderBy("season_id", "desc");
+    const seasons = [...new Set([ACTIVE_SEASON_ID, ...played.map((r) => String(r.season_id))])];
     const body: Record<string, unknown> = {
       botId,
       seasonId,
       mode,
       rating: current ? Number(current.rating) : INITIAL_RATING,
       events,
+      seasons,
     };
     if (req.query.at !== undefined) {
       const at = new Date(String(req.query.at));

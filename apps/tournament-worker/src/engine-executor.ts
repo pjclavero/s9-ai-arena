@@ -48,7 +48,7 @@ import { RecordingBudget, preflightCheck } from "../../replay-service/src/s9r/re
 import { completenessProblems } from "../../replay-service/src/s9r/completeness.js";
 import type { S9rFs } from "../../replay-service/src/s9r/io.js";
 import type { SpectateGateway } from "../../api/src/spectate/gateway.js";
-import { resolveBattleRuleset } from "../../api/src/services/battle-ruleset-resolver.js";
+import { legacyBudgetOf, resolveBattleRuleset } from "../../api/src/services/battle-ruleset-resolver.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
 import { InfrastructureFailure, toInfrastructureFailure } from "./errors.js";
 import type { AgentsKind, BattleContext, BattleExecution, BattleExecutor } from "./battle-runner.js";
@@ -287,7 +287,8 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
         throw new InfrastructureFailure("engine_start_failure", `${resolved.code}: ${resolved.message}`);
       }
       const dbRuleset = battle.ruleset_id ? await db("rulesets").where({ id: battle.ruleset_id }).first() : null;
-      const budgetCredits = (tournament?.budget_credits ?? dbRuleset?.budget_credits) as number | undefined;
+      // W-19 · cambiar las reglas de plataforma no alcanza a lo ya creado: sin copia, vale el presupuesto de entonces.
+      const budgetCredits = (tournament?.budget_credits ?? legacyBudgetOf(dbRuleset)) as number | undefined;
       ruleset = loadRuleset(resolved.ruleset.rulesetId, {
         ...(budgetCredits ? { budgetCredits } : {}),
         ...(opts.rulesetOverrides ?? {}),

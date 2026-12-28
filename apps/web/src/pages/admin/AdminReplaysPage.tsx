@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { api, downloadReplayExport, type Me } from "../../api.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { CleanupPlanItems } from "./CleanupPlanItems.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
 import type { SystemSetting, SettingValue } from "./SettingsPage.js";
 
@@ -69,6 +70,7 @@ export interface CleanupPlan {
   usesOverrides: boolean;
   expiresAt: string;
   items: { battleId: string; class: string; bytes: number; createdAt: string }[];
+  nextCursor?: string | null;
   confirmToken: string | null;
 }
 
@@ -640,13 +642,7 @@ export function AdminReplaysPage(props: { me: Me }) {
                 Supera el tope por pasada: no se puede ejecutar. Ajusta la retención o el tope.
               </p>
             )}
-            <ul>
-              {plan.items.map((i) => (
-                <li key={i.battleId}>
-                  {short(i.battleId)} · {i.class} · {formatBytes(i.bytes)} · {when(i.createdAt)}
-                </li>
-              ))}
-            </ul>
+            <CleanupPlanItems key={plan.planId} plan={plan} />
             <Button
               data-testid="cleanup-run"
               disabled={!plan.confirmToken || plan.total === 0}

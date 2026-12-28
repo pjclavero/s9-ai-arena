@@ -64,10 +64,12 @@ import { isBattleEligible, VersionEligibilityNote, type BattleEligibilityInfo } 
 import { FROZEN_LABEL, TOURNAMENT_ENTRY_STATES } from "../tournament-entry.js";
 import { slotName } from "../help/names.js";
 import { BotBattlesSection, BotReplaysSection } from "./BotActivity.js";
+import { BotRatingSection } from "./BotRatingSection.js";
+import { BotRenameForm } from "./BotRenameForm.js";
 import { useSessionDraft } from "../ui/draft.js";
 import { BOT_TEMPLATES, HOOK_HELP, isUntouchedTemplate, type BotRuntime } from "../bot-templates.js";
 import { BuildDiagnosisView, diagnoseBuild } from "../build-diagnosis.js";
-import type { ModuleDefinition } from "../../../../packages/module-catalog/types.js";
+import type { ModuleCategory, ModuleDefinition } from "../../../../packages/module-catalog/types.js";
 import type { Violation } from "../../../../packages/module-catalog/validator/index.js";
 
 interface Bot {
@@ -302,6 +304,7 @@ function BotsWorkspace(props: {
   catalog: ModuleDefinition[];
   catalogVersion: string;
   budgetCredits: number;
+  forbiddenCategories?: ModuleCategory[];
   /** Sondeo del pipeline: parametrizado para poder probarlo sin esperas reales. */
   pollIntervalMs?: number;
   maxPolls?: number;
@@ -946,6 +949,18 @@ function BotsWorkspace(props: {
                     <dd>{selected.retiredAt ? "retirado" : "activo"}</dd>
                   </dl>
                   {isOwner && (
+                    <BotRenameForm
+                      key={selected.id}
+                      botId={selected.id}
+                      name={selected.name}
+                      onRenamed={(name) => {
+                        patchBot(selected.id, { name });
+                        reloadBots({ silent: true });
+                        if (needsFetch) reloadExtBot({ silent: true });
+                      }}
+                    />
+                  )}
+                  {isOwner && (
                     <p>
                       <button
                         type="button"
@@ -1001,6 +1016,7 @@ function BotsWorkspace(props: {
                       catalog={props.catalog}
                       catalogVersion={current?.catalogVersion ?? props.catalogVersion}
                       budgetCredits={props.budgetCredits}
+                      forbiddenCategories={props.forbiddenCategories}
                       initial={
                         current
                           ? {
@@ -1065,6 +1081,8 @@ function BotsWorkspace(props: {
         return <BotBattlesSection botId={selected.id} botName={selected.name} />;
       case "replays":
         return <BotReplaysSection botId={selected.id} botName={selected.name} />;
+      case "puntuacion":
+        return <BotRatingSection key={selected.id} botId={selected.id} />;
     }
   }
 

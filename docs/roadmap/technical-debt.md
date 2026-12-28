@@ -676,6 +676,7 @@ Estados posibles:
 ## TD-023 — Administración operativa sólo por SSH
 
 - **Estado:** PARCIAL
+- **Actualización 2026-12-28 (#386, sin desplegar):** ya no queda ninguna operación funcional que sólo exista en consola; falta desplegarlo y comprobarlo.
 - **Actualización 2026-12-27 (#384, sin desplegar):** la web enseña versiones, copias, ensayo de restauración y migraciones en sólo lectura. El resultado de los scripts de readiness y de deriva sigue sin llegar a la web, y la pantalla lo dice.
 - **Actualización 2026-12-23 (main `4e2fe305`):** la administración funcional se hace desde la web: usuarios, 2FA y sesiones, ajustes del worker, batallas y cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas (#334, #347, #351, #354, #356, #357, #359, #361, #362, #364). Lo que aún exige consola está enumerado en [pending-features.md](pending-features.md#administración-desde-la-web).
 - **Actualización V1 (ADM-4):** batallas y cola desde la web (**Administración → Batallas y cola**): ver la cola y las batallas con filtros (estado, `needs_review`, tipo de fallo, torneo), cancelar una batalla, reencolar o descartar un trabajo `needs_review` y desatascar un torneo con calendario, con reautenticación, frase del servidor y auditoría. Deja de hacer falta SQL para la cola ([administration.md](../user/administration.md#batallas-y-cola)). Sigue abierto lo demás (backup, restore, readiness, drift, logs).

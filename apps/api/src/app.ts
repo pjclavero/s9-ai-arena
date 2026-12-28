@@ -12,6 +12,13 @@ import {
   type LoginGuardLike,
   type RateLimiterLike,
 } from "./middleware/shared-rate-limit.js";
+import { limitFrom } from "./services/limits.js";
+import {
+  LIMIT_BOT_VERSIONS,
+  LIMIT_LOGIN_FAILURES,
+  LIMIT_LOGINS,
+  LIMIT_REGISTRATIONS,
+} from "../../../packages/system-settings/limit-settings.js";
 import { authRoutes } from "./routes/auth.js";
 import { accountRoutes } from "./routes/accounts.js";
 import { userRoutes } from "./routes/users.js";
@@ -37,6 +44,7 @@ import { adminReplaysRoutes } from "./routes/admin-replays.js";
 import type { CleanupDeps } from "./replay-cleanup.js";
 import type { ReplayAdminDeps } from "./replay-admin.js";
 import { adminBattlesRoutes } from "./routes/admin-battles.js";
+import { platformRulesRoutes } from "./routes/platform-rules.js";
 import { adminBackupsRoutes } from "./routes/admin-backups.js";
 import { adminMaintenanceRoutes } from "./routes/admin-maintenance.js";
 import { maintenanceGate } from "./middleware/maintenance.js";
@@ -220,15 +228,19 @@ export function createApp(cfg: AppConfig): express.Express {
 
   // R2.5 (ERR-SEC-14): guard y limitadores por defecto sobre api_usage — el estado
   // de bloqueo/contadores sobrevive a reinicios y se comparte entre réplicas.
-  const loginGuard = cfg.loginGuard ?? new SharedFailedLoginGuard(cfg.db);
+  // W-20 · los topes de registro, inicio de sesión y versiones salen de Administración → Ajustes.
+  const limit = (key: string) => limitFrom(cfg.db, key);
+  const loginGuard = cfg.loginGuard ?? new SharedFailedLoginGuard(cfg.db, limit(LIMIT_LOGIN_FAILURES));
   app.use(
     authRoutes({
       db: cfg.db,
       loginGuard,
       // Límites holgados para uso normal, suficientes para frenar abuso por IP.
       registerLimiter:
-        cfg.registerLimiter ?? new SharedRateLimiter(cfg.db, "auth.register", { max: 30, windowMs: 60_000 }),
-      loginLimiter: cfg.loginLimiter ?? new SharedRateLimiter(cfg.db, "auth.login", { max: 60, windowMs: 60_000 }),
+        cfg.registerLimiter ??
+        new SharedRateLimiter(cfg.db, "auth.register", { max: limit(LIMIT_REGISTRATIONS), windowMs: 60_000 }),
+      loginLimiter:
+        cfg.loginLimiter ?? new SharedRateLimiter(cfg.db, "auth.login", { max: limit(LIMIT_LOGINS), windowMs: 60_000 }),
       // R2.4 (ERR-SEC-08): el refresh emite credenciales → rate-limit propio por IP.
       refreshLimiter:
         cfg.refreshLimiter ?? new SharedRateLimiter(cfg.db, "auth.refresh", { max: 60, windowMs: 60_000 }),
@@ -282,14 +294,21 @@ export function createApp(cfg: AppConfig): express.Express {
       cfg.db,
       cfg.botManager ?? new QueueBotManager(cfg.db),
       cfg.buildLimiters ?? {
-        createVersion: new SharedRateLimiter(cfg.db, "bots.createVersion", { max: 60, windowMs: 60 * 60_000 }),
-        submit: new SharedRateLimiter(cfg.db, "bots.submitVersion", { max: 60, windowMs: 60 * 60_000 }),
+        createVersion: new SharedRateLimiter(cfg.db, "bots.createVersion", {
+          max: limit(LIMIT_BOT_VERSIONS),
+          windowMs: 60 * 60_000,
+        }),
+        submit: new SharedRateLimiter(cfg.db, "bots.submitVersion", {
+          max: limit(LIMIT_BOT_VERSIONS),
+          windowMs: 60 * 60_000,
+        }),
       },
     ),
   );
   app.use(buildRoutes(cfg.db));
   app.use(keyRoutes());
   app.use(catalogRoutes(cfg.db));
+  app.use(platformRulesRoutes(cfg.db)); // W-19
   // V1 MOD-WEB + sesiones · suspender/reactivar versiones, importar/retirar catálogos, retirar mapas y cerrar las sesiones
   // de otra cuenta: reautenticación fuerte con el MISMO límite por actor que ADM-3 (claves `moderation:*`).
   app.use(moderationRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));

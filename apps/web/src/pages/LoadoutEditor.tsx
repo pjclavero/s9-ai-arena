@@ -24,7 +24,12 @@ import {
   validateLoadout,
   type Violation,
 } from "../../../../packages/module-catalog/validator/index.js";
-import { findModule, type LoadoutInput, type ModuleDefinition } from "../../../../packages/module-catalog/types.js";
+import {
+  findModule,
+  type LoadoutInput,
+  type ModuleCategory,
+  type ModuleDefinition,
+} from "../../../../packages/module-catalog/types.js";
 import {
   CHASSIS_CHOICE_EFFECT,
   NON_GAMEPLAY_KEYS,
@@ -81,9 +86,14 @@ export interface LiveSummary {
   violations: Violation[];
 }
 
-export function computeLive(draft: LoadoutDraft, catalog: ModuleDefinition[], budgetCredits: number): LiveSummary {
+export function computeLive(
+  draft: LoadoutDraft,
+  catalog: ModuleDefinition[],
+  budgetCredits: number,
+  forbiddenCategories: ModuleCategory[] = [],
+): LiveSummary {
   const input: LoadoutInput = { loadoutId: "editor", revision: 1, ...draft };
-  const violations = validateLoadout(input, catalog, budgetCredits);
+  const violations = validateLoadout(input, catalog, budgetCredits, forbiddenCategories);
   const chassisDef = findModule(catalog, draft.chassis);
   const defs = [chassisDef, ...draft.modules.map((m) => findModule(catalog, m.moduleId))].filter(
     (d): d is ModuleDefinition => !!d,
@@ -155,6 +165,8 @@ export function LoadoutEditor(props: {
   catalog: ModuleDefinition[];
   catalogVersion: string;
   budgetCredits: number;
+  /** W-19 · categorías que las reglas de plataforma no admiten. */
+  forbiddenCategories?: ModuleCategory[];
   /** Revisión vigente del bot: el editor arranca desde ella (ERR-VIS-04). */
   initial?: LoadoutDraft;
   /** Nº de la revisión cargada, solo informativo. */
@@ -210,8 +222,8 @@ export function LoadoutEditor(props: {
   );
 
   const live = useMemo(
-    () => computeLive(draft, props.catalog, props.budgetCredits),
-    [draft, props.catalog, props.budgetCredits],
+    () => computeLive(draft, props.catalog, props.budgetCredits, props.forbiddenCategories),
+    [draft, props.catalog, props.budgetCredits, props.forbiddenCategories],
   );
   const blocked = live.violations.length > 0;
   const diff = props.initial ? diffDrafts(props.initial, draft) : [];

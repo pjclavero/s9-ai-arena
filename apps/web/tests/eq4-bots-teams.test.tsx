@@ -82,7 +82,16 @@ describe("EQ4 · Mis bots: Activos / Retirados y maestro-detalle", () => {
       within(sections)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Resumen", "Visibilidad", "Equipamiento", "Código", "Versiones y build", "Batallas", "Replays"]);
+    ).toEqual([
+      "Resumen",
+      "Visibilidad",
+      "Equipamiento",
+      "Código",
+      "Versiones y build",
+      "Batallas",
+      "Replays",
+      "Puntuación",
+    ]);
     expect(within(sections).getByRole("link", { name: "Resumen" }).getAttribute("aria-current")).toBe("page");
     await openSection("Batallas");
     expect((await screen.findByTestId("bot-battles-link")).getAttribute("href")).toBe("#/battles?bot=b1");
