@@ -21,14 +21,14 @@ import { hashToken } from "./auth/tokens.js";
 import { createPasswordReset } from "./services/account-recovery.js";
 
 /** Se ejecuta una vez, justo antes de calcular la huella de una contraseña: abre la ventana de las carreras. */
-let beforeHash: (() => Promise<unknown>) | null = null;
+const race = vi.hoisted(() => ({ beforeHash: null as (() => Promise<unknown>) | null }));
 vi.mock("./auth/passwords.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("./auth/passwords.js")>();
   return {
     ...real,
     hashPassword: async (plain: string) => {
-      const hook = beforeHash;
-      beforeHash = null;
+      const hook = race.beforeHash;
+      race.beforeHash = null;
       await hook?.();
       return real.hashPassword(plain);
     },
@@ -115,11 +115,11 @@ describe("W-13 · registro abierto o cerrado", () => {
 
   it("LOTED_REG_RACE cerrado, o el correo reservado, mientras se registraba: no crea la cuenta", async () => {
     const late = freshEmail();
-    beforeHash = () => setOpen(false);
+    race.beforeHash = () => setOpen(false);
     const closed = await signUp(late);
     expect([closed.status, closed.body.error]).toEqual([403, "registration_closed"]);
     await setOpen(true);
-    beforeHash = () => create(late);
+    race.beforeHash = () => create(late);
     const reserved = await signUp(late);
     expect([reserved.status, reserved.body.error]).toEqual([409, "email_taken"]);
     expect(await h.db("users").where({ email: late }).first()).toBeUndefined();

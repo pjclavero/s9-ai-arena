@@ -39,10 +39,6 @@ export interface DbTimeouts {
   acquireMs: number;
 }
 
-/**
- * `compileSqlOnError: false`: el mensaje de un error de consulta lleva la SQL con `$1`, `$2`…, no los valores (correos,
- * huellas de tokens): ese mensaje acaba en los registros.
- */
 export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", timeouts?: DbTimeouts): Db {
   const url = databaseUrl || dsnFromEnv();
   if (!url) {
@@ -51,7 +47,6 @@ export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", t
   if (timeouts) {
     return knex({
       client: "pg",
-      compileSqlOnError: false,
       connection: {
         connectionString: url,
         connectionTimeoutMillis: timeouts.connectMs,
@@ -67,7 +62,6 @@ export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", t
   }
   return knex({
     client: "pg",
-    compileSqlOnError: false,
     connection: url,
     pool: { min: 0, max: 8 },
   });

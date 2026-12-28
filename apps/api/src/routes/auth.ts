@@ -308,13 +308,11 @@ export function authRoutes(deps: AuthDeps): Router {
         throw badRequest("displayName obligatorio (máx. 48)");
       }
       const normalized = email.toLowerCase();
-      if ((await db("users").where({ email: normalized }).first()) || (await emailReservedByLink(db, normalized))) {
-        throw emailTaken();
-      }
+      if (await db("users").where({ email: normalized }).first()) throw emailTaken();
       const passwordHash = await hashPassword(password);
       const user = await db.transaction(async (trx) => {
         const t = trx as unknown as Db;
-        // Calcular la huella tarda: mientras, un administrador pudo cerrar el registro o reservar el correo.
+        // Calcular la huella tarda: mientras, un administrador pudo cerrar el registro o crear una cuenta con ese correo.
         await requireRegistrationOpen(t);
         if (await emailReservedByLink(t, normalized)) throw emailTaken();
         return insertUserAccount(t, { email: normalized, passwordHash, displayName });
