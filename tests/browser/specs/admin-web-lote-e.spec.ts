@@ -22,8 +22,8 @@ test.describe("@fase1 administración web, lote E", () => {
     await newBotWithLoadout(page, name);
     await openBotSection(page, "codigo");
     await page.getByRole("button", { name: "Subir como versión nueva" }).click();
-    await openBotSection(page, "versiones");
-    await expect(page.getByTestId("version-row-1")).toBeVisible();
+    // Subir lleva solo a «Versiones y build».
+    await expect(page.getByTestId("version-row-1")).toContainText("draft");
 
     await go(page, "#/account");
     const download = page.waitForEvent("download");
