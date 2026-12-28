@@ -14,14 +14,7 @@
  */
 
 export type BotSection =
-  | "resumen"
-  | "visibilidad"
-  | "equipamiento"
-  | "codigo"
-  | "versiones"
-  | "batallas"
-  | "replays"
-  | "puntuacion";
+  "resumen" | "visibilidad" | "equipamiento" | "codigo" | "versiones" | "batallas" | "replays" | "puntuacion";
 
 /** Menú de secciones (orden y texto). Build va DENTRO de «Versiones y build». */
 export const BOT_PANEL_SECTIONS: ReadonlyArray<{ id: BotSection; label: string }> = [

@@ -43,7 +43,7 @@ const rename = (token: string, id: string, name: unknown) =>
 beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
-  app = createApp({ db: h.db, botManager: new FakeBotManager(), anonQuota: { max: 100_000, windowMs: 3_600_000 } });
+  app = createApp({ db: h.db, botManager: new FakeBotManager(h.db), anonQuota: { max: 100_000, windowMs: 3_600_000 } });
   admin = await tokenFor(h.db, DEV_USERS.admin);
 }, 180_000);
 afterAll(async () => {
@@ -220,8 +220,16 @@ describe("W-08 · informe de la simulación de un torneo", () => {
 describe("W-19 · reglas de plataforma", () => {
   const PATH = "/admin/platform-rules";
   const read = async () => (await request(app).get(PATH).set(auth(admin)).expect(200)).body;
-  const preview = (body: unknown) => request(app).post(`${PATH}/preview`).set(auth(admin)).send(body as object);
-  const save = (body: unknown, token = admin) => request(app).put(PATH).set(auth(token)).send(body as object);
+  const preview = (body: unknown) =>
+    request(app)
+      .post(`${PATH}/preview`)
+      .set(auth(admin))
+      .send(body as object);
+  const save = (body: unknown, token = admin) =>
+    request(app)
+      .put(PATH)
+      .set(auth(token))
+      .send(body as object);
   const change = async (budgetCredits: number, forbiddenCategories: string[] = []) =>
     save({ budgetCredits, forbiddenCategories, expectedRevision: (await read()).revision });
   let factory: Record<string, unknown>[];

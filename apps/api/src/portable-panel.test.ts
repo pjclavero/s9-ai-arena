@@ -176,7 +176,8 @@ describe("W-18 · equivalencia con el script", () => {
     const before = await rows(B);
     const report = await load(new Uint8Array(readFileSync(join(tmp, "script.tar"))), { ...WRITE, dryRun: true });
     expect(report.errors).toEqual([]);
-    expect(report.bots.map((b) => [b.name, b.action, b.versions.length])).toEqual([
+    // Sin orden: el del paquete depende de los identificadores.
+    expect(report.bots.map((b) => [b.name, b.action, b.versions.length]).sort()).toEqual([
       ["Alfa Ñ", "created", 1],
       ["Beta", "created", 1],
     ]);

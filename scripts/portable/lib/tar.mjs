@@ -45,7 +45,7 @@ export function tarParts(entries, mtime = 0) {
 export function readTar(data) {
   const files = new Map();
   let ended = false;
-  for (let at = 0; at + BLOCK <= data.length; ) {
+  for (let at = 0; at + BLOCK <= data.length;) {
     const h = data.subarray(at, at + BLOCK);
     if (h.every((b) => b === 0)) {
       ended = true;

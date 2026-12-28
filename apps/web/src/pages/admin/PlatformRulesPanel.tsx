@@ -78,12 +78,7 @@ export function PlatformRulesPanel() {
   );
 }
 
-function RulesForm(props: {
-  rules: PlatformRules;
-  onSaved: () => void;
-  onConflict: () => void;
-  onEdit: () => void;
-}) {
+function RulesForm(props: { rules: PlatformRules; onSaved: () => void; onConflict: () => void; onEdit: () => void }) {
   const { rules } = props;
   const [budget, setBudget] = useState(String(rules.budgetCredits));
   const [forbidden, setForbidden] = useState<string[]>(rules.forbiddenCategories);

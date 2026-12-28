@@ -16,9 +16,7 @@ export function platformRulesRoutes(db: Db): Router {
   });
   defineOperation(router, "updatePlatformRules", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json(
-      await updatePlatformRules(db, req.body, { actorId: req.auth!.userId, correlationId: req.correlationId }),
-    );
+    res.json(await updatePlatformRules(db, req.body, { actorId: req.auth!.userId, correlationId: req.correlationId }));
   });
   return router;
 }

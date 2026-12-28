@@ -74,7 +74,7 @@ export function TournamentDryRun(props: { tournamentId: string; pollMs?: number 
                 <Button onClick={() => reload({ silent: true })}>Reintentar</Button>
               </p>
             )}
-            <div role="status" data-testid="dry-run-result" data-status={last?.status ?? "none"}>
+            <div role={last ? "status" : undefined} data-testid="dry-run-result" data-status={last?.status ?? "none"}>
               {last === null && <p>Este torneo todavía no se ha simulado.</p>}
               {pending && last && <p>Simulación pedida el {when(last.requestedAt)}: esperando el informe…</p>}
               {last?.status === "failed" && (
