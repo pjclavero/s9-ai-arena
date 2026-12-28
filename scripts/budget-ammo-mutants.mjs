@@ -105,7 +105,13 @@ const MUTANTS = [
   {
     id: "M7",
     name: "la inscripción individual ignora el presupuesto del torneo",
-    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);", to: "" }],
+    edits: [
+      {
+        file: VE,
+        from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);",
+        to: "",
+      },
+    ],
     tests: [API],
     kill: "B4_ENROLL_REJECT",
   },
@@ -207,7 +213,13 @@ const MUTANTS = [
   {
     id: "M17",
     name: "cambiar de versión a una más cara entra: inscripción sin comprobación",
-    edits: [{ file: VE, from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);", to: "" }],
+    edits: [
+      {
+        file: VE,
+        from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);",
+        to: "",
+      },
+    ],
     tests: [TAMPER],
     kill: "B4_TAMPER_VERSION",
   },
@@ -255,7 +267,11 @@ const MUTANTS = [
     id: "M21",
     name: "el worker descalifica también sin presupuesto propio (null tratado como 0)",
     edits: [
-      { file: WR, from: "if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {", to: "if (true) {" },
+      {
+        file: WR,
+        from: "if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {",
+        to: "if (true) {",
+      },
       {
         file: WR,
         from: "        limits.budgetCredits,\n",

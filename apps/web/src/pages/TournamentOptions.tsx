@@ -233,7 +233,7 @@ export function TournamentSettings(props: {
     budgetCredits?: number;
     roundsPerPairing?: number;
     entriesCloseAt?: string;
-    rules?: { forbiddenCategories?: string[] };
+    rules?: { forbiddenCategories?: string[] } | null;
   };
 }) {
   const t = props.tournament;

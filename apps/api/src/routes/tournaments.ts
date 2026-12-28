@@ -664,12 +664,7 @@ export function tournamentRoutes(
         // inmutable, NO «usada una vez») y elegible con el validador actual. La versión se
         // inscribe TAL CUAL: ni se clona, ni se republica, ni se descongela.
         // OLA 2 (EQUIPMENT_PRIVATE) · sólo el dueño llega aquí: ve el motivo real de su loadout.
-        await assertTournamentEligible(
-          db,
-          v,
-          { userId: req.auth!.userId, staff: false },
-          tournamentLimitsOf(t),
-        );
+        await assertTournamentEligible(db, v, { userId: req.auth!.userId, staff: false }, tournamentLimitsOf(t));
         // ELIG · H8: publicada ≠ elegible; y una inscripción pendiente que ya no compite se
         // puede cambiar por otra versión válida (nunca se sustituye sola).
         const replaced = await replaceIneligibleEntry(db, req.auth!.userId, t, v, req.correlationId);

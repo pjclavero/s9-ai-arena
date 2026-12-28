@@ -152,11 +152,7 @@ export interface ImportReport {
 }
 
 /** Con `dryRun` no escribe nada: comprueba el paquete entero y dice qué se crearía. */
-export function importPackage(
-  client: PanelClient,
-  data: Uint8Array,
-  options: ImportOptions,
-): Promise<ImportReport> {
+export function importPackage(client: PanelClient, data: Uint8Array, options: ImportOptions): Promise<ImportReport> {
   return withFolder((dir) => {
     for (const [path, bytes] of readTar(data)) memory.writeFileSync(`${dir}/${path}`, bytes);
     return runImport({ client, src: dir, targetEngine: engineDeps.engine.version, limits: LIMITS, ...options });

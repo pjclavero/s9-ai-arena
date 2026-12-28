@@ -200,8 +200,8 @@ export function PortableSection() {
           </ul>
           <Notes items={[...pack.preview.errors.map((e) => e.message), ...pack.preview.exportNotes.warnings]} />
           <p>
-            Los bots entran como privados y las versiones como borrador: no se publica nada. Hay un tope de versiones por
-            hora: si se alcanza, la importación espera y sigue sola.
+            Los bots entran como privados y las versiones como borrador: no se publica nada. Hay un tope de versiones
+            por hora: si se alcanza, la importación espera y sigue sola.
           </p>
           {option("submit", "Enviar a validación las versiones que estaban publicadas o validadas")}
           {option("restoreVisibility", "Dejar públicos los bots y el código que lo eran")}

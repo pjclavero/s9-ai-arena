@@ -47,8 +47,7 @@ const at = (installation: "A" | "B") => {
 };
 const joined = (parts: Uint8Array[]) => new Uint8Array(Buffer.concat(parts));
 const WRITE = { dryRun: false, submit: false, restoreVisibility: false };
-const load = (data: Uint8Array, options = WRITE, client = new PanelClient()) =>
-  importPackage(client, data, options);
+const load = (data: Uint8Array, options = WRITE, client = new PanelClient()) => importPackage(client, data, options);
 
 async function serve(h: TestDbHandle): Promise<string> {
   const app = createApp({ db: h.db, anonQuota: { max: 100_000, windowMs: 3_600_000 } });
