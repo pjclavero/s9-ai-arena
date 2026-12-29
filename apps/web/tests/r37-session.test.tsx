@@ -134,6 +134,16 @@ describe("R3.7 la sesión sobrevive al F5 y muere con dignidad", () => {
     expect(screen.queryByTestId("session-notice")).toBeNull(); // sin mensaje alarmista
   });
 
+  it("WEB_PUBLIC_401 la consulta de replays públicos de un visitante nunca dice que la sesión ha caducado", async () => {
+    installFetch(() => jsonRes(401, {}));
+    render(<App />);
+    const asked = (path: string) => fetchSpy.mock.calls.filter(([url]) => String(url).includes(path)).length;
+    await waitFor(() => expect(asked("/public/replays")).toBe(1));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50))); // que su 401 llegue y se atienda
+    expect(screen.queryByTestId("session-notice")).toBeNull();
+    expect(asked("/auth/refresh")).toBe(1); // sólo el del arranque
+  });
+
   it("una sesión que caduca EN USO vuelve al login con mensaje accesible (role=alert)", async () => {
     let sessionAlive = true;
     installFetch(

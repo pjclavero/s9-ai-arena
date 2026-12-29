@@ -36,7 +36,8 @@ export function usePublicReplaysEnabled(visitor: boolean): [boolean | null, (ena
     setEnabled(null);
     if (!visitor) return;
     let alive = true;
-    api<PublicReplays>("GET", "/public/replays?limit=1").then(
+    // Consulta de fondo de un visitante: un 401 no es una sesión caducada (`reauth`) y no debe avisar de nada.
+    api<PublicReplays>("GET", "/public/replays?limit=1", undefined, { anonymous: true, reauth: true }).then(
       (r) => alive && setEnabled(r?.enabled === true),
       () => undefined,
     );
