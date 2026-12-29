@@ -54,8 +54,38 @@ export function settingSection(key: string): string {
 const CTF_KEY = "battles.ctf_enabled";
 const REGISTRATION_KEY = "accounts.registration_open";
 const ACTIVATION_HOURS_KEY = "accounts.activation_link_hours";
+/** W-20 · límites de uso, en palabras. Los márgenes y los valores los da la API. */
+const LIMITS: readonly { key: string; label: string; hint: string }[] = [
+  {
+    key: "limits.registrations_per_minute",
+    label: "Registros por minuto",
+    hint: "Desde la misma dirección de red.",
+  },
+  {
+    key: "limits.logins_per_minute",
+    label: "Inicios de sesión por minuto",
+    hint: "Desde la misma dirección de red, acierten o no.",
+  },
+  {
+    key: "limits.login_failures",
+    label: "Contraseñas falladas antes de bloquear",
+    hint: "Con la misma cuenta y dirección de red. El bloqueo dura 15 minutos.",
+  },
+  {
+    key: "limits.bot_versions_per_hour",
+    label: "Versiones de bot por hora",
+    hint: "Por usuario. Crear una versión y enviarla a validación se cuentan por separado.",
+  },
+  {
+    key: "limits.spectators_per_battle",
+    label: "Espectadores por batalla",
+    hint: "A la vez, en directo. Bajarlo no echa a quien ya está mirando; tarda unos segundos en aplicarse.",
+  },
+];
+
 /** W-11, W-12, W-14 · ajustes que se cambian en su propia pantalla (o en su tarjeta): no salen en la tabla general. */
 const OWN_PLACE = [
+  ...LIMITS.map((l) => l.key),
   CTF_KEY,
   REGISTRATION_KEY,
   ACTIVATION_HOURS_KEY,
@@ -143,6 +173,32 @@ function AccountsCard(props: {
         onSaved={props.onSaved}
         onReload={props.onReload}
       />
+    </section>
+  );
+}
+
+/** W-20 · Límites de registro, inicio de sesión, versiones y espectadores. */
+function LimitsCard(props: { settings: SystemSetting[]; onSaved: (s: SystemSetting[]) => void; onReload: () => void }) {
+  const limits = LIMITS.flatMap((l) => {
+    const setting = props.settings.find((s) => s.key === l.key);
+    return setting ? [{ ...l, setting }] : [];
+  });
+  if (limits.length === 0) return null;
+  return (
+    <section data-testid="limits-setting">
+      <h3>Límites</h3>
+      {limits.map(({ key, label, hint, setting }) => (
+        <OperationSetting
+          key={key}
+          setting={setting}
+          unreadable={isUnreadable(setting)}
+          label={label}
+          hint={`De ${setting.min} a ${setting.max}; de fábrica, ${String(setting.default)}. ${hint}`}
+          savedText={(v) => `Guardado: ${String(v)}. Se aplica sin reiniciar.`}
+          onSaved={props.onSaved}
+          onReload={props.onReload}
+        />
+      ))}
     </section>
   );
 }
@@ -331,6 +387,7 @@ export function SettingsPage(_props: { me: Me }) {
         <AccountsCard registration={registration} hours={hours} onSaved={setSettings} onReload={load} />
       )}
       {ctf && <CtfCard setting={ctf} onSaved={setSettings} onReload={load} />}
+      <LimitsCard settings={settings} onSaved={setSettings} onReload={load} />
       {ctf && <h3>Otros ajustes</h3>}
       <p>
         <small>

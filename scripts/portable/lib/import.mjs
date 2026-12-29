@@ -10,8 +10,7 @@
  * Idempotente: un bot se reconoce por (dueño, nombre); un loadout por su contenido; una versión por
  * (sha256 del código, runtime, loadout). Repetir el import no crea nada nuevo y reanuda uno cortado.
  */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, readFileSync } from "./platform.mjs";
 import { PortableError, assertEngineCompatible, loadoutKey, verifyExport } from "./format.mjs";
 
 const REBUILD_STATES = new Set(["published", "frozen", "validated"]);

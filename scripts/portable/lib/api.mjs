@@ -12,7 +12,7 @@
  * - Los mensajes de error llevan método, ruta, estado y el código/mensaje de la API; jamás el
  *   token, la contraseña ni el cuerpo de la petición.
  */
-import { readFileSync, statSync } from "node:fs";
+import { Bytes, readFileSync, statSync } from "./platform.mjs";
 import { PortableError } from "./format.mjs";
 
 export function readSecretFile(file) {
@@ -141,7 +141,7 @@ export class ApiClient {
     let parsed = null;
     let bytes = null;
     if (ct.includes("application/json")) parsed = await res.json().catch(() => null);
-    else bytes = Buffer.from(await res.arrayBuffer());
+    else bytes = Bytes.from(await res.arrayBuffer());
     return { status: res.status, body: parsed, bytes, headers: res.headers };
   }
 

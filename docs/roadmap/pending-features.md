@@ -35,13 +35,15 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 | Observabilidad con alertas | perfil compose `observability` (Prometheus, Alertmanager, Grafana, Loki, Promtail, exporters) con 33 alertas, entre ellas las del backup y las del streamer; métricas de la API tras `S9_METRICS_ENABLED` | desplegar el perfil y probar que la alerta del backup se dispara | [TD-007](technical-debt.md#td-007) |
 | Streaming a plataformas (RTMPS) | servicio `streamer` y su administración web; emisión real en YouTube el 2026-12-07 con la imagen correcta; retención de MP4 y alertas con prueba | comprobar en una emisión real el bitrate constante (#372, desplegado); sin E2E en CI contra una plataforma real | issues #241 y #252 |
 | Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | E2E con el motor para `double_elimination` y `league` (round robin, eliminación simple, suizo y TDM por equipos ya tienen ciclo completo, PR #317); CTF y control de zona en torneos fuera de V1 (se rechazan al crear con 400 `tournament_mode_not_allowed`) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
-| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | los huecos W-01 a W-23 de [Administración desde la web](#administración-desde-la-web) | [TD-023](technical-debt.md#td-023) |
+| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | desplegar y comprobar en producción W-01 a W-23 ([Administración desde la web](#administración-desde-la-web)); no queda ninguno por programar | [TD-023](technical-debt.md#td-023) |
 | Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
 | Futuro de `map-service` | sigue en el compose; la API reutiliza su código como librería | decidir: retirarlo o hacerlo autoridad de mapas (ADR) | [TD-017](technical-debt.md#td-017) |
 
 ## Administración desde la web
 
 Requisito del operador: **toda la administración funcional se hace desde la web**. Estos son los huecos encontrados al contrastar las 169 operaciones del contrato con las llamadas de `apps/web/src` y los procedimientos de consola documentados (2026-12-23, lectura de código).
+
+A 2026-12-28 no queda ningún hueco pendiente de programar: los 23 están integrados o en revisión, y sin desplegar.
 
 **La administración web no está terminada** mientras alguna operación funcional dependa sólo de consola, SQL o edición manual de la configuración. Un hueco se cierra cuando cumple su criterio y además:
 
@@ -63,12 +65,12 @@ La operación existe y no tiene pantalla.
 | W-05 | Cambiar el nombre visible de la cuenta | `updateMe`; en `main`, **Mi cuenta → Nombre visible** (#382) | Media | Integrado, sin desplegar | El usuario cambia su nombre desde Cuenta y se ve en el resto de páginas |
 | W-21 | Configurar al crear un torneo el conjunto de mapas, el presupuesto, las partidas por enfrentamiento y el cierre de inscripciones | campos de `createTournament`; en `main`, en el formulario y en la ficha del torneo (#382). La API guarda el cierre de inscripciones, pero no cierra sola | Media | Integrado, sin desplegar | El formulario envía los cuatro campos, valida como la API y el torneo creado los conserva |
 | W-16 | Ver más de 50 batallas o trabajos en la cola | `listAdminBattles` y `listAdminJobs`; en `main`, **Cargar más** en cada lista (#382) | Media | Integrado, sin desplegar | Se recorren todas las páginas sin repetir ni saltar filas mientras entran trabajos |
-| W-06 | Historial de puntuación de un bot | `getBotRatingHistory` | Baja | Pendiente | La ficha del bot muestra su evolución por temporada, con estado vacío y de error |
-| W-07 | Verificar la integridad de un replay | `verifyReplay` | Baja | Pendiente | El resultado de verificar se ve en el replay: correcto, alterado o no verificable |
-| W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` | Baja | Pendiente | Se lanza la simulación y se lee su informe en la web, sin crear batallas |
-| W-22 | Cambiar el nombre de un bot. Hay que tocar también la API: no trata los nombres duplicados | `updateBot` | Baja | Pendiente | El dueño cambia el nombre; los duplicados e inválidos dan un error claro |
-| W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays` | Baja | Pendiente | Con la capacidad activada, un visitante ve la lista; desactivada, no hay enlace ni datos |
-| W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems` | Baja | Pendiente | Se recorre el plan completo antes de confirmar la limpieza |
+| W-06 | Historial de puntuación de un bot | `getBotRatingHistory`; en `main`, sección **Puntuación** de la ficha del bot (#386) | Baja | Integrado, sin desplegar | La ficha del bot muestra su evolución por temporada, con estado vacío y de error |
+| W-07 | Verificar la integridad de un replay | `verifyReplay`; en `main`, **Comprobar integridad** en el replay (#386) | Baja | Integrado, sin desplegar | El resultado de verificar se ve en el replay: correcto, alterado o no verificable |
+| W-08 | Simular un torneo; además del botón falta poder leer el informe | `dryRunTournament` y `getTournamentDryRun` (nueva); en `main`, **Simular el torneo** en la ficha del torneo (#386) | Baja | Integrado, sin desplegar | Se lanza la simulación y se lee su informe en la web, sin crear batallas |
+| W-22 | Cambiar el nombre de un bot. Hay que tocar también la API: no trata los nombres duplicados | `updateBot`; en `main`, en el Resumen de la ficha del bot (#386) | Baja | Integrado, sin desplegar | El dueño cambia el nombre; los duplicados e inválidos dan un error claro |
+| W-23 | Listar los replays públicos sin iniciar sesión, si se activan | `listPublicReplays`; en `main`, **Replays** sin sesión (#386) | Baja | Integrado, sin desplegar | Con la capacidad activada, un visitante ve la lista; desactivada, no hay enlace ni datos |
+| W-09 | Ver más de 50 elementos del plan de limpieza de replays | `getReplayCleanupPlanItems`; en `main`, **Cargar más** en la simulación de limpieza (#386) | Baja | Integrado, sin desplegar | Se recorre el plan completo antes de confirmar la limpieza |
 
 **No necesitan pantalla** (sin llamada desde la web): `getBotSource`, `getBotVersion`, `getBotVersionArtifact`, `getBuild` y `getTeam` (la web usa las listas y los ficheros); `getUserPublic` (perfil público, sin página propia); `getReplay` (fichero completo; la web usa el índice, los segmentos y la exportación); `getPublicLiveBattle`, `getPublicReplay` y `downloadPublicReplay` (usa las equivalentes generales); `replaceMapVersion` (usa los borradores); `runBattle` (crear la batalla ya la encola; sigue activa y sólo reencola; restos del camino antiguo en [TD-039](technical-debt.md#td-039)); `enable2fa` (retirada, responde 410); y las órdenes genéricas `/admin/operations*` y `getAdminBackupOperation` (cada pantalla tiene la suya).
 
@@ -83,9 +85,9 @@ La operación existe y no tiene pantalla.
 | W-14 | Horario de las copias y retención de replays dentro de la copia | `BACKUP_CRON`, `REPLAY_RETENTION_DAYS`; en `main`, **Administración → Backups → Horario y retención** (#383) | Media | Integrado, sin desplegar | Se cambian desde Copias, se ve la próxima ejecución y se aplican sin recrear el contenedor |
 | W-15 | Auditoría: filtros, detalle y más de 100 filas | SQL; en `main`, **Administración → Auditoría** (#384) | Media | Integrado, sin desplegar | Se filtra por acción, autor y fecha, se ve el detalle sin secretos y se recorre todo el historial |
 | W-17 | Resultado de readiness y del escáner de deriva, en sólo lectura | scripts en el host; en `main`, **Administración → Versiones y comprobaciones** (#384), con lo que la plataforma puede ver. Lo que sólo saben los scripts sale como «no se puede comprobar desde aquí» | Media | Integrado, sin desplegar | Se ve el último resultado y su fecha; si es antiguo o falta, se avisa |
-| W-18 | Exportar e importar bots y equipos | `scripts/portable/portable.mjs` | Baja | Pendiente | El dueño exporta e importa desde la web con las mismas comprobaciones que el script y sin secretos |
-| W-19 | Reglas de plataforma: presupuesto y categorías prohibidas | `bootstrap` o SQL | Baja | Pendiente | Se cambian con vista previa y auditoría; los torneos y batallas ya creados no cambian |
-| W-20 | Límites de registro, inicio de sesión, versiones por hora y espectadores | fijos en el código | Baja | Pendiente | Se cambian dentro de márgenes seguros, se aplican sin reiniciar y quedan auditados |
+| W-18 | Exportar e importar bots y equipos | `scripts/portable/portable.mjs`; en `main`, **Mi cuenta → Exportar e importar bots y equipos** (#386) | Baja | Integrado, sin desplegar | El dueño exporta e importa desde la web con las mismas comprobaciones que el script y sin secretos |
+| W-19 | Reglas de plataforma: presupuesto y categorías prohibidas | `bootstrap` o SQL; en `main`, **Administración → Catálogo y mapas → Reglas de plataforma** (#386, [ADR-031](../adr/ADR-031-reglas-de-plataforma.md)) | Baja | Integrado, sin desplegar | Se cambian con vista previa y auditoría; los torneos y batallas ya creados no cambian |
+| W-20 | Límites de registro, inicio de sesión, versiones por hora y espectadores | fijos en el código; en `main`, **Administración → Ajustes → Límites** (#386) | Baja | Integrado, sin desplegar | Se cambian dentro de márgenes seguros, se aplican sin reiniciar y quedan auditados |
 
 ### Lo que se queda en el host
 
@@ -95,7 +97,7 @@ No es administración funcional: activar la ejecución de batallas (configuraci�
 
 | Función | Comprobado que no existe | Diseño |
 |---|---|---|
-| **prepare-battle** (puente match de torneo -> batalla preparada) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` sin resultados; ninguna de las 176 operaciones de `apps/api/openapi.yaml` se llama así | [R12_PREPARE_BATTLE_MATCHMAKING](../history/disenos/R12_PREPARE_BATTLE_MATCHMAKING.md) §1 |
+| **prepare-battle** (puente match de torneo -> batalla preparada) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` sin resultados; ninguna de las 180 operaciones de `apps/api/openapi.yaml` se llama así | [R12_PREPARE_BATTLE_MATCHMAKING](../history/disenos/R12_PREPARE_BATTLE_MATCHMAKING.md) §1 |
 | **Matchmaking** (tickets, estados, `#/matchmaking`) | misma búsqueda; ninguna tabla en `apps/api/src/db/migrations.ts` (001–037); ninguna página en `apps/web/src/pages/` | mismo documento, §2 |
 | **Auto-run** de torneos y batallas desde la UI | `git grep -niE "auto-?run" -- apps infrastructure scripts` sin resultados; no hay operación de «arrancar torneo» (el calendario se genera en `closeEntries`) | bloqueado: exige autorización del operador y validación en el host |
 | **Retención de `audit_log` y de trabajos terminados** | no hay purga ni archivado; `audit_log` es de sólo inserción por diseño. Rescatado de #106: medir primero el tamaño | — |

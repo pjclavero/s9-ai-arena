@@ -37,12 +37,13 @@ import { ROLE_RANK } from "../openapi.js";
 import { getCatalog } from "./catalog.js";
 import { canManageTournament } from "./tournament-access.js";
 import {
-  budgetViolations,
+  BUDGET_VIOLATION_CODES,
   loadoutCostCredits,
+  tournamentViolations,
   validateLoadout,
   type Violation,
 } from "../../../../packages/module-catalog/validator/index.js";
-import type { ModuleDefinition } from "../../../../packages/module-catalog/types.js";
+import type { ModuleCategory, ModuleDefinition } from "../../../../packages/module-catalog/types.js";
 import { BUDGET_CREDITS_MVP } from "../../../../packages/game-rules/index.js";
 import { rulesOf } from "./battle-rules.js";
 
@@ -355,14 +356,14 @@ export function isCompetitionState(state: unknown): boolean {
  * OLA 2 (EQUIPMENT_PRIVATE) · `viewer` decide cuánto detalle del loadout lleva el 409: la
  * ruta de inscripción ya exige ser el dueño, así que pasa `{ userId, staff: false }` y el
  * dueño ve el motivo real; sin `viewer`, sólo el veredicto genérico (falla hacia menos).
- * V1 · B4 · `budgetCredits` (el del torneo; null = sin presupuesto propio): ver
+ * V1 · B4 · `limits`: los del torneo (`tournamentLimitsOf`); sin ellos no restringe. Ver
  * `assertWithinTournamentBudget`.
  */
 export async function assertTournamentEligible(
   db: Knex,
   version: Record<string, unknown> | undefined | null,
   viewer?: EligibilityViewer,
-  budgetCredits?: number | null,
+  limits: TournamentLimits = {},
 ): Promise<void> {
   if (!version || !isCompetitionState(version.state)) {
     throw new ApiError(
@@ -376,7 +377,22 @@ export async function assertTournamentEligible(
   }
   const ref = { botId: String(version.bot_id), version: Number(version.version) };
   await assertVersionsEligible(db, [ref], viewer);
-  await assertWithinTournamentBudget(db, [ref], budgetCredits, viewer);
+  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);
+}
+
+/** Lo que un torneo exige al equipamiento, fijado al crearlo. */
+export interface TournamentLimits {
+  /** null = sin presupuesto propio. */
+  budgetCredits?: number | null;
+  /** W-19 · categorías que la plataforma prohibía al crear el torneo (copia de reglas). */
+  forbiddenCategories?: ModuleCategory[];
+}
+
+export function tournamentLimitsOf(t: Record<string, unknown> | undefined): Required<TournamentLimits> {
+  return {
+    budgetCredits: (t?.budget_credits as number | null | undefined) ?? null,
+    forbiddenCategories: rulesOf(t)?.forbiddenCategories ?? [],
+  };
 }
 
 /** Resultado del cálculo ÚNICO de presupuesto de torneo para una versión (D-OP-18/19). */
@@ -385,10 +401,10 @@ export interface BudgetVerdict {
   version: number;
   loadoutRevision: number;
   costCredits: number;
-  budgetCredits: number;
-  /** `budget_exceeded` y/o `module_cost_cap_exceeded` (contrato vigente de `validateLoadout`). */
+  budgetCredits: number | null;
+  /** `budget_exceeded`, `module_cost_cap_exceeded` y/o `category_forbidden_by_ruleset` (`validateLoadout`). */
   violations: Violation[];
-  /** true si total o tope por pieza se superan. */
+  /** true si se supera el total o el tope por pieza, o lleva una categoría prohibida en el torneo. */
   over: boolean;
 }
 
@@ -402,18 +418,20 @@ export interface BudgetRef extends VersionRef {
  * inscripción (alta, cambio de versión, consent y equipo), el cierre/materialización
  * (`entryCompetitionIssues`) y la ejecución (worker, última garantía). Sólo LEE: idempotente.
  * Cuenta la versión y la revisión de loadout FIJADAS (la de la inscripción cuando se da), con
- * el catálogo de ESA revisión, y aplica `budgetViolations`: total (con la munición embebida,
+ * el catálogo de ESA revisión, y aplica `tournamentViolations`: total (con la munición embebida,
  * `loadoutCostCredits`) y tope por pieza (`module_cost_cap_exceeded`, MAX_MODULE_COST_FRACTION
- * × presupuesto: el contrato ya existente). Una ref sin loadout resoluble no figura en el
- * resultado (la elegibilidad ya la trata: falla cerrada allí).
+ * × presupuesto: el contrato ya existente). W-19 · aplica igual las categorías que el torneo
+ * prohíbe. Una ref sin loadout resoluble no figura en el resultado (la elegibilidad ya la trata: falla cerrada allí).
  */
 export async function evaluateTournamentBudget(
   db: Knex,
   refs: BudgetRef[],
   budgetCredits: number | null | undefined,
+  forbiddenCategories: ModuleCategory[] = [],
 ): Promise<Map<string, BudgetVerdict>> {
   const out = new Map<string, BudgetVerdict>();
-  if (typeof budgetCredits !== "number" || !Number.isFinite(budgetCredits) || refs.length === 0) return out;
+  const budget = typeof budgetCredits === "number" && Number.isFinite(budgetCredits) ? budgetCredits : null;
+  if ((budget === null && forbiddenCategories.length === 0) || refs.length === 0) return out;
   const rows = (await db("bot_versions as v")
     .join("bot_loadouts as l", function () {
       this.on("l.bot_id", "=", "v.bot_id").andOn("l.revision", "=", "v.loadout_revision");
@@ -453,13 +471,13 @@ export async function evaluateTournamentBudget(
       chassis: String(row.chassis),
       modules: modules as { slot: string; moduleId: string; ammo?: string }[],
     };
-    const violations = budgetViolations(loadout, catalog, budgetCredits);
+    const violations = tournamentViolations(loadout, catalog, budget, forbiddenCategories);
     out.set(eligibilityKey(botId, version), {
       botId,
       version,
       loadoutRevision: revision,
       costCredits: loadoutCostCredits(loadout, catalog),
-      budgetCredits,
+      budgetCredits: budget,
       violations,
       over: violations.length > 0,
     });
@@ -485,10 +503,13 @@ function budgetMessage(b: BudgetVerdict, label: string): string {
   const parts: string[] = [];
   if (total) {
     parts.push(
-      `cuesta ${b.costCredits} créditos y el presupuesto de este torneo es de ${b.budgetCredits} (se pasa en ${b.costCredits - b.budgetCredits})`,
+      `cuesta ${b.costCredits} créditos y el presupuesto de este torneo es de ${b.budgetCredits} (se pasa en ${b.costCredits - b.budgetCredits!})`,
     );
   }
   if (cap) parts.push(`${cap.message}`);
+  if (b.violations.some((v) => v.code === "category_forbidden_by_ruleset")) {
+    parts.push("lleva módulos de una categoría prohibida en este torneo");
+  }
   return `${label} ${parts.join("; ")}. La versión sigue siendo válida para batallas sueltas; usa otra versión o crea una con un loadout más barato.`;
 }
 
@@ -507,8 +528,9 @@ export async function assertWithinTournamentBudget(
   refs: BudgetRef[],
   budgetCredits: number | null | undefined,
   viewer?: EligibilityViewer,
+  forbiddenCategories: ModuleCategory[] = [],
 ): Promise<void> {
-  const verdicts = await evaluateTournamentBudget(db, refs, budgetCredits);
+  const verdicts = await evaluateTournamentBudget(db, refs, budgetCredits, forbiddenCategories);
   const over = refs
     .map((r) => verdicts.get(eligibilityKey(r.botId, r.version)))
     .filter((x): x is BudgetVerdict => !!x?.over);
@@ -538,17 +560,22 @@ export async function assertWithinTournamentBudget(
           version: b.version,
           costCredits: b.costCredits,
           budgetCredits: b.budgetCredits,
-          excessCredits: Math.max(0, b.costCredits - b.budgetCredits),
+          excessCredits: b.budgetCredits === null ? 0 : Math.max(0, b.costCredits - b.budgetCredits),
           rules: b.violations.map((v) => v.code),
         }
       : { botId: b.botId, version: b.version },
   );
   const f = over[0];
+  const overBudget = f.violations.some((v) => BUDGET_VIOLATION_CODES.has(v.code));
   throw new ApiError(
     409,
     "bot_version_not_eligible",
-    detailFor(f.botId) ? budgetMessage(f, labelOf(f)) : `${f.botId} v${f.version}: supera el presupuesto del torneo.`,
-    { reason: "exceeds_tournament_budget", budgetCredits: f.budgetCredits, overBudget: items },
+    detailFor(f.botId)
+      ? budgetMessage(f, labelOf(f))
+      : `${f.botId} v${f.version}: ${overBudget ? "supera el presupuesto" : "no cumple las reglas"} del torneo.`,
+    overBudget
+      ? { reason: "exceeds_tournament_budget", budgetCredits: f.budgetCredits, overBudget: items }
+      : { reason: "forbidden_in_tournament", forbiddenCategories },
   );
 }
 
@@ -741,7 +768,7 @@ export function teamSizeOf(t: Record<string, unknown>): number | null {
 export type EntryIssue =
   | "version_not_competing" // estado fuera de published|frozen (suspendida, retirada…)
   | "loadout_not_eligible" // su loadout no pasa hoy el validador
-  | "over_budget" // supera budgetCredits del torneo (total o tope por pieza), con la revisión FIJADA en la inscripción
+  | "over_budget" // no cumple los límites del torneo (créditos, tope por pieza o categoría prohibida), con la revisión FIJADA en la inscripción
   | "not_in_team" // inscrita con un equipo del que el bot ya no forma parte
   | "bot_retired" // bot retirado tras inscribirse con su equipo
   | "no_team" // torneo NvN e inscripción sin equipo efectivo (alta anterior a la 022)
@@ -773,6 +800,7 @@ export async function entryCompetitionIssues(
   const elig = await evaluateVersionsEligibility(db, refs);
   // V1 · B4 (D-OP-18 b) · presupuesto del torneo con la versión y la revisión de loadout FIJADAS
   // por la inscripción: el MISMO cálculo que la inscripción y la ejecución.
+  const limits = tournamentLimitsOf(tournament);
   const budget = await evaluateTournamentBudget(
     db,
     entries.map((e) => ({
@@ -780,7 +808,8 @@ export async function entryCompetitionIssues(
       version: Number(e.version),
       loadoutRevision: Number(e.loadout_revision),
     })),
-    tournament.budget_credits as number | null | undefined,
+    limits.budgetCredits,
+    limits.forbiddenCategories,
   );
   const teamSized = teamSizeOf(tournament) !== null;
   const ids = [...new Set(refs.map((r) => r.botId))];
@@ -879,7 +908,7 @@ export async function entryCompetitionGate(
     throw new ApiError(
       409,
       "entries_not_eligible",
-      `${badVersion.length} inscripción(es) usan una versión que ya no compite (no está publicada ni congelada, su loadout ya no es elegible o supera el presupuesto del torneo); se conserva para el histórico. ${UNBLOCK}`,
+      `${badVersion.length} inscripción(es) usan una versión que ya no compite (no está publicada ni congelada, su loadout ya no es elegible o no cumple el presupuesto o las categorías del torneo); se conserva para el histórico. ${UNBLOCK}`,
       { notEligibleEntries: ids(badVersion) },
     );
   }

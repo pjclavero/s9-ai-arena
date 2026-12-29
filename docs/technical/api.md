@@ -153,6 +153,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 |---|---|
 | `GET /catalog/versions`, `GET /catalog/{catalogVersion}/modules` | anón. |
 | `POST /catalog/versions` | admin |
+| `GET/PUT /admin/platform-rules`, `POST /admin/platform-rules/preview` | admin (contrato 0.45.0: presupuesto y categorías prohibidas; guardar exige la `revision` de la vista previa, 409 `version_conflict`; [ADR-031](../adr/ADR-031-reglas-de-plataforma.md)) |
 
 **Mapas** ([maps.md](maps.md)):
 
@@ -226,6 +227,7 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `closeEntries` | `POST /tournaments/{tournamentId}/actions/close-entries` | organizer |
 | `excludeTournamentEntry` | `POST /tournaments/{tournamentId}/entries/{entryId}/actions/exclude` | user |
 | `dryRunTournament` | `POST /tournaments/{tournamentId}/actions/dry-run` | organizer |
+| `getTournamentDryRun` | `GET /tournaments/{tournamentId}/actions/dry-run` | organizer (y ser quien creó el torneo, o staff; última simulación y su informe) |
 | `listTournamentMatches` | `GET /tournaments/{tournamentId}/matches` | visitor |
 | `checkBattleRules` | `POST /battles/rules-check` | user |
 | `getReplayIndex` | `GET /replays/{battleId}/index` | visitor |
@@ -270,10 +272,10 @@ Los contadores se guardan en la tabla `api_usage`, compartidos entre réplicas.
 
 | Ámbito | Límite |
 |---|---|
-| Registro | 30/min por IP |
-| Login | 60/min por IP; bloqueo tras 20 fallos por IP+email |
+| Registro | 30/min por IP (`limits.registrations_per_minute`) |
+| Login | 60/min por IP (`limits.logins_per_minute`); bloqueo tras 20 fallos por IP+email (`limits.login_failures`) |
 | Refresh | 60/min |
-| `POST /bots/{id}/versions` y `submit` | 60/hora cada uno |
+| `POST /bots/{id}/versions` y `submit` | 60/hora cada uno (`limits.bot_versions_per_hour`) |
 | Rutas públicas anónimas | Cuota por ruta (300/hora por defecto), sólo para anónimos |
 | `/battles/{id}/run` | Techo de batallas `running` (1 por defecto) |
 

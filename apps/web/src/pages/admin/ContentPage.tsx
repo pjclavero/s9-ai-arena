@@ -14,6 +14,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type Me } from "../../api.js";
 import { Button, EmptyState, ErrorState, FormError, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
+import { PlatformRulesPanel } from "./PlatformRulesPanel.js";
 
 export interface CatalogRow {
   catalogVersion: string;
@@ -302,6 +303,8 @@ export function ContentPage(props: { me: Me }) {
           </tbody>
         </table>
       )}
+
+      <PlatformRulesPanel />
     </Panel>
   );
 }

@@ -15,6 +15,7 @@ import { createDb } from "../../api/src/db/connection.js";
 import { SpectateGateway } from "../../api/src/spectate/gateway.js";
 import { startWorkerRuntimeSettings } from "./runtime-settings-wiring.js";
 import { buildReplayLimits } from "./replay-limits.js";
+import { spectatorLimitFromReader } from "./spectator-limit.js";
 import { makeRunBattleHandler } from "./battle-runner.js";
 import { onBattleJobExhausted, settleOrphanFailed, startTournamentRescue } from "./battle-failure.js";
 import { makeEngineExecutor } from "./engine-executor.js";
@@ -99,6 +100,8 @@ const { publicSpectateEnabled } = await startWorkerRuntimeSettings(db);
 const spectate = new SpectateGateway({
   port: spectatePort,
   publicSpectateEnabled,
+  // W-20 · tope de espectadores de Administración → Ajustes, en caliente.
+  maxClientsPerBattle: spectatorLimitFromReader(settingsReader),
 });
 
 // run_battle (DEV-B · TD-002): AUTORIDAD ÚNICA de ejecución. El motor corre EN

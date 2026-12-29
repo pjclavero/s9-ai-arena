@@ -118,7 +118,7 @@ M = [
         "      const revoked = 0;")],
      API_T, ["TI_ENROLL_STATES"]),
     ("M18", "createTournament ignora la modalidad", [(ROUTES,
-        '        enrollment: enrollment ?? "open",', '        enrollment: "open",')],
+        '          enrollment: enrollment ?? "open",', '          enrollment: "open",')],
      API_T, ["TI_LIST_VISIBLE", "TI_NOINVITE_INDIVIDUAL"]),
     ("M19", "createTournament admite cualquier modalidad", [(ROUTES,
         "    if (enrollment !== undefined && !isEnrollmentMode(enrollment)) {", "    if (false) {")],

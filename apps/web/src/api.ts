@@ -307,6 +307,15 @@ export async function downloadReplayExport(battleId: string): Promise<{ bytes: n
   return { bytes: blob.size, truncated: res.headers.get("x-replay-truncated") === "true" };
 }
 
+/** W-18 · GET de un fichero de la API (el código de una versión) con la sesión actual y los mismos errores que `api()`. */
+export async function apiFile(path: string): Promise<{ bytes: ArrayBuffer; headers: Headers }> {
+  const opts = { timeoutMs: 60_000 };
+  let res = await rawFetch("GET", path, undefined, opts);
+  if (res.status === 401 && (await refreshSession())) res = await rawFetch("GET", path, undefined, opts);
+  if (!res.ok) await parseResponse(res);
+  return { bytes: await res.arrayBuffer(), headers: res.headers };
+}
+
 /**
  * Arranque del panel (y F5): intenta recuperar la sesión desde la cookie.
  * Devuelve `null` si NO hay sesión. FC-D (TD-022): si la API está caída (red,

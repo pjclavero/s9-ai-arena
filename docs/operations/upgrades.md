@@ -628,6 +628,10 @@ de recuperación de datos.
   - **Orden:** la 037 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 037, el registro abierto responde 500: consulta esa tabla. El inicio de sesión no depende de ella.
   - **Después, una copia nueva**, por lo mismo que con la 036.
   - **Vuelta atrás:** el código anterior funciona con la 037 aplicada: **no hace falta deshacerla**. Tres efectos: **el registro vuelve a estar abierto aunque se hubiera cerrado**, porque la API anterior no conoce el ajuste (sigue guardado y vale otra vez al volver a la versión nueva); las cuentas pendientes no pueden entrar ni activarse mientras tanto; y las ya activadas son cuentas normales y siguen entrando. `rollback:name 037_pending_accounts` borra las pendientes, que habría que crear otra vez.
+- **Últimos huecos de la administración web (contrato 0.45.0):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. No cambies las reglas de plataforma hasta que el worker sea el nuevo: con el anterior, una batalla antigua sin copia de reglas jugaría con el presupuesto nuevo, las categorías prohibidas de un torneo no se comprobarían al jugar, y el límite de espectadores no tendría efecto.
+  - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
+  - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
 
 ## Errores / limitaciones
 

@@ -182,8 +182,9 @@ export interface SpectateGatewayOptions {
    * R13.2 (hardening) · Tope de conexiones simultáneas por batalla, para que un
    * enjambre de espectadores en una sola batalla no agote memoria/handles del
    * gateway. Configurable para tests (límites bajos); default 100 en producción.
+   * W-20 · o un getter SÍNCRONO (ajustes de la web), que se evalúa en cada conexión.
    */
-  maxClientsPerBattle?: number;
+  maxClientsPerBattle?: number | (() => number);
   /**
    * Carril J · capability de espectador PÚBLICO (S9_PUBLIC_SPECTATE_ENABLED),
    * apagada por defecto. Segunda línea de defensa, en OTRO proceso que el de la
@@ -220,13 +221,14 @@ export class SpectateGateway {
   private readonly feeds = new Map<string, Feed>();
   /** jti ya consumidos → epoch ms de expiración (para poder purgarlos). */
   private readonly usedTickets = new Map<string, number>();
-  private readonly maxClientsPerBattle: number;
+  private readonly maxClientsPerBattle: () => number;
   private readonly publicSpectateEnabled: () => boolean;
   private readonly heartbeatIntervalMs: number;
 
   constructor(opts: SpectateGatewayOptions = {}) {
     this.heartbeatIntervalMs = Math.min(5000, Math.max(50, opts.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS));
-    this.maxClientsPerBattle = opts.maxClientsPerBattle ?? DEFAULT_MAX_CLIENTS_PER_BATTLE;
+    const max = opts.maxClientsPerBattle ?? DEFAULT_MAX_CLIENTS_PER_BATTLE;
+    this.maxClientsPerBattle = typeof max === "function" ? max : () => max;
     const ps = opts.publicSpectateEnabled ?? false;
     this.publicSpectateEnabled = typeof ps === "function" ? ps : () => ps;
     if (opts.wss) {
@@ -454,7 +456,7 @@ export class SpectateGateway {
     // debe poder reintentarse indefinidamente para amplificar el intento.
     let total = 0;
     for (const x of feed.audiences.values()) total += x.clients.size;
-    if (total >= this.maxClientsPerBattle) {
+    if (total >= this.maxClientsPerBattle()) {
       ws.close(4429, "too_many_spectators");
       return;
     }

@@ -29,6 +29,8 @@ COPY example-bots/javascript/gunner.js example-bots/javascript/miner.js ./exampl
 COPY example-bots/python/explorer.py example-bots/python/defender.py ./example-bots/python/
 # EQ2 · documento canónico de reglas (lo embebe el Centro de Ayuda, apps/web/src/help/sections/rules.tsx).
 COPY docs/user/rules.json ./docs/user/rules.json
+# W-18 · Mi cuenta → exportar e importar bots y equipos: mismo código que scripts/portable/portable.mjs.
+COPY scripts/portable/lib ./scripts/portable/lib
 RUN npx vite build apps/web
 
 FROM nginx:1.27-alpine

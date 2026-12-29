@@ -52,6 +52,7 @@ function serve(t: Record<string, unknown>, onPost: (path: string, body: unknown)
       };
     }
     if (method === "GET" && path === "/tournaments/t1/battles") return { items: [] };
+    if (method === "GET" && path === "/tournaments/t1/actions/dry-run") return { run: null };
     if (method === "GET" && path.startsWith("/bots?")) return { items: [] };
     if (method === "POST") return onPost(path, body);
     throw new Error(`inesperado: ${method} ${path}`);

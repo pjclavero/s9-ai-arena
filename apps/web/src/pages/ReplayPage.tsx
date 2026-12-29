@@ -35,6 +35,7 @@ import {
   useViewStatus,
   useWideMain,
 } from "../viewer/theater.js";
+import { ReplayVerify } from "./ReplayVerify.js";
 import { DEFAULT_TAG_PREFS, type TagPrefs } from "../viewer/vehicle-tags.js";
 
 /** Prefetch del trozo N+1 fuera del RAF, a 2 Hz: la red nunca está en el frame. */
@@ -278,9 +279,9 @@ export function ReplayPage({ battleId, initialTick = 0 }: { battleId: string; in
         <h2 data-testid="replay-title" style={{ overflowWrap: "anywhere" }}>
           {title ? `Replay: ${title}` : `Replay ${battleId}`}
         </h2>
-        <p>
-          <a href="#/replays">← Todos los replays</a>
-        </p>
+        <div>
+          <a href="#/replays">← Todos los replays</a> <ReplayVerify key={battleId} battleId={battleId} />
+        </div>
         <p
           data-testid="replay-status"
           data-state={state}

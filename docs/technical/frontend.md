@@ -121,7 +121,7 @@ const scene = await waitForViewerScene(game); // READY del juego + CREATE de la 
 | Cuadro | `#/tournaments/<id>/bracket` | `GET /tournaments/{id}/matches` |
 | Batallas | `#/battles[?bot=]` | `GET /battles[?status=]`; filtro por bot en el cliente |
 | Nueva batalla | `#/battles/new` | `GET /rulesets`, `GET /maps`, `GET /bots`, `POST /battles` (C/B) |
-| Replays | `#/replays` | `GET /replays` (API, con sesión; sólo los visibles, TD-004) |
+| Replays | `#/replays` | `GET /replays` (API, con sesión; sólo los visibles, TD-004). Sin sesión, `GET /public/replays` si están activados |
 | Reproductor | `#/replay/<id>?t=` | `GET /replays/{id}/index`, `GET /replays/{id}/segment` (API; espera a recuperar la sesión) |
 | Visor | `#/viewer/<id>` | `POST /battles/{id}/spectate-ticket`, WebSocket `/ws/spectate/<id>` |
 | En directo | `#/live` | `GET /public/battles/live` |
@@ -129,6 +129,8 @@ const scene = await waitForViewerScene(game); // READY del juego + CREATE de la 
 | Mapas / editor | `#/maps`, `#/maps/editor` | (C) |
 | Versiones y comprobaciones (admin) | `#/checks` | `GET /admin/platform-checks` |
 | Versiones no elegibles (admin) | `#/eligibility` | `GET /admin/bot-version-eligibility` |
+| Mi cuenta → exportar e importar | `#/account` | mismo código que `scripts/portable/` (`src/portable.ts`), sobre `/bots`, `/teams` y sus versiones y loadouts; ficheros en memoria (`scripts/portable/lib/platform.mjs`) |
+| Catálogo y mapas → reglas de plataforma (admin) | `#/content` | `GET/PUT /admin/platform-rules`, `POST /admin/platform-rules/preview` |
 | Activar cuenta | `#/activate/<token>` → `#/activate` (el token sale de la barra y queda en `sessionStorage` hasta activar) | `POST /auth/activate` |
 | Administración, Sistema, Auditoría, Roles | `#/admin`, `#/system`, `#/audit`, `#/roles` | `GET /admin/*`, `/admin/pending-accounts*`, `GET /system/status`, `GET /system/rbac`, `PUT /users/{id}/roles` |
 | 404 | cualquier otro hash | — |

@@ -59,9 +59,13 @@ export function auditPath(f: AuditFilters, cursor?: string): string {
 /** Nombre llano de los campos más frecuentes; el resto se enseña con su nombre técnico. */
 const FIELD_LABELS: Record<string, string> = {
   after: "después",
+  "after.budgetCredits": "presupuesto después",
+  "after.forbiddenCategories": "categorías prohibidas después",
   afterVersion: "versión después",
   attempts: "intentos",
   before: "antes",
+  "before.budgetCredits": "presupuesto antes",
+  "before.forbiddenCategories": "categorías prohibidas antes",
   beforeVersion: "versión antes",
   bytes: "tamaño (bytes)",
   durationMinutes: "duración (minutos)",
@@ -83,6 +87,8 @@ const FIELD_LABELS: Record<string, string> = {
   roles: "roles",
   sessionsRevoked: "sesiones cerradas",
   status: "estado",
+  overwritten: "valores sobrescritos",
+  pinnedTournaments: "torneos que conservan el presupuesto anterior",
   summary: "resumen",
   to: "a",
   total: "total",

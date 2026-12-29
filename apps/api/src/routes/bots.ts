@@ -42,6 +42,26 @@ const CODE_NO_STORE = "private, no-store";
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024; // 10 MB (E6.M)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_SOURCE_BYTES } });
 
+/** W-22 · nombre de un bot, igual al crearlo y al cambiarlo: recortado, no vacío y de 48 caracteres como mucho. */
+function parseBotName(raw: unknown): string {
+  // UX-B · B1: un nombre de sólo espacios no es un nombre, y el error dice qué falla en vez de un genérico.
+  const name = typeof raw === "string" ? raw.trim() : raw;
+  if (typeof name !== "string" || !name) throw badRequest("El nombre del bot es obligatorio.");
+  if (name.length > 48) {
+    throw badRequest(`El nombre del bot admite como máximo 48 caracteres (tiene ${name.length}).`);
+  }
+  return name;
+}
+
+/** Cerrojo por (dueño, nombre) hasta el final de `trx` y 409 si OTRO bot suyo ya se llama así. */
+async function reserveBotName(trx: Db, ownerId: string, name: string, self?: unknown): Promise<void> {
+  await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", [`bot-name:${ownerId}:${name}`]);
+  const same = await trx("bots").where({ owner_id: ownerId, name }).first();
+  if (same && same.id !== self) {
+    throw conflict("bot_name_taken", `Ya tienes un bot llamado «${name}»: elige otro nombre.`);
+  }
+}
+
 export function botToJson(bot: Record<string, unknown>, latestPublished?: number, rating?: number) {
   return {
     id: bot.id,
@@ -268,13 +288,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
 
   defineOperation(router, "createBot", async (req, res) => {
     const { visibility, teamId } = req.body ?? {};
-    // UX-B · B1: el nombre se recorta (un nombre de sólo espacios no es un nombre) y
-    // el error dice qué falla en vez de un genérico.
-    const name = typeof req.body?.name === "string" ? req.body.name.trim() : req.body?.name;
-    if (typeof name !== "string" || !name) throw badRequest("El nombre del bot es obligatorio.");
-    if (name.length > 48) {
-      throw badRequest(`El nombre del bot admite como máximo 48 caracteres (tiene ${name.length}).`);
-    }
+    const name = parseBotName(req.body?.name);
     if (visibility !== undefined && !["private", "team", "public"].includes(visibility)) {
       throw badRequest("visibility inválida");
     }
@@ -290,10 +304,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
     // comprobación de duplicado y el perdedor chocaba con la restricción única
     // (bots_owner_id_name_key): 500 «error interno» en vez del 409 legible.
     const bot = await db.transaction(async (trx) => {
-      await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", [`bot-name:${req.auth!.userId}:${name}`]);
-      if (await trx("bots").where({ owner_id: req.auth!.userId, name }).first()) {
-        throw conflict("bot_name_taken", `Ya tienes un bot llamado «${name}»: elige otro nombre.`);
-      }
+      await reserveBotName(trx, req.auth!.userId, name);
       const [row] = await trx("bots")
         .insert({ name, owner_id: req.auth!.userId, team_id: teamId ?? null, visibility: visibility ?? "private" })
         .returning("*");
@@ -312,10 +323,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
     assertOwner(req.auth, bot); // metadatos: SOLO el dueño (contrato)
     const patch: Record<string, unknown> = {};
     const { name, visibility, retired } = req.body ?? {};
-    if (name !== undefined) {
-      if (typeof name !== "string" || !name || name.length > 48) throw badRequest("name inválido");
-      patch.name = name;
-    }
+    if (name !== undefined) patch.name = parseBotName(name);
     if (visibility !== undefined) {
       if (!["private", "team", "public"].includes(visibility)) throw badRequest("visibility inválida");
       patch.visibility = visibility;
@@ -325,9 +333,13 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
       if (typeof retired !== "boolean") throw badRequest("retired debe ser true o false");
       patch.retired_at = retired ? (bot.retired_at ?? db.fn.now()) : null;
     }
-    const [updated] = Object.keys(patch).length
-      ? await db("bots").where({ id: bot.id }).update(patch).returning("*")
-      : [bot];
+    const updated = await db.transaction(async (trx) => {
+      if (Object.keys(patch).length === 0) return bot;
+      // W-22 · mismo cerrojo y mismo 409 que al crear: los dos caminos compiten por el mismo nombre.
+      if (patch.name !== undefined) await reserveBotName(trx, bot.owner_id as string, patch.name as string, bot.id);
+      const [row] = await trx("bots").where({ id: bot.id }).update(patch).returning("*");
+      return row;
+    });
     // VISIBILIDAD · el cambio de visibilidad de la ficha queda auditado (quién, de qué a qué).
     if (patch.visibility !== undefined && patch.visibility !== bot.visibility) {
       await audit(db, {

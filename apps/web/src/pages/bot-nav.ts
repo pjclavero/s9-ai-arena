@@ -13,7 +13,8 @@
  * no desplaza la página (el foco va al encabezado de la sección).
  */
 
-export type BotSection = "resumen" | "visibilidad" | "equipamiento" | "codigo" | "versiones" | "batallas" | "replays";
+export type BotSection =
+  "resumen" | "visibilidad" | "equipamiento" | "codigo" | "versiones" | "batallas" | "replays" | "puntuacion";
 
 /** Menú de secciones (orden y texto). Build va DENTRO de «Versiones y build». */
 export const BOT_PANEL_SECTIONS: ReadonlyArray<{ id: BotSection; label: string }> = [
@@ -24,6 +25,7 @@ export const BOT_PANEL_SECTIONS: ReadonlyArray<{ id: BotSection; label: string }
   { id: "versiones", label: "Versiones y build" },
   { id: "batallas", label: "Batallas" },
   { id: "replays", label: "Replays" },
+  { id: "puntuacion", label: "Puntuación" },
 ];
 
 const SECTION_IDS = new Set<string>(BOT_PANEL_SECTIONS.map((s) => s.id));

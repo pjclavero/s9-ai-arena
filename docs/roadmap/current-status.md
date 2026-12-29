@@ -11,8 +11,8 @@ MAIN_SHA:        1273c4ebd5ed2270480142f0a6bd7a2d4a6ebda3  (merge del PR #383)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); seis huecos de la administración web (#382: api y web, juntos); otros tres (#383: backup, streamer, tournament-worker, api y web); dos más, con la migración 036 (#384: api, web y bot-build-worker); y el registro de cuentas, con la migración 037 (#385: api y web)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.44.0 en main (176 operaciones), 0.38.0 en producción · migraciones hasta la 037 en main, hasta la 035 en producción
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); seis huecos de la administración web (#382: api y web, juntos); otros tres (#383: backup, streamer, tournament-worker, api y web); dos más, con la migración 036 (#384: api, web y bot-build-worker); el registro de cuentas, con la migración 037 (#385: api y web); y los nueve huecos restantes de la administración web (#386: tournament-worker, api y web)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.45.0 en main (180 operaciones), 0.38.0 en producción · migraciones hasta la 037 en main, hasta la 035 en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
@@ -71,7 +71,9 @@ Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas s
 
 #384 (auditoría con filtros y detalle, versiones y comprobaciones, y supervisión de `bot-build-worker`, contrato 0.43.0) tampoco. **Trae la migración 036**, aditiva: se aplica antes de recrear la API. Afecta a `api` y `web`, juntos, y después a `bot-build-worker`. Volver atrás no obliga a deshacer la migración. Después de desplegar hay que hacer una copia: las anteriores tienen otro esquema y la restauración desde la web no las admite ([ADR-029](../adr/ADR-029-lo-que-la-web-ensena-de-auditoria-y-versiones.md)).
 
-#385 (registro abierto o cerrado y cuentas creadas por un administrador, contrato 0.44.0) tampoco. **Trae la migración 037**, aditiva: una tabla nueva, que se crea antes de recrear la API. Afecta a `api` y `web`, juntos. Desplegarlo no cambia nada: el registro sigue abierto hasta que se cierre en Ajustes. Volver atrás no obliga a deshacer la migración, pero **vuelve a abrir el registro**, porque la API anterior no conoce el ajuste. Después de desplegar hay que hacer una copia, como con #384 ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)). Con esto quedan nueve huecos de la administración web, todos de prioridad baja.
+#385 (registro abierto o cerrado y cuentas creadas por un administrador, contrato 0.44.0) tampoco. **Trae la migración 037**, aditiva: una tabla nueva, que se crea antes de recrear la API. Afecta a `api` y `web`, juntos. Desplegarlo no cambia nada: el registro sigue abierto hasta que se cierre en Ajustes. Volver atrás no obliga a deshacer la migración, pero **vuelve a abrir el registro**, porque la API anterior no conoce el ajuste. Después de desplegar hay que hacer una copia, como con #384 ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)).
+
+#386 (los nueve huecos de prioridad baja: W-06 a W-09, W-18 a W-20, W-22 y W-23; contrato 0.45.0) tampoco. **Sin migración.** Afecta a `tournament-worker` y después a `api` y `web`, juntos. Desplegarlo no cambia nada hasta que se guarde un ajuste. Volver atrás devuelve los límites a los valores fijos, pero **las reglas de plataforma guardadas siguen valiendo** ([ADR-031](../adr/ADR-031-reglas-de-plataforma.md)). Con esto no queda ningún hueco de la administración web por programar; falta desplegarlos y comprobarlos.
 
 ## Estado por área
 
@@ -166,5 +168,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 176 operaciones, contrato 0.44.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 180 operaciones, contrato 0.45.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

@@ -46,6 +46,7 @@ import {
   eligibilityKey,
   eligibilityOf,
   evaluateTournamentBudget,
+  tournamentLimitsOf,
   evaluateVersionsEligibility,
 } from "../../api/src/services/version-eligibility.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
@@ -347,11 +348,11 @@ async function adminDisqualifications(
   // revisión de loadout FIJADAS en la inscripción y el MISMO cálculo que la inscripción y el cierre
   // (`evaluateTournamentBudget`), un participante que supera `budgetCredits` (total o tope por
   // pieza) no juega: descalificación administrativa explícita (walkover), igual que ELIG. Sólo LEE;
-  // no toca resultados históricos ni la versión. Sin presupuesto propio no restringe.
+  // no toca resultados históricos ni la versión. Sin presupuesto ni categorías propias no restringe.
   if (tournamentId) {
-    const t = await db("tournaments").where({ id: tournamentId }).first("budget_credits");
-    const budget = t?.budget_credits as number | null | undefined;
-    if (typeof budget === "number") {
+    const t = await db("tournaments").where({ id: tournamentId }).first("budget_credits", "rules");
+    const limits = tournamentLimitsOf(t);
+    if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {
       const live = participants.filter((p) => !adminDq.includes(p.bot_id));
       const entries = (await db("entries")
         .where({ tournament_id: tournamentId })
@@ -372,7 +373,8 @@ async function adminDisqualifications(
           version: p.version,
           loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),
         })),
-        budget,
+        limits.budgetCredits,
+        limits.forbiddenCategories,
       );
       for (const p of live) {
         if (verdicts.get(eligibilityKey(p.bot_id, p.version))?.over) adminDq.push(p.bot_id);

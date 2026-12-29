@@ -84,6 +84,7 @@ function mockDetail(t: Record<string, unknown>, onPost?: (path: string) => unkno
     if (method === "GET" && path === "/tournaments/t1")
       return { id: "t1", name: "Copa", format: "league", mode: "deathmatch", entryCount: 2, ...t };
     if (method === "GET" && path === "/tournaments/t1/battles") return { items: [] };
+    if (method === "GET" && path === "/tournaments/t1/actions/dry-run") return { run: null };
     if (method === "GET" && path.startsWith("/bots?")) return { items: [] };
     if (method === "POST" && onPost) return onPost(path);
     throw new Error(`inesperado: ${method} ${path}`);

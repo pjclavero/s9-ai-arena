@@ -21,7 +21,7 @@ import { api, bootstrapSession, logout, onSessionExpired, getToken, type Me } fr
 import { describeApiError } from "./errors.js";
 import { setDraftOwner } from "./ui/draft.js";
 import { observeStackTables } from "./ui/stack-table.js";
-import type { ModuleDefinition } from "../../../packages/module-catalog/types.js";
+import type { ModuleCategory, ModuleDefinition } from "../../../packages/module-catalog/types.js";
 import { LoginPage } from "./pages/LoginPage.js";
 import { ActivateAccountPage } from "./pages/ActivateAccountPage.js"; // W-13 · cuenta creada por un administrador
 import { captureActivationFromLocation } from "./activation-link.js";
@@ -57,6 +57,7 @@ import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/bat
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
 import { ReplaysPage } from "./pages/ReplaysPage.js"; // R7-A · listado global de replays
+import { PublicReplaysPage, usePublicReplaysEnabled } from "./pages/PublicReplaysPage.js"; // W-23 · sin sesión
 import { SystemPage } from "./pages/SystemPage.js";
 import { AuditPage } from "./pages/AuditPage.js";
 import { RolesPage } from "./pages/RolesPage.js";
@@ -75,7 +76,13 @@ import { captureInvitationFromLocation, clearAllInvitations, pendingInvitation }
 import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
 
-const BUDGET_DEFAULT = 1000; // BUDGET_CREDITS_MVP; el ruleset de cada torneo puede cambiarlo (D7)
+/** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
+const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
+  budgetCredits: 1000,
+  forbiddenCategories: [],
+};
+/** La fila de reglas con la que la API valida el equipamiento de un bot. */
+const LOADOUT_RULESET_ID = "mvp-default";
 
 /**
  * E8 · Rutas públicas: #/viewer/<battleId> (directo) y #/replay/<battleId>?t=<tick>
@@ -302,9 +309,20 @@ export function App() {
     return { version: v, modules: await api<ModuleDefinition[]>("GET", `/catalog/${encodeURIComponent(v)}/modules`) };
   }, [me?.id]);
 
+  // W-19 · presupuesto y categorías vigentes, para que el editor diga lo mismo que dirá la API.
+  const onBots = !!me && matchStaticPanelRoute(route) === "bots";
+  const [rulesRes] = useResource<typeof DEFAULT_RULES>(async () => {
+    if (!onBots) return DEFAULT_RULES;
+    const r = await api<{ items?: ({ id: string } & typeof DEFAULT_RULES)[] }>("GET", "/rulesets");
+    return r?.items?.find((x) => x.id === LOADOUT_RULESET_ID) ?? DEFAULT_RULES;
+  }, [onBots]);
+  const rules = rulesRes.status === "ready" ? rulesRes.data : DEFAULT_RULES;
+
   // E11/T11.1: la vista /broadcast (composición 1080p para captura, cap. 21) es
   // pública, sin panel ni login, y se autoconfigura por query (?battle|?tournament).
   const broadcast = matchBroadcastRoute(window.location.pathname, window.location.search, route);
+  // W-23 · sin sesión, «Replays» sólo existe si los replays públicos están activados.
+  const [publicReplays, setPublicReplays] = usePublicReplaysEnabled(!broadcast && !me && !booting && !bootError);
   if (broadcast) return <BroadcastPage config={broadcast} />;
 
   function doLogout() {
@@ -318,7 +336,13 @@ export function App() {
   /** UX-A (C-G10) · Toda pantalla va dentro de la MISMA carcasa: barra + <main>. */
   const shell = (content: ReactNode, label = "esta pantalla") => (
     <ErrorBoundary label="el panel">
-      <ShellNav me={me && getToken() ? me : null} route={route} booting={booting} onLogout={doLogout} />
+      <ShellNav
+        me={me && getToken() ? me : null}
+        route={route}
+        booting={booting}
+        publicReplays={publicReplays === true}
+        onLogout={doLogout}
+      />
       <MaintenanceBanner />
       <main>
         <ErrorBoundary label={label}>{content}</ErrorBoundary>
@@ -442,6 +466,18 @@ export function App() {
         "los torneos",
       );
     }
+    if (staticRoute === "replays" && publicReplays !== false) {
+      return shell(
+        <>
+          <PublicReplaysPage onEnabled={setPublicReplays} />
+          <section aria-label="acceso">
+            <p className="muted">Para ver también los replays de tus bots, inicia sesión.</p>
+            <LoginPage notice={notice} onLogin={onLogin} />
+          </section>
+        </>,
+        "los replays",
+      );
+    }
     return shell(
       <>
         <h1>S9 AI Arena</h1>
@@ -530,7 +566,13 @@ export function App() {
         return (
           <ResourceView resource={catalogRes} label="el catálogo" onRetry={reloadCatalog}>
             {(cat) => (
-              <BotsPage me={me!} catalog={cat.modules} catalogVersion={cat.version} budgetCredits={BUDGET_DEFAULT} />
+              <BotsPage
+                me={me!}
+                catalog={cat.modules}
+                catalogVersion={cat.version}
+                budgetCredits={rules.budgetCredits}
+                forbiddenCategories={rules.forbiddenCategories}
+              />
             )}
           </ResourceView>
         );
@@ -571,7 +613,14 @@ export function isNavActive(href: string, route: string): boolean {
  * «Salir»; sin sesión: lo público (Inicio, En directo, Ranking, Ayuda) y el
  * acceso. Los enlaces son <a> (navegan) y «Salir» es <button> (acción).
  */
-function ShellNav(props: { me: Me | null; route: string; booting: boolean; onLogout: () => void }) {
+function ShellNav(props: {
+  me: Me | null;
+  route: string;
+  booting: boolean;
+  /** W-23 · hay replays públicos que un visitante puede ver. */
+  publicReplays: boolean;
+  onLogout: () => void;
+}) {
   const { me, route } = props;
   // UX-MOBILE · en móvil y tablet (≤1024 px, CSS de index.html) los enlaces se
   // pliegan tras el botón «Menú»; en escritorio el botón no se pinta y la barra
@@ -647,6 +696,7 @@ function ShellNav(props: { me: Me | null; route: string; booting: boolean; onLog
         )}
         {/* V1 · TI-01 · sin sesión, «Torneos» es el listado público de sólo lectura. */}
         {!me && link("#/tournaments", "Torneos", "nav-tournaments")}
+        {!me && props.publicReplays && link("#/replays", "Replays", "nav-public-replays")}
         {/* R11 · #/live y N6 · #/ranking son públicas (sin cuenta). */}
         {link("#/live", "En directo")}
         {link("#/ranking", "Ranking")}

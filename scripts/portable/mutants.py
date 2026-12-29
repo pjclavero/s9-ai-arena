@@ -31,7 +31,7 @@ M = [
       (FMT, 'if (sha256Hex(buf) !== f.sha256 || (typeof f.bytes === "number" && buf.length !== f.bytes)) {', "if (false) {")],
      [T_FMT], "M1 ·"),
     ("M2 write_before_validate: el import escribe antes de validar el export",
-     [(IMP, 'import { readFileSync } from "node:fs";', 'import { readFileSync, readdirSync } from "node:fs";'),
+     [(IMP, 'import { join, readFileSync } from "./platform.mjs";', 'import { join, readFileSync, readdirSync } from "./platform.mjs";'),
       (IMP, "  const { manifest, bots, teams } = verifyExport(src, limits);\n  assertEngineCompatible(manifest.engineVersion, targetEngine);",
        '  const manifest = JSON.parse(readFileSync(join(src, "manifest.json"), "utf8"));\n'
        '  const bots = readdirSync(join(src, "bots")).map((s) => JSON.parse(readFileSync(join(src, "bots", s, "bot.json"), "utf8")));\n'

@@ -2,13 +2,11 @@
  * Formato portable de bots y equipos de S9 AI Arena (formatVersion 1).
  * Documentado en docs/operations/portable-export.md.
  *
- * Este módulo es PURO (sin red): estructura, verificación y escaneo del export.
+ * Este módulo es PURO (sin red; los ficheros, a través de platform.mjs: así funciona también en el navegador): estructura, verificación y escaneo del export.
  * Lo comparten el export, el import y los tests; el import llama a `verifyExport`
  * ANTES de escribir nada en la instalación de destino.
  */
-import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, posix, sep } from "node:path";
+import { Bytes, createHash, join, nativeSep, posix, readFileSync, readdirSync, statSync } from "./platform.mjs";
 
 export const FORMAT_VERSION = 1;
 export const TOOL_NAME = "s9-portable-export";
@@ -86,7 +84,7 @@ export function slugify(name) {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40)
     .replace(/-+$/g, "");
-  return base || `x-${sha256Hex(Buffer.from(String(name))).slice(0, 8)}`;
+  return base || `x-${sha256Hex(Bytes.from(String(name))).slice(0, 8)}`;
 }
 
 /** Asigna slugs únicos de forma determinista (el orden de entrada decide quién conserva el slug base). */
@@ -500,7 +498,7 @@ export function verifyExport(dir, limits = {}) {
   return { manifest, bots, teams };
 }
 
-export const nativePath = (rel) => rel.split("/").join(sep);
+export const nativePath = (rel) => rel.split("/").join(nativeSep());
 
 /** Forma canónica de un loadout para comparar (ignora revisión, summary y orden de módulos). */
 export function loadoutKey(l) {

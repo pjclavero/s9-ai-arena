@@ -22,6 +22,7 @@ import { once } from "node:events";
 import { WebSocket } from "ws";
 import { SpectateGateway, spectateProtocols, type SpectatableBattle } from "./gateway.js";
 import { signSpectateTicket } from "../auth/tokens.js";
+import { spectatorLimitFromReader } from "../../../tournament-worker/src/spectator-limit.js";
 
 beforeAll(() => {
   // R1.4 (ERR-SEC-01): modo dev explícito, secreto efímero por proceso — igual
@@ -113,5 +114,28 @@ describe("R13.2 · REGRESSION LOCK — ticket de espectador vencido", () => {
     const ws = connect(gateway.port, battleId, expired);
     const [code] = (await once(ws, "close")) as [number, Buffer];
     expect(code).toBe(4401);
+  });
+});
+
+describe("W-20 · tope de espectadores ajustable", () => {
+  it("LOTEE_SPECTATORS vale el tope de AHORA para quien llega, sin echar a quien ya estaba", async () => {
+    const battleId = "battle-w20";
+    let max: unknown = 1;
+    const gateway = new SpectateGateway({ maxClientsPerBattle: spectatorLimitFromReader({ get: () => max as never }) });
+    gateways.push(gateway);
+    gateway.attachBattle(battleId, fakeBattle());
+
+    const first = connect(gateway.port, battleId, ticketFor(battleId));
+    await once(first, "open");
+    const rejected = connect(gateway.port, battleId, ticketFor(battleId));
+    expect(((await once(rejected, "close")) as [number, Buffer])[0]).toBe(4429);
+
+    max = 2;
+    const second = connect(gateway.port, battleId, ticketFor(battleId));
+    await once(second, "open");
+    max = 1;
+    const late = connect(gateway.port, battleId, ticketFor(battleId));
+    expect(((await once(late, "close")) as [number, Buffer])[0]).toBe(4429);
+    expect([first.readyState, second.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
   });
 });

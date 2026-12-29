@@ -15,6 +15,7 @@ import { describeApiError } from "../errors.js";
 import { DisplayNameSection } from "./DisplayNameSection.js";
 import { TwoFactorSection } from "./TwoFactorSection.js";
 import { SessionsSection } from "./SessionsSection.js";
+import { PortableSection } from "./PortableSection.js";
 
 export const NEW_PASSWORD_MIN = 12;
 
@@ -183,6 +184,7 @@ export function AccountPage(props: { me?: Me; onDisplayName?: (displayName: stri
       <TwoFactorSection />
       {/* V1 MOD-WEB + sesiones · sesiones activas propias (agente redactado, IP parcial) y su cierre. */}
       <SessionsSection />
+      <PortableSection />
     </>
   );
 }

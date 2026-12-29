@@ -269,6 +269,16 @@ export async function streamRecipe(res: Response, battle: Record<string, any>): 
   await pipeline(createReadStream(String(battle.replay_ref)), res);
 }
 
+let verifying = false;
+/** Volver a simular es lo más caro que hace la API: una comprobación a la vez por proceso. null = ocupado. */
+export function acquireVerifySlot(): (() => void) | null {
+  if (verifying) return null;
+  verifying = true;
+  return () => {
+    verifying = false;
+  };
+}
+
 /**
  * Verificación completa de la receta: integridad del fichero entero contra el sha de la BD
  * (streaming) y re-simulación por fragmentos. Forma de respuesta de `verifyReplay`.

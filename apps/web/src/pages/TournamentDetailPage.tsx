@@ -25,6 +25,7 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TeamStandings } from "./TeamStandings.js";
+import { TournamentDryRun } from "./TournamentDryRun.js";
 import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
 import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
@@ -565,6 +566,8 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
           )}
         </ResourceView>
       </div>
+
+      {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
 
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
 

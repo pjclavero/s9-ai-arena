@@ -14,6 +14,7 @@
  *  - `Ruleset` del motor: lo que se simula. `engineRulesetFor()` traduce una a la otra
  *    de forma determinista y la copia guarda AMBAS.
  */
+import type { ModuleCategory } from "../module-catalog/types.js";
 import { BUDGET_CREDITS_MAX, BUDGET_CREDITS_MIN, BUDGET_CREDITS_MVP, TICK_HZ } from "./constants.js";
 import {
   DEFAULT_RESPAWN_REARM_POLICY,
@@ -1079,6 +1080,8 @@ export interface BattleRulesSnapshot {
   catalogVersion: string | null;
   engineRuleset: Ruleset;
   engineVersion: string;
+  /** W-19 · sólo en torneos: categorías que la plataforma prohibía al crearlo. Ausente = ninguna. */
+  forbiddenCategories?: ModuleCategory[];
 }
 
 /**

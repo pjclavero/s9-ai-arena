@@ -87,6 +87,17 @@ Cada código (de recuperación o de la app) **sirve una sola vez**: si acabas de
 
 **Sin móvil y sin códigos:** pide a un administrador un **token de recuperación con restablecimiento de la verificación en dos pasos** y sigue [Si olvidas la contraseña](#si-olvidas-la-contraseña). Al canjearlo fijas una contraseña nueva y la 2FA queda desactivada; vuelve a activarla en «Mi cuenta». Si eres el único administrador, usa tu [kit de recuperación](#si-olvidas-la-contraseña) (exige además un código si tienes 2FA) o, como último recurso, la consola.
 
+## Exportar e importar bots y equipos
+
+En **Mi cuenta → «Exportar e importar bots y equipos»**:
+
+- **«Exportar»** descarga un fichero `.tar` con todos tus bots (código, versiones y equipamiento) y los equipos de los que eres capitán. No lleva batallas, torneos, puntuación, contraseñas ni datos de otras cuentas. **Contiene tu código**: guárdalo como algo privado. Si algún fichero parece llevar una contraseña o tu correo, la exportación se detiene y dice cuál es.
+- **Importar**: elige el fichero. Primero se comprueba entero y se enseña qué se crearía; nada se crea hasta que pulsas **«Importar»**. Hace falta el rol de desarrollador.
+
+Los bots importados quedan **privados** y sus versiones en **borrador**: no se publica nada. Puedes marcar que se envíen a validación las que estaban publicadas o validadas, y que vuelvan a ser públicos los que lo eran. Lo que ya tienes con el mismo nombre y contenido no se duplica.
+
+Hay un tope de versiones por hora. Si tu fichero tiene más, la importación espera y sigue sola: no cierres ni cambies de página. Si se corta o la detienes, lo creado se queda y puedes repetirla para continuar.
+
 ## Roles
 
 Los roles se acumulan: cada uno incluye todo lo de los anteriores.

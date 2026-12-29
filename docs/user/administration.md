@@ -83,6 +83,20 @@ En **Ajustes**, la tarjeta **«Captura de bandera»** habilita o deshabilita las
 
 Los torneos no admiten este modo.
 
+### Límites (en Ajustes del sistema)
+
+En **Ajustes**, la tarjeta **«Límites»** cambia los topes de uso. No hay que reiniciar nada y cada cambio queda en la auditoría.
+
+| Límite | De fábrica | Márgenes |
+|---|---|---|
+| Registros por minuto desde la misma dirección de red | 30 | 1–120 |
+| Inicios de sesión por minuto desde la misma dirección de red | 60 | 10–300 |
+| Contraseñas falladas antes de bloquear 15 minutos | 20 | 5–50 |
+| Versiones de bot por hora y usuario (crear y enviar a validación se cuentan aparte) | 60 | 5–600 |
+| Espectadores a la vez por batalla | 100 | 10–200 |
+
+Los cuatro primeros valen para la petición siguiente; el de espectadores tarda unos segundos, y bajarlo no echa a quien ya está mirando. Si mucha gente entra desde la misma red (un aula, una oficina), sube los de registro e inicio de sesión.
+
 ### Servicio de batallas (en Ajustes del sistema)
 
 En **Ajustes del sistema**, la sección **«Servicio de batallas»** agrupa los límites del servicio que ejecuta las batallas. Todos se aplican **en caliente**, sin reiniciar nada:
@@ -216,7 +230,7 @@ Pantalla **Administración → Replays** (`#/admin-replays`). Lo hace **un solo 
 
 - **Espacio**: usado (publicados + papelera), disponible en el volumen, % de la cuota (`replays.quota.max_bytes`) y disponible en % de la **reserva mínima** (`replays.quota.min_free_bytes`; por debajo del 100 % no arranca ninguna batalla), restauraciones y purgas pendientes y huérfanos de la última reconciliación.
 - **Retención, janitor y cuotas**: cambia los valores y pulsa **«Ver el efecto»**: la pantalla simula (sin cambiar nada) cuántos replays y bytes enviaría a la papelera la próxima pasada. Sin esa vista previa no se puede guardar un cambio de retención o del janitor; si supera el tope por pasada, hay que marcar que lo entiendes (la pasada se abortará sin borrar nada). Guardar estas claves pide **tu contraseña** (y el código 2FA).
-- **Limpieza manual**: **«Simular»** muestra la lista exacta y los bytes; **«Ejecutar esta limpieza»** la confirma con tu contraseña. Va a la papelera (restaurable).
+- **Limpieza manual**: **«Simular»** muestra los bytes y la lista exacta (con **«Cargar más»** se recorre entera); **«Ejecutar esta limpieza»** la confirma con tu contraseña. Va a la papelera (restaurable).
 - **Janitor**: estado, frecuencia y últimas pasadas. Nace **apagado**: así no aplica la retención ni mueve o purga ficheros (sólo limpia parciales). Para **encenderlo** hay que haber revisado antes en esta pantalla una simulación vigente (D-12) y confirmar con la contraseña; apagarlo también la pide.
 - **Replays**: búsqueda por estado, clase, protegido y comienzo del identificador. Sólo aparecen los botones que el servidor permite:
 
@@ -366,7 +380,9 @@ Sólo **administrador**. Nada se borra.
 - **Catálogo**: las versiones del catálogo son **inmutables**. **Importar** crea una versión nueva a partir de un JSON (un array de módulos o `{ catalogVersion, modules }`); cada módulo se valida en el servidor contra el esquema del catálogo. Para **«editar»**, pulsa **«Derivar versión nueva»**: carga los módulos de una versión existente, los cambias y los importas con otro nombre. **Retirar** una versión hace que no admita loadouts ni torneos nuevos (409 `catalog_retired`); lo ya creado con ella sigue igual. La versión por defecto de la plataforma no se puede retirar. Reactivar la devuelve.
 - **Mapas**: publicar sigue en **Mapas** (dueño u organizador). Aquí se **retira** o reactiva una versión **publicada**: deja de elegirse para batallas y torneos nuevos (409 `map_retired`; «Nueva batalla» ya no la ofrece), pero las batallas agendadas, las que están en curso y sus replays la siguen usando. Un torneo conserva su lista de mapas, pero su calendario usa la última versión publicada **no retirada** de cada mapa; sólo si todas están retiradas usa la última publicada.
 
-Cada acción pide motivo (salvo importar) y contraseña (y código 2FA), y queda en la auditoría: `admin.catalog.imported`, `admin.catalog.retired`, `admin.catalog.reinstated`, `map.retired` (con cuántas batallas usan esa versión) y `map.reinstated`.
+En catálogo y mapas, cada acción pide motivo (salvo importar) y contraseña (y código 2FA), y queda en la auditoría: `admin.catalog.imported`, `admin.catalog.retired`, `admin.catalog.reinstated`, `map.retired` (con cuántas batallas usan esa versión) y `map.reinstated`. Las reglas de plataforma quedan como `rules.platform.update`.
+
+- **Reglas de plataforma**: con cuántos créditos (de 200 a 5000) y con qué categorías de módulo se puede equipar un bot. Pulsa **«Ver qué cambia»**: enseña los valores de antes y de después y los bots cuyo último equipamiento dejaría de valer. Nada se guarda hasta **«Confirmar y guardar»**. Vale para los equipamientos y versiones que se creen, se envíen a validación o se publiquen desde entonces. Las versiones publicadas siguen jugando en batallas sueltas y en los torneos ya creados, que no cambian: cada torneo conserva el presupuesto y las categorías con que nació. Si subes el presupuesto y un torneo con las inscripciones abiertas ya tenía un bot más caro que el suyo, ese bot impide cerrarlas: el organizador puede excluirlo, o su dueño inscribir otra versión. Un torneo nuevo nace con las reglas de ese momento, también para los bots publicados antes. Si las reglas no eran iguales en todos los modos, ves lo que tenía cada uno antes de sobrescribirlo. No pide contraseña. Si otro administrador las cambió mientras tanto, no se guarda y ves las de ahora.
 
 **Por qué «retirar» y no «archivar» ni borrar los mapas** (la plataforma no borra mapas): retirar es reversible, no cambia el estado de la versión (sigue publicada) y por tanto no rompe nada que la use (batallas agendadas, en curso, replays, enlaces). «Archivar» habría sido además ocultarla de los listados, lo que rompería la consulta de las batallas y replays que la usan sin aportar nada a la competición nueva, que es lo único que hay que impedir.
 

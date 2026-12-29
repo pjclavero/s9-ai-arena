@@ -46,13 +46,13 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
   ...kinds(
     "code",
     `activeSession battleId battlePreviousStatus botId buildId by category cause class consumer delegatedTo
-     emittingSession enrollment entryId failureKind family id impactClass invitationId issuedBy issues jobId
-     jobPreviousStatus kind lastErrorCode method mode op operationId outcome phase planId platform preset
+     emittingSession enrollment entryId failureKind family forbiddenCategories id impactClass invitationId issuedBy
+     issues jobId jobPreviousStatus kind lastErrorCode method mode op operationId outcome phase planId platform preset
      previousStatus reauth requestedBy roles scheduleJobStatus severity startedBy state streamerState teamId
      tournamentId trigger vector via`,
   ),
   ...kinds("text", "note previousReason reason summary"),
-  ...kinds("texts", "failures guardFailures"),
+  ...kinds("texts", "failures guardFailures overwritten"),
   ...kinds("members", "members"),
   ...kinds("short", "snapshotId"),
   ...kinds("scalar", "cap from status to"),
@@ -60,10 +60,10 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
   ...kinds("setting", "after before"),
   ...kinds(
     "number",
-    `adminRequeues admins afterVersion attempt attempts battles beforeVersion blocked bytes candidates closedBattles
-     count durationMinutes entries errors existingAdmins expiresInHours expiresInMinutes files fps fromVersion inserted
-     loadoutRevision maxAgeDays maxAttempts maxDeletesPerRun maxFractionPerRun maxTotalBytes moved newMaxAttempts
-     officialDays otherSessionsRevoked otherTokensVoided practiceDays preservedAuditRows previousAttempts
+    `adminRequeues admins afterVersion attempt attempts battles beforeVersion blocked budgetCredits bytes candidates
+     closedBattles count durationMinutes entries errors existingAdmins expiresInHours expiresInMinutes files fps
+     fromVersion inserted loadoutRevision maxAgeDays maxAttempts maxDeletesPerRun maxFractionPerRun maxTotalBytes moved newMaxAttempts
+     officialDays otherSessionsRevoked otherTokensVoided pinnedTournaments practiceDays preservedAuditRows previousAttempts
      previousMaxAttempts previousTokensVoided publishedTotal purged recoveryCodes recoveryTokensVoided restored
      revokedInvitations revokedPrevious runAttempts sessionsRevoked sizeBytes skipped toVersion total tournamentDays
      trashDays trashed unchanged version videoBitrateKbps withdrawnEntries`,

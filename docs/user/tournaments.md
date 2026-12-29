@@ -42,7 +42,7 @@ En «Crear torneo»:
 | **Inscripción** | **Abierta** (cualquiera con cuenta inscribe desde la ficha; es lo de siempre) o **Por invitación** (sólo con el enlace que generes en la ficha). El torneo se ve igual en el listado en los dos casos. Se puede cambiar en la ficha mientras el torneo esté en borrador o con inscripciones abiertas. |
 | **Retransmisión pública** | Si se marca, las batallas del torneo se pueden ver y emitir en público con los datos de competición de cada bot, también de los privados o de equipo. No cambia la visibilidad de ningún bot ni de su código. **No se puede cambiar después** ([Visibilidad](visibility.md)). |
 | **Conjunto de mapas** | Opcional. Marca los mapas publicados en los que se jugará; las partidas se reparten entre ellos. Sin marcar ninguno se juega en `mvp-arena-01`. |
-| **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el del ruleset. |
+| **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el torneo nace sin presupuesto propio; si un administrador ha cambiado alguna vez el de la plataforma, se guarda el vigente. La ficha del torneo dice cuál tiene. |
 | **Partidas por enfrentamiento** | Opcional. Un entero de 1 o más; los bandos se alternan en cada partida. Vacío: 1. |
 | **Cierre de inscripciones previsto** | Opcional. La fecha que verán los jugadores en la ficha. Es **informativa**: las inscripciones **no se cierran solas**, hay que pulsar «Cerrar inscripciones». |
 
@@ -92,6 +92,10 @@ Al **cerrar las inscripciones** la plataforma vuelve a comprobarlo todo: si un b
 - Si ya estás inscrito y el enlace se revoca (o no lo tienes en esta pestaña), sigues inscrito. Si la versión que inscribiste **deja de ser elegible**, en la ficha verás «Ya tienes bots inscritos…» y el formulario **«Cambiar la versión de tu bot inscrito»**, que sólo lista esos bots: eliges otra versión elegible y pulsas **«Cambiar versión»**. Mientras tu versión siga siendo válida, la ficha sólo te recuerda que tus bots inscritos compiten con ella. Para inscribir **otro** bot necesitas un enlace.
 - En los torneos **por equipos** con tamaño (2 vs 2, 3 vs 3, 4 vs 4), abiertos o por invitación, si un bot que inscribiste con tu equipo deja de tener una versión elegible verás también **«Cambiar la versión de tu bot inscrito»**: cambia la versión de ese bot sin volver a inscribir el equipo.
 - Comprobar enlaces o inscribirse con un enlace tiene un límite de intentos por minuto; si lo superas, espera un poco y vuelve a intentarlo.
+
+## Simular el torneo (organizadores)
+
+En la ficha del torneo, **«Simular el torneo»** comprueba que el calendario se puede jugar de principio a fin. Usa los bots inscritos, o bots de ejemplo si hay menos de dos. Al terminar enseña cuántos enfrentamientos y batallas saldrían y si se completa. **Los resultados son inventados**: no predicen quién ganará, no crean batallas ni cambian puntuaciones. Lo ven quien creó el torneo y el equipo de moderación.
 
 ## Cerrar inscripciones (organizadores)
 

@@ -19,15 +19,20 @@ Hay una sola pantalla: **[lista de tus bots] | [el bot elegido: menú de seccion
 
 | Sección | Qué hay (y sólo aquí) |
 |---|---|
-| **Resumen** | Visibilidad (sólo texto, con enlace para cambiarla), qué versión usan las batallas nuevas, número de versiones, fecha de creación y «Retirar / Reactivar bot». |
+| **Resumen** | Visibilidad (sólo texto, con enlace para cambiarla), qué versión usan las batallas nuevas, número de versiones, fecha de creación, **cambiar el nombre** y «Retirar / Reactivar bot». |
 | **Visibilidad** | La visibilidad del bot **y** la del código de cada versión, en la misma tarjeta. Es el único sitio donde se cambian. |
 | **Equipamiento** | El editor de loadout y el historial de revisiones («usada por vN»). |
 | **Código** | El editor para crear una versión nueva, el visor del código de cualquier versión y la comparación entre dos versiones. |
 | **Versiones y build** | La versión que estás mirando, el diagnóstico si fue rechazada, la tabla de versiones con sus acciones y el pipeline de build con etapas, registros, métricas y artefacto. |
 | **Batallas** | Las últimas batallas del bot y el enlace a todas en «Batallas». |
 | **Replays** | Sus últimos replays y el enlace a todos en «Replays». |
+| **Puntuación** | Cómo ha cambiado su puntuación, batalla a batalla, en la temporada y el modo que elijas. Sólo puntúan las batallas de torneo. |
 
 En escritorio el menú de secciones está a la izquierda de la sección; en tablet y móvil pasa a una fila de pestañas encima. Si el bot es de otra persona (por ejemplo, de tu equipo), todo es de sólo lectura.
+
+## Cambiar el nombre
+
+En **Resumen**, escribe el nombre nuevo y pulsa **«Cambiar el nombre»**. Admite hasta 48 caracteres y no puede coincidir con el de otro de tus bots. Las versiones, las batallas y los equipos no cambian; los replays ya grabados pueden conservar el nombre anterior.
 
 ## Equiparlo
 
