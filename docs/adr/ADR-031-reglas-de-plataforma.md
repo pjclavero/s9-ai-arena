@@ -29,6 +29,7 @@ El presupuesto y las categorías prohibidas están en cada fila de `rulesets`, u
 
 - Una batalla suelta con preajuste, o personalizada sin tope por bot, anuncia a los bots el presupuesto vigente en vez de 1000 fijo. Va en la copia de reglas de las batallas nuevas; los hashes de estado no lo incluyen y los replays ya grabados no cambian.
 - Hay que desplegar `tournament-worker` antes de cambiar las reglas: el anterior no conoce `legacyBudgetCredits`, y una batalla antigua sin copia jugaría con el presupuesto nuevo.
-- Al volver a la versión anterior, las reglas guardadas **siguen valiendo**. Para dejar los valores de fábrica hay que guardarlos antes (1000 créditos y ninguna categoría).
+- Al volver a la versión anterior, las reglas guardadas **siguen valiendo**. Para dejar los valores de fábrica hay que guardarlos antes (1000 créditos y ninguna categoría). Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
+- Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
 - Volver a guardar 1000 créditos y ninguna categoría no devuelve exactamente el comportamiento de fábrica. Desde el primer cambio de presupuesto, los torneos nuevos nacen con el vigente fijado, también si es 1000, y por tanto lo comprueban; de fábrica nacen sin presupuesto propio y no comprueban ninguno.
 - `bootstrap` no sobrescribe filas que ya existen, así que no deshace el cambio.

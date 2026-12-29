@@ -174,7 +174,7 @@ export function TournamentOptionsFields(props: {
       </fieldset>
       <Field
         label="Presupuesto por bot (créditos)"
-        hint={`Entre ${BUDGET_MIN} y ${BUDGET_MAX}. Vacío: el del ruleset.`}
+        hint={`Entre ${BUDGET_MIN} y ${BUDGET_MAX}. Vacío: sin presupuesto propio, o el de la plataforma si se ha cambiado alguna vez.`}
         error={errorOf("budget")}
       >
         {(c) => (
