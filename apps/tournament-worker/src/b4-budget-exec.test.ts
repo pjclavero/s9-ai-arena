@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { seedDev } from "../../api/src/db/seeds/dev.js";
+import { getPlatformRules, updatePlatformRules } from "../../api/src/services/platform-rules.js";
 import { makeRunBattleHandler, type BattleContext, type BattleExecution } from "./battle-runner.js";
 import { createBots, insertScheduledBattle, type TestBot } from "./testing/fixtures.js";
 import type { JobRow } from "./queue.js";
@@ -111,6 +112,43 @@ describe("B4 · ejecución: presupuesto del torneo", () => {
     const { id, log } = await run(t, bots[2], bots[3]);
     expect(log).toEqual([]);
     expect((await h.db("battles").where({ id }).first()).result.endReason).toBe("walkover");
+  });
+
+  it("LOTEE_EXEC_UNTOUCHED · W-19 · cambiar las reglas no descalifica a quien ya estaba inscrito", async () => {
+    const actorId = (await h.db("users").first("id")).id as string;
+    const factory = await h.db("rulesets").select("id", "budget_credits", "forbidden_categories", "config");
+    const change = async (budgetCredits: number, forbiddenCategories: string[]) => {
+      const { revision } = await getPlatformRules(h.db);
+      await updatePlatformRules(h.db, { budgetCredits, forbiddenCategories, expectedRevision: revision }, { actorId });
+    };
+    try {
+      await h.db("rulesets").update({ budget_credits: 800 }); // los bots cuestan 900 y llevan blindaje
+      const closed = await tournamentWith(null, bots[2], bots[3]);
+      await h.db("tournaments").where({ id: closed }).update({ state: "closed" });
+      const running = await tournamentWith(null, bots[2], bots[3]);
+      for (const [budget, forbidden] of [
+        [1200, []],
+        [500, ["armor"]],
+        [3000, ["armor"]],
+      ] as [number, string[]][]) {
+        await change(budget, forbidden);
+        for (const t of [closed, running]) {
+          const { id, log } = await run(t, bots[2], bots[3]);
+          expect(log, `con ${budget}`).toEqual([id]);
+        }
+      }
+    } finally {
+      for (const r of factory) {
+        await h
+          .db("rulesets")
+          .where({ id: r.id })
+          .update({
+            budget_credits: r.budget_credits,
+            forbidden_categories: JSON.stringify(r.forbidden_categories),
+            config: JSON.stringify(r.config),
+          });
+      }
+    }
   });
 
   it("B4_EXEC_PINNED · manda la revisión FIJADA en la inscripción, no la actual de la versión", async () => {

@@ -438,8 +438,16 @@ describe("W-19 · los torneos conservan las reglas con las que nacieron", () => 
     await setRows(800); // como si fuera el valor de fábrica: todavía no hubo ningún cambio
     const open = await create();
     expect(open.budgetCredits).toBeUndefined();
-    const [own, done] = [await create({ budgetCredits: 950 }), await create()];
-    await h.db("tournaments").where({ id: done.id }).update({ state: "finished" });
+    const own = await create({ budgetCredits: 950 });
+    // Sin altas no hay nada que impedir: fijarlo sólo descalificaría a quien ya está inscrito.
+    const others: string[] = [];
+    for (const state of ["closed", "running", "finished", "cancelled"]) {
+      const t = await create();
+      await h.db("tournaments").where({ id: t.id }).update({ state });
+      others.push(t.id);
+    }
+    const draft = await create();
+    await h.db("tournaments").where({ id: draft.id }).update({ state: "draft" });
     await change(1200);
     const r = await enter(open.id);
     expect([r.status, r.body.error, r.body.details?.reason ?? r.body.reason]).toEqual([
@@ -447,15 +455,51 @@ describe("W-19 · los torneos conservan las reglas con las que nacieron", () => 
       "bot_version_not_eligible",
       "exceeds_tournament_budget",
     ]);
-    // La ficha dice con cuánto se juega de verdad; lo que tenía presupuesto propio y lo terminado, como estaba.
+    // La ficha dice con cuánto se juega de verdad; lo que tenía presupuesto propio o no admite altas, como estaba.
     expect((await sheet(open.id)).budgetCredits).toBe(800);
+    expect((await sheet(draft.id)).budgetCredits).toBe(800);
     expect((await sheet(own.id)).budgetCredits).toBe(950);
-    expect((await sheet(done.id)).budgetCredits).toBeUndefined();
+    for (const id of others) expect((await sheet(id)).budgetCredits).toBeUndefined();
     const audit = await h.db("audit_log").where({ action: "rules.platform.update" }).orderBy("id", "desc").first();
     expect(audit.detail.pinnedTournaments).toBeGreaterThan(0);
     // Uno nuevo nace con las de ahora.
     const later = await create();
     expect([later.budgetCredits, (await enter(later.id)).status]).toEqual([1200, 201]);
+  });
+
+  it("LOTEE_PIN_LOWER bajarlo no fija nada, y la subida posterior fija el de nacimiento de cada fila", async () => {
+    const other = String(factory.find((r) => r.id !== DEFAULT_RULESET_ID)!.id);
+    await h.db("rulesets").where({ id: other }).update({ budget_credits: 700 });
+    const a = (await create()).id as string;
+    const [{ id: b }] = await h
+      .db("tournaments")
+      .insert({ name: "otra fila", format: "round_robin", mode: "deathmatch", ruleset_id: other, state: "open" })
+      .returning("id");
+    const budgets = async () => [(await sheet(a)).budgetCredits, (await sheet(b)).budgetCredits];
+    await change(500);
+    expect(await budgets()).toEqual([undefined, undefined]);
+    expect((await enter(a)).status).toBe(201); // 900 créditos: cabía cuando nació el torneo
+    await change(600);
+    expect(await budgets()).toEqual([undefined, undefined]);
+    await change(900); // más que ahora, menos que al nacer el primero; más que al nacer el segundo
+    expect(await budgets()).toEqual([undefined, 700]);
+    await change(3000);
+    expect(await budgets()).toEqual([1000, 700]);
+    expect((await enter(a)).status).toBe(201);
+  });
+
+  it("LOTEE_PIN_UNBLOCK si al subir ya había un inscrito que no cabe, el organizador puede excluirlo", async () => {
+    await setRows(800);
+    const t = await create();
+    const dear = (await enter(t.id)).body; // sin presupuesto propio entran con 900
+    await enter(t.id);
+    await change(1200);
+    const post = (path: string, body = {}) =>
+      request(app).post(`/tournaments/${t.id}/${path}`).set(auth(org.token)).send(body);
+    expect((await post("actions/close-entries")).body.error).toBe("entries_not_eligible");
+    const entry = await h.db("entries").where({ tournament_id: t.id, bot_id: dear.botId }).first();
+    const r = await post(`entries/${entry.id}/actions/exclude`, { reason: "supera el presupuesto" });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
   });
 
   it("LOTEE_PIN_BORN un torneo creado tras un cambio conserva el suyo en el siguiente", async () => {

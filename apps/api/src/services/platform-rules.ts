@@ -4,7 +4,7 @@
  * Es UN par de valores para toda la instalación, guardado en todas las filas de `rulesets`. Lo aplica el validador de
  * equipamiento al guardar una revisión, al crear una versión, al enviarla y al publicarla. No cambia nada de lo ya
  * creado: las versiones publicadas siguen jugando, y cada batalla y cada torneo juega con la copia de reglas que se hizo
- * al crearlo (ADR-021, ADR-022). Un torneo sin presupuesto propio recibe, al cambiarlo, el que regía. Los anteriores a
+ * al crearlo (ADR-021, ADR-022). Un torneo sin presupuesto propio recibe, si sube con las altas abiertas, el suyo. Los anteriores a
  * esas copias leen `rulesets`: para ellos se guarda, al cambiar el
  * presupuesto por primera vez, el que tenían (`legacyBudgetOf`, battle-ruleset-resolver.ts).
  */
@@ -13,6 +13,7 @@ import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
 import { badRequest, conflict } from "../errors.js";
 import { DEFAULT_RULESET_ID } from "../db/seeds/dev.js";
+import { legacyBudgetOf } from "./battle-ruleset-resolver.js";
 import { getCatalog } from "./catalog.js";
 import { validateLoadout } from "../../../../packages/module-catalog/validator/index.js";
 import type { ModuleCategory, ModuleDefinition } from "../../../../packages/module-catalog/types.js";
@@ -176,13 +177,16 @@ export async function updatePlatformRules(
     if (rows.every((r) => same(rulesOfRow(r), next))) return view(rows);
     let pinned = 0;
     for (const r of rows) {
-      if (r.budget_credits !== next.budgetCredits) {
-        // Un torneo sin presupuesto propio pasaría a admitir (o a anunciar) el nuevo: conserva el que regía.
+      // Un torneo sin presupuesto propio es anterior al primer cambio de su fila: nació con `legacyBudgetOf`, no con el
+      // valor de ahora (1000 → 500 → 3000 fija 1000). Sólo hace falta fijarlo si el nuevo es MAYOR, para que no entren
+      // bots más caros, y mientras haya altas: después descalificaría a quien ya está inscrito.
+      const born = legacyBudgetOf({ ...r }) as number;
+      if (next.budgetCredits > born) {
         pinned += await trx("tournaments")
           .where({ ruleset_id: r.id })
           .whereNull("budget_credits")
-          .whereNotIn("state", ["finished", "cancelled"])
-          .update({ budget_credits: r.budget_credits });
+          .whereIn("state", ["draft", "open"])
+          .update({ budget_credits: born });
       }
       const config = (parsed(r.config) ?? {}) as Record<string, unknown>;
       const keep = r.budget_credits !== next.budgetCredits && config.legacyBudgetCredits === undefined;

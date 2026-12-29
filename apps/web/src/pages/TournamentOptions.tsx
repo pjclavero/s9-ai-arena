@@ -247,7 +247,7 @@ export function TournamentSettings(props: {
       </dd>
       <dt>Presupuesto por bot</dt>
       <dd data-testid="tournament-settings-budget">
-        {t.budgetCredits != null ? `${t.budgetCredits} créditos` : "el del ruleset"}
+        {t.budgetCredits != null ? `${t.budgetCredits} créditos` : "sin presupuesto propio"}
       </dd>
       {forbidden.length > 0 && (
         <>
