@@ -239,7 +239,13 @@ info:
   # `detailFields`, `detailHidden` y `cursor` (sigue siendo una lista: para la página siguiente se envía el `cursor` de
   # la última). AdminOverview gana el servicio `build-worker`, dos avisos, `builds` y `version.buildWorker`; el latido de
   # ese worker llega con la migración 036. listAdminReplays usa el mismo cursor que el resto de listados.
-  version: 0.43.0
+  # 0.44.0 · W-13, registro de cuentas (aditivo; 6 operaciones nuevas): getRegistrationStatus y activateAccount
+  # (públicas), y listPendingAccounts, createPendingAccount, regenerateActivationLink y revokeActivationLink (admin).
+  # `register` responde 403 `registration_closed` con el registro cerrado, sin mirar los datos enviados, y 409
+  # `email_taken` también si el correo tiene un enlace de activación vivo. updateSystemSettings admite
+  # `accounts.registration_open` y `accounts.activation_link_hours`. El token de activación sólo sale en la respuesta que
+  # lo genera. Migración 037.
+  version: 0.44.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -293,6 +299,40 @@ paths:
             schema: { $ref: '#/components/schemas/RegisterRequest' }
       responses:
         '201': { description: Cuenta creada, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '403': { description: 'El registro está cerrado (`registration_closed`); la respuesta no depende de los datos enviados', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /auth/registration:
+    get:
+      tags: [auth]
+      operationId: getRegistrationStatus
+      summary: W-13 · ¿Puede cualquiera crear su propia cuenta? (sólo abierto/cerrado)
+      security: []
+      x-min-role: visitor
+      responses:
+        '200': { description: Estado del registro, content: { application/json: { schema: { $ref: '#/components/schemas/RegistrationStatus' } } } }
+
+  /auth/activate:
+    post:
+      tags: [auth]
+      operationId: activateAccount
+      summary: W-13 · Activa una cuenta creada por un administrador y fija su contraseña
+      description: |
+        Canjea el token del enlace de activación, de un solo uso. La cuenta nace aquí, con los roles user y developer; no
+        inicia sesión. Vale con el registro cerrado. Un token caducado, usado, sustituido, revocado o inexistente recibe
+        el mismo 401. Una contraseña rechazada (400) no gasta el enlace. Límite de peticiones por IP.
+      security: []
+      x-min-role: visitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ActivateAccountRequest' }
+      responses:
+        '200': { description: Cuenta activada, content: { application/json: { schema: { $ref: '#/components/schemas/ActivatedAccount' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
@@ -3159,6 +3199,64 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  # --------------------------------------------------- ADMIN · CUENTAS PENDIENTES (W-13)
+  /admin/pending-accounts:
+    get:
+      tags: [admin]
+      operationId: listPendingAccounts
+      summary: >-
+        W-13 · Cuentas creadas por un administrador y sin activar, de la más reciente a la más antigua, con el estado y la
+        caducidad de su enlace. Nunca devuelve el enlace, el token ni su huella.
+      x-min-role: admin
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200': { description: Página de cuentas pendientes, content: { application/json: { schema: { $ref: '#/components/schemas/PendingAccountPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    post:
+      tags: [admin]
+      operationId: createPendingAccount
+      summary: >-
+        W-13 · Crea una cuenta pendiente de activación, con el registro abierto o cerrado. Devuelve UNA vez el token de su
+        enlace (`Cache-Control: no-store`); no se envía ningún correo. 409 `email_taken` si el correo ya tiene cuenta y
+        `account_pending` si ya está pendiente. Auditado, sin el token.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PendingAccountInput' }
+      responses:
+        '201': { description: Cuenta pendiente y token (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/IssuedActivationLink' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /admin/pending-accounts/{accountId}/link:
+    post:
+      tags: [admin]
+      operationId: regenerateActivationLink
+      summary: >-
+        W-13 · Token de activación nuevo; el anterior deja de valer en el acto. 404 si la cuenta ya no está pendiente y 409
+        `email_taken` si el correo ya tiene cuenta. Auditado, sin el token.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/PendingAccountId' }]
+      responses:
+        '201': { description: Token nuevo (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/IssuedActivationLink' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+    delete:
+      tags: [admin]
+      operationId: revokeActivationLink
+      summary: >-
+        W-13 · El enlace deja de valer en el acto. La cuenta sigue pendiente, sin enlace, hasta que se genere otro.
+        Repetirlo no cambia nada. Auditado.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/PendingAccountId' }]
+      responses:
+        '200': { description: Cuenta sin enlace, content: { application/json: { schema: { $ref: '#/components/schemas/PendingAccount' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # ---------------------------------------------------- ADMIN · REPLAYS (V1 REPLAYS PR-6)
   /admin/replays/cleanup:
     post:
@@ -3943,6 +4041,7 @@ components:
     Cursor: { name: cursor, in: query, schema: { type: string }, description: Cursor opaco de paginación }
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
     UserId: { name: userId, in: path, required: true, schema: { type: string } }
+    PendingAccountId: { name: accountId, in: path, required: true, schema: { type: string } }
     TeamId: { name: teamId, in: path, required: true, schema: { type: string } }
     BotId: { name: botId, in: path, required: true, schema: { type: string } }
     BuildId: { name: buildId, in: path, required: true, schema: { type: string } }
@@ -4106,6 +4205,57 @@ components:
           type: string
           x-private: true
           description: 'Código TOTP de 6 cifras o un código de recuperación (12 caracteres hexadecimales; se admiten espacios, guiones y mayúsculas). Cada código vale una sola vez.'
+
+    RegistrationStatus:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
+
+    ActivateAccountRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token: { type: string, description: Token del enlace de activación, x-private: true }
+        password: { type: string, minLength: 12, maxLength: 128, x-private: true, description: 'La misma política que en RegisterRequest.' }
+
+    ActivatedAccount:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, description: 'Correo con el que se inicia sesión.' }
+
+    PendingAccountInput:
+      type: object
+      required: [email, displayName]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+        displayName: { type: string, maxLength: 48 }
+
+    PendingAccount:
+      type: object
+      required: [id, email, displayName, createdAt, linkState, linkExpiresAt]
+      properties:
+        id: { type: string, format: uuid, description: 'Será el id del usuario cuando se active.' }
+        email: { type: string }
+        displayName: { type: string }
+        createdAt: { type: string, format: date-time }
+        linkState: { type: string, enum: [active, expired, revoked], description: '`revoked`: sin enlace hasta que se genere otro.' }
+        linkExpiresAt: { type: [string, 'null'], format: date-time }
+
+    PendingAccountPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PendingAccount' } }
+        nextCursor: { type: string }
+
+    IssuedActivationLink:
+      type: object
+      required: [account, token]
+      properties:
+        account: { $ref: '#/components/schemas/PendingAccount' }
+        token: { type: string, x-private: true, description: 'Se muestra una sola vez; en la base de datos sólo queda su huella.' }
 
     SetupStatus:
       type: object

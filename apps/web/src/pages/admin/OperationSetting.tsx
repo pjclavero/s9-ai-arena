@@ -38,6 +38,8 @@ export function OperationSetting(props: {
   setting: SystemSetting;
   /** Lo que el servicio usa hoy sin valor guardado (null = no se sabe: vale el de la API). */
   fallback?: SettingValue | null;
+  /** Hay algo guardado que el servidor no entiende: también vale `fallback`, y guardar siempre lo sustituye. */
+  unreadable?: boolean;
   label: string;
   hint?: ReactNode;
   /** Opciones con su texto (booleanos y enumerados). */
@@ -52,7 +54,8 @@ export function OperationSetting(props: {
   // Lo que devolvió el último guardado manda sobre una lectura anterior del padre.
   const [mine, setMine] = useState<SystemSetting | null>(null);
   const s = mine && mine.version >= setting.version ? mine : setting;
-  const start = String(s.version === 0 ? (props.fallback ?? s.value) : s.value);
+  const unset = s.version === 0 || (!!props.unreadable && s === setting);
+  const start = String(unset ? (props.fallback ?? s.value) : s.value);
   const serverKey = `${s.version}|${start}`;
   const [seenKey, setSeenKey] = useState(serverKey);
   const [draft, setDraft] = useState(start);
@@ -78,7 +81,7 @@ export function OperationSetting(props: {
       input.current?.focus();
       return;
     }
-    if (s.version > 0 && p.value === s.value) {
+    if (!unset && p.value === s.value) {
       setNotice("Ya estaba guardado así: no hay nada que cambiar.");
       return;
     }

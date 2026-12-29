@@ -73,6 +73,7 @@ async function seed(db: Db): Promise<void> {
   });
   await db("session_refresh_tokens").insert({ session_id: S1, token_hash: "h1" });
   await db("password_resets").insert({ user_id: U2, token_hash: "p", expires_at: new Date(Date.now() + 3600e3) });
+  await db("pending_accounts").insert({ email: "p1@example.test", display_name: "P1", created_by: U1 });
   await db("api_usage").insert({ actor_key: "ip:1", route: "login", window_start: new Date(0), count: 2 });
   await db("teams").insert({ id: TEAM, name: "Equipo", captain_id: U1 });
   await db("team_members").insert([
@@ -656,7 +657,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[036_build_worker_heartbeat\]/);
+    expect(r.guardFailures.join()).toMatch(/sobran \[037_pending_accounts\]/);
   });
 });
 

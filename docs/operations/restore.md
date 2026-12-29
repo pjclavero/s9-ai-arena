@@ -73,6 +73,8 @@ Cómo funciona por dentro:
 
   Se sale desde la web, salvo mientras un ejecutor **vivo** restaura. Si el ejecutor murió, su lease caduca y salir marca la orden como fallida.
 - **Sesiones tras restaurar.** La restauración devuelve `sessions` al estado de la copia: una sesión revocada DURANTE la restauración (o después de la copia) puede volver a estar viva al terminar. Si se revocó alguna sesión comprometida, revócala otra vez (o cierra todas las de la cuenta) en cuanto termine.
+- **Registro de cuentas tras restaurar.** También vuelve al estado de la copia: si es anterior a que cerraras el registro, **queda abierto otra vez**. Compruébalo en **Ajustes → Registro de cuentas**.
+- **Enlaces de activación tras restaurar.** Por lo mismo, un enlace revocado, sustituido o ya usado después de la copia puede volver a valer hasta su fecha. Tras restaurar, revisa **Pendientes de activar** en «Usuarios y seguridad» y revoca o regenera lo que no reconozcas.
 - **Qué no hace la web.** No restaura los **secretos** ni monta un **host nuevo**. Eso es lo que describe el resto de esta página.
 
 ### Último recurso por consola

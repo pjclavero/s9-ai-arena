@@ -39,6 +39,23 @@ No hay correo: el token se entrega **en persona o por un canal que controle el u
 
 La **consola** (`reset-password`) es sólo el último recurso, para cuando ningún admin puede entrar: ver [recuperación de cuentas](../operations/account-recovery.md).
 
+### Crear una cuenta
+
+Debajo de la lista de usuarios, **«Crear una cuenta»** sirve con el registro abierto o cerrado. No se envía ningún correo: el enlace lo entregas tú.
+
+1. Escribe el **correo electrónico** y el **nombre visible**, y pulsa **«Crear la cuenta»**.
+2. Aparece el **enlace de activación**, **una sola vez**. Pulsa **«Copiar el enlace»**; si el navegador no deja, queda seleccionado para copiarlo a mano. Entrégalo en persona o por un canal que sólo lea esa persona: quien lo tenga puede activar la cuenta.
+3. Quien lo abre elige su contraseña y ya puede entrar. La cuenta nace como cualquier otra, con los roles **user** y **developer**.
+
+**«Pendientes de activar»** lista las que faltan, con el estado de su enlace:
+
+- **«Generar un enlace nuevo»**: el anterior deja de funcionar al momento. Úsalo si se perdió o caducó.
+- **«Revocar el enlace»**: deja de funcionar al momento. La cuenta sigue en la lista, sin poder activarse, hasta que generes otro. No se borra.
+
+Una cuenta pendiente no puede entrar, recuperar la contraseña ni competir. Mientras su enlace vale, nadie más puede registrarse con ese correo. Si ya hay una cuenta con el correo, se rechaza. Todo queda en la **auditoría**, sin el enlace.
+
+Cuánto vale un enlace se elige en **Ajustes** (ver [Registro de cuentas](#registro-de-cuentas-en-ajustes-del-sistema)).
+
 ## Sistema
 
 «Estado del sistema» separa cuatro cosas:
@@ -49,6 +66,13 @@ La **consola** (`reset-password`) es sólo el último recurso, para cuando ning�
 - **Pruebas automáticas**: el «runner real de pruebas E2E» y el digest del smoke bot son configuración de las pruebas automáticas del proyecto; en producción es normal que estén desactivados y **no** indican si las batallas se ejecutan.
 
 Debajo están los recuentos de batallas, builds y versiones por estado.
+
+### Registro de cuentas (en Ajustes del sistema)
+
+En **Ajustes**, la tarjeta **«Registro de cuentas»** tiene dos opciones. Valen al momento, sin reiniciar nada, y quedan en la auditoría.
+
+- **Registro**: **abierto** (así viene), cualquiera puede crear su cuenta. **Cerrado**, sólo las creas tú (ver [Crear una cuenta](#crear-una-cuenta)). Las cuentas que ya existen y los enlaces entregados siguen funcionando. Si el valor guardado no se puede leer, el registro queda cerrado y la tarjeta lo avisa.
+- **Horas que vale un enlace de activación**: de 1 a 720; 72 si no lo cambias. Los enlaces ya entregados conservan su fecha; para cortar uno, revócalo.
 
 ### Captura de bandera (en Ajustes del sistema)
 

@@ -131,11 +131,13 @@ export interface ApiOptions {
    * una sesión caducada. No se refresca ni se reintenta (reintentar duplicaría el intento fallido).
    */
   reauth?: boolean;
+  /** Operación pública que no depende de la sesión: no se manda el token (caducado, la API la rechazaría con 401). */
+  anonymous?: boolean;
 }
 
 async function rawFetch(method: string, path: string, body?: unknown, opts: ApiOptions = {}) {
   const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (accessToken && !opts.anonymous) headers.Authorization = `Bearer ${accessToken}`;
   let payload: BodyInit | undefined;
   if (opts.formData) {
     payload = opts.formData;

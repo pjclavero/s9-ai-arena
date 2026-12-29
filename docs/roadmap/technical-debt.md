@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -44,7 +44,7 @@ Estados posibles:
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
 | [TD-010](#td-010) | Editor de mapas sólo cliente | P1 | Mapas | CERRADA |
 | [TD-011](#td-011) | Equipos incompletos, listado anónimo | P1 | Equipos | CERRADA |
-| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | PARCIAL (faltan registro configurable e IP real del cliente) |
+| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | PARCIAL (falta la IP real del cliente) |
 | [TD-013](#td-013) | Carreras de doble envío e integridad | P1 | API | PARCIAL |
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
 | [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | PARCIAL (la batalla `failed` ya no bloquea el cierre, #299) |
@@ -422,6 +422,7 @@ Estados posibles:
 ## TD-012 — Autenticación: registro abierto, IP de cliente colapsada y gestión de cuenta incompleta
 
 - **Estado:** PARCIAL
+- **Actualización 2026-12-27 (#385, sin desplegar):** el registro se abre y se cierra desde la web y un administrador crea cuentas con un enlace de activación ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)). Sólo queda abierta la IP real del cliente.
 - **Actualización 2026-12-23 (main `4e2fe305`):** ya existen el cambio de contraseña (#315), la recuperación con token emitido por un administrador (#347), la 2FA (#351) y la gestión de sesiones (#362), todo desde la web, y el primer administrador se crea en el navegador (#352). Sigue abierto: el registro no es configurable (siempre abierto, con límite por IP) y no se ha comprobado que las sesiones externas registren la IP real (`TRUST_PROXY_HOPS`).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA. Verificado: (corregido en ADM-3: `POST /auth/recover` se retiró y el token lo emite un admin) la recuperación de cuenta era inoperante, porque `POST /auth/recover` creaba el token y lo descartaba (`apps/api/src/routes/auth.ts:392`, `:440`) y no existe ningún transporte (`git grep -niE "nodemailer|smtp|sendMail" -- apps packages` vacío); no hay pantallas de 2FA (activar/desactivar), de sesiones ni de recuperación en la web (`git grep -nE "auth/(2fa|sessions|recover|reset)" -- apps/web/src` vacío). El login sí pide TOTP (`LoginPage.tsx:61-97`).
 - **Prioridad:** P1 (auditoría P1-4)

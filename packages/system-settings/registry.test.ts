@@ -147,6 +147,8 @@ describe("registro de ajustes: construcción", () => {
 
   it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: replays.*; ADM-2: worker.*)", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
+      "accounts.activation_link_hours",
+      "accounts.registration_open",
       "backup.daily_time_utc",
       "backup.replay_retention_days",
       "battles.ctf_enabled",
@@ -172,7 +174,9 @@ describe("registro de ajustes: construcción", () => {
       "worker.retry.battle_timeout_max_failures",
       "worker.retry.storage_max_failures",
     ]);
-    const LOTE_B: Record<string, string> = {
+    const BY_KEY: Record<string, string> = {
+      "accounts.activation_link_hours": "api",
+      "accounts.registration_open": "api",
       "battles.ctf_enabled": "api y tournament-worker",
       "streaming.rate_control": "streamer",
       "backup.daily_time_utc": "backup",
@@ -182,7 +186,7 @@ describe("registro de ajustes: construcción", () => {
       // PR-5: el grabador (worker); PR-6: el janitor (replay-service); ADM-2: el worker (WorkerLimits). Ninguna clave
       // sin consumidor real.
       expect(d.consumer).toBe(
-        LOTE_B[d.key] ??
+        BY_KEY[d.key] ??
           (d.key.startsWith("replays.janitor.") || d.key.startsWith("replays.retention.")
             ? "replay-service"
             : "tournament-worker"),

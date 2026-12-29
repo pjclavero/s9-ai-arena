@@ -383,11 +383,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset` y `036_build_worker_heartbeat`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat` y `037_pending_accounts`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (036 → 035 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (037 → 036 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -623,6 +623,11 @@ de recuperación de datos.
   - **Orden:** la 036 antes de recrear la API ([Migraciones](#migraciones)); `api` y `web` juntos; `bot-build-worker` después. Mientras el worker de validación no haya latido nunca, sale como desconocido y sin alarma; y uno nuevo sin la 036 lo registra una vez y sigue validando. Con la API nueva y sin la 036, «Estado y avisos» dice que falta una migración; y si el worker ya había latido, pararlo más de 120 s sí da el aviso crítico.
   - **Después, una copia nueva.** Las copias anteriores tienen otro esquema, y **Restaurar en vivo** sólo admite las del mismo. Hasta que se ensaye la nueva, «Versiones y comprobaciones» marca el último ensayo para revisar.
   - **Vuelta atrás:** el código anterior funciona con la 036 aplicada, así que **no hace falta deshacerla**. La excepción es volver atrás **sólo** `bot-build-worker` y conservar la API: su última señal envejece y sale un aviso crítico falso. Se quita con `rollback:name 036_build_worker_heartbeat`, que borra esa señal; con la API nueva, «Estado y avisos» dirá entonces que hay una migración pendiente.
+- **Registro de cuentas (migración 037, `037_pending_accounts`):**
+  - **Migración 037:** crea la tabla `pending_accounts`. No cambia `users` ni ninguna otra, pero la referencia a `users` **bloquea un instante las escrituras en esa tabla**, y si hay una transacción larga abierta sobre ella, espera y hace esperar a las demás. Aplícala sin actividad. Probada en `apps/api/src/db/migration-037.test.ts`.
+  - **Orden:** la 037 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 037, el registro abierto responde 500: consulta esa tabla. El inicio de sesión no depende de ella.
+  - **Después, una copia nueva**, por lo mismo que con la 036.
+  - **Vuelta atrás:** el código anterior funciona con la 037 aplicada: **no hace falta deshacerla**. Tres efectos: **el registro vuelve a estar abierto aunque se hubiera cerrado**, porque la API anterior no conoce el ajuste (sigue guardado y vale otra vez al volver a la versión nueva); las cuentas pendientes no pueden entrar ni activarse mientras tanto; y las ya activadas son cuentas normales y siguen entrando. `rollback:name 037_pending_accounts` borra las pendientes, que habría que crear otra vez.
 
 ## Errores / limitaciones
 
