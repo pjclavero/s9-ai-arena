@@ -7,12 +7,12 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        a5b5e8855c06ffa576e3fd0e15a0ef9d52901432  (merge del PR #381)
+MAIN_SHA:        1273c4ebd5ed2270480142f0a6bd7a2d4a6ebda3  (merge del PR #383)
 REVISADO:        2026-12-23
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      streamer en dd93b003; api y web en 4e2fe305; los otros 8 servicios propios en 966ba1b3 (medido el 2026-12-23)
-MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); seis huecos de la administración web (#382: api y web, juntos); y otros tres (#383: backup, streamer, tournament-worker, api y web)
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.42.0 en main, 0.38.0 en producción (169 operaciones) · migraciones hasta la 035
+MAIN VS PROD:    pendientes de desplegar `semver` de #375 (imágenes de Node), #376 (bot-build-worker, api y web) y #377 (api y web, juntos); los arreglos de #310 y #264, también api y web juntos; #380 (replay-service, tournament-worker, api y web); TD-081 (#381: bot-manager y bot-build-worker); seis huecos de la administración web (#382: api y web, juntos); otros tres (#383: backup, streamer, tournament-worker, api y web); y los dos últimos de prioridad media salvo el registro, con la migración 036 (#384: api, web y bot-build-worker)
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.43.0 en main (170 operaciones), 0.38.0 en producción · migraciones hasta la 036 en main, hasta la 035 en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `a5b5e885` (merge del PR #381). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-24 |
+| `main` | `1273c4eb` (merge del PR #383). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-27 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 5 y el 6 de diciembre se actualizaron sólo `api` y `web` (#370 y #371), y el 23 sólo el `streamer` (#372) | lectura directa, 2026-12-23 |
 
 El próximo despliegue **completo** debe quitar las etiquetas propias de `api`, `web` y `streamer` para que todos los servicios vuelvan a un único commit ([TD-006](technical-debt.md#td-006)).
@@ -68,6 +68,8 @@ Los arreglos de #310 (un torneo por equipos exige reglas) y #264 (las semillas s
 #382 (administración web: retirar una versión de un bot, versiones no elegibles, clasificación por equipos, nombre visible, cola completa y opciones al crear un torneo) tampoco. Afecta a `api` y `web`, que se despliegan juntos. El contrato sigue en 0.41.0 y no trae migraciones.
 
 #383 (captura de bandera, control de tasa de la emisión y horario y retención de las copias desde la web, contrato 0.42.0) tampoco. Afecta a `backup`, `streamer` (si se usa), `tournament-worker`, `api` y `web`, en ese orden; los tres últimos, juntos. No trae migraciones, y desplegarlo no cambia ningún comportamiento hasta que se guarde un valor, con una excepción: con la captura de bandera deshabilitada, el worker deja de ejecutar las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
+
+#384 (auditoría con filtros y detalle, versiones y comprobaciones, y supervisión de `bot-build-worker`, contrato 0.43.0) tampoco. **Trae la migración 036**, aditiva: se aplica antes de recrear la API. Afecta a `api` y `web`, juntos, y después a `bot-build-worker`. Volver atrás no obliga a deshacer la migración. Después de desplegar hay que hacer una copia: las anteriores tienen otro esquema y la restauración desde la web no las admite ([ADR-029](../adr/ADR-029-lo-que-la-web-ensena-de-auditoria-y-versiones.md)).
 
 ## Estado por área
 
@@ -162,5 +164,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 169 operaciones, contrato 0.42.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 170 operaciones, contrato 0.43.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

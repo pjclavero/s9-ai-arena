@@ -57,6 +57,14 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     operations: ["getAdminOverview"],
     minRole: "admin",
   },
+  // W-17 · Administración → Versiones y comprobaciones (readiness y deriva visibles desde la API; sólo lectura).
+  {
+    href: "#/checks",
+    label: "Versiones y comprobaciones",
+    testId: "checks-link",
+    operations: ["getPlatformChecks"],
+    minRole: "admin",
+  },
   { href: "#/system", label: "Sistema", testId: "system-link", operations: ["getSystemStatus"], minRole: "admin" },
   { href: "#/audit", label: "Auditoría", testId: "audit-link", operations: ["listAuditLog"], minRole: "admin" },
   { href: "#/roles", label: "Roles y permisos", testId: "roles-link", operations: ["getRbacMatrix"], minRole: "admin" },

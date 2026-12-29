@@ -724,6 +724,19 @@ describe("TD081_SERVICIO · el proceso real, arrancado como en su imagen", () =>
     expect(Date.now() - t0).toBeLessThan(6000);
   }, 150_000);
 
+  it("LOTEC_LATIDO_PROCESO: publica su latido en la BD, una fila, sin escribir en cada vuelta del bucle", async () => {
+    await h.db("service_heartbeats").delete();
+    const s = start(h.url);
+    const row = () => h.db("service_heartbeats").where({ service: "bot-build-worker" }).first();
+    await vi.waitFor(async () => expect(await row(), s.output()).toBeTruthy(), { timeout: 60_000, interval: 100 });
+    const first = await row();
+    expect(Math.abs(Date.now() - new Date(first.beat_at).getTime())).toBeLessThan(60_000);
+    await new Promise((r) => setTimeout(r, 5000)); // unas cinco vueltas del bucle
+    expect((await row()).beat_at).toEqual(first.beat_at);
+    expect(await h.db("service_heartbeats").select("service")).toEqual([{ service: "bot-build-worker" }]);
+    expect(s.output()).not.toContain("service_heartbeat_error");
+  }, 90_000);
+
   /** El worker, con un build en curso: guardar su resultado espera a una fila que retiene el test. */
   async function stopWhileBuilding(release: boolean) {
     const s = start(h.url);

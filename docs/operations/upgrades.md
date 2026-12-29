@@ -383,11 +383,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content` y `035_maintenance_reset`, las que sólo crean o quitan sus propias tablas o
-columnas; la 019 además
+`034_moderation_content`, `035_maintenance_reset` y `036_build_worker_heartbeat`, las que sólo crean o quitan sus propias tablas o
+columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (035 → 034 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (036 → 035 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -395,7 +395,7 @@ incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el es
 por nombre mientras siga aplicada una posterior que modifica sus tablas: su `down` (`DROP TABLE`) se
 llevaría lo que añadió la posterior y `knex_migrations` la seguiría dando por aplicada, así que al
 volver a migrar la tabla renacería sin esa columna y nada lo avisaría. `rollback:name` lo rechaza sin
-tocar la BD y dice qué revertir antes. Hoy hay tres casos (`NAMED_ROLLBACK_DEPENDENTS` en
+tocar la BD y dice qué revertir antes. Hoy hay cuatro casos (`NAMED_ROLLBACK_DEPENDENTS` en
 `apps/api/src/db/migrations.ts`; `named-rollback-dependents.test.ts` lo recalcula desde el SQL y
 falla si una migración nueva toca una tabla de otra de la lista sin declararlo):
 
@@ -403,6 +403,7 @@ falla si una migración nueva toca una tabla de otra de la lista sin declararlo)
 |---|---|---|
 | `024_replay_artifacts` | `030_replay_admin_actions` y `028_replay_janitor` | la 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales; la 030 añade las peticiones de restaurar y purgar y sus CHECK |
 | `031_backup_admin` | `035_maintenance_reset` | la 035 añade `maintenance_state.expires_at` y reescribe el CHECK de `admin_operations.kind` |
+| `033_service_heartbeats` | `036_build_worker_heartbeat` | la 036 amplía el CHECK de `service_heartbeats` |
 | `017_streaming_admin` | `020_streaming_ingests` | la 020 añade `streaming_credentials.sealed_backup` |
 
 El orden es siempre de la más nueva a la más antigua (`rollback:name 030_replay_admin_actions`,
@@ -617,6 +618,11 @@ de recuperación de datos.
   | `033_service_heartbeats` | sí | se pierde el último latido del worker (lo vuelve a escribir) |
   | `034_moderation_content` | sí | se pierden el estado previo de las versiones suspendidas y las retiradas: los mapas y catálogos retirados vuelven a poder elegirse |
   | `035_maintenance_reset` | sí | se pierde la caducidad del mantenimiento (uno manual en curso pasa a no caducar) y el historial de órdenes de reset |
+- **Latido de `bot-build-worker` (migración 036, `036_build_worker_heartbeat`):**
+  - **Migración 036:** amplía el CHECK de `service_heartbeats` para admitir `bot-build-worker`. No toca filas ni columnas. Probada en `apps/api/src/db/migration-036.test.ts`.
+  - **Orden:** la 036 antes de recrear la API ([Migraciones](#migraciones)); `api` y `web` juntos; `bot-build-worker` después. Mientras el worker de validación no haya latido nunca, sale como desconocido y sin alarma; y uno nuevo sin la 036 lo registra una vez y sigue validando. Con la API nueva y sin la 036, «Estado y avisos» dice que falta una migración; y si el worker ya había latido, pararlo más de 120 s sí da el aviso crítico.
+  - **Después, una copia nueva.** Las copias anteriores tienen otro esquema, y **Restaurar en vivo** sólo admite las del mismo. Hasta que se ensaye la nueva, «Versiones y comprobaciones» marca el último ensayo para revisar.
+  - **Vuelta atrás:** el código anterior funciona con la 036 aplicada, así que **no hace falta deshacerla**. La excepción es volver atrás **sólo** `bot-build-worker` y conservar la API: su última señal envejece y sale un aviso crítico falso. Se quita con `rollback:name 036_build_worker_heartbeat`, que borra esa señal; con la API nueva, «Estado y avisos» dirá entonces que hay una migración pendiente.
 
 ## Errores / limitaciones
 

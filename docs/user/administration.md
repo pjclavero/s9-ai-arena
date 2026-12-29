@@ -2,7 +2,7 @@
 
 Esta página es para quien tiene un rol de **administrador dentro del juego**. No es la guía del **operador del servidor** (instalar, hacer copias, actualizar), que está en [operaciones](../operations/index.md).
 
-Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)) y **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
+Una cuenta con rol **admin** ve en la barra una entrada **«Administración»** con cuatro pantallas: **Usuarios y seguridad**, **Sistema**, **Auditoría** y **Roles y permisos**, y además **Streaming** (ver [Streaming](#streaming)) **Batallas y cola** (ver [Batallas y cola](#batallas-y-cola)), **Replays** (ver [Replays y almacenamiento](#replays-y-almacenamiento)), **Backups** (ver [Backups](#backups)), **Moderación** (ver [Moderación de bots](#moderación-de-bots)), **Versiones no elegibles** (ver [Versiones no elegibles](#versiones-no-elegibles)), **Catálogo y mapas** (ver [Catálogo y mapas](#catálogo-y-mapas)), **Estado y avisos** (ver [Estado y avisos](#estado-y-avisos)) y **Versiones y comprobaciones** (ver [Versiones y comprobaciones](#versiones-y-comprobaciones)). Un **moderador** sólo ve **Moderación**. Encima de todas ellas, el panel **«Acceso público / Broadcast»** (ver [Acceso público](#acceso-público)). Un usuario sin el rol que abre una de ellas ve «No tienes permiso para esto».
 
 Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usuarios y seguridad* (ver [Usuarios](#usuarios)). No hay borrado de cuentas.
 
@@ -75,7 +75,43 @@ Los cuatro primeros son **críticos**: guardarlos pide tu contraseña (y el cód
 
 ## Auditoría
 
-Tabla de las últimas 100 acciones: fecha, acción (por ejemplo `tournament.created`, `map.published`, `bot.version.rejected`), objetivo, actor y correlación. El registro no se puede modificar ni borrar.
+Todas las acciones registradas, de la más reciente a la más antigua: fecha, acción (por ejemplo `tournament.created`, `map.published`, `bot.version.rejected`), sobre qué fue y quién la hizo. Llegan de 50 en 50 y **«Cargar más»** sigue hasta el principio del historial. El registro no se puede modificar ni borrar.
+
+- **Filtros:** por **acción** (basta una parte del nombre), por **autor** (nombre, email o identificador) y por **días**, los dos incluidos y según la hora de tu dispositivo. Pulsa **«Filtrar»** para aplicarlos y **«Quitar filtros»** para volver a todo.
+- **Detalle:** despliega **«Ver detalle»** en una fila para ver los datos guardados con esa acción: el motivo, el valor anterior y el nuevo de un ajuste, y otros parecidos.
+- **Datos que no se enseñan:** la pantalla sólo enseña los datos que la plataforma conoce como seguros, y descarta los que parecen contraseñas, códigos o enlaces. De los demás, la fila dice cuántos son. Un motivo escrito a mano se enseña: no pongas en él nada secreto.
+- **Dirección IP:** si la acción la guardó, se ve en el detalle.
+
+## Estado y avisos
+
+Lo que hay que resolver ahora y cómo está cada servicio. **«Actualizar»** vuelve a comprobarlo; si falla, lo anterior sigue en pantalla con un aviso.
+
+La **validación de bots** es el servicio que comprueba cada versión de un bot antes de poder publicarla. Aquí se ve:
+
+- **Correcto:** da señal y toma trabajo.
+- **Caído:** ha dejado de dar señal. Las versiones enviadas esperan; no se pierden.
+- **Degradado:** da señal, pero hay versiones esperando más de diez minutos y no toma ninguna.
+- **Desconocido:** todavía no ha publicado ninguna señal, por ejemplo a mitad de una actualización. No es un fallo.
+
+Debajo, cuántas versiones esperan, desde cuándo la más antigua y si hay una en curso. Si la validación está caída o no toma trabajo, avisa al operador del servidor.
+
+## Versiones y comprobaciones
+
+Sólo **administrador**, y sólo lectura. Tiene dos tablas:
+
+- **Versión de cada servicio:** si corre la misma que la API u otra distinta.
+- **Comprobaciones:** base de datos, copias de seguridad, último ensayo de restauración y otras, con la fecha del último resultado y los días que han pasado.
+
+| Resultado | Qué significa |
+|---|---|
+| **Correcto** | Comprobado y bien. |
+| **Revisar** | Comprobado y no está bien; al lado dice por qué. |
+| **Distinta de la API** | Ese servicio corre otra versión. Puede ser a propósito: no es un fallo ni cuenta para revisar. |
+| **Antiguo** | Hay un resultado, pero es viejo: la última copia tiene más de 26 horas, o un servicio ha dejado de dar señal. |
+| **Sin datos** | No consta que se haya hecho nunca. |
+| **No se puede comprobar desde aquí** | La web no tiene forma de saberlo. No quiere decir que esté bien ni mal: lo comprueba el operador en el servidor. |
+
+Del último ensayo de restauración se enseñan la fecha y la antigüedad, sin decir si es demasiado viejo. Si la copia ensayada es de otra versión de la base de datos, también porque la plataforma se actualizó después del ensayo, la fila lo dice: se leyó bien, pero no se podría restaurar desde la web. Se arregla con una copia y un ensayo nuevos.
 
 ## Roles y permisos
 
@@ -193,7 +229,7 @@ Mientras haya algo en marcha, la pantalla se refresca sola.
 - **Hora de la copia diaria**, en **UTC**. El cambio vale **desde el día UTC siguiente** (el otro, si lo guardas justo antes de la medianoche UTC): la copia de hoy ni se repite ni se pierde. Mientras tanto la pantalla enseña el horario de hoy y el que viene. Si retrasas la hora más de dos horas, ese día pasan más de 26 entre dos copias y **Estado y avisos** puede avisar de copia atrasada hasta que se haga la nueva.
 - **Días de replays en cada copia**, desde la próxima copia. Los oficiales y los protegidos entran siempre. No borra replays del servidor, pero si bajas los días los más antiguos dejan de estar en las copias nuevas.
 
-Si el servicio de copias no puede leer o aplicar estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa.
+Si el servicio de copias no puede leer o aplicar estos valores, o alguno no es válido, **sigue copiando** con el último horario que valía y la pantalla lo avisa. Mientras no pueda aplicar un cambio de hora, la pantalla no enseña ese cambio ni la próxima copia.
 
 **Una operación a la vez.** Mientras haya una copia, una verificación, un ensayo o una restauración en marcha, los botones se desactivan y la API responde 409 `backup_busy`. La web y la copia programada comparten un cerrojo, así que nunca hay dos copias a la vez. Si el servicio de copias no responde, no se encarga nada (409 `executor_unavailable`).
 

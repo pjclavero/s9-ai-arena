@@ -39,6 +39,11 @@ describe("decodeCursor · tipos de clave", () => {
     ["int4 en el máximo", ["text", "int4"], { v: 2, t: T, k: ["m", 2147483647] }, "ok"],
     ["int4 desbordado", ["text", "int4"], { v: 2, t: T, k: ["m", 2147483648] }, 400],
     ["int4 2^40", ["text", "int4"], { v: 2, t: T, k: ["m", 2 ** 40] }, 400],
+    ["int8 válido", ["int8"], { v: 2, t: T, k: ["9223372036854775807"] }, "ok"],
+    ["int8 desbordado", ["int8"], { v: 2, t: T, k: ["9223372036854775808"] }, 400],
+    ["int8 como número", ["int8"], { v: 2, t: T, k: [7] }, 400],
+    ["int8 negativo", ["int8"], { v: 2, t: T, k: ["-7"] }, 400],
+    ["int8 que no es un número", ["int8"], { v: 2, t: T, k: ["7 OR 1=1"] }, 400],
     ["aridad de menos", ["text", "int4"], { v: 2, t: T, k: ["m"] }, 400],
     ["aridad de más", ["uuid"], { v: 2, t: T, k: [UUID, UUID] }, 400],
   ];

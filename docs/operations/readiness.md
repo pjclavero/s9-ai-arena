@@ -4,8 +4,11 @@
 
 «Readiness» responde a «¿esta instalación está lista para producción?». Existe como motor de
 comprobaciones en `packages/readiness/` y un CLI (`scripts/readiness.ts`) que se ejecuta **a mano
-en el host**. **No está desplegado** como servicio ni como pantalla, y con el CLI actual el
+en el host**. **No está desplegado** como servicio, y con el CLI actual el
 veredicto **nunca puede ser `READY`** porque varias comprobaciones obligatorias no se ejercen.
+
+La web enseña una parte, en sólo lectura, en **Administración → Versiones y comprobaciones**
+([diagnostics.md](diagnostics.md#versiones-y-comprobaciones)). No ejecuta este CLI ni lee su resultado.
 
 ## Índice
 

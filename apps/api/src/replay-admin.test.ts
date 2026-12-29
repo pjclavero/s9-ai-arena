@@ -424,6 +424,33 @@ describe("PR-7 · borrado, restauración, purga y protección (UN admin)", () =>
     expect((await request(app).get("/admin/replays").query({ q: "x'; --" }).set(auth(admin))).status).toBe(400);
     expect((await request(app).get("/admin/replays").set(auth(moderator))).status).toBe(403);
   });
+
+  it("[ADM5-listado-cursor] TD-084 · con todos los replays en el mismo milisegundo, recorre el listado sin saltos", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const id = await battle();
+      await publish(id);
+      await h.db.raw("UPDATE replay_artifacts SET created_at = ?::timestamptz WHERE battle_id = ?", [
+        `2026-01-02T03:04:05.67810${i}Z`,
+        id,
+      ]);
+      ids.push(id);
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 5; page++) {
+      const r: request.Response = await request(app)
+        .get("/admin/replays")
+        .query({ limit: 2, ...(cursor ? { cursor } : {}) })
+        .set(auth(admin));
+      expect(r.status).toBe(200);
+      seen.push(...r.body.items.map((x: { battleId: string }) => x.battleId));
+      cursor = r.body.nextCursor;
+      if (!cursor) break;
+    }
+    expect(seen).toEqual([...ids].reverse());
+    expect((await request(app).get("/admin/replays").query({ cursor: "roto" }).set(auth(admin))).status).toBe(400);
+  });
 });
 
 describe("PR-7 · exportación portable .s9replay", () => {

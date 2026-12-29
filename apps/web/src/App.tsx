@@ -44,6 +44,7 @@ import { SettingsPage } from "./pages/admin/SettingsPage.js"; // ADM-1 · Admini
 import { BattleQueuePage } from "./pages/admin/BattleQueuePage.js"; // ADM-4 · Administración → Batallas y cola
 import { AdminReplaysPage } from "./pages/admin/AdminReplaysPage.js"; // V1 REPLAYS PR-8 · Administración → Replays
 import { BackupsPage } from "./pages/admin/BackupsPage.js"; // ADM-6 · Administración → Backups
+import { ChecksPage } from "./pages/admin/ChecksPage.js"; // W-17 · Administración → Versiones y comprobaciones
 import { EligibilityPage } from "./pages/admin/EligibilityPage.js"; // W-03 · Administración → Versiones no elegibles
 import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
@@ -171,6 +172,7 @@ export type StaticPanelRoute =
   | "status"
   | "moderation"
   | "eligibility"
+  | "checks"
   | "content"
   | "maintenance"
   | "account"
@@ -205,6 +207,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "moderation", pattern: /^#\/moderation(?:[/?].*)?$/ },
   // W-03 · Administración → Versiones no elegibles.
   { name: "eligibility", pattern: /^#\/eligibility\/?(?:\?.*)?$/ },
+  // W-17 · Administración → Versiones y comprobaciones.
+  { name: "checks", pattern: /^#\/checks\/?(?:\?.*)?$/ },
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
@@ -493,6 +497,8 @@ export function App() {
         return admin(<ModerationPage me={me!} />);
       case "eligibility":
         return admin(<EligibilityPage />);
+      case "checks":
+        return admin(<ChecksPage />);
       case "content":
         return admin(<ContentPage me={me!} />);
       case "maintenance":

@@ -22,6 +22,7 @@ import type { Db } from "./db/connection.js";
 import { audit } from "./audit.js";
 import { badRequest, conflict, notFound } from "./errors.js";
 import { isUuid } from "./params.js";
+import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, runCursorQuery } from "./serialize.js";
 import {
   TRASH_MIN_GRACE_MS,
   effectiveClass,
@@ -193,17 +194,6 @@ function enumParam<T extends string>(raw: unknown, allowed: readonly T[], name: 
   }
   return raw as T;
 }
-function encodeCursor(createdAt: unknown, id: string): string {
-  return Buffer.from(`${new Date(createdAt as string).toISOString()}|${id}`, "utf8").toString("base64url");
-}
-function decodeCursor(raw: unknown): { createdAt: Date; id: string } | undefined {
-  if (raw === undefined || raw === "") return undefined;
-  if (typeof raw !== "string" || raw.length > 200) throw badRequest("cursor inválido");
-  const [ts, id] = Buffer.from(raw, "base64url").toString("utf8").split("|");
-  const d = new Date(ts ?? "");
-  if (!id || !isUuid(id) || Number.isNaN(d.getTime())) throw badRequest("cursor inválido");
-  return { createdAt: d, id };
-}
 
 const CLASS_SQL = `CASE WHEN ra.class = 'official' OR b.official THEN 'official'
   WHEN ra.class = 'tournament' OR b.tournament_id IS NOT NULL THEN 'tournament' ELSE 'practice' END`;
@@ -218,8 +208,8 @@ export async function listAdminReplays(db: Db, q: Record<string, unknown>, limit
   if (search !== undefined && !/^[0-9a-f-]{1,36}$/.test(search)) {
     throw badRequest("q es un prefijo del identificador de la batalla (hexadecimal y guiones)");
   }
-  const cursor = decodeCursor(q.cursor);
-  const rows = (await db("replay_artifacts as ra")
+  const cursor = decodeCursor(q.cursor as string | undefined, ["uuid"]);
+  const query = db("replay_artifacts as ra")
     .join("battles as b", "b.id", "ra.battle_id")
     .modify((qb) => {
       if (state) qb.where("ra.state", state);
@@ -227,25 +217,22 @@ export async function listAdminReplays(db: Db, q: Record<string, unknown>, limit
       if (cls) qb.whereRaw(`(${CLASS_SQL}) = ?`, [cls]);
       if (prot !== undefined) qb.where("ra.protected", prot === "true");
       if (search) qb.whereRaw("ra.battle_id::text LIKE ?", [`${search}%`]);
-      if (cursor) {
-        qb.where((w) =>
-          w
-            .where("ra.created_at", "<", cursor.createdAt)
-            .orWhere((x) => x.where("ra.created_at", "=", cursor.createdAt).andWhere("ra.battle_id", "<", cursor.id)),
-        );
-      }
+      // TD-084 · el instante exacto (µs): con milisegundos se saltaban las filas del mismo milisegundo que la última.
+      applyCursor(qb, cursor, "ra.created_at", ["ra.battle_id"]);
     })
     .orderBy([
       { column: "ra.created_at", order: "desc" },
       { column: "ra.battle_id", order: "desc" },
     ])
     .limit(limit + 1)
-    .select(ROW_COLS)) as Row[];
+    .select(ROW_COLS)
+    .select(db.raw(cursorTsSql("ra.created_at")));
+  const rows = (await runCursorQuery(query, cursor)) as (Row & Record<string, unknown>)[];
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
     items: page.map(itemView),
-    nextCursor: rows.length > limit && last ? encodeCursor(last.created_at, last.battle_id) : null,
+    nextCursor: rows.length > limit && last ? encodeCursor(last, [last.battle_id]) : null,
   };
 }
 

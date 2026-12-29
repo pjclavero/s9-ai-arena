@@ -4,6 +4,7 @@
  * Reúne en UNA respuesta lo que el único administrador necesita para saber si la plataforma está sana y qué tiene que
  * resolver, sin consola ni SQL (D-OP-44):
  *  - servicios que la API puede observar SIN privilegios nuevos: BD, cola (`jobs`), worker (latido en BD, 033),
+ *    worker de builds (latido en BD, 036, y sus trabajos `bot_build`),
  *    replay-service (`/healthz` por la red interna que la API ya usa), janitor de replays (`replay_janitor_state`),
  *    streamer (su API de control, la misma de Administración → Streaming) y backup (estado que publica su ejecutor
  *    en la BD, si está integrado ADM-6);
@@ -26,6 +27,11 @@ import { MIGRATIONS } from "../db/migrations.js";
 import { CTF_ENABLED_SQL, CTF_JOB_SQL, ctfDefault } from "../../../tournament-worker/src/ctf-gate.js";
 import { readBuildInfo } from "../../../../packages/build-info/index.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../../packages/system-settings/registry.js";
+import {
+  BUILD_WORKER_HEARTBEAT_NAME,
+  SERVICE_HEARTBEAT_NAME,
+  type HeartbeatService,
+} from "../../../tournament-worker/src/service-heartbeat.js";
 import { getJanitorStatus } from "../replay-cleanup.js";
 import { getReplayStorageUsage, type ReplayAdminDeps } from "../replay-admin.js";
 import type { StreamerClient } from "./streamer-client.js";
@@ -47,6 +53,11 @@ export const QUOTA_CRIT_RATIO = 0.9;
 export const TRASH_FULL_RATIO = 0.1;
 /** Un trabajo listo que nadie toma en 10 min: la cola no se consume. */
 export const QUEUE_STALL_S = 600;
+/**
+ * Plazo de un build: pasado éste, su bloqueo vence y otro worker puede tomarlo (`DEFAULT_LOCK_TIMEOUT_MS` de
+ * `apps/bot-manager/src/build-worker.ts`; `admin-web-lote-c.test.ts` comprueba que coinciden).
+ */
+export const BUILD_LOCK_S = 600;
 /** Plazo por sonda HTTP (replay-service, streamer): el panel nunca espera más que esto por un servicio. */
 export const PROBE_TIMEOUT_MS = 2500;
 /**
@@ -67,7 +78,16 @@ export type CheckState = "ok" | "degraded" | "down" | "unknown" | "not_configure
 export type Severity = "critical" | "warning";
 
 export interface ServiceCheck {
-  id: "database" | "queue" | "worker" | "replay-service" | "replay-janitor" | "storage" | "streamer" | "backup";
+  id:
+    | "database"
+    | "queue"
+    | "worker"
+    | "build-worker"
+    | "replay-service"
+    | "replay-janitor"
+    | "storage"
+    | "streamer"
+    | "backup";
   label: string;
   state: CheckState;
   /** Código fijo, nunca un mensaje crudo. */
@@ -87,6 +107,8 @@ export interface OverviewAlert {
     | "replay_quota"
     | "disk_low"
     | "worker_no_heartbeat"
+    | "build_worker_no_heartbeat"
+    | "build_worker_not_consuming"
     | "janitor_off_trash_full"
     | "admin_no_2fa";
   severity: Severity;
@@ -135,9 +157,9 @@ export type ReplayHealth = { state: "ok" | "degraded" | "down" | "not_configured
 class ProbeTimeout extends Error {}
 
 /** Ejecuta una sonda con plazo; nunca rechaza: devuelve `{ ok:false, reason }` con un código fijo. */
-type Probe<T> = { ok: true; value: T; reason: null } | { ok: false; value: null; reason: string };
+export type Probe<T> = { ok: true; value: T; reason: null } | { ok: false; value: null; reason: string };
 
-async function probe<T>(fn: () => Promise<T>, timeoutMs: number): Promise<Probe<T>> {
+export async function probe<T>(fn: () => Promise<T>, timeoutMs: number): Promise<Probe<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const value = await Promise.race([
@@ -154,7 +176,7 @@ async function probe<T>(fn: () => Promise<T>, timeoutMs: number): Promise<Probe<
   }
 }
 
-const iso = (v: unknown): string | null => {
+export const iso = (v: unknown): string | null => {
   if (v === null || v === undefined || v === "") return null;
   const d = v instanceof Date ? v : new Date(String(v));
   return Number.isFinite(d.getTime()) ? d.toISOString() : null;
@@ -222,7 +244,7 @@ export async function readBackupSnapshot(db: Db): Promise<BackupSnapshot | null>
 
 // ------------------------------------------------------------------------------------------------ bloques
 
-async function migrationsBlock(db: Db) {
+export async function migrationsBlock(db: Db) {
   const rows = (await db("knex_migrations").select("name")) as { name: string }[];
   const applied = new Set(rows.map((r) => r.name));
   const known = MIGRATIONS.map((m) => m.name);
@@ -374,6 +396,31 @@ async function storageBlock(db: Db, deps: ReplayAdminDeps, timeoutMs: number) {
   };
 }
 
+/** Trabajos `bot_build`: los que esperan, el que está en curso dentro de su plazo y los que se pasaron de él. */
+async function buildQueueBlock(db: Db) {
+  const r = (await db.raw(
+    `SELECT
+       count(*) FILTER (WHERE status = 'queued')::int AS queued,
+       count(*) FILTER (WHERE status = 'running' AND locked_at >= now() - interval '${BUILD_LOCK_S} seconds')::int AS running,
+       count(*) FILTER (WHERE status = 'running' AND locked_at < now() - interval '${BUILD_LOCK_S} seconds')::int AS overdue,
+       EXTRACT(EPOCH FROM now() - min(locked_at) FILTER (WHERE status = 'running'))::int AS running_s,
+       EXTRACT(EPOCH FROM now() - min(run_after) FILTER (WHERE status = 'queued' AND run_after <= now()))::int AS oldest_ready_s,
+       EXISTS (SELECT 1 FROM maintenance_state m
+                WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now())) AS maintenance
+     FROM jobs WHERE kind = 'bot_build'`,
+  )) as { rows: Record<string, unknown>[] };
+  const x = r.rows[0] ?? {};
+  const secs = (v: unknown) => (v === null || v === undefined ? null : Math.max(0, n(v)));
+  return {
+    queued: n(x.queued),
+    running: n(x.running),
+    overdue: n(x.overdue),
+    runningSeconds: secs(x.running_s),
+    oldestReadySeconds: secs(x.oldest_ready_s),
+    maintenance: x.maintenance === true,
+  };
+}
+
 async function adminsBlock(db: Db) {
   const r = (await db.raw(
     `SELECT count(DISTINCT u.id)::int AS active,
@@ -384,11 +431,14 @@ async function adminsBlock(db: Db) {
   return { active: n(r.rows[0]?.active), withoutTwoFactor: n(r.rows[0]?.without_2fa) };
 }
 
-/** Latido del tournament-worker (033). También lo usa `GET /system/status` (misma fuente, sin duplicar). */
-export async function workerBeat(db: Db) {
+/**
+ * Latido de un worker (033; el de builds, desde la 036). El del tournament-worker lo usa también `GET /system/status`
+ * (misma fuente, sin duplicar).
+ */
+export async function workerBeat(db: Db, service: HeartbeatService = SERVICE_HEARTBEAT_NAME) {
   const reg = (await db.raw(`SELECT to_regclass('public.service_heartbeats') AS t`)) as { rows: { t: unknown }[] };
   if (!reg.rows[0]?.t) return { table: false as const, beatAt: null, startedAt: null, commit: null };
-  const row = (await db("service_heartbeats").where({ service: "tournament-worker" }).first()) as
+  const row = (await db("service_heartbeats").where({ service }).first()) as
     { beat_at: Date; started_at: Date; build_commit: string | null } | undefined;
   return {
     table: true as const,
@@ -405,7 +455,7 @@ const pgCode = (e: unknown) => (e as { code?: unknown } | null)?.code;
 const reasonOfDbError = (e: unknown) => (pgCode(e) === "57014" || pgCode(e) === "55P03" ? "timeout" : "error");
 const msInt = (v: number) => Math.max(1, Math.min(60_000, Math.floor(Number(v) || 1)));
 
-async function dbBlock<T>(trx: Db, fn: (t: Db) => Promise<T>): Promise<Probe<T>> {
+export async function dbBlock<T>(trx: Db, fn: (t: Db) => Promise<T>): Promise<Probe<T>> {
   try {
     // Transacción anidada = SAVEPOINT: si el bloque cae por plazo, se revierte SÓLO él y los demás siguen.
     const value = await trx.transaction(async (sp) => fn(sp as unknown as Db));
@@ -413,6 +463,24 @@ async function dbBlock<T>(trx: Db, fn: (t: Db) => Promise<T>): Promise<Probe<T>>
   } catch (e) {
     return { ok: false, value: null, reason: reasonOfDbError(e) };
   }
+}
+
+/** Transacción de sólo lectura con los plazos impuestos por la propia BD. */
+export function readOnlySection<T>(
+  db: Db,
+  o: { statementTimeoutMs: number; lockTimeoutMs: number },
+  fn: (t: Db) => Promise<T>,
+): Promise<T> {
+  return db.transaction(
+    async (trx) => {
+      const t = trx as unknown as Db;
+      // SET no admite parámetros enlazados: enteros saneados, nunca texto externo.
+      await t.raw(`SET LOCAL statement_timeout = ${msInt(o.statementTimeoutMs)}`);
+      await t.raw(`SET LOCAL lock_timeout = ${msInt(o.lockTimeoutMs)}`);
+      return fn(t);
+    },
+    { readOnly: true },
+  );
 }
 
 interface DbSectionOptions {
@@ -426,36 +494,31 @@ interface DbSectionOptions {
 }
 
 async function dbSection(db: Db, o: DbSectionOptions) {
-  return db.transaction(
-    async (trx) => {
-      const t = trx as unknown as Db;
-      // SET no admite parámetros enlazados: enteros saneados, nunca texto externo.
-      await t.raw(`SET LOCAL statement_timeout = ${msInt(o.statementTimeoutMs)}`);
-      await t.raw(`SET LOCAL lock_timeout = ${msInt(o.lockTimeoutMs)}`);
-      let ping: Probe<true>;
-      try {
-        await t.raw("SELECT 1");
-        ping = { ok: true, value: true, reason: null };
-      } catch (e) {
-        ping = { ok: false, value: null, reason: reasonOfDbError(e) };
-      }
-      // En SERIE y en la MISMA conexión: un panel ocupa como mucho una conexión del pool.
-      const blocks = {
-        mig: await dbBlock(t, (x) => migrationsBlock(x)),
-        queue: await dbBlock(t, (x) => queueBlock(x, o.env)),
-        tours: await dbBlock(t, (x) => tournamentsBlock(x)),
-        storage: await dbBlock(t, (x) =>
-          storageBlock(x, { registry: o.registry, env: o.env, replaysDir: o.replaysDir }, o.storageTimeoutMs),
-        ),
-        admins: await dbBlock(t, (x) => adminsBlock(x)),
-        beat: await dbBlock(t, (x) => workerBeat(x)),
-        janitor: await dbBlock(t, (x) => getJanitorStatus(x, { registry: o.registry, env: o.env })),
-        backup: await dbBlock(t, (x) => o.backupFn(x)),
-      };
-      return { ping, blocks };
-    },
-    { readOnly: true },
-  );
+  return readOnlySection(db, o, async (t) => {
+    let ping: Probe<true>;
+    try {
+      await t.raw("SELECT 1");
+      ping = { ok: true, value: true, reason: null };
+    } catch (e) {
+      ping = { ok: false, value: null, reason: reasonOfDbError(e) };
+    }
+    // En SERIE y en la MISMA conexión: un panel ocupa como mucho una conexión del pool.
+    const blocks = {
+      mig: await dbBlock(t, (x) => migrationsBlock(x)),
+      queue: await dbBlock(t, (x) => queueBlock(x, o.env)),
+      tours: await dbBlock(t, (x) => tournamentsBlock(x)),
+      storage: await dbBlock(t, (x) =>
+        storageBlock(x, { registry: o.registry, env: o.env, replaysDir: o.replaysDir }, o.storageTimeoutMs),
+      ),
+      admins: await dbBlock(t, (x) => adminsBlock(x)),
+      beat: await dbBlock(t, (x) => workerBeat(x)),
+      buildBeat: await dbBlock(t, (x) => workerBeat(x, BUILD_WORKER_HEARTBEAT_NAME)),
+      buildQueue: await dbBlock(t, (x) => buildQueueBlock(x)),
+      janitor: await dbBlock(t, (x) => getJanitorStatus(x, { registry: o.registry, env: o.env })),
+      backup: await dbBlock(t, (x) => o.backupFn(x)),
+    };
+    return { ping, blocks };
+  });
 }
 type DbBlocks = Awaited<ReturnType<typeof dbSection>>["blocks"];
 
@@ -527,6 +590,8 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
   const storage = blockOf("storage");
   const admins = blockOf("admins");
   const beat = blockOf("beat");
+  const buildBeat = blockOf("buildBeat");
+  const buildQueue = blockOf("buildQueue");
   const janitor = blockOf("janitor");
   const backup = blockOf("backup");
 
@@ -609,6 +674,63 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       label: "Worker de torneos",
       state: "unknown",
       reason: beat.reason,
+      lastSeenAt: null,
+    });
+  }
+
+  // Worker de builds (validación de bots): latido en BD y sus trabajos
+  const bq = buildQueue.ok ? buildQueue.value : null;
+  if (buildBeat.ok) {
+    const beatAt = buildBeat.value.beatAt;
+    const age = ageSeconds(beatAt, now);
+    const stale = age !== null && age > WORKER_HEARTBEAT_STALE_S;
+    // Late, pero nadie toma lo que está listo. Con un build en curso esperar es normal (hace uno cada vez), y en modo
+    // mantenimiento no toma ninguno a propósito.
+    const waiting = bq !== null && bq.oldestReadySeconds !== null && bq.oldestReadySeconds > QUEUE_STALL_S;
+    const notConsuming = !stale && waiting && bq.running === 0 && !bq.maintenance;
+    // Un worker anterior a la 036 no publica latido: se dice, pero no es una avería ni un aviso (evita la alarma falsa
+    // mientras se despliega). Si además no toma trabajos, sí lo es.
+    const [state, reason]: [CheckState, string | null] = !buildBeat.value.table
+      ? ["unknown", "not_reported"]
+      : stale
+        ? ["down", bq !== null && bq.overdue > 0 ? "stuck_job" : "stale"]
+        : notConsuming
+          ? ["degraded", "not_consumed"]
+          : beatAt === null
+            ? ["unknown", "not_reported"]
+            : ["ok", null];
+    services.push({ id: "build-worker", label: "Worker de validación de bots", state, reason, lastSeenAt: beatAt });
+    if (state === "down") {
+      alerts.push({
+        id: "build_worker_no_heartbeat",
+        severity: "critical",
+        title: "El worker de validación de bots no da señal",
+        message:
+          `Su última señal fue hace ${Math.round((age ?? 0) / 60)} min (máximo ${WORKER_HEARTBEAT_STALE_S} s)` +
+          (reason === "stuck_job" ? " y tiene una validación que superó su plazo." : ".") +
+          " Sin él no se valida ninguna versión nueva de un bot; las ya publicadas siguen jugando. Lo pendiente seguirá " +
+          "en la cola cuando vuelva; si no vuelve solo, ver Diagnóstico.",
+        href: "#/queue",
+        action: "Ver batallas y cola",
+      });
+    } else if (notConsuming) {
+      alerts.push({
+        id: "build_worker_not_consuming",
+        severity: "warning",
+        title: "Hay versiones de bots esperando validación",
+        message:
+          `La más antigua lleva ${Math.round((bq.oldestReadySeconds ?? 0) / 60)} min lista y nadie la toma. ` +
+          "Revisa la cola; si no avanza sola, ver Diagnóstico.",
+        href: "#/queue",
+        action: "Ver batallas y cola",
+      });
+    }
+  } else {
+    services.push({
+      id: "build-worker",
+      label: "Worker de validación de bots",
+      state: "unknown",
+      reason: buildBeat.reason,
       lastSeenAt: null,
     });
   }
@@ -900,9 +1022,13 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
   alerts.sort((a, b) => order[a.severity] - order[b.severity]);
   const overall = services.some((s) => s.state === "down")
     ? "down"
-    : // Lo que la API no puede observar por diseño (backup sin ADM-6) no degrada por sí solo: se ve como «desconocido».
-      services.some((s) => s.state === "degraded" || (s.state === "unknown" && s.reason !== "not_observable")) ||
-        alerts.length > 0
+    : // Lo que la API no puede observar por diseño (backup sin ADM-6, worker de builds anterior a su latido) no degrada
+      // por sí solo: se ve como «desconocido».
+      services.some(
+          (s) =>
+            s.state === "degraded" ||
+            (s.state === "unknown" && s.reason !== "not_observable" && s.reason !== "not_reported"),
+        ) || alerts.length > 0
       ? "degraded"
       : "ok";
 
@@ -914,9 +1040,14 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     version: {
       api: { commit: safeCommit(build.commit), builtAt: iso(build.builtAt) },
       worker: { commit: beat.ok ? beat.value.commit : null, startedAt: beat.ok ? beat.value.startedAt : null },
+      buildWorker: {
+        commit: buildBeat.ok ? buildBeat.value.commit : null,
+        startedAt: buildBeat.ok ? buildBeat.value.startedAt : null,
+      },
       migrations: mig.ok ? mig.value : null,
     },
     queue: queue.ok ? queue.value : null,
+    builds: bq,
     tournaments: tours.ok ? tours.value : null,
     storage: storage.ok ? storage.value : null,
     backup: backupView,

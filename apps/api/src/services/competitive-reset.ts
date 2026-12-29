@@ -72,7 +72,7 @@ export interface TableSpec {
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
 
 /**
- * Inventario del esquema completo del código (001…035). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
+ * Inventario del esquema completo del código (001…036). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
  * migraciones 023-035 (cada una con su motivo) y lo comprueba contra el catálogo real en cada ejecución.
  */
 export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({

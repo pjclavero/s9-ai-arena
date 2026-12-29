@@ -23,7 +23,9 @@ import { createBuildExecutor } from "./build-worker-wiring.js";
 import { loadServiceKeypair } from "./signing.js";
 import { logDbTransition, startBuildWorker } from "./build-worker.js";
 import { DbOutageGuard, errorIdentity } from "./db-outage.js";
-import { createHeartbeat } from "./heartbeat.js";
+import { DB_HEARTBEAT_EVERY_MS, createHeartbeat, everyAtMost } from "./heartbeat.js";
+import { BUILD_WORKER_HEARTBEAT_NAME, makeDbHeartbeat } from "../../tournament-worker/src/service-heartbeat.js";
+import { readBuildInfo } from "../../../packages/build-info/index.js";
 
 const HEARTBEAT_PATH = process.env.HEARTBEAT_PATH ?? "/tmp/heartbeat";
 const HEARTBEAT_EVERY_MS = 5000;
@@ -36,9 +38,23 @@ function log(msg: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ level: "info", service: "bot-build-worker", msg, ...extra }));
 }
 
-const beat = createHeartbeat(HEARTBEAT_PATH, HEARTBEAT_EVERY_MS);
 const stop = new AbortController();
 const db = createDb(undefined, DB_TIMEOUTS);
+const fileBeat = createHeartbeat(HEARTBEAT_PATH, HEARTBEAT_EVERY_MS);
+// El mismo latido, en la BD, para «Estado y avisos». Un fallo se registra una vez y no toca al bucle ni al fichero.
+const dbBeat = everyAtMost(
+  DB_HEARTBEAT_EVERY_MS,
+  makeDbHeartbeat({
+    db,
+    service: BUILD_WORKER_HEARTBEAT_NAME,
+    commit: readBuildInfo(process.env, BUILD_WORKER_HEARTBEAT_NAME).commit,
+    log,
+  }),
+);
+const beat = (): void => {
+  fileBeat();
+  dbBeat();
+};
 const guard = new DbOutageGuard({
   signal: stop.signal,
   probe: () => db.raw("select 1"),

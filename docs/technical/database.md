@@ -45,6 +45,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `021_runtime_settings` | `app_runtime_settings` (una fila: espectador y replays públicos; la crea la primera API que arranca) |
 | `022_entries_team` | `entries.team_id` e índice parcial; `team_entry_consents` (autorizaciones de los dueños para inscribir un equipo) |
 | `026_tournament_invitations` | `tournaments.enrollment` (`open` por defecto) y `tournament_invitations` (sólo el sha256 del token; una activa por torneo). Va detrás de la 025 (ADM-3, #347). Ver [tournament-invitations.md](tournament-invitations.md) |
+| `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 
 ## Cómo se aplican
 
