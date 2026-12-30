@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-23 contra `main` (`60acf35d`, V1 0.5.0 desplegada).
+- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-30 en lo que cambió con el despliegue de `94852bb9`.
 - Los síntomas de la auditoría de octubre que ya están resueltos se han archivado en
   [../history/status/known-issues-2026-10.md](../history/status/known-issues-2026-10.md).
 - «Sin re-comprobar» = viene de una auditoría anterior y ningún cambio posterior de `main` lo cita.
@@ -23,7 +23,7 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Síntoma | Causa resumida | Deuda |
 |---|---|---|
 | Los replays de batallas jugadas **antes de 0.5.0** aparecen «sin replay» | 0.5.0 sólo reproduce el formato S9R/1; el formato anterior no se convierte (decisión D-OP-30). Los ficheros no se borran | (decisión, sin deuda) |
-| Si olvidas la contraseña no llega ningún correo: un administrador te da un token de recuperación de un solo uso (caduca a los 30 min) por un canal aparte; también puede restablecer tu 2FA | la plataforma no envía correo; el registro sigue abierto | [TD-012](technical-debt.md#td-012) |
+| Si olvidas la contraseña no llega ningún correo: un administrador te da un token de recuperación de un solo uso (caduca a los 30 min) por un canal aparte; también puede restablecer tu 2FA | la plataforma no envía correo; el registro está abierto por defecto | [TD-012](technical-debt.md#td-012) |
 | No se pueden crear batallas de captura de bandera (la web no ofrece el modo; `POST /battles` y `POST /battles/rules-check` responden 400 `mode_disabled`). Las ya existentes y sus replays siguen visibles | bloqueo **temporal** mientras CTF no esté corregido y validado; se levanta en **Administración → Ajustes** o, sin valor guardado, con `S9_CTF_PRACTICE_ENABLED=1` | (temporal) |
 | Captura de bandera y control de zona no se admiten en torneos: `POST /tournaments` responde 400 `tournament_mode_not_allowed`. Los torneos antiguos con esos modos siguen visibles pero no avanzan (cierre 409, calendario a revisión; se pueden cancelar) | los bandos del torneo son A/B y los mapas CTF usan red/blue; el mapa por defecto no tiene zonas. Fuera de V1 | [TD-070](technical-debt.md#td-070) |
 | Si un moderador suspende una versión de tu bot, no ves el motivo | el motivo queda en la auditoría, pero la web no se lo muestra al dueño | (P3, post-V1) |

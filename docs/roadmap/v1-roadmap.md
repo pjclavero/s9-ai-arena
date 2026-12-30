@@ -213,6 +213,6 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | Streaming V2 y Broadcast Manager no existen en `main` | CODE_VERIFIED (2026-12-23, `4e2fe305`) | `git grep -n "StreamSession\|BroadcastQueue\|battle_broadcast_controls" -- apps packages infrastructure` (vacío) |
 | El PR #275 es sólo diseño y sigue en borrador | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh pr view 275` |
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
-| Reencolar no consulta el bloqueo de CTF | CODE_VERIFIED (lectura; no ejecutado) | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
+| Reencolar una batalla CTF se rechaza mientras el modo esté deshabilitado (#376) | CODE_VERIFIED | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.45.0 en `main` (0.38.0 en producción) con 180 operaciones, motor 0.5.0, migraciones hasta la 037 (035 en producción) | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.45.0 con 180 operaciones, motor 0.5.0, migraciones hasta la 037 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

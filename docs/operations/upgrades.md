@@ -317,9 +317,9 @@ Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical
 2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
-4. Desplegar los servicios de aplicación por grupos (`web gateway`, `api`, `replay-service map-service`,
-   `bot-manager bot-build-worker`, `arena-engine`, `tournament-worker`) con `--no-deps`, verificando
-   cada grupo.
+4. Desplegar los servicios de aplicación por grupos (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`,
+   `tournament-worker`, `api web`) con `--no-deps`, verificando cada grupo. `gateway`, **el último y solo**: si
+   en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
 6. `postgres` y `queue` **no** cambian.
 

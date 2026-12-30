@@ -11,7 +11,7 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    sin diferencias funcionales. En map-service falta sólo la actualización de `semver` (#375). La administración web está desplegada; falta comprobarla en uso
+MAIN VS PROD:    sin diferencias funcionales. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.45.0 (180 operaciones) · migraciones hasta la 037, en main y en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
@@ -47,17 +47,17 @@ P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 | `main` | `94852bb9` (merge del PR #386). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-29 |
 | Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 2026-12-30 pasaron a `94852bb9` todos los servicios propios menos `map-service`, con las migraciones 036 y 037 | lectura directa, 2026-12-30 |
 
-El despliegue del 2026-12-30 quitó las etiquetas propias de `api`, `web` y `streamer`. Queda sólo la de `map-service`, a propósito: no cambia su función y así se evita una descarga grande ([TD-006](technical-debt.md#td-006)).
+El despliegue del 2026-12-30 quitó las etiquetas propias de `api`, `web` y `streamer`. Queda sólo la de `map-service`, a propósito, porque su código propio no cambia y así se evita descargar otra imagen de Node ([TD-006](technical-debt.md#td-006)).
 
 ## Diferencia entre main y producción
 
 El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. No hay diferencias funcionales con `main`.
 
-- **Comprobado al desplegar:** 13 servicios `healthy`, la versión de cada servicio, las migraciones por nombre, los mismos datos que antes (cuentas, bots, versiones, batallas y torneos), el latido de los dos workers y una copia nueva completa.
+- **Comprobado al desplegar:** 13 servicios `healthy`, la versión de cada servicio, las migraciones por nombre, los mismos datos que antes (mismo número de cuentas, bots, versiones, batallas, torneos, inscripciones y trabajos), el latido de los dos workers y una copia nueva completa.
 - **Falta comprobar en uso:** una batalla de práctica con la versión nueva, las pantallas nuevas de administración y un ensayo de restauración con la copia nueva. Las copias anteriores tienen otro esquema y la web no las restaura.
-- **Incidencia:** la web dejó de responder unos 11 minutos. Con el disco cargado, Docker tardó en parar el `bot-build-worker` anterior y la orden conjunta dejó a medias el relevo de `gateway`. Conviene recrear `gateway` en una orden aparte.
+- **Incidencia:** la web dejó de responder unos 11 minutos. Docker agotó su plazo para parar el `bot-build-worker` anterior (causa probable: el disco cargado) y la orden conjunta dejó a medias el relevo de `gateway`. Conviene recrear `gateway` en una orden aparte.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
-- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md).
+- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
 
 ## Estado por área
 
@@ -82,7 +82,7 @@ El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las
 | # | Qué | Quién | Estado |
 |---|---|---|---|
 | 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming** y hacer una grabación corta. La grabación comprueba imagen y estabilidad, no el bitrate constante, que sólo se aplica al emitir (RTMPS): eso se validará en la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
-| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (no reencolarlas: el bloqueo de [TD-076](technical-debt.md#td-076) aún no está en producción) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
+| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (reencolarlas se rechaza mientras CTF esté deshabilitada, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
 | 3 | Dar V1 por cerrada | operador | pendiente |
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
@@ -103,10 +103,10 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
-| [TD-006](technical-debt.md#td-006) | P0 | MEJORADA | un único commit en producción (próximo despliegue completo) |
+| [TD-006](technical-debt.md#td-006) | P0 | MEJORADA | un único commit en producción (falta sólo `map-service`) |
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
-| [TD-012](technical-debt.md#td-012) | P1 | PARCIAL | registro configurable e IP real del cliente |
+| [TD-012](technical-debt.md#td-012) | P1 | PARCIAL | IP real del cliente |
 | [TD-013](technical-debt.md#td-013) | P1 | PARCIAL | carreras de doble envío |
 | [TD-015](technical-debt.md#td-015) | P1 | PARCIAL | ciclo completo de doble eliminación y liga |
 | [TD-016](technical-debt.md#td-016) | P1 | PARCIAL | piezas del catálogo sin efecto en el motor |
@@ -128,7 +128,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | Worker con el secreto de sesión raíz | ABIERTO | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
-| Registro siempre abierto, con límite por IP | ABIERTO | [TD-012](technical-debt.md#td-012) |
+| Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | falta la IP real del cliente | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
 | Nombres internos en código, tests, CI y configuración | ABIERTO | [TD-008](technical-debt.md#td-008) |
 | Permisos de `.env` y `secrets/` en el host | ABIERTO (sin re-medir) | [TD-060](technical-debt.md#td-060) |
@@ -145,12 +145,11 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 
 | Afirmación | Estado | Fuente |
 |---|---|---|
-| Diferencia de 10 commits entre `966ba1b3` y `4e2fe305` | CODE_VERIFIED (2026-12-23) | `git rev-list --count 966ba1b3..4e2fe305` |
 | Checks obligatorios y administradores incluidos | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/branches/main/protection` |
 | CI de `dd93b003`: completa en verde | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/commits/dd93b003/check-runs` |
 | CI de `4e2fe305` (su `scan` es del 6-dic, anterior a los avisos que corrige #375): 96 `success`, 1 `neutral` y 2 `failure` | RUNTIME_VERIFIED (GitHub, 2026-12-23) | los dos fallos son de ejecuciones programadas: `acceptance` del 18-dic ([TD-078](technical-debt.md#td-078)) y `nightly` del 19-dic (causa sin identificar); las siguientes pasaron |
-| Producción: 13 de 13 `healthy`, imágenes por servicio, última migración 035, cuatro trabajos en `needs_review` | RUNTIME_VERIFIED (sólo lectura, 2026-12-23) | `docker inspect` y consultas `SELECT` del operador |
+| Producción: 13 de 13 `healthy`, imágenes y `BUILD_COMMIT` por servicio, 36 migraciones hasta la 037, cuatro trabajos en `needs_review`, copia posterior correcta | RUNTIME_VERIFIED (2026-12-30) | `docker inspect`, `/version`, consultas `SELECT` y registro del servicio de copias |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 180 operaciones, contrato 0.45.0 en `main` (0.38.0 en producción), motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 180 operaciones, contrato 0.45.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |
