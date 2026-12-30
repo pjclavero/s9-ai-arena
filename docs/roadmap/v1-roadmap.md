@@ -103,11 +103,11 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 | Baja | Filtro de replays abortados, errores de cursor, desempates no transitivos | TD-071, TD-067, TD-069, TD-073 |
 | Baja | Pruebas inestables o con puntos ciegos | #254, TD-078, TD-072, TD-087, #94 |
 
-Corregidos en `main` y sin desplegar (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También sin desplegar (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081). Y en #382, seis huecos de la administración web (W-02 a W-05, W-16 y W-21) y el cursor de la cola, que podía saltarse filas creadas en el mismo milisegundo. Y en #383, con el contrato 0.42.0, la captura de bandera (W-11), el control de tasa (W-12) y el horario de las copias (W-14) desde la web. Y en #384, con el contrato 0.43.0 y la migración 036, la auditoría completa (W-15), las versiones y comprobaciones (W-17), la supervisión del worker de validación de bots y el cursor del listado de replays (TD-084). Y en #385, con el contrato 0.44.0 y la migración 037, abrir o cerrar el registro y crear cuentas desde la web (W-13). Y en #386, con el contrato 0.45.0 y sin migración, los nueve huecos restantes de la administración web (W-06 a W-09, W-18 a W-20, W-22 y W-23).
+Corregidos y desplegados el 2026-12-30 (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081). Y en #382, seis huecos de la administración web (W-02 a W-05, W-16 y W-21) y el cursor de la cola, que podía saltarse filas creadas en el mismo milisegundo. Y en #383, con el contrato 0.42.0, la captura de bandera (W-11), el control de tasa (W-12) y el horario de las copias (W-14) desde la web. Y en #384, con el contrato 0.43.0 y la migración 036, la auditoría completa (W-15), las versiones y comprobaciones (W-17), la supervisión del worker de validación de bots y el cursor del listado de replays (TD-084). Y en #385, con el contrato 0.44.0 y la migración 037, abrir o cerrar el registro y crear cuentas desde la web (W-13). Y en #386, con el contrato 0.45.0 y sin migración, los nueve huecos restantes de la administración web (W-06 a W-09, W-18 a W-20, W-22 y W-23).
 
 ### 4. Administración completa desde la web
 
-El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-23), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web). **Los 23 están programados e integrados en `main`** (el último lote, #386); falta desplegarlos y comprobarlos en producción.
+El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-23), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web). **Los 23 están programados e integrados en `main`** (el último lote, #386); se desplegaron el 2026-12-30 y falta comprobarlos en uso.
 
 ### 5. Endurecimiento antes de abrir a terceros
 
@@ -171,7 +171,7 @@ Los defectos abiertos están en [Pendientes por prioridad](#pendientes-por-prior
 |---|---|---|---|
 | EX-1 | Torneos de captura de bandera | **fuera de V1**; `POST /tournaments` responde 400 `tournament_mode_not_allowed` y la web no los ofrece | TD-070, #337 |
 | EX-2 | Torneos de control de zona | **fuera de V1**, igual que EX-1 | TD-070, #337 |
-| EX-3 | Batallas de práctica CTF | **deshabilitadas** hasta corregirlas y validarlas (Administración → Ajustes, #383 sin desplegar; hoy, `S9_CTF_PRACTICE_ENABLED`) | #331 |
+| EX-3 | Batallas de práctica CTF | **deshabilitadas** hasta corregirlas y validarlas (Administración → Ajustes, #383) | #331 |
 | DEF-1 | Rol `organizer` con visibilidad global | RESUELTO | #306, #311, #312 |
 | DEF-2, DEF-3 | 500 en `GET /bots?ownerId` y `DELETE /auth/sessions` | RESUELTOS | #305, #313 |
 | DEF-4 | Cambiar y recuperar la contraseña | RESUELTO (recuperación con token de un administrador) | #315, #347 |
@@ -180,7 +180,7 @@ Los defectos abiertos están en [Pendientes por prioridad](#pendientes-por-prior
 | DEF-7 | `nightly` en rojo | RESUELTO; queda `deploy-staging` | TD-019, #314, #324 |
 | DEF-8 | El bye contaba como victoria | RESUELTO | #328 |
 | DEF-9 | Emisión en blanco en YouTube | RESUELTO; confirmado en la emisión del 2026-12-07 | #256, #260 |
-| DEF-10 | La inscripción revela si un bot existe | RESUELTO en `main`, sin desplegar | #247, #377 |
+| DEF-10 | La inscripción revela si un bot existe | RESUELTO y desplegado el 2026-12-30 | #247, #377 |
 
 ## Streaming V2 y Broadcast Manager
 

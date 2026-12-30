@@ -265,6 +265,7 @@ Estados posibles:
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
 - **Estado:** MEJORADA
+- **Actualización 2026-12-30:** todas las imágenes propias corren en `94852bb9`, menos `map-service`, que sigue en `966ba1b3` a propósito: sólo cambia `semver`.
 - **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** main tiene identidad de build (`/version` en `apps/api/src/server.ts:29`, ADR-016). La mezcla de commits que midió la auditoría de 2026-10-15 ya no describe producción: según el registro del operador, producción corre RC5.5 (`a1a6c4e`) tras varios despliegues completos. Este repositorio no puede comprobar el 12/12 de `/version` en producción; el cierre exige esa medición (`runtime-drift-scan`) y queda a cargo del operador.
 - **Prioridad:** P0 (auditoría P0-6)
@@ -423,7 +424,7 @@ Estados posibles:
 ## TD-012 — Autenticación: registro abierto, IP de cliente colapsada y gestión de cuenta incompleta
 
 - **Estado:** PARCIAL
-- **Actualización 2026-12-27 (#385, sin desplegar):** el registro se abre y se cierra desde la web y un administrador crea cuentas con un enlace de activación ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)). Sólo queda abierta la IP real del cliente.
+- **Actualización 2026-12-27 (#385, desplegado el 2026-12-30):** el registro se abre y se cierra desde la web y un administrador crea cuentas con un enlace de activación ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)). Sólo queda abierta la IP real del cliente.
 - **Actualización 2026-12-23 (main `4e2fe305`):** ya existen el cambio de contraseña (#315), la recuperación con token emitido por un administrador (#347), la 2FA (#351) y la gestión de sesiones (#362), todo desde la web, y el primer administrador se crea en el navegador (#352). Sigue abierto: el registro no es configurable (siempre abierto, con límite por IP) y no se ha comprobado que las sesiones externas registren la IP real (`TRUST_PROXY_HOPS`).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA. Verificado: (corregido en ADM-3: `POST /auth/recover` se retiró y el token lo emite un admin) la recuperación de cuenta era inoperante, porque `POST /auth/recover` creaba el token y lo descartaba (`apps/api/src/routes/auth.ts:392`, `:440`) y no existe ningún transporte (`git grep -niE "nodemailer|smtp|sendMail" -- apps packages` vacío); no hay pantallas de 2FA (activar/desactivar), de sesiones ni de recuperación en la web (`git grep -nE "auth/(2fa|sessions|recover|reset)" -- apps/web/src` vacío). El login sí pide TOTP (`LoginPage.tsx:61-97`).
 - **Prioridad:** P1 (auditoría P1-4)
@@ -677,8 +678,8 @@ Estados posibles:
 ## TD-023 — Administración operativa sólo por SSH
 
 - **Estado:** PARCIAL
-- **Actualización 2026-12-28 (#386, sin desplegar):** ya no queda ninguna operación funcional que sólo exista en consola; falta desplegarlo y comprobarlo.
-- **Actualización 2026-12-27 (#384, sin desplegar):** la web enseña versiones, copias, ensayo de restauración y migraciones en sólo lectura. El resultado de los scripts de readiness y de deriva sigue sin llegar a la web, y la pantalla lo dice.
+- **Actualización 2026-12-28 (#386, desplegado el 2026-12-30):** ya no queda ninguna operación funcional que sólo exista en consola; falta comprobarlo en uso.
+- **Actualización 2026-12-27 (#384, desplegado el 2026-12-30):** la web enseña versiones, copias, ensayo de restauración y migraciones en sólo lectura. El resultado de los scripts de readiness y de deriva sigue sin llegar a la web, y la pantalla lo dice.
 - **Actualización 2026-12-23 (main `4e2fe305`):** la administración funcional se hace desde la web: usuarios, 2FA y sesiones, ajustes del worker, batallas y cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas (#334, #347, #351, #354, #356, #357, #359, #361, #362, #364). Lo que aún exige consola está enumerado en [pending-features.md](pending-features.md#administración-desde-la-web).
 - **Actualización V1 (ADM-4):** batallas y cola desde la web (**Administración → Batallas y cola**): ver la cola y las batallas con filtros (estado, `needs_review`, tipo de fallo, torneo), cancelar una batalla, reencolar o descartar un trabajo `needs_review` y desatascar un torneo con calendario, con reautenticación, frase del servidor y auditoría. Deja de hacer falta SQL para la cola ([administration.md](../user/administration.md#batallas-y-cola)). Sigue abierto lo demás (backup, restore, readiness, drift, logs).
 - **Actualización V1 (carril B2):** el primer administrador ya se crea sin SQL con `cli.ts create-admin` (contraseña por stdin o fichero 0600; ver [first-run.md](../operations/first-run.md#3-primer-administrador)); el resto sigue abierto.
@@ -1521,7 +1522,7 @@ Estados posibles:
 <a id="td-076"></a>
 ## TD-076 — Reencolar una batalla no comprueba si su modo está deshabilitado
 
-- **Estado:** CERRADA (PR #376); sin desplegar
+- **Estado:** CERRADA (PR #376); desplegada el 2026-12-30
 - **Prioridad:** P2
 - **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`)
 - **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
@@ -1535,7 +1536,7 @@ Estados posibles:
 <a id="td-077"></a>
 ## TD-077 — Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio
 
-- **Estado:** CERRADA (PR #376); sin desplegar
+- **Estado:** CERRADA (PR #376); desplegada el 2026-12-30
 - **Prioridad:** P2
 - **Área:** API / cola (`apps/api/src/services/admin-battle-queue.ts`, `admin-overview.ts`)
 - **Detectado:** 2026-12-23, auditoría de cierre de V1 (lectura de código; no ejecutado)
@@ -1585,7 +1586,7 @@ Estados posibles:
 <a id="td-081"></a>
 ## TD-081 — `bot-build-worker` termina ante cualquier corte de la base de datos
 
-- **Estado:** CERRADA (PR #381); sin desplegar
+- **Estado:** CERRADA (PR #381); desplegada el 2026-12-30
 - **Prioridad:** P2
 - **Área:** builds (`apps/bot-manager/src/build-worker.ts`, `build-worker-main.ts`)
 - **Detectado:** 2026-12-23, por seis reinicios automáticos en producción desde el 2026-12-16
@@ -1634,7 +1635,7 @@ Estados posibles:
 <a id="td-084"></a>
 ## TD-084 — El cursor de `GET /admin/replays` puede saltarse filas
 
-- **Estado:** CERRADA (PR #384); sin desplegar
+- **Estado:** CERRADA (PR #384); desplegada el 2026-12-30
 - **Prioridad:** P3
 - **Área:** API / replays (`encodeCursor`, `decodeCursor` y `listAdminReplays` en `apps/api/src/replay-admin.ts`)
 - **Detectado:** 2026-12-24, al corregir el mismo fallo en la cola (#382); confirmado en su revisión independiente
