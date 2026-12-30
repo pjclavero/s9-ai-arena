@@ -12,7 +12,8 @@
  *  - Bye (D-OP-24): avance/descanso administrativo; no es victoria, derrota ni empate, no suma
  *    puntos ni partidas, no da Elo; en eliminatorias permite avanzar.
  *  - Liga / round robin: 1) puntos (victoria 3, empate 1); 2) enfrentamiento
- *    directo; 3) diferencia de puntuación total; 4) orden de seed.
+ *    directo; 3) diferencia de puntuación total; 4) orden de seed. Un empate en círculo se
+ *    resuelve por el balance de directos entre los del círculo (`sortTable`).
  *  - Suizo: 1) puntos; 2) seed. (Buchholz NO está implementado: se documentó pero el código
  *    sólo ordena por puntos y seed; deuda anotada, D-OP-24.) El bye vale 0 puntos.
  *  - Eliminatorias: no hay tabla; el desempate por emparejamiento es el de la

@@ -16,6 +16,7 @@ import { seedDev, DEV_USERS } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
+import { decodeCursor, runCursorQuery } from "./serialize.js";
 
 let h: TestDbHandle;
 let app: Express;
@@ -32,8 +33,9 @@ afterAll(async () => {
   await h.stop();
 });
 
+const T = "2026-01-01T00:00:00.123456Z";
 const validCursor = Buffer.from(
-  JSON.stringify({ v: 2, t: "2026-01-01T00:00:00.123456Z", k: ["00000000-0000-0000-0000-000000000000"] }),
+  JSON.stringify({ v: 2, t: T, k: ["00000000-0000-0000-0000-000000000000"] }),
 ).toString("base64url");
 
 describe("EQ6 · #221 R2 · runCursorQuery no culpa al cursor de un error de filtro", () => {
@@ -49,6 +51,32 @@ describe("EQ6 · #221 R2 · runCursorQuery no culpa al cursor de un error de fil
     expect(String(sin.body.message)).toMatch(/ownerId debe ser un uuid/);
     expect(con.status, "el cursor válido cambió la respuesta de un error de filtro").toBe(sin.status);
     expect(JSON.stringify(con.body)).not.toMatch(/[Cc]ursor/);
+  });
+
+  // TD-067 · los listados validan sus filtros antes de la consulta; esto es la red de `runCursorQuery` por si uno no lo
+  // hace, con los errores REALES de PostgreSQL.
+  it.each([
+    ["uuid", () => h.db("bots").where({ owner_id: "no-es-uuid" }).select("id")],
+    ["entero fuera de rango", () => h.db("bot_versions").whereRaw("version = ?::int4", ["99999999999"]).select("id")],
+    ["fecha", () => h.db("bots").whereRaw("created_at > ?::timestamptz", ["2026-02-31"]).select("id")],
+  ])("TD067 · filtro mal formado (%s) con cursor válido: 400 que habla del filtro", async (_n, query) => {
+    const error = await runCursorQuery(query(), decodeCursor(validCursor)).then(
+      () => null,
+      (e: unknown) => e as { status: number; message: string },
+    );
+    expect(error?.status).toBe(400);
+    expect(error?.message).toMatch(/filtro/);
+    expect(error?.message).not.toMatch(/cursor/i);
+  });
+
+  it("TD067 · si el valor rechazado es el del cursor, el motivo sigue siendo el cursor", async () => {
+    const raw = Buffer.from(JSON.stringify({ v: 2, t: T, k: ["mapa-x"] })).toString("base64url");
+    const cursor = decodeCursor(raw, ["text"]);
+    const query = h.db("bots").whereRaw("id > ?::uuid", ["mapa-x"]).select("id");
+    await expect(runCursorQuery(query, cursor)).rejects.toMatchObject({
+      status: 400,
+      message: expect.stringMatching(/^Cursor de paginación inválido/),
+    });
   });
 
   it("ownerId vacío o repetido también es 400", async () => {

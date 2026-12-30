@@ -615,26 +615,27 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
       // (solo se limpiaba al pasar a `validated`): quedaba una versión
       // `validating` arrastrando el error de su intento previo, y cualquier
       // pantalla que lo pintase mentía. El dato sucio se limpia en el origen.
-      await applyTransition(db, req.auth, v, "submit", { rejection_reason: null }, req.correlationId);
-
-      const [build] = await db("builds")
-        .insert({
-          bot_id: bot.id,
-          version: v.version,
-          status: "queued",
-          stages: JSON.stringify(PIPELINE_STAGES.map((name) => ({ name, status: "pending" }))),
-        })
-        .returning("*");
-      // R2.5 (ERR-SEC-12): encolado REAL — el cliente por defecto (QueueBotManager)
-      // solo persiste el trabajo en `jobs`; el pipeline corre en el worker del
-      // bot-manager, no en el proceso de la API. 202 = aceptado, no completado.
-      await botManager.enqueueBuild({
-        buildId: build.id,
-        botId: bot.id as string,
-        version: v.version,
-        runtime: v.runtime,
+      // TD-082 · el cambio de estado, el build y su trabajo van en UNA transacción: un corte a mitad no deja la
+      // versión en `validating` sin nadie que la cierre.
+      const request = await db.transaction(async (trx) => {
+        await applyTransition(trx, req.auth, v, "submit", { rejection_reason: null }, req.correlationId);
+        const [build] = await trx("builds")
+          .insert({
+            bot_id: bot.id,
+            version: v.version,
+            status: "queued",
+            stages: JSON.stringify(PIPELINE_STAGES.map((name) => ({ name, status: "pending" }))),
+          })
+          .returning("*");
+        // R2.5 (ERR-SEC-12): encolado REAL — el cliente por defecto (QueueBotManager)
+        // solo persiste el trabajo en `jobs`; el pipeline corre en el worker del
+        // bot-manager, no en el proceso de la API. 202 = aceptado, no completado.
+        const r = { buildId: build.id as string, botId: bot.id as string, version: v.version, runtime: v.runtime };
+        await botManager.enqueueBuildIn?.(trx, r);
+        return r;
       });
-      const fresh = await db("builds").where({ id: build.id }).first();
+      if (!botManager.enqueueBuildIn) await botManager.enqueueBuild(request);
+      const fresh = await db("builds").where({ id: request.buildId }).first();
       res.status(202).json(buildToJson(fresh, { includeLogs: true }));
     },
     ...limitSubmit,

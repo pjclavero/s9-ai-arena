@@ -249,7 +249,9 @@ info:
   # la última simulación), y getPlatformRules, previewPlatformRules y updatePlatformRules (admin). getBotRatingHistory
   # gana `seasons`. updateBot trata el nombre como createBot: lo recorta, y responde 409 `bot_name_taken` si el dueño ya
   # tiene otro bot con ese nombre (antes, 500). updateSystemSettings admite cinco claves `limits.*`. Sin migración.
-  version: 0.45.0
+  # 0.46.0 · listReplays: `result=aborted` incluye las batallas detenidas por el límite técnico y por el tope de grabación.
+  # Sin operaciones ni campos nuevos. Sin migración.
+  version: 0.46.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -2401,7 +2403,8 @@ paths:
         - name: result
           in: query
           description: |
-            draw = empate · aborted = con incidencia (failure_kind distinto de none, walkover o fallo deportivo) ·
+            draw = empate · aborted = con incidencia (failure_kind distinto de none, walkover, fallo deportivo,
+            límite técnico o tope de grabación) ·
             win/loss = de los bots que cumplen los filtros bot/team/user o, sin ellos, de los bots propios (loss incluye descalificación)
           schema: { type: string, enum: [win, loss, draw, aborted] }
         - name: bot

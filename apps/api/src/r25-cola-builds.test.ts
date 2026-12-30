@@ -101,6 +101,48 @@ describe("R2.5 · submitBotVersion encola de verdad (jobs) y responde 202", () =
   });
 });
 
+describe("TD082_TRANSACCION · enviar a validación es todo o nada", () => {
+  /** El fallo ocurre en PostgreSQL, al insertar el trabajo: lo último que escribe el envío. */
+  async function withBrokenQueue(fn: () => Promise<void>): Promise<void> {
+    await h.db.raw(`
+      CREATE FUNCTION td082_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'td082'; END $$;
+      CREATE TRIGGER td082 BEFORE INSERT ON jobs FOR EACH ROW WHEN (NEW.kind = 'bot_build')
+        EXECUTE FUNCTION td082_fail();`);
+    try {
+      await fn();
+    } finally {
+      await h.db.raw("DROP TRIGGER td082 ON jobs; DROP FUNCTION td082_fail();");
+    }
+  }
+
+  it.each(["draft", "rejected"])("si falla al encolar, sigue en %s, sin build ni auditoría", async (from) => {
+    const { botId, buildlessSubmit } = await draftVersion(`td082-${from}`);
+    const version = () => h.db("bot_versions").where({ bot_id: botId, version: 1 }).first();
+    if (from === "rejected") {
+      await h
+        .db("bot_versions")
+        .where({ bot_id: botId, version: 1 })
+        .update({ state: from, rejection_reason: "motivo anterior" });
+    }
+    const before = await version();
+    const submits = () => h.db("audit_log").where({ action: "bot.version.submit", target: `bot:${botId}@1` });
+
+    await withBrokenQueue(async () => {
+      expect((await buildlessSubmit()).status).toBe(500);
+    });
+    expect(await version()).toEqual(before);
+    expect(await h.db("builds").where({ bot_id: botId })).toEqual([]);
+    expect(await submits()).toEqual([]);
+
+    // Con la cola sana, el dueño reenvía sin ayuda de nadie.
+    const retry = await buildlessSubmit();
+    expect(retry.status).toBe(202);
+    expect((await version()).state).toBe("validating");
+    expect(await h.db("jobs").where({ dedupe_key: `bot_build:${retry.body.id}` })).toHaveLength(1);
+    expect(await submits()).toHaveLength(1);
+  });
+});
+
 describe("R2.5 · el worker consume la cola y ejecuta el pipeline", () => {
   /** Aísla cada caso: elimina trabajos en cola de tests anteriores. */
   async function clearQueue(): Promise<void> {

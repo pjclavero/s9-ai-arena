@@ -236,6 +236,8 @@ const KNEX_SQL_PREFIXED_NET_ERROR =
   /^\s*(?:select|insert|update|delete|with|begin|commit|rollback|savepoint|release|set|show|create|alter|drop|truncate|lock|copy|explain|call|do|values|merge)\b[\s\S]* - (?:read|write|connect) [A-Z_]+/i;
 /** `connectionTimeoutMillis` de pg al conectar (nombre que no resuelve, host que no contesta): sólo con pila de pg. */
 const PG_CONNECT_TIMEOUT_MESSAGE = /^timeout expired$/;
+/** TD-083 · `query_timeout` de pg vencido en el cliente: sin código, y knex le antepone el SQL. */
+const CLIENT_QUERY_TIMEOUT = /(?:^| - )Query read timeout$/;
 const DB_LIBRARY_STACK = /node_modules[\\/](?:pg|pg-pool|pg-protocol|knex|tarn)[\\/]/;
 /** Tope de profundidad de `cause`/`errors[]` y de nodos visitados en total (evita ciclos y grafos enormes). */
 const MAX_DEPTH = 3;
@@ -348,6 +350,7 @@ export function classifyDbError(err: unknown, endpoint: DbEndpoint = dbEndpointF
     )
       return true;
     if (typeof e.message === "string" && TRANSIENT_DB_MESSAGE.test(e.message)) return true;
+    if (typeof e.message === "string" && CLIENT_QUERY_TIMEOUT.test(e.message)) queryTimeout = true;
     if (visit(e.cause, depth + 1)) return true;
     if (Array.isArray(e.errors)) for (const sub of e.errors) if (visit(sub, depth + 1)) return true;
     return false;
