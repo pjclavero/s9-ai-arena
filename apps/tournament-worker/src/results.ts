@@ -325,18 +325,10 @@ function safeJson(s: string): unknown {
   }
 }
 
-/**
- * TD-069/TD-073 · Desde cuándo rige la regla de los empates en círculo (ver `sortTable`). Cada torneo conserva la regla
- * con la que nació: la tabla se recalcula en cada lectura y, sin este corte, la de uno ya terminado podría cambiar.
- */
-export const CYCLE_TIEBREAK_SINCE = new Date("2027-01-15T00:00:00Z");
-
 /** Tabla de liga/RR/suizo/equipos con los desempates documentados. */
 export async function leagueTable(db: Knex, tournamentId: string, isTeams: boolean): Promise<TableRow[]> {
   const { rows, headToHead } = await leagueTableDetailed(db, tournamentId, isTeams);
-  const tournament = await db("tournaments").where({ id: tournamentId }).first("created_at");
-  const legacyCycles = new Date(tournament.created_at) < CYCLE_TIEBREAK_SINCE;
-  return sortTable(rows.values(), headToHead, { legacyCycles });
+  return sortTable(rows.values(), headToHead);
 }
 
 /**
@@ -346,15 +338,8 @@ export async function leagueTable(db: Knex, tournamentId: string, isTeams: boole
  * de a) ninguna pareja decide: los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él
  * (victorias menos derrotas), después diferencia, seed e id. Sin círculo, el orden es el de siempre. El resultado no
  * depende del orden de entrada.
- *
- * `legacyCycles`: el orden anterior, que dentro de un círculo depende del orden de entrada. Sólo para los torneos
- * creados antes de `CYCLE_TIEBREAK_SINCE`.
  */
-export function sortTable(
-  rows: Iterable<TableRow>,
-  headToHead: Map<string, number>,
-  opts: { legacyCycles?: boolean } = {},
-): TableRow[] {
+export function sortTable(rows: Iterable<TableRow>, headToHead: Map<string, number>): TableRow[] {
   const list = [...rows];
   const balance = (a: TableRow, b: TableRow) =>
     (headToHead.get(`${a.id}|${b.id}`) ?? 0) - (headToHead.get(`${b.id}|${a.id}`) ?? 0);
@@ -364,7 +349,6 @@ export function sortTable(
     // Sólo decide al agregar torneos (en uno, los seeds son únicos): orden total.
     (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const byPair = (a: TableRow, b: TableRow) => b.points - a.points || balance(b, a) || afterDirect(a, b);
-  if (opts.legacyCycles) return list.sort(byPair);
 
   // A cuántas filas supera cada una. Sin círculos son n-1, n-2, …, 0: el orden por parejas.
   const beaten = new Map(list.map((r) => [r, list.filter((o) => byPair(r, o) < 0).length]));

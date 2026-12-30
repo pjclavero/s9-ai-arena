@@ -1,13 +1,10 @@
 /**
  * TD-069/TD-073 · Empates en círculo (a gana a b, b a c, c a a, con los mismos puntos): el orden de la tabla está bien
- * definido, no depende del orden de entrada y, sin círculo, es el de siempre. Un torneo anterior a la regla no cambia.
+ * definido, no depende del orden de entrada y, sin círculo, es el de siempre.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
-import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "../../api/src/db/seeds/dev.js";
-import { CYCLE_TIEBREAK_SINCE, leagueTable, sortTable, type TableRow } from "./results.js";
-import { createBots } from "./testing/fixtures.js";
+import { sortTable, type TableRow } from "./results.js";
 
 const row = (id: string, points: number, scoreDiff: number, seed: number): TableRow => ({
   id,
@@ -25,10 +22,20 @@ const wins = (...pairs: string[]) => {
   for (const p of pairs) m.set(p, (m.get(p) ?? 0) + 1);
   return m;
 };
-const order = (rows: TableRow[], h2h: Map<string, number>, legacyCycles = false) =>
-  sortTable(rows, h2h, { legacyCycles })
-    .map((r) => r.id)
-    .join("");
+const ids = (rows: TableRow[]) => rows.map((r) => r.id).join("");
+const order = (rows: TableRow[], h2h: Map<string, number>) => ids(sortTable(rows, h2h));
+/** El orden anterior al arreglo, sólo por parejas: la referencia de «el de siempre». */
+const orderByPairs = (rows: TableRow[], h2h: Map<string, number>) =>
+  ids(
+    [...rows].sort(
+      (a, b) =>
+        b.points - a.points ||
+        (h2h.get(`${b.id}|${a.id}`) ?? 0) - (h2h.get(`${a.id}|${b.id}`) ?? 0) ||
+        b.scoreDiff - a.scoreDiff ||
+        a.seed - b.seed ||
+        (a.id < b.id ? -1 : 1),
+    ),
+  );
 const permutations = <T>(xs: T[]): T[][] =>
   xs.length < 2 ? [xs] : xs.flatMap((x, i) => permutations(xs.filter((_, k) => k !== i)).map((p) => [x, ...p]));
 
@@ -38,7 +45,7 @@ describe("TD073_CIRCULO · orden dentro de un círculo", () => {
     const h2h = wins("a|b", "b|c", "c|a");
     for (const p of permutations(rows)) expect(order(p, h2h)).toBe("bca");
     // Control: el orden anterior SÍ depende de la entrada (si no, este test no probaría nada).
-    expect(new Set(permutations(rows).map((p) => order(p, h2h, true))).size).toBeGreaterThan(1);
+    expect(new Set(permutations(rows).map((p) => orderByPairs(p, h2h))).size).toBeGreaterThan(1);
   });
 
   it("a igualdad de diferencia, el orden de inscripción", () => {
@@ -90,7 +97,7 @@ describe("TD073_CIRCULO · orden dentro de un círculo", () => {
         const h2h = h2hOf(rows, duels);
         const shuffled = rows.map((r, i) => ({ r, k: keys[i] })).sort((x, y) => x.k - y.k);
         const input = shuffled.map((x) => x.r);
-        if (order(rows, h2h, true) !== order(rows, h2h)) cycles++;
+        if (orderByPairs(rows, h2h) !== order(rows, h2h)) cycles++;
         expect(order(input, h2h)).toBe(order(rows, h2h));
       }),
       { numRuns: 2000, seed: 73 },
@@ -109,78 +116,10 @@ describe("TD073_CIRCULO · orden dentro de un círculo", () => {
         );
         if (cyclic) return;
         checked++;
-        expect(order(rows, h2h)).toBe(order(rows, h2h, true));
+        expect(order(rows, h2h)).toBe(orderByPairs(rows, h2h));
       }),
       { numRuns: 2000, seed: 69 },
     );
     expect(checked).toBeGreaterThan(200);
-  });
-});
-
-describe("TD073_ANTERIORES · la regla no cambia los torneos creados antes", () => {
-  let h: TestDbHandle;
-  beforeAll(async () => {
-    h = await startTestDb();
-    await seedDev(h.db);
-  }, 120_000);
-  afterAll(async () => {
-    await h?.stop();
-  });
-
-  /** Liguilla de tres con un círculo a→b→c→a, sin batallas: la diferencia es 0 y decide la inscripción. */
-  async function cyclicTournament(createdAt: Date, tag: string) {
-    const bots = await createBots(h.db, 3, `circ-${tag}`);
-    const admin = await h.db("users").where({ email: DEV_USERS.admin }).first();
-    const [t] = await h
-      .db("tournaments")
-      .insert({
-        name: `circulo-${tag}`,
-        format: "round_robin",
-        mode: "deathmatch",
-        ruleset_id: DEFAULT_RULESET_ID,
-        state: "finished",
-        created_by: admin.id,
-        season_id: "Scirculo",
-        created_at: createdAt,
-      })
-      .returning("id");
-    for (const [i, b] of bots.entries()) {
-      await h.db("entries").insert({
-        tournament_id: t.id,
-        bot_id: b.botId,
-        version: b.version,
-        loadout_revision: 1,
-        frozen: true,
-        created_at: new Date(createdAt.getTime() + i * 1000),
-      });
-    }
-    // Orden de inscripción 0, 1, 2; el círculo va al revés: 0 pierde con 1, 1 con 2 y 2 con 0.
-    for (const [home, away] of [
-      [1, 0],
-      [2, 1],
-      [0, 2],
-    ]) {
-      await h.db("matches").insert({
-        tournament_id: t.id,
-        round: 1,
-        slot: `M${home}${away}`,
-        state: "finished",
-        pairing: JSON.stringify({ home: bots[home].botId, away: bots[away].botId }),
-        winner_bot_id: bots[home].botId,
-      });
-    }
-    const table = await leagueTable(h.db, t.id, false);
-    expect(table.map((r) => r.points)).toEqual([3, 3, 3]);
-    return table.map((r) => bots.findIndex((b) => b.botId === r.id));
-  }
-
-  it("creado justo antes: conserva el orden anterior; creado desde el corte: regla nueva", async () => {
-    const at = CYCLE_TIEBREAK_SINCE.getTime();
-    // Lo que daba el código anterior con estos datos: la ordenación por parejas sobre el orden de inscripción.
-    const rows = ["0", "1", "2"].map((id, i) => row(id, 3, 0, i + 1));
-    const legacy = [...order(rows, wins("1|0", "2|1", "0|2"), true)].map(Number);
-    expect(legacy).not.toEqual([0, 1, 2]); // control: aquí las dos reglas difieren
-    expect(await cyclicTournament(new Date(at - 1), "antes")).toEqual(legacy);
-    expect(await cyclicTournament(new Date(at), "desde")).toEqual([0, 1, 2]);
   });
 });

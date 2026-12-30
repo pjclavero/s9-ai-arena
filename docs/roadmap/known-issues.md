@@ -76,7 +76,7 @@ Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/di
 | Sesiones con pantalla en «Mi cuenta» | CODE_VERIFIED (2026-12-02, `170b4d58`) | `apps/web/src/pages/SessionsSection.tsx` |
 | CTF y zona rechazados al crear torneos | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | `listBots` filtra la visibilidad en SQL (TD-068 resuelto) | CODE_VERIFIED | `apps/api/src/routes/bots.ts` (comentario TD-068 / D-OP-6) |
-| `runCursorQuery` convierte los errores de conversión en `CURSOR_INVALID` | CODE_VERIFIED | `apps/api/src/serialize.ts` |
+| `runCursorQuery` responde 400 a un error de conversión y sólo culpa al cursor si el valor rechazado es suyo (#388) | CODE_VERIFIED | `apps/api/src/serialize.ts` |
 | Nightly en verde | RUNTIME_VERIFIED (GitHub) | `gh run list --workflow nightly.yml`: 23 de 24 `success` a 2026-12-23 (falló el 19-dic) |
 | `notify()` sin llamadas | CODE_VERIFIED | `apps/tournament-worker/src/redis-signal.ts`; ninguna llamada fuera de tests |
 | `/healthz` estático en el gateway | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf` |

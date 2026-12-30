@@ -74,8 +74,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Worker de batallas: un corte de la base de datos se registra una vez, igual que su recuperación, y mientras dura el
   servicio deja de darse por sano (TD-083, #388).
 - Torneos y ranking: tres o más empatados a puntos que se han ganado en círculo tienen un orden fijo: balance de
-  directos entre ellos, diferencia e inscripción. Los torneos creados antes del 2027-01-15 conservan el suyo (TD-069,
-  #388).
+  directos entre ellos, diferencia e inscripción (TD-069, #388).
 - Replays: «Abortada o con incidencia» incluye las batallas detenidas por el límite técnico o por el tope de grabación
   (TD-071, #388).
 - Listados: un filtro mal formado ya no se presenta como «cursor inválido» (TD-067, #388).

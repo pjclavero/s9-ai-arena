@@ -172,8 +172,7 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 3. orden de inscripción, y por último el id.
 
 - **Sin círculo, nada cambia:** el orden es exactamente el de antes.
-- **Torneos anteriores:** los creados antes de `CYCLE_TIEBREAK_SINCE` (2027-01-15, 00:00 UTC) conservan el orden anterior, terminados o no, porque su tabla se recalcula en cada lectura. La fecha tiene que ser posterior al despliegue: si se retrasa, hay que moverla antes de desplegar.
-- **Clasificación de la temporada:** usa siempre la regla nueva. En un círculo, las posiciones pueden cambiar la próxima vez que se recalcule; los puntos y el rating, no.
+- **Torneos ya jugados:** la tabla se recalcula en cada lectura, así que la de uno terminado que tenga un círculo pasa a la regla nueva; su campeón guardado no cambia. En la clasificación de la temporada, las posiciones de un círculo pueden cambiar en el siguiente recálculo; los puntos y el rating, no.
 - **Para cambiar la regla:** es provisional hasta que la confirme el operador. Está toda en `sortTable`. Otras opciones son contar los directos entre **todos** los empatados a puntos y no sólo los del círculo (cambiaría también tablas sin círculo), o saltarse el balance y pasar a la diferencia.
 
 ### Política de clasificación

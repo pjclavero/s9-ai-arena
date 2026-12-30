@@ -1445,7 +1445,7 @@ Estados posibles:
 - **Impacto:** bajo; solo con ciclos de enfrentamientos directos y misma puntuación.
 - **Solución prevista:** el criterio de minitorneo (calcular los directos solo entre los empatados y ordenar por esa sub-tabla).
 - **Condición de cierre:** una propiedad con ciclos genera el mismo orden con cualquier permutación de entrada.
-- **Cierre (#388):** los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él, después por diferencia, inscripción e id; sin círculo, el orden no cambia. Rige para los torneos creados desde `CYCLE_TIEBREAK_SINCE`; los anteriores conservan el suyo. La regla la eligió el equipo como la más corta que respeta lo que dice la ayuda de usuario; el operador puede cambiarla ([detalle](../technical/tournaments.md#empates-en-círculo)). Tests en `cycle-tiebreak.test.ts`. Incluye TD-073, que era la misma.
+- **Cierre (#388):** los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él, después por diferencia, inscripción e id; sin círculo, el orden no cambia. La regla la eligió el equipo como la más corta que respeta lo que dice la ayuda de usuario; el operador puede cambiarla ([detalle](../technical/tournaments.md#empates-en-círculo)). Tests en `cycle-tiebreak.test.ts`. Incluye TD-073, que era la misma.
 
 <a id="td-070"></a>
 ## TD-070 — CTF en torneos: bandos A/B frente a bases y banderas red/blue
