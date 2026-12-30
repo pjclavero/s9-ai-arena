@@ -261,9 +261,12 @@ services:
       # V1 REPLAYS PR-8 · raíz del volumen de replays montado aquí en SÓLO LECTURA: la API mide el espacio libre con
       # `statfs` (Administración → Replays). Debe coincidir con el montaje `arena_replays` de abajo.
       REPLAYS_DIR: /data/replays
+      # TD-043 · secreto PROPIO de los tickets de espectador (la API firma, el tournament-worker verifica). Sin este
+      # fichero la API no arranca: nunca se degrada a derivarlo del secreto de sesión.
+      SPECTATE_TICKET_SECRET_FILE: /run/secrets/spectate_ticket_secret
     # V1 · SIN arena_engine_internal_secret: la API ya no llama a POST /run de
     # arena-engine (launcher HTTP retirado de server.ts) y no debe poder hacerlo.
-    secrets: [postgres_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token]
+    secrets: [postgres_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token, spectate_ticket_secret]
     volumes:
       # B7 · SOLO LECTURA, y justificado por el código: getReplay y
       # verifyReplay (apps/api/src/routes/battles.ts) hacen
@@ -427,14 +430,13 @@ services:
       ARENA_DATA_DIRS: /data/replays
       # FC-D · TD-028: este proceso aloja el gateway WebSocket de espectador
       # (apps/api/src/spectate/gateway.ts) y VERIFICA los tickets que firma la
-      # API. Ambos derivan la clave del ticket por HKDF del MISMO secreto de
-      # sesión (apps/api/src/auth/tokens.ts, spectateTicketSecret), así que el
-      # verificador necesita el mismo fichero que el emisor — por archivo, nunca
-      # en claro. Sin él, todo ticket se rechazaba con 4401 invalid_ticket. La
-      # coherencia emisor/verificador la exige
+      # API, así que monta el MISMO fichero que el emisor. TD-043 · es un secreto
+      # PROPIO de los tickets: este proceso, que escucha a los bots, no monta el
+      # secreto de sesión (`jwt_secret`) y no puede fabricar sesiones. Sin el
+      # fichero, no arranca. Lo exige
       # apps/api/src/spectate/ticket-secret-compose.test.ts.
-      JWT_SECRET_FILE: /run/secrets/jwt_secret
-    secrets: [postgres_password, jwt_secret, artifact_verify_key]
+      SPECTATE_TICKET_SECRET_FILE: /run/secrets/spectate_ticket_secret
+    secrets: [postgres_password, spectate_ticket_secret, artifact_verify_key]
     # RC2 · IP FIJA del gateway de `bot-control`, NUNCA host-gateway: desde una
     # red interna host-gateway (docker0) es ENETUNREACH (bloqueo de la RC1).
     extra_hosts:
@@ -1342,6 +1344,10 @@ secrets:
     file: ./secrets/postgres_password.txt
   jwt_secret:
     file: ./secrets/jwt_secret.txt
+  # TD-043 · firma y verificación de los tickets de espectador (api y tournament-worker). Independiente de jwt_secret.
+  # Lo genera init-secrets.sh; en una instalación existente hay que ejecutarlo ANTES de actualizar.
+  spectate_ticket_secret:
+    file: ./secrets/spectate_ticket_secret.txt
   # R-DEPLOY · R2: clave ed25519 (PEM PKCS8) con la que el bot-build-worker firma
   # los artefactos de bots (ERR-SEC-15). La genera init-secrets.sh; sin ella el
   # worker no arranca (fallo cerrado).

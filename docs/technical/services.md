@@ -67,8 +67,8 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Salida | PostgreSQL; HTTP a `ARENA_ENGINE_URL` (`POST /run`) y a `REPLAY_SERVICE_URL` (ingesta); lectura de `/data/replays` (sólo lectura) |
 | Depende de | postgres, queue (en el compose; **el código no usa Redis**) |
 | Persistencia | casi todas las tablas (ver [database.md](database.md)) |
-| Configuración | BD común; `PORT`, `JWT_SECRET_FILE`, `TRUST_PROXY_HOPS`, `CORS_ORIGIN`, `ARENA_ENGINE_URL`, `ARENA_ENGINE_RUN_TIMEOUT_MS`, `S9_ENABLE_REAL_BATTLE_RUNS`, `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_SECRET_FILE`, `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` (sólo siembran la fila `app_runtime_settings`; después manda la base), `S9_RUNTIME_SETTINGS_REFRESH_MS`, `S9_METRICS_ENABLED`, `SPECTATE_TICKET_SECRET_FILE` (opcional; si falta, se deriva de la clave de sesión), `GIT_COMMIT`/`COMMIT_SHA` (leídas por `/system/status`) |
-| Secretos montados | `postgres_password`, `jwt_secret`, `arena_engine_internal_secret`, `replay_ingest_secret` |
+| Configuración | BD común; `PORT`, `JWT_SECRET_FILE`, `TRUST_PROXY_HOPS`, `CORS_ORIGIN`, `ARENA_ENGINE_URL`, `ARENA_ENGINE_RUN_TIMEOUT_MS`, `S9_ENABLE_REAL_BATTLE_RUNS`, `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_SECRET_FILE`, `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` (sólo siembran la fila `app_runtime_settings`; después manda la base), `S9_RUNTIME_SETTINGS_REFRESH_MS`, `S9_METRICS_ENABLED`, `SPECTATE_TICKET_SECRET_FILE` (obligatorio en el compose), `GIT_COMMIT`/`COMMIT_SHA` (leídas por `/system/status`) |
+| Secretos montados | `postgres_password`, `jwt_secret`, `spectate_ticket_secret`, `replay_ingest_secret`, `artifact_verify_key`, `streamer_control_secret`, `stream_secrets_public`, `setup_token` |
 | Healthcheck | `wget http://127.0.0.1:8080/healthz` (envolvente Express; no consulta la BD) |
 | Errores | JSON `{error, message, correlationId}`. 400 en validación, 403 por rol, 404 por ruta, 409 en conflictos de dominio, 503 `real_battle_runs_disabled`. Las violaciones de unicidad por carrera salen como 500 ([TD-013](../roadmap/technical-debt.md#td-013)) |
 | Errores conocidos | [TD-003](../roadmap/technical-debt.md#td-003), [TD-005](../roadmap/technical-debt.md#td-005), [TD-011](../roadmap/technical-debt.md#td-011), [TD-012](../roadmap/technical-debt.md#td-012) |
@@ -105,7 +105,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Proxy | `DOCKER_PROXY_URL` **vacía por defecto** ⇒ no reclama `run_battle` (interruptor del operador); con valor, `http://docker-proxy.internal:2375` → `10.89.250.1` |
 | Persistencia | PostgreSQL + volumen `arena_replays` (lectura y escritura) |
 | Configuración | BD común; `SPECTATE_PORT`, `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
-| Secretos montados | sólo `postgres_password` (falta el secreto de tickets: [TD-028](../roadmap/technical-debt.md#td-028)) |
+| Secretos montados | `postgres_password`, `spectate_ticket_secret` (verifica tickets; no monta `jwt_secret`, [TD-043](../roadmap/technical-debt.md#td-043)) y `artifact_verify_key` |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s |
 | Errores | fallo de infraestructura ⇒ reintento con backoff y, agotado, `needs_review` + batalla `failed`/`infrastructure`; fallo deportivo ⇒ trabajo `done` con su código. Preflight: no arranca si `/data/replays` no es escribible |
 | Errores conocidos | [TD-002](../roadmap/technical-debt.md#td-002), [TD-015](../roadmap/technical-debt.md#td-015), [TD-026](../roadmap/technical-debt.md#td-026), [TD-028](../roadmap/technical-debt.md#td-028) |

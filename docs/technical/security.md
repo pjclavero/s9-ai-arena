@@ -159,7 +159,8 @@ Sólo se listan por nombre:
 | Secreto | Lo consumen |
 |---|---|
 | `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
-| `jwt_secret` | api (sesión; de él se deriva por HKDF la clave de los tickets de espectador si no hay una explícita) |
+| `jwt_secret` | sólo api (sesión) |
+| `spectate_ticket_secret` | api (firma los tickets de espectador) y tournament-worker (los verifica) |
 | `arena_engine_internal_secret` | api y arena-engine (`POST /run`) |
 | `replay_ingest_secret` | api y replay-service (escrituras de replay) |
 | `artifact_signing_key` | bot-build-worker |
@@ -169,7 +170,7 @@ Sólo se listan por nombre:
 
 Hay que tener en cuenta dos cosas:
 - `ARENA_DEV_INSECURE_SECRETS=1` genera secretos efímeros. Es **sólo** para desarrollo y tests.
-- El `tournament-worker` verifica tickets de espectador pero no recibe `jwt_secret` ni `SPECTATE_TICKET_SECRET_FILE` ([TD-028](../roadmap/technical-debt.md#td-028)).
+- El `tournament-worker` verifica tickets de espectador con un secreto propio y no recibe `jwt_secret`: escucha a los bots, y con él podría fabricar sesiones ([TD-043](../roadmap/technical-debt.md#td-043)).
 
 Procedimientos: [docs/operations/configuration.md](../operations/configuration.md).
 

@@ -128,7 +128,6 @@ bloque `environment` o en una lista interna con motivo. Las que siguen sin pasar
 |---|---|---|---|
 | `NODE_ENV` | api (`/system/status`, chequeo `wss://`) | sin definir | no se fija en las imágenes: el rechazo de `ws://` en claro sólo se activa con `production`. Como el compose pasa `SPECTATE_WS_URL=/ws/spectate`, el valor efectivo ya es seguro (deuda registrada en el informe de cierre) |
 | `GIT_COMMIT` / `COMMIT_SHA` | api (`/system/status`) | sin definir | **legado**: sólo respaldo si falta `BUILD_COMMIT`; `/system/status` lee primero `BUILD_COMMIT` (ADR-016) y devuelve `null` si no hay ninguno (DIAG-1) |
-| `SPECTATE_TICKET_SECRET_FILE` | api, tournament-worker | derivado de `jwt_secret` (HKDF) | secreto dedicado del ticket propuesto como deuda (el worker recibe hoy `jwt_secret`) |
 | `ARENA_ENGINE_RUN_TIMEOUT_MS`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_REQUIRED` | api | derivado / `10000` | ajustes del camino legado `/run` |
 | `RUNTIME_DIGESTS_LOCK` | tournament-worker, bot-build-worker | `runtimes/DIGESTS.lock` copiado en la imagen | sólo para una ruta distinta |
 | `S9_READINESS_CONTAINER`, `S9_READINESS_BACKUP_CONTAINER`, `S9_READINESS_REPO` | `scripts/readiness.ts` (host) | vacío | se pasan en la línea de comandos del host ([readiness.md](readiness.md)) |
@@ -141,7 +140,8 @@ Ficheros en `infrastructure/secrets/` (generados por `init-secrets.sh`), montado
 | Secreto | Servicios | Variable que lo lee |
 |---|---|---|
 | `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
-| `jwt_secret` | api, tournament-worker (verifica el ticket de espectador, TD-028) | `JWT_SECRET_FILE` |
+| `jwt_secret` | api | `JWT_SECRET_FILE` |
+| `spectate_ticket_secret` | api (firma los tickets de espectador), tournament-worker (los verifica) | `SPECTATE_TICKET_SECRET_FILE` |
 | `arena_engine_internal_secret` | arena-engine (la API **ya no lo monta**: V1 BLOCK-RUN) | `ARENA_ENGINE_INTERNAL_SECRET_FILE` (la API ya no recibe `ARENA_ENGINE_SHARED_SECRET_FILE`; el residuo de [TD-074](../roadmap/technical-debt.md#td-074) se retiró del compose y del modelo de readiness) |
 | `replay_ingest_secret` | api, replay-service (**sin efecto** desde V1 REPLAYS PR-4b: nadie lo lee; retirarlo del Compose es deuda post-V1) | `REPLAY_INGEST_SECRET_FILE` |
 | `artifact_signing_key` | bot-build-worker (firma) | `ARTIFACT_SIGNING_KEY_FILE` |
@@ -155,7 +155,8 @@ Además el servicio `backup` monta todo `infrastructure/secrets` en `/secrets:ro
 un snapshot aparte (`s9-arena-secrets`).
 
 Sin secreto, los servicios **fallan cerrados** (no arrancan): la API exige `JWT_SECRET_FILE` o
-`JWT_SECRET` salvo `ARENA_DEV_INSECURE_SECRETS=1`, que es sólo de desarrollo.
+`JWT_SECRET` salvo `ARENA_DEV_INSECURE_SECRETS=1`, que es sólo de desarrollo. La API y el
+`tournament-worker` tampoco arrancan si falta el fichero de `SPECTATE_TICKET_SECRET_FILE` o está vacío.
 
 ## Configuración del host (fuera del compose)
 

@@ -13,6 +13,7 @@ import { versionPayload } from "../../../packages/build-info/index.js";
 import { requireWritableDataDir } from "../../replay-service/src/data-dir.js";
 import { createDb } from "../../api/src/db/connection.js";
 import { SpectateGateway } from "../../api/src/spectate/gateway.js";
+import { spectateTicketSecret } from "../../api/src/auth/tokens.js";
 import { startWorkerRuntimeSettings } from "./runtime-settings-wiring.js";
 import { buildReplayLimits } from "./replay-limits.js";
 import { spectatorLimitFromReader } from "./spectator-limit.js";
@@ -60,6 +61,10 @@ function publicarIdentidadDeBuild(): void {
 function log(msg: string, extra: Record<string, unknown> = {}): void {
   console.log(JSON.stringify({ level: "info", service: "tournament-worker", msg, ...extra }));
 }
+
+// TD-043 · este proceso sólo recibe el secreto de los TICKETS de espectador, no el de sesión. Si el fichero falta o está
+// vacío no arranca: sin esta línea arrancaría sano y rechazaría todos los tickets en silencio (4401).
+spectateTicketSecret();
 
 const db = createDb();
 

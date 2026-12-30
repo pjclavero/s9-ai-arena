@@ -10,6 +10,10 @@ import { RuntimeSettingsStore } from "./runtime-settings.js";
 import { announceSetupIfOpen } from "./services/install-state.js";
 import { setupTokenSourceFromEnv } from "./services/setup-token.js";
 import { expireMaintenanceIfDue } from "./services/admin-backups.js";
+import { spectateTicketSecret } from "./auth/tokens.js";
+
+// TD-043 · sin el secreto de los tickets de espectador (fichero ausente o vacío) la API no arranca, antes de tocar la BD.
+spectateTicketSecret();
 
 const db = createDb();
 const port = Number(process.env.PORT ?? 8080);

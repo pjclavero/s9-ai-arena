@@ -196,7 +196,8 @@ trust_dir . "$DIR"
 [ "$(lkind tls)" = absent ] || trust_dir tls "$DIR/tls"
 FRESH=1
 for n in postgres_password.txt jwt_secret.txt grafana_admin_password.txt restic_password.txt \
-  arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt artifact_signing_key.pem \
+  arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt spectate_ticket_secret.txt \
+  artifact_signing_key.pem \
   artifact_verify_key.pem streamer_control_secret.txt stream_secrets_private.pem stream_secrets_public.pem; do
   [ "$(lkind "$n")" = absent ] || FRESH=0
 done
@@ -270,6 +271,9 @@ gen replay_ingest_secret.txt
 # haya usado. Si se vacía, este script lo vuelve a generar: con la instalación YA completada no reabre
 # nada; ANTES del primer admin, el fichero nuevo vuelve a abrir el asistente (REV352-08).
 gen setup_token.txt
+# TD-043 · secreto propio de los tickets de espectador: lo montan `api` (firma) y `tournament-worker` (verifica). Así el
+# worker, que escucha a los bots, no monta `jwt_secret`. Es nuevo e independiente: crearlo no cierra ninguna sesión.
+gen spectate_ticket_secret.txt
 
 # R-DEPLOY · R2: clave de firma de artefactos (ed25519, PEM PKCS8) para el
 # bot-build-worker (ARTIFACT_SIGNING_KEY_FILE, ERR-SEC-15). Idempotente.

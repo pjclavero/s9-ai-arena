@@ -459,8 +459,8 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // se une a la lista al anclarse por digest (antes: `redis:7-alpine`, la
     // etiqueta flotante desde la que se creó el contenedor vivo).
     // FC-D (TD-028): `tournament-worker` se une a la lista porque su spec
-    // canónica ahora monta `jwt_secret` + JWT_SECRET_FILE (verificador del
-    // ticket de espectador). Desplegarlo EXIGE recrear el worker.
+    // canónica monta el secreto del ticket de espectador que verifica (TD-043:
+    // `spectate_ticket_secret`). Desplegarlo EXIGE recrear el worker.
     // REVIEW (cierre funcional): `bot-build-worker` también pasa a `recrear`
     // (sandbox real del build: red arena, proxy, host anunciado). El worker suma
     // además la red arena, el proxy y la clave pública de verificación.
@@ -504,6 +504,8 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       "TOURNAMENT_WORKER_CONCURRENCY_MAX",
       // V1 REPLAYS PR-8 · raíz del volumen de replays (sólo lectura) para `statfs` (llega con la recreación de la API).
       "REPLAYS_DIR",
+      // TD-043 · secreto propio de los tickets de espectador (llega con la recreación de la API).
+      "SPECTATE_TICKET_SECRET_FILE",
     ];
     const todo = envFalta.join(" | ");
     for (const v of esperadas) expect(todo, v).toContain(v);
@@ -513,7 +515,9 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // el contenedor vivo (hechos de producción) sí: deriva SECRETO_INESPERADO hasta
     // que se despliegue el compose nuevo.
     // V1 ADM-SETUP · y `setup_token` (nuevo, sólo en `api`) falta en el vivo hasta desplegar.
+    // TD-043 · y `spectate_ticket_secret`, igual.
     expect(codigos(otros)).toEqual([
+      CODIGOS.SECRETO_FALTA,
       CODIGOS.SECRETO_FALTA,
       CODIGOS.SECRETO_FALTA,
       CODIGOS.SECRETO_FALTA,
@@ -521,7 +525,13 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
       CODIGOS.SECRETO_INESPERADO,
     ]);
     const secretos = otros.map((x: any) => String(x.detail)).join(" | ");
-    for (const s of ["artifact_verify_key", "setup_token", "stream_secrets_public", "streamer_control_secret"]) {
+    for (const s of [
+      "artifact_verify_key",
+      "setup_token",
+      "spectate_ticket_secret",
+      "stream_secrets_public",
+      "streamer_control_secret",
+    ]) {
       expect(secretos, s).toContain(s);
     }
     const inesperado = otros.find((x: any) => x.code === CODIGOS.SECRETO_INESPERADO);

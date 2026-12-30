@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkSecrets, secretFiles } from "../scripts/check-secrets.mjs";
@@ -51,6 +51,35 @@ describe("check-secrets", () => {
     const cli2 = spawnSync(process.execPath, [SCRIPT, "--compose", join(dir, "compose.yml")], { encoding: "utf8" });
     expect(cli2.status).toBe(0);
   });
+
+  it("[TD043-preflight] actualizar una instalación existente sin spectate_ticket_secret.txt se detecta ANTES del up", () => {
+    const real = join(REPO, "infrastructure/docker-compose.yml");
+    writeFileSync(join(dir, "real.yml"), readFileSync(real));
+    for (const s of secretFiles(join(dir, "real.yml")))
+      if (s.name !== "spectate_ticket_secret") writeFileSync(s.path, "x");
+    const r = spawnSync(process.execPath, [SCRIPT, "--compose", join(dir, "real.yml")], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stderr.match(/FALTA (\S+)/g)).toEqual(["FALTA spectate_ticket_secret"]);
+    expect(r.stderr).toContain("spectate_ticket_secret.txt");
+    expect(r.stderr).toContain("init-secrets.sh");
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "[TD060-preflight-sin-permiso] carpeta cerrada para quien ejecuta ⇒ NO COMPROBADO (rc 2), nunca «falta»",
+    () => {
+      for (const f of ["jwt_secret.txt", "setup_token.txt"]) writeFileSync(join(dir, "secrets", f), "x");
+      chmodSync(join(dir, "secrets"), 0o000);
+      try {
+        const r = spawnSync(process.execPath, [SCRIPT, "--compose", join(dir, "compose.yml")], { encoding: "utf8" });
+        expect(r.status).toBe(2);
+        expect(r.stderr).toContain("NO COMPROBADO");
+        expect(r.stderr).toContain("sin permiso");
+        expect(r.stderr).not.toContain("FALTA");
+      } finally {
+        chmodSync(join(dir, "secrets"), 0o700);
+      }
+    },
+  );
 
   it("[INFRA-check-secrets-sin-yaml] sin el módulo yaml (sin npm ci) es NO COMPROBADO (rc 2), nunca rc 1", () => {
     // Copia del script en un directorio sin node_modules por encima: `import("yaml")` no resuelve.

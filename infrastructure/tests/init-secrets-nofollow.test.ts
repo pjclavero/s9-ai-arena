@@ -55,6 +55,8 @@ const GENERATED = [
   "restic_ssh_known_hosts",
   // V1 ADM-SETUP · token del asistente de primer arranque web (sólo se monta en `api`).
   "setup_token.txt",
+  // TD-043 · secreto propio de los tickets de espectador (api firma, tournament-worker verifica).
+  "spectate_ticket_secret.txt",
 ];
 
 let base: string;
@@ -232,6 +234,20 @@ describe("TD-064 · init-secrets.sh: funcionamiento normal", () => {
     expect(token).toMatch(/^[A-Za-z0-9]{40}$/);
     expect(run().status).toBe(0);
     expect(readFileSync(p, "utf8")).toBe(token);
+  });
+
+  it("[TD043-init-existente] en una instalación existente crea spectate_ticket_secret.txt y no toca ningún otro fichero", () => {
+    expect(run().status).toBe(0);
+    rmSync(join(secrets, "spectate_ticket_secret.txt"));
+    const before = tree();
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    const { "spectate_ticket_secret.txt": nuevo, ...resto } = tree();
+    expect(resto).toEqual(before);
+    expect(nuevo).toMatch(/^f:400:1:/);
+    const v = readFileSync(join(secrets, "spectate_ticket_secret.txt"), "utf8");
+    expect(v).toMatch(/^[A-Za-z0-9]{40}$/);
+    expect(v).not.toBe(readFileSync(join(secrets, "jwt_secret.txt"), "utf8")); // independiente del de sesión
   });
 
   it("es idempotente: la segunda ejecución no cambia ni un byte ni un modo", () => {
@@ -656,7 +672,8 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
     expect(r.token).toBe("regular file 1002:1002 400 1 40");
     expect(r.tls, "tls/ no hace falta en una instalación existente").toBe("absent");
     expect(r.leaks, "el token aparece en la salida").toBe(0);
-    expect(r.aviso, "AVISO de chown sólo para setup_token.txt").toBe(1);
+    expect(r.ticket, "TD-043: el otro secreto nuevo").toBe("regular file 1002:1002 400 1 40");
+    expect(r.aviso, "AVISO de chown sólo para los dos ficheros nuevos").toBe(2);
   });
 
   it("D03-idempotente: la segunda ejecución no cambia nada del directorio", () => {
@@ -679,7 +696,7 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
   it("D03-instalacion-limpia: lo genera todo en 0400 y el TLS autofirmado", () => {
     const r = scenarios()["R23-d03-clean"];
     expect(r.rc).toBe(0);
-    expect(r.files, "14 secretos + setup_token.txt + restic_ssh_key.pub").toBe(16);
+    expect(r.files, "14 secretos + setup_token.txt + spectate_ticket_secret.txt + restic_ssh_key.pub").toBe(17);
     expect(r.not_0400).toBe(0);
     expect(r.token).toBe("regular file 65534:65534 400 1 40");
     expect(r.tls_fullchain).toBe("regular file");

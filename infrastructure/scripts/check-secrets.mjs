@@ -10,7 +10,8 @@
  *
  *   node infrastructure/scripts/check-secrets.mjs [--compose infrastructure/docker-compose.yml]
  *
- * rc 0 = todos presentes · rc 1 = falta alguno (los lista) · rc 2 = compose ilegible (NO COMPROBADO).
+ * rc 0 = todos presentes · rc 1 = falta alguno (los lista) · rc 2 = NO COMPROBADO (compose ilegible, o carpeta
+ * `secrets/` a la que este usuario no puede entrar: está a 0700 y sólo la lee su dueño, TD-060).
  */
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -44,7 +45,10 @@ export function checkSecrets(composePath) {
     let st;
     try {
       st = lstatSync(s.path);
-    } catch {
+    } catch (e) {
+      // No poder mirar no es «falta»: decirlo así mandaría a regenerar secretos que existen.
+      if (e?.code === "EACCES" || e?.code === "EPERM")
+        throw new NotChecked(`sin permiso para entrar en ${dirname(s.path)}: ejecútalo como el dueño de esa carpeta`);
       missing.push({ ...s, why: "no existe" });
       continue;
     }

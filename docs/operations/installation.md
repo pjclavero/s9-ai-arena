@@ -82,7 +82,8 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
 `setup_token.txt` (token del asistente de primer arranque; se monta sólo en `api` y **Compose no
-arranca la API sin él**), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
+arranca la API sin él**), `spectate_ticket_secret.txt` (tickets de espectador; `api` y
+`tournament-worker`), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
 crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
 proxy) no se crea.
 

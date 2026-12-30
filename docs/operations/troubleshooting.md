@@ -24,6 +24,7 @@ procedimiento que corresponde.
 | `manifest unknown` / `not found` en `pull` | `TAG` o `BACKUP_TAG` = `latest`, o sha no publicado | [installation.md §4](installation.md#4-elegir-la-versión-de-las-imágenes) |
 | API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `postgres_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
 | API no arranca: «JWT_SECRET…» | falta `jwt_secret` | `init-secrets.sh` |
+| Compose no crea `api` o `tournament-worker`, o no arrancan: «SPECTATE_TICKET_SECRET_FILE…» | falta `spectate_ticket_secret.txt` (nuevo) o el uid 1000 no puede leerlo | `init-secrets.sh`, dueño `1000:1000` y `0400`; después `check-secrets.mjs` ([upgrades.md](upgrades.md#seguridad-previa-a-terceros)) |
 | API no arranca: `TRUST_PROXY_HOPS inválido` | valor fuera de `0..8` | [configuration.md](configuration.md) |
 | `bot-build-worker` no arranca por la clave de firma | falta `artifact_signing_key.pem` (sin `openssl` al generar secretos) | instalar `openssl` y reejecutar `init-secrets.sh` |
 | Gateway no arranca con `nginx.conf` | faltan `tls/fullchain.pem`/`privkey.pem` | generarlos o usar `nginx-behind-proxy.conf` |

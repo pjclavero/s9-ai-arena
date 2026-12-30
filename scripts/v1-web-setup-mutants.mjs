@@ -227,8 +227,8 @@ export const MUTANTES = [
   {
     id: "M-SETUP-token-en-otro-servicio",
     fichero: "infrastructure/docker-compose.yml",
-    de: "secrets: [postgres_password, jwt_secret, artifact_verify_key]",
-    a: "secrets: [postgres_password, jwt_secret, artifact_verify_key, setup_token]",
+    de: "secrets: [postgres_password, spectate_ticket_secret, artifact_verify_key]",
+    a: "secrets: [postgres_password, spectate_ticket_secret, artifact_verify_key, setup_token]",
     test: T_CMP,
     nombre: "[INFRA-setup-token-solo-api]",
   },
