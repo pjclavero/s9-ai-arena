@@ -96,6 +96,10 @@ const { config: replayLimits, reader: settingsReader } = await buildReplayLimits
 // simulan en este proceso; attachBattle() necesita el objeto Battle en memoria.
 // El nginx del gateway enruta /ws/ a este puerto.
 const spectatePort = Number(process.env.SPECTATE_PORT ?? 8081);
+// TD-033 (capa 1) · este proceso está en varias redes: el espectador y las métricas escuchan sólo en la de plataforma
+// y el anfitrión de los bots sólo en `arena`. Un nombre que no resuelve NO cae a «todas las interfaces»: falla.
+const platformHost = process.env.PLATFORM_BIND_HOST || undefined;
+const arenaHost = process.env.ARENA_BIND_HOST || undefined;
 // MG · el flag de espectador público sale de los ajustes de runtime persistidos (la
 // MISMA fila que cambia la admin), releídos cada S9_RUNTIME_SETTINGS_REFRESH_MS: un
 // cambio se aplica aquí sin recrear el contenedor. FAIL-CLOSED: sin lectura válida de
@@ -104,6 +108,7 @@ const spectatePort = Number(process.env.SPECTATE_PORT ?? 8081);
 const { publicSpectateEnabled } = await startWorkerRuntimeSettings(db);
 const spectate = new SpectateGateway({
   port: spectatePort,
+  host: platformHost,
   publicSpectateEnabled,
   // W-20 · tope de espectadores de Administración → Ajustes, en caliente.
   maxClientsPerBattle: spectatorLimitFromReader(settingsReader),
@@ -144,7 +149,7 @@ async function buildExecutor() {
     // REVIEW (R4.1) · clave PÚBLICA (ARTIFACT_VERIFY_KEY_FILE) y digests de runtime
     // se cargan aquí: si faltan, el worker lo anuncia y no reclama run_battle.
     const publicKey = loadArtifactVerifyKey();
-    const provider = artifactLaunchProvider(db, engineHost, { publicKey });
+    const provider = artifactLaunchProvider(db, engineHost, { publicKey, bindHost: arenaHost });
     // R2.5 · verificación previa por participante: un artefacto manipulado
     // DESCALIFICA a ese bot (walkover del íntegro) en vez de tumbar la batalla
     // como fallo de infraestructura; el proveedor vuelve a verificar al lanzar.
@@ -279,7 +284,12 @@ const stopSweeper = startOrphanSweeper({
 if (workerMetricsEnabled()) {
   const metricsPort = Number(process.env.WORKER_METRICS_PORT ?? 8086);
   if (Number.isInteger(metricsPort) && metricsPort > 0 && metricsPort < 65536) {
-    startMetricsServer(metricsPort, undefined, (err) => log("worker_metrics_error", { err: String(err) }));
+    startMetricsServer(
+      metricsPort,
+      undefined,
+      (err) => log("worker_metrics_error", { err: String(err) }),
+      platformHost,
+    );
     log("worker_metrics", { port: metricsPort });
   } else {
     log("worker_metrics_error", { err: `WORKER_METRICS_PORT invalido: ${process.env.WORKER_METRICS_PORT}` });
@@ -317,6 +327,8 @@ log(`worker ${worker.workerId} en marcha`, {
   replaysDir,
   signal: Boolean(signal),
   spectatePort,
+  platformHost: platformHost ?? "todas las interfaces",
+  arenaHost: arenaHost ?? "todas las interfaces",
   battleExecution: executor ? "container" : "disabled",
 });
 

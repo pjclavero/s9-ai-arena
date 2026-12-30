@@ -462,7 +462,7 @@ netprobe() { # netprobe <fase> [flags…]
     return
   fi
   node "$REPO/scripts/ops/network-probe.mjs" --project "$PROJECT" \
-    --expect-members arena-engine,bot-build-worker,tournament-worker --probe-image "$PROBE_IMG" "$@" --json >"$STATE/netprobe-$phase.json" 2>"$LOGS/netprobe-$phase.err"
+    --expect-members bot-build-worker,tournament-worker --probe-image "$PROBE_IMG" "$@" --json >"$STATE/netprobe-$phase.json" 2>"$LOGS/netprobe-$phase.err"
   rc=$?
   jq -n --argjson rc $rc --slurpfile r "$STATE/netprobe-$phase.json" '{rc: $rc, result: ($r[0] // null)}' \
     >"$OUT/network-probe-$phase.json" 2>/dev/null || jq -n --argjson rc $rc '{rc: $rc, result: null}' >"$OUT/network-probe-$phase.json"
@@ -570,9 +570,22 @@ do_flow() {
       done
   ) &
   local follower=$!
+  # TD-033 · qué puertos abren de verdad los dos anfitriones de bots, y en qué interfaz, MIENTRAS construyen y juegan:
+  # los sockets en LISTEN (estado 0A) del espacio de red de cada contenedor, leídos del kernel.
+  (
+    while :; do
+      for s in bot-build-worker tournament-worker; do
+        pid=$(docker inspect -f '{{.State.Pid}}' "$(cid "$s")") &&
+          sudo -n cat "/proc/$pid/net/tcp" "/proc/$pid/net/tcp6" | awk -v s="$s" '$4 == "0A" {print s, $2}'
+      done
+      sleep 1
+    done
+  ) >"$STATE/listen.txt" 2>"$LOGS/listen.err" &
+  local sampler=$!
   node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
   local rc=$?
-  kill "$follower" 2>/dev/null
+  kill "$follower" "$sampler" 2>/dev/null
+  sort -u "$STATE/listen.txt" | jq -R 'split(" ") | {service: .[0], addr: .[1]}' | jq -s . >"$OUT/listen.json"
   pkill -f "docker events --filter type=container --filter event=start" 2>/dev/null
   date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE/flow-end"
   log "FLOW_RC=$rc ($(tail -1 "$LOGS/flow.log"))"

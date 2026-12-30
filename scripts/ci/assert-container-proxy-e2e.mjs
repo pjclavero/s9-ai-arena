@@ -29,7 +29,8 @@
  *      impuestas por el proxy.
  *   R8 flujo (C3/C4): dos builds `passed` → published con artefacto de su build; batalla
  *      `finished`, agents=container, gana red, red dispara y blue tiene 0 intentos; replay
- *      por /api/v1/replays (200) y /replays* del gateway cerrado (404).
+ *      por /api/v1/replays (200) y /replays* del gateway cerrado (404); y un espectador recibió
+ *      la batalla EN DIRECTO por el gateway (init y snapshots).
  *   R10 la sonda de DEV-NET (scripts/ops/network-probe.mjs --expect-members …) da rc 0
  *      sin firewall y con --expect-default-route-blocked con firewall (2 = no medido ≠ PASS).
  *   R11 (TD-062) frontera de privilegio, con el proxy INSTALADO como en producción
@@ -40,6 +41,9 @@
  *      preflight ROJO por su motivo y VERDE al revertir; el proxy no se reinició.
  *   R12 (TD-060) la carpeta de secretos está en 0700 con el stack arrancado: el montaje de
  *      `backup` (root) lee todos los ficheros; otro usuario, ninguno, ni en el host ni en un contenedor.
+ *   R13 (TD-033, capa 1) sockets en escucha de los dos anfitriones de bots, tomados del kernel
+ *      mientras construyen y juegan: espectador (y métricas) sólo en la IP de `platform`,
+ *      anfitrión de bots sólo en la de `arena`, nada en todas las interfaces.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -51,6 +55,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  ARENA_HOSTS,
   CONSUMERS,
   EXECUTORS,
   GATEWAY,
@@ -114,6 +119,20 @@ function leer(outDir, name, { jsonl = false } = {}) {
   } catch (e) {
     return { error: `JSON inválido en ${name}: ${String(e)}` };
   }
+}
+
+/**
+ * Dirección de /proc/net/tcp{,6} («IP:PUERTO» en hexadecimal, la IP en palabras de 32 bits little-endian) → texto.
+ * «*» = todas las interfaces.
+ */
+export function decodificarEscucha(addr) {
+  const [ip, port] = String(addr).split(":");
+  const p = parseInt(port, 16);
+  if (/^0+$/.test(ip)) return { ip: "*", port: p };
+  const v4 = (w) => [6, 4, 2, 0].map((i) => parseInt(w.slice(i, i + 2), 16)).join(".");
+  if (ip.length === 8) return { ip: v4(ip), port: p };
+  if (/^0{16}FFFF0000/i.test(ip)) return { ip: v4(ip.slice(24)), port: p };
+  return { ip: `ipv6:${ip}`, port: p };
 }
 
 /** Clasifica una sonda: ACCESS · DENIED (conectó y el proxy no concedió) · NO_ROUTE · BLOCKED · OTHER. */
@@ -353,6 +372,15 @@ export function evaluar(outDir, { commit } = {}) {
     );
   }
 
+  if (!fl.error) {
+    const sp = fl.value.battle?.spectator ?? {};
+    add(
+      "R8 espectador en directo por el gateway (init y snapshots)",
+      Number(sp.types?.init) >= 1 && Number(sp.types?.snapshot) >= 1,
+      JSON.stringify(sp),
+    );
+  }
+
   // R11 · TD-062: frontera de privilegio del proxy (instalado como en producción)
   const pv = leer(outDir, "privilege.json");
   if (pv.error) add("R11 frontera de privilegio del proxy", false, pv.error);
@@ -451,6 +479,37 @@ export function evaluar(outDir, { commit } = {}) {
       d.readableAsOtherUser === 0 && d.hostUserCanList === false,
       JSON.stringify({ contenedor: d.readableAsOtherUser, host: d.hostUserCanList }),
     );
+  }
+
+  // R13 · TD-033 (capa 1): cada puerto sólo en la interfaz de su red
+  const ls = leer(outDir, "listen.json");
+  if (ls.error || sv.error) add("R13 escucha por red", false, ls.error ?? sv.error);
+  else {
+    for (const s of ARENA_HOSTS) {
+      const nets = (sv.value ?? []).find((x) => x.service === s)?.networks ?? [];
+      const arena = nets.find((n) => n.name === "arena")?.ip;
+      const platform = nets.find((n) => /(^|_)platform$/.test(n.name))?.ip;
+      const abiertos = (ls.value ?? []).filter((l) => l.service === s).map((l) => decodificarEscucha(l.addr));
+      const vistos = abiertos.map((l) => `${l.ip}:${l.port}`).join(" ");
+      const enPlatform = (l) => s === "tournament-worker" && l.ip === platform && [8081, 8086].includes(l.port);
+      const fuera = abiertos.filter((l) => !(l.ip === arena || enPlatform(l) || l.ip.startsWith("127.")));
+      add(
+        `R13 ${s}: ningún puerto fuera de la interfaz de su red`,
+        Boolean(arena && platform) && abiertos.length > 0 && fuera.length === 0,
+        `fuera=${fuera.map((l) => `${l.ip}:${l.port}`).join(" ") || "ninguno"} · vistos: ${vistos}`,
+      );
+      add(
+        `R13 ${s}: su anfitrión de bots se vio abierto en arena (la medida no está ciega)`,
+        Boolean(arena) && abiertos.some((l) => l.ip === arena),
+        vistos || "ninguno",
+      );
+      if (s === "tournament-worker")
+        add(
+          "R13 tournament-worker: el espectador escucha en platform:8081",
+          Boolean(platform) && abiertos.some((l) => l.ip === platform && l.port === 8081),
+          vistos || "ninguno",
+        );
+    }
   }
 
   // R9

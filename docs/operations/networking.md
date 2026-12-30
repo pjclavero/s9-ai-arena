@@ -144,13 +144,27 @@ Sólo los procesos que, **por código**, instancian `ProxyContainerRunner` desde
 |---|---|---|---|---|
 | `tournament-worker` | sí | `apps/tournament-worker/src/main.ts` | sí | **vacía** ⇒ no reclama `run_battle` (interruptor del operador) |
 | `bot-build-worker` | sí | `apps/bot-manager/src/build-worker-wiring.ts` | sí | `http://docker-proxy.internal:2375` |
-| `arena-engine` | sí, si hay URL | `apps/arena-engine/src/service.ts` | sí | **vacía** ⇒ `/run` responde 503 |
+| `arena-engine` | **no** (legado): tiene el código, pero `/run` está apagado y nadie lo llama | `apps/arena-engine/src/service.ts` | **no** ([TD-033](../roadmap/technical-debt.md#td-033), capa 1) | no la recibe |
 | `bot-manager` | **no**: sólo exige la URL no vacía y la publica en `/healthz` | `apps/bot-manager/src/main.ts` | **no** | `http://docker-proxy.internal:2375` (inalcanzable desde aquí, a propósito) |
 | api, web, gateway, map-service, replay-service, queue, postgres, backup | no | — | no | — |
 | contenedores de bots | no | red `arena` únicamente | no | — |
 
 Un servicio que pase a consumir el proxy sin entrar en la red, o uno que entre sin consumirlo, pone
 en rojo `infrastructure/tests/bot-control-network.test.ts`.
+
+### Dónde escucha cada anfitrión de bots
+
+`tournament-worker` y `bot-build-worker` están en varias redes. Cada puerto se abre **sólo** en la interfaz de
+la suya ([TD-033](../roadmap/technical-debt.md#td-033), capa 1), con un alias que únicamente resuelve en esa red:
+
+| Puerto | Servicio | Variable | Escucha en |
+|---|---|---|---|
+| 8081 (espectador) y 8086 (métricas, si se activan) | `tournament-worker` | `PLATFORM_BIND_HOST` | `platform` |
+| efímero, mientras dura una batalla | `tournament-worker` | `ARENA_BIND_HOST` | `arena` |
+| efímero, mientras dura un build | `bot-build-worker` | `BUILD_SANDBOX_BIND` | `arena` |
+
+Un bot no llega al WebSocket de espectador ni a las métricas. Si el alias no resuelve, el puerto no se abre
+(nunca se cae a «todas las interfaces»). Lo mide `container-proxy-e2e` (R13) con los sockets del kernel.
 
 ### Lo que la red NO cierra
 
@@ -184,7 +198,7 @@ deduce de la topología real del contenedor:
 ```bash
 # Sólo lectura: crea y borra contenedores efímeros de sonda, no toca los del stack.
 node scripts/ops/network-probe.mjs --project infrastructure \
-  --expect-members arena-engine,bot-build-worker,tournament-worker
+  --expect-members bot-build-worker,tournament-worker
 # rc 0 = todo según lo esperado · 1 = alguna expectativa falla · 2 = no se pudo medir
 ```
 

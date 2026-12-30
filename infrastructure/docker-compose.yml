@@ -306,29 +306,20 @@ services:
         SERVICE_NAME: arena-engine
     image: ${IMAGE_PREFIX:-ghcr.io/pjclavero/s9-ai-arena}/arena-engine:${ARENA_ENGINE_TAG:-${TAG:-latest}}
     profiles: [development, production, external-db]
-    # RC2 · `bot-control`: service.ts instancia ProxyContainerRunner si
-    # DOCKER_PROXY_URL está presente. La URL sigue VACÍA por defecto (ejecución
-    # real apagada); la red sólo hace posible encenderla sin tocar el compose.
-    networks: [platform, arena, bot-control]
-    extra_hosts:
-      - "docker-proxy.internal:10.89.250.1"
+    # TD-033 (capa 1) · SÓLO `platform`. Este servicio no juega ninguna batalla
+    # (las simula el tournament-worker): no pinta nada en la red de los bots
+    # (`arena`) ni en la que da acceso a Docker (`bot-control`). Su `POST /run`,
+    # legado y apagado, queda sin proxy: 404, y 503 si alguien lo encendiera.
+    networks: [platform]
     environment:
       PORT: "8081"
-      # B1: entrypoint de SERVICIO (sirve /healthz y expone POST /run sobre
-      # runContainerBattle).
+      # B1: entrypoint de SERVICIO (sirve /healthz y /version; POST /run, apagado).
       SERVICE_ENTRY: ${ENGINE_ENTRY:-apps/arena-engine/src/service.ts}
       LOG_FORMAT: json
-      # B2 · ProxyContainerRunner (habla con s9-docker-proxy, NUNCA docker.sock)
-      # SOLO se cablea si DOCKER_PROXY_URL está presente (sin valor por defecto
-      # real aquí a propósito): sin configurar, /run sigue en 503
-      # runner_unavailable. ARENA_NETWORK/ARENA_ENGINE_HOST tienen defaults
-      # seguros (los mismos que ya usaba B1 como fallback en cfg). El secreto
-      # interno de /run va POR ARCHIVO (secreto Docker; sólo lo monta este
-      # servicio: la API ya no lo recibe, V1 BLOCK-RUN, y /run está apagado por
-      # defecto salvo ARENA_ENGINE_RUN_ENABLED, que este compose no define).
-      DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:-}
-      ARENA_NETWORK: ${ARENA_NETWORK:-arena}
-      ARENA_ENGINE_HOST: ${ARENA_ENGINE_HOST:-arena-engine}
+      # B2 · el secreto interno de /run va POR ARCHIVO (secreto Docker; sólo lo
+      # monta este servicio: la API ya no lo recibe, V1 BLOCK-RUN, y /run está
+      # apagado por defecto salvo ARENA_ENGINE_RUN_ENABLED, que este compose no
+      # define).
       ARENA_ENGINE_INTERNAL_SECRET_FILE: /run/secrets/arena_engine_internal_secret
     secrets: [arena_engine_internal_secret]
     # B13 · SIN montajes de datos, a propósito. arena-engine montaba
@@ -378,7 +369,16 @@ services:
     # en ESTE proceso. Deuda aceptada y registrada (TD-033, ex TD-A1): el proceso
     # que expone puertos a la red de los bots también tiene credenciales de BD.
     # RC2 · `bot-control`: única ruta hacia el s9-docker-proxy (10.89.250.1).
-    networks: [platform, data, arena, bot-control]
+    # TD-033 (capa 1) · un alias por red: cada puerto escucha SÓLO en la interfaz
+    # de la suya (PLATFORM_BIND_HOST / ARENA_BIND_HOST). El alias sólo resuelve en
+    # su red; si no resolviera, el servicio no abre el puerto en ningún sitio.
+    networks:
+      platform:
+        aliases: [tournament-worker-platform]
+      data: {}
+      arena:
+        aliases: [tournament-worker-arena]
+      bot-control: {}
     environment:
       <<: *node-db-env
       SERVICE_ENTRY: ${WORKER_ENTRY:-apps/tournament-worker/src/main.ts}
@@ -423,6 +423,9 @@ services:
       S9_CTF_PRACTICE_ENABLED: ${S9_CTF_PRACTICE_ENABLED:-}
       S9_RUNTIME_SETTINGS_REFRESH_MS: ${S9_RUNTIME_SETTINGS_REFRESH_MS:-}
       SPECTATE_PORT: "8081"
+      # TD-033 (capa 1) · espectador y métricas sólo en `platform`; anfitrión de bots sólo en `arena`.
+      PLATFORM_BIND_HOST: tournament-worker-platform
+      ARENA_BIND_HOST: tournament-worker-arena
       REPLAYS_DIR: /data/replays
       # B7 · directorios de datos cuya propiedad ajusta el entrypoint de la
       # imagen antes de bajar a `node` (infrastructure/docker/node-service/
@@ -568,7 +571,15 @@ services:
     # descarga del artefacto). Misma deuda aceptada que el tournament-worker (TD-033).
     # RC2 · `bot-control`: build-worker-wiring.ts instancia ProxyContainerRunner;
     # es su única ruta hacia el s9-docker-proxy (10.89.250.1).
-    networks: [platform, build, data, arena, bot-control]
+    # TD-033 (capa 1) · alias propio en `arena`: el anfitrión del sandbox escucha
+    # sólo en esa interfaz (BUILD_SANDBOX_BIND).
+    networks:
+      platform: {}
+      build: {}
+      data: {}
+      arena:
+        aliases: [bot-build-worker-arena]
+      bot-control: {}
     environment:
       <<: *node-db-env
       SERVICE_ENTRY: ${BOT_BUILD_WORKER_ENTRY:-apps/bot-manager/src/build-worker-main.ts}
@@ -578,6 +589,7 @@ services:
       # «sandbox no verificado» (fallo cerrado, build-worker-wiring.ts).
       DOCKER_PROXY_URL: ${DOCKER_PROXY_URL:-http://docker-proxy.internal:2375}
       BUILD_SANDBOX_HOST: bot-build-worker
+      BUILD_SANDBOX_BIND: bot-build-worker-arena
       ARENA_NETWORK: arena
       # TD-034 · mismos relojes que el tournament-worker (protocol_test del build).
       SANDBOX_STARTUP_TIMEOUT_MS: ${SANDBOX_STARTUP_TIMEOUT_MS:-30000}
@@ -909,6 +921,7 @@ services:
     profiles: [bots]
     networks: [arena]
     environment:
+      # Valor de la plantilla: a un bot real se lo inyecta el lanzador en cada sesión.
       ARENA_WS_URL: ws://arena-engine:8081
       LOG_FORMAT: json
     read_only: true

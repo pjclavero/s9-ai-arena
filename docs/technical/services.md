@@ -82,10 +82,10 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Responsabilidad | Ejecutar una batalla con **contenedores reales** de bots (`POST /run`). **No** simula las batallas del sistema: eso lo hace el tournament-worker |
 | Entrypoint | `apps/arena-engine/src/service.ts` |
 | Entrada | HTTP :8081: `GET /healthz`; `POST /run` con la cabecera `x-arena-engine-auth` (secreto interno), **APAGADO por defecto**: sin `ARENA_ENGINE_RUN_ENABLED=1`/`true` responde 404 antes de mirar la credencial |
-| Salida | `DOCKER_PROXY_URL` (proxy del host) → contenedores de bots en la red `arena` |
-| Redes | `platform`, `arena`, `bot-control` (consumidor del proxy: instancia `ProxyContainerRunner` si hay URL; [networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| Salida | ninguna: el compose no le da el proxy de Docker |
+| Redes | sólo `platform` ([TD-033](../roadmap/technical-debt.md#td-033), capa 1): ni `arena` ni `bot-control` |
 | Persistencia | ninguna. Devuelve el replay en memoria a quien llama |
-| Configuración | `PORT`, `DOCKER_PROXY_URL` (**vacía por defecto** ⇒ sin runner ⇒ 503), `ARENA_NETWORK`, `ARENA_ENGINE_HOST`, `ARENA_ENGINE_INTERNAL_SECRET_FILE`, `ARENA_ENGINE_RUN_ENABLED` (interruptor de `/run`; el compose **no** lo define: apagado) |
+| Configuración | `PORT`, `ARENA_ENGINE_INTERNAL_SECRET_FILE`, `ARENA_ENGINE_RUN_ENABLED` (interruptor de `/run`; el compose **no** lo define: apagado) |
 | Healthcheck | `wget http://127.0.0.1:8081/healthz` |
 | Errores | 404 con el interruptor apagado (por defecto); con él encendido: 401 sin secreto válido, 503 sin runner |
 | Estado | camino legado sin consumidor: la API ya no construye el lanzador HTTP ([TD-039](../roadmap/technical-debt.md#td-039)); el motor se usa como librería desde el tournament-worker |
@@ -104,7 +104,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Redes | `platform`, `data`, `arena` (aloja el ProtocolServer de los bots, [TD-033](../roadmap/technical-debt.md#td-033)), `bot-control` (única ruta al proxy) |
 | Proxy | `DOCKER_PROXY_URL` **vacía por defecto** ⇒ no reclama `run_battle` (interruptor del operador); con valor, `http://docker-proxy.internal:2375` → `10.89.250.1` |
 | Persistencia | PostgreSQL + volumen `arena_replays` (lectura y escritura) |
-| Configuración | BD común; `SPECTATE_PORT`, `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
+| Configuración | BD común; `SPECTATE_PORT`, `PLATFORM_BIND_HOST` y `ARENA_BIND_HOST` ([dónde escucha](../operations/networking.md#dónde-escucha-cada-anfitrión-de-bots)), `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
 | Secretos montados | `postgres_password`, `spectate_ticket_secret` (verifica tickets; no monta `jwt_secret`, [TD-043](../roadmap/technical-debt.md#td-043)) y `artifact_verify_key` |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s |
 | Errores | fallo de infraestructura ⇒ reintento con backoff y, agotado, `needs_review` + batalla `failed`/`infrastructure`; fallo deportivo ⇒ trabajo `done` con su código. Preflight: no arranca si `/data/replays` no es escribible |
@@ -231,7 +231,7 @@ Rutas del replay-service (internas: el gateway ya no las enruta desde TD-004; el
 | Responsabilidad | Proxy de la API de Docker con allowlist (crear, arrancar, parar, inspeccionar, estadísticas). Rechaza `privileged`, bind-mounts, red del host y cambios de usuario |
 | Entrypoint | unidad systemd `infrastructure/systemd/s9-docker-proxy.service` → `apps/bot-manager/src/docker-proxy-main.ts` |
 | Configuración | `DOCKER_PROXY_BIND` (por defecto loopback), `DOCKER_PROXY_PORT` (2375), `DOCKER_SOCKET`, `ARENA_NETWORK`, `SANDBOX_USER` |
-| Red (RC2) | escucha en `10.89.250.1:2375`, el gateway de la red Compose `bot-control` (bridge `s9-botctl0`); sólo la comparten sus tres consumidores. La red **no basta**: gateway y backup (red `public`, con ruta por defecto) alcanzan esa IP; lo cierran el firewall del host y el control de cliente del proxy ([networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| Red (RC2) | escucha en `10.89.250.1:2375`, el gateway de la red Compose `bot-control` (bridge `s9-botctl0`); sólo la comparten sus dos consumidores. La red **no basta**: gateway y backup (red `public`, con ruta por defecto) alcanzan esa IP; lo cierran el firewall del host y el control de cliente del proxy ([networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
 | Estado | instalado; ningún flujo activo lo usa hoy |
 | Detalle | [docs/operations/docker-proxy.md](../operations/docker-proxy.md) |
 
@@ -250,7 +250,7 @@ Rutas del replay-service (internas: el gateway ya no las enruta desde TD-004; el
 | Rutas del replay-service | CODE_VERIFIED | `apps/replay-service/src/server.ts:105-252` |
 | Rutas de map-service | CODE_VERIFIED | `apps/map-service/src/main.ts:26-42` |
 | bot-manager no arranca sin proxy | CODE_VERIFIED | `apps/bot-manager/src/main.ts:30-35,62-66` |
-| Consumidores del proxy = arena-engine, bot-build-worker, tournament-worker (y sólo ellos en `bot-control`) | CODE_VERIFIED | AST desde cada `SERVICE_ENTRY`: `infrastructure/tests/bot-control-network.test.ts` |
+| Consumidores del proxy = bot-build-worker, tournament-worker (y sólo ellos en `bot-control`) | CODE_VERIFIED | AST desde cada `SERVICE_ENTRY`: `infrastructure/tests/bot-control-network.test.ts` |
 | bot-build-worker sin clave no arranca | CODE_VERIFIED | `apps/bot-manager/src/build-worker-main.ts:29-30` |
 | `/run` apagado por defecto (404 antes de la credencial) y, encendido, con secreto interno | CODE_VERIFIED | `apps/arena-engine/src/service.ts` (`POST /run`, `isRunEnabled`); tests `V1-RUN-*` en `apps/arena-engine/tests/service.test.ts` |
 | La API no monta `arena_engine_internal_secret` | CODE_VERIFIED | `infrastructure/tests/engine-run-blocked.test.ts` |

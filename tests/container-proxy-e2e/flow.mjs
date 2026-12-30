@@ -170,6 +170,36 @@ async function publishedBot(key, name, code) {
   return rec;
 }
 
+/**
+ * TD-033 · espectador EN DIRECTO por el camino del navegador (gateway → /ws → tournament-worker por `platform`), a la
+ * vez que corre la batalla. Reintenta hasta que la batalla está en directo; cada ticket es de un solo uso.
+ */
+async function spectate(battleId, done) {
+  const rec = { attempts: 0, types: {}, lastClose: null };
+  while (!done() && !rec.types.snapshot) {
+    rec.attempts++;
+    const t = await call("POST", `/battles/${battleId}/spectate-ticket`, { expect: [201] });
+    const url = new URL(t.wsUrl, base.replace(/^http/, "ws"));
+    await new Promise((resolve) => {
+      const ws = new WebSocket(url, ["spectate.v1", `ticket.${t.ticket}`]);
+      const timer = setTimeout(() => ws.close(), 10_000);
+      ws.onmessage = (m) => {
+        const type = JSON.parse(String(m.data)).type;
+        rec.types[type] = (rec.types[type] ?? 0) + 1;
+        if (rec.types.init && rec.types.snapshot >= 3) ws.close();
+      };
+      ws.onerror = () => {};
+      ws.onclose = (e) => {
+        clearTimeout(timer);
+        rec.lastClose = { code: e.code, reason: e.reason };
+        resolve();
+      };
+    });
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return rec;
+}
+
 async function main() {
   const stamp = Date.now().toString(36);
   out.phase = "register";
@@ -213,12 +243,15 @@ async function main() {
   const battleId = created.id;
   out.battle = { battleId, createdAt: new Date().toISOString() };
   save();
+  let over = false;
+  const watching = spectate(battleId, () => over).catch((e) => ({ error: String(e?.message ?? e) }));
   const final = await poll(
     "batalla",
     () => call("GET", `/battles/${battleId}`),
     (x) => x && ["finished", "failed", "cancelled", "error"].includes(x.status),
     { timeoutMs: 600_000, everyMs: 5000 },
-  );
+  ).finally(() => (over = true));
+  out.battle.spectator = await watching;
   Object.assign(out.battle, {
     status: final.status,
     result: final.result ?? null,
