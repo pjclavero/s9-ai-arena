@@ -259,7 +259,7 @@ jobs:
         timeout-minutes: 10
         run: bash tests/container-proxy-e2e/run.sh up
       - name: Sondas de alcance desde cada contenedor (sin y con firewall)
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: bash tests/container-proxy-e2e/run.sh probes
       - name: Build → published ×2 y batalla A+B por la API pública
         timeout-minutes: 20

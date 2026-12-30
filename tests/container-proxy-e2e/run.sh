@@ -479,14 +479,64 @@ pg_state() {
   docker inspect "$(cid postgres)" | jq -c '.[0].State | {Running, Status, StartedAt, Pid, RestartCount: (.RestartCount // null)}'
 }
 
+# TD-079 · qué alcanza un bot en la red `arena` REAL. Sin batallas ni builds en marcha no debe poder abrir NINGUNA
+# conexión, y sólo debe resolver a sus dos anfitriones. Cada medida lleva: nombres que resuelven, conexiones a cada IP
+# de cada contenedor del stack en los puertos que usa la plataforma, y quién está en `arena`. La calibración va en cada
+# ejecución: un puerto abierto a propósito, y `postgres` y `api` conectados de verdad a `arena`, tienen que verse.
+PLATFORM_PORTS='[22,80,443,2375,2376,3000,5432,6379,8080,8081,8082,8083,8084,8086,8090,9090]'
+arena_ip() { docker inspect -f '{{with index .NetworkSettings.Networks "arena"}}{{.IPAddress}}{{end}}' "$1"; }
+# bot_reach <etiqueta> [IPs con barrido completo, en JSON]  → una línea en $STATE/bot-reach.jsonl
+bot_reach() {
+  local label=$1 full=${2:-[]} names ips members s
+  names=$(jq -c '[(.services | keys[]), "bot-build-worker-arena", "tournament-worker-arena", "tournament-worker-platform",
+    "docker-proxy.internal", "host.docker.internal", "arena-api", "example.com"]' "$OUT/compose-config.json")
+  ips=$({
+    for s in "${STACK[@]}"; do docker inspect "$(cid "$s")"; done
+    docker inspect "$PROJECT-bot-listener" 2>/dev/null
+  } | jq -c '.[]?.NetworkSettings.Networks[].IPAddress | select(. != "")' | jq -sc 'unique')
+  members=$(docker network inspect arena | jq -c '[.[0].Containers[].Name] | sort')
+  jq -nc --argjson names "$names" --argjson ips "$ips" --argjson ports "$PLATFORM_PORTS" --argjson full "$full" \
+    '{names: $names, ips: $ips, ports: $ports, fullScan: $full}' |
+    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
+      --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges \
+      "$PROBE_IMG" /probe/bot-reach.mjs 2>>"$LOGS/bot-reach.err" |
+    jq -c --arg l "$label" --argjson m "$members" --argjson ips "$ips" '. + {label: $l, members: $m, ips: ($ips | length)}' \
+      >>"$STATE/bot-reach.jsonl"
+  log "alcance de un bot ($label): $(tail -1 "$STATE/bot-reach.jsonl" | jq -c '{members, resolved, connected}')"
+}
+
+do_bot_reach() {
+  local s bw tw gw
+  : >"$STATE/bot-reach.jsonl"
+  bw=$(arena_ip "$(cid bot-build-worker)")
+  tw=$(arena_ip "$(cid tournament-worker)")
+  bot_reach base "[\"$bw\",\"$tw\"]"
+  # Control positivo: un puerto abierto a propósito en `arena` se tiene que ver.
+  docker run -d --name "$PROJECT-bot-listener" --network arena --entrypoint node --user 65534:65534 --read-only \
+    --cap-drop ALL "$PROBE_IMG" -e 'require("node:net").createServer((s) => s.end()).listen(8090, "0.0.0.0")' >/dev/null
+  sleep 2
+  bot_reach listener
+  docker rm -f "$PROJECT-bot-listener" >/dev/null
+  # Calibración con los servicios reales: conectarlos a `arena` tiene que poner la medida en rojo.
+  for s in postgres api; do
+    docker network connect --alias "$s" arena "$(cid "$s")"
+    bot_reach "$s-en-arena"
+    docker network disconnect arena "$(cid "$s")"
+  done
+  bot_reach final
+  # Evidencia, NO veredicto: el host tiene una IP en el bridge de `arena` y lo que escuche allí no lo decide Compose.
+  gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' arena)
+  jq -nc --arg ip "$gw" --argjson ports "$PLATFORM_PORTS" '{ips: [$ip], ports: $ports}' |
+    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
+      --user 65534:65534 --read-only --cap-drop ALL "$PROBE_IMG" /probe/bot-reach.mjs >"$OUT/bot-host-gateway.json" 2>>"$LOGS/bot-reach.err"
+  log "puertos del host en la IP de arena (evidencia): $(jq -c .connected "$OUT/bot-host-gateway.json")"
+  jq -s --arg p "$PROJECT" --arg bw "$bw" --arg tw "$tw" \
+    '{project: $p, hosts: {"bot-build-worker": $bw, "tournament-worker": $tw}, runs: .}' "$STATE/bot-reach.jsonl" >"$OUT/bot-reach.json"
+}
+
 do_probes() {
   make_equivalents
-  # Diagnóstico de C3/C4 desde la posición de un bot (evidencia, no veredicto).
-  docker run --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
-    --user 65534:65534 --read-only --cap-drop ALL "$PROBE_IMG" /probe/bot-view.mjs tournament-worker:8081 \
-    >"$OUT/bot-view.json" 2>"$LOGS/bot-view.err"
-  docker exec "$PROJECT-bot-equivalent" cat /etc/resolv.conf >"$LOGS/bot-view-resolv.txt" 2>&1
-  log "vista de un bot: $(cat "$OUT/bot-view.json" 2>/dev/null)"
+  do_bot_reach
   # Fase A: SIN firewall. Mide la capa (a) red y la capa (c) control de cliente del proxy.
   probe_phase A
   netprobe A
@@ -624,7 +674,7 @@ do_cleanup() {
   "${PX[@]}" rollback >"$LOGS/proxy-rollback.log" 2>&1
   [ -f "$STATE/events.pid" ] && kill "$(cat "$STATE/events.pid")" 2>/dev/null
   firewall remove >"$LOGS/firewall-remove.log" 2>&1
-  docker rm -f "$PROJECT-backup-equivalent" "$PROJECT-bot-equivalent" >/dev/null 2>&1
+  docker rm -f "$PROJECT-backup-equivalent" "$PROJECT-bot-equivalent" "$PROJECT-bot-listener" >/dev/null 2>&1
   docker ps -aq --filter 'label=s9.managed=true' | xargs -r docker rm -f >/dev/null 2>&1
   docker ps -aq --filter 'name=^bot-' | xargs -r docker rm -f >/dev/null 2>&1
   "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1

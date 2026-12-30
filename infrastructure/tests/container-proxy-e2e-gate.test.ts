@@ -189,6 +189,35 @@ function fixture(mut: (d: string) => void = () => {}): string {
     readableAsOtherUser: 0,
     hostUserCanList: false,
   });
+  const enReposo = (label: string) => ({
+    label,
+    resolved: {
+      "bot-build-worker": ["172.23.0.5"],
+      "bot-build-worker-arena": ["172.23.0.5"],
+      "tournament-worker": ["172.23.0.6"],
+      "tournament-worker-arena": ["172.23.0.6"],
+    } as Record<string, string[]>,
+    connected: [] as string[],
+    attempts: { names: 20, tcp: 320 },
+    fullScan: {},
+    members: ["s9cpx-bot-build-worker-1", "s9cpx-bot-equivalent", "s9cpx-tournament-worker-1"],
+  });
+  const conIntruso = (label: string, name: string, target: string) => {
+    const r = enReposo(label);
+    return { ...r, connected: [target], members: [...r.members, name] };
+  };
+  const cerrado = { scanned: 65535, open: [] };
+  w("bot-reach.json", {
+    project: "s9cpx",
+    hosts: { "bot-build-worker": "172.23.0.5", "tournament-worker": "172.23.0.6" },
+    runs: [
+      { ...enReposo("base"), fullScan: { "172.23.0.5": cerrado, "172.23.0.6": cerrado } },
+      conIntruso("listener", "s9cpx-bot-listener", "172.23.0.9:8090"),
+      conIntruso("postgres-en-arena", "s9cpx-postgres-1", "172.23.0.9:5432"),
+      conIntruso("api-en-arena", "s9cpx-api-1", "172.23.0.9:8080"),
+      enReposo("final"),
+    ],
+  });
   w("listen.json", [
     ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("172.23.0.5", 40123) })),
     ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("127.0.0.11", 35001) })),
@@ -318,6 +347,11 @@ const patch = (d: string, f: string, fn: (v: any) => any) =>
   writeFileSync(join(d, f), JSON.stringify(fn(JSON.parse(readFileSync(join(d, f), "utf8")))));
 const setProbe = (d: string, fase: string, target: string, p: Record<string, unknown>) =>
   patch(d, `probes-${fase}.json`, (v) => v.map((x: any) => (x.target === target ? { ...x, ...p } : x)));
+const setReach = (d: string, label: string, p: (r: any) => Record<string, unknown>) =>
+  patch(d, "bot-reach.json", (v) => ({
+    ...v,
+    runs: v.runs.map((r: any) => (r.label === label ? { ...r, ...p(r) } : r)),
+  }));
 const setReq = (d: string, id: string, status: number) =>
   patch(d, "policy.json", (v) => ({
     ...v,
@@ -638,6 +672,37 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
     [
       "el espectador no escucha en platform",
       (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8081))),
+    ],
+    // ── R14 · TD-079: alcance de un bot ──
+    ["sin medir el alcance de un bot", (d) => writeFileSync(join(d, "bot-reach.json"), "")],
+    [
+      "postgres conectado a arena",
+      (d) => setReach(d, "base", (r) => ({ members: [...r.members, "s9cpx-postgres-1"].sort() })),
+    ],
+    ["un bot resuelve api", (d) => setReach(d, "base", (r) => ({ resolved: { ...r.resolved, api: ["172.23.0.8"] } }))],
+    ["un bot conecta con el espectador", (d) => setReach(d, "base", () => ({ connected: ["172.23.0.6:8081"] }))],
+    ["alcance sin intentos (medida vacía)", (d) => setReach(d, "base", () => ({ attempts: { names: 0, tcp: 0 } }))],
+    [
+      "un bot no resuelve a su anfitrión",
+      (d) => setReach(d, "base", (r) => ({ resolved: { ...r.resolved, "tournament-worker": undefined } })),
+    ],
+    [
+      "un puerto abierto en reposo en el anfitrión",
+      (d) =>
+        setReach(d, "base", (r) => ({
+          fullScan: { ...r.fullScan, "172.23.0.6": { scanned: 65535, open: [41000] } },
+        })),
+    ],
+    ["barrido de puertos a medias", (d) => setReach(d, "base", () => ({ fullScan: {} }))],
+    ["el puerto abierto a propósito no se ve", (d) => setReach(d, "listener", () => ({ connected: [] }))],
+    [
+      "calibración con postgres que no se pone roja",
+      (d) => setReach(d, "postgres-en-arena", () => ({ connected: [], members: [] })),
+    ],
+    ["calibración con api que no se hizo", (d) => setReach(d, "api-en-arena", () => ({ label: "otra" }))],
+    [
+      "la api sigue en arena después de calibrar",
+      (d) => setReach(d, "final", (r) => ({ members: [...r.members, "s9cpx-api-1"] })),
     ],
     // ── R12 · TD-060: carpeta de secretos ──
     ["sin medir la carpeta de secretos", (d) => writeFileSync(join(d, "secrets-dir.json"), "")],

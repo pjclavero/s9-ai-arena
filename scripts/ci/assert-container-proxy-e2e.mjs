@@ -44,6 +44,11 @@
  *   R13 (TD-033, capa 1) sockets en escucha de los dos anfitriones de bots, tomados del kernel
  *      mientras construyen y juegan: espectador (y métricas) sólo en la IP de `platform`,
  *      anfitrión de bots sólo en la de `arena`, nada en todas las interfaces.
+ *   R14 (TD-079) desde la posición de un bot en la red `arena` real, con lista CERRADA: sólo
+ *      resuelve a sus dos anfitriones, no abre ninguna conexión en reposo (ni en los 65535
+ *      puertos de cada anfitrión) y en `arena` no hay nadie más. Calibrado en cada ejecución:
+ *      un puerto abierto a propósito, `postgres` y `api` conectados a `arena` tienen que
+ *      ponerlo rojo, y al retirarlos vuelve a verde.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -133,6 +138,28 @@ export function decodificarEscucha(addr) {
   if (ip.length === 8) return { ip: v4(ip), port: p };
   if (/^0{16}FFFF0000/i.test(ip)) return { ip: v4(ip.slice(24)), port: p };
   return { ip: `ipv6:${ip}`, port: p };
+}
+
+/**
+ * TD-079 · incumplimientos de UNA medida de alcance de un bot frente a la lista cerrada. [] = conforme.
+ * `hosts` = { servicio: IP en arena } de los dos anfitriones; `project` = prefijo de los contenedores.
+ */
+export function alcanceIndebido(run, { project, hosts }) {
+  const malos = [];
+  const permitidos = new Set(ARENA_HOSTS.flatMap((h) => [h, `${h}-arena`]));
+  const resolved = run?.resolved ?? {};
+  // Sin intentos no hay medida: un vacío nunca es un aprobado.
+  if (!(run?.attempts?.names >= 15) || !(run?.attempts?.tcp >= 100)) malos.push("medida vacía o incompleta");
+  for (const n of Object.keys(resolved)) if (!permitidos.has(n)) malos.push(`resuelve ${n}`);
+  for (const h of ARENA_HOSTS)
+    if (!hosts?.[h] || JSON.stringify(resolved[h]) !== JSON.stringify([hosts[h]]))
+      malos.push(`${h} no resuelve sólo a su IP de arena`);
+  for (const c of run?.connected ?? ["sin medir"]) malos.push(`conecta a ${c}`);
+  const esperados = [...ARENA_HOSTS.map((h) => `${project}-${h}-1`), `${project}-bot-equivalent`].sort();
+  const members = run?.members ?? [];
+  for (const m of members) if (!esperados.includes(m)) malos.push(`en arena está ${m}`);
+  for (const m of esperados) if (!members.includes(m)) malos.push(`en arena falta ${m}`);
+  return malos;
 }
 
 /** Clasifica una sonda: ACCESS · DENIED (conectó y el proxy no concedió) · NO_ROUTE · BLOCKED · OTHER. */
@@ -509,6 +536,44 @@ export function evaluar(outDir, { commit } = {}) {
           Boolean(platform) && abiertos.some((l) => l.ip === platform && l.port === 8081),
           vistos || "ninguno",
         );
+    }
+  }
+
+  // R14 · TD-079: qué alcanza un bot, con lista cerrada y calibración en la misma ejecución
+  const br = leer(outDir, "bot-reach.json");
+  if (br.error) add("R14 alcance de un bot", false, br.error);
+  else {
+    const { runs = [], hosts = {}, project } = br.value;
+    const run = (label) => runs.find((r) => r.label === label);
+    const malos = (label) => alcanceIndebido(run(label), { project, hosts });
+    for (const label of ["base", "final"]) {
+      const m = malos(label);
+      add(
+        `R14 ${label}: un bot sólo ve a sus dos anfitriones y no conecta a nada en reposo`,
+        m.length === 0,
+        m.join("; ") || "conforme",
+      );
+    }
+    for (const h of ARENA_HOSTS) {
+      const f = run("base")?.fullScan?.[hosts[h]];
+      add(
+        `R14 ${h}: 0 puertos abiertos en arena en reposo, de 65535`,
+        f?.scanned === 65535 && Array.isArray(f.open) && f.open.length === 0,
+        JSON.stringify(f ?? "sin medir"),
+      );
+    }
+    // Cada calibración en rojo POR SU MOTIVO: se ve el servicio en arena y una conexión aceptada a su puerto.
+    for (const [label, quien, puerto] of [
+      ["listener", `${project}-bot-listener`, 8090],
+      ["postgres-en-arena", `${project}-postgres-1`, 5432],
+      ["api-en-arena", `${project}-api-1`, 8080],
+    ]) {
+      const m = malos(label);
+      add(
+        `R14 calibración ${label}: la medida se pone roja`,
+        m.includes(`en arena está ${quien}`) && m.some((x) => x.startsWith("conecta a ") && x.endsWith(`:${puerto}`)),
+        m.join("; ") || "NO se detectó",
+      );
     }
   }
 
