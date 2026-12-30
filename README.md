@@ -53,7 +53,7 @@ simulados en proceso. Cada fila dice cuál de las dos pruebas tiene y si la de l
 | Mapas: importar, generar, editor visual, publicar | **Funciona** | CI |
 | Ranking Elo por modo y temporada | **Funciona** | tests de la API y laboratorio |
 | Copias de seguridad (restic), restauración y export/import portable de bots y equipos | **Funciona** | CI (`e2e-backup-sftp`, restauración) |
-| Espectador y replays públicos, emisión en directo (streamer) | **Existe, apagado por defecto**: lo decide un ajuste de la base de datos desde Administración. La emisión a YouTube real no está probada | tests; sin prueba en producción |
+| Espectador y replays públicos, emisión en directo (streamer) | **Existe, apagado por defecto**: lo decide un ajuste de la base de datos desde Administración. Hubo una emisión real a YouTube el 2026-12-07; falta comprobar en otra el bitrate corregido | tests y una emisión real |
 
 Lo que **no** es V1, con su motivo y su versión objetivo, está en el
 [roadmap de V1](docs/roadmap/v1-roadmap.md). En particular:
