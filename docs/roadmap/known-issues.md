@@ -27,8 +27,8 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | No se pueden crear batallas de captura de bandera (la web no ofrece el modo; `POST /battles` y `POST /battles/rules-check` responden 400 `mode_disabled`). Las ya existentes y sus replays siguen visibles | bloqueo **temporal** mientras CTF no esté corregido y validado; se levanta en **Administración → Ajustes** o, sin valor guardado, con `S9_CTF_PRACTICE_ENABLED=1` | (temporal) |
 | Captura de bandera y control de zona no se admiten en torneos: `POST /tournaments` responde 400 `tournament_mode_not_allowed`. Los torneos antiguos con esos modos siguen visibles pero no avanzan (cierre 409, calendario a revisión; se pueden cancelar) | los bandos del torneo son A/B y los mapas CTF usan red/blue; el mapa por defecto no tiene zonas. Fuera de V1 | [TD-070](technical-debt.md#td-070) |
 | Si un moderador suspende una versión de tu bot, no ves el motivo | el motivo queda en la auditoría, pero la web no se lo muestra al dueño | (P3, post-V1) |
-| El filtro «Abortada o con incidencia» de los replays no muestra las batallas detenidas por el límite técnico | el filtro no incluye `technical_limit` | [TD-071](technical-debt.md#td-071) |
-| Un error de filtro al paginar se presenta como «cursor inválido» | el cursor se hace responsable de cualquier error de conversión | [TD-067](technical-debt.md#td-067) |
+| El filtro «Abortada o con incidencia» de los replays no muestra las batallas detenidas por el límite técnico | el filtro no incluía `technical_limit`. Corregido (#388), sin desplegar | [TD-071](technical-debt.md#td-071) |
+| Un error de filtro al paginar se presenta como «cursor inválido» | el cursor se hacía responsable de cualquier error de conversión. Corregido (#388), sin desplegar | [TD-067](technical-debt.md#td-067) |
 | Un doble clic en «Crear bot» puede dar un error | carrera con `UNIQUE(owner_id, name)` (sin re-comprobar) | [TD-013](technical-debt.md#td-013) |
 | Al añadir un miembro por email, el mensaje revela si la cuenta existe | alta inmediata sin invitación (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
 | No se puede **borrar** un mapa ni una versión de mapa; un administrador sí puede **retirar** una versión publicada para que deje de elegirse | la plataforma no borra mapas (las batallas y replays que los usan seguirían apuntando a ellos) | [TD-042](technical-debt.md#td-042) |
@@ -75,7 +75,6 @@ Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/di
 |---|---|---|
 | Sesiones con pantalla en «Mi cuenta» | CODE_VERIFIED (2026-12-02, `170b4d58`) | `apps/web/src/pages/SessionsSection.tsx` |
 | CTF y zona rechazados al crear torneos | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
-| Filtro `aborted` sin `technical_limit` | CODE_VERIFIED | `apps/api/src/services/replay-list.ts` (rama `aborted`) |
 | `listBots` filtra la visibilidad en SQL (TD-068 resuelto) | CODE_VERIFIED | `apps/api/src/routes/bots.ts` (comentario TD-068 / D-OP-6) |
 | `runCursorQuery` convierte los errores de conversión en `CURSOR_INVALID` | CODE_VERIFIED | `apps/api/src/serialize.ts` |
 | Nightly en verde | RUNTIME_VERIFIED (GitHub) | `gh run list --workflow nightly.yml`: 23 de 24 `success` a 2026-12-23 (falló el 19-dic) |

@@ -161,6 +161,21 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 - **Suizo, equidad:** (1) nadie repite descanso mientras alguien no haya descansado (el candidato es el de menos byes; a igualdad, el peor clasificado); (2) entre candidatos, se descarta el que obligaría a repetir rival si otro lo evita; (3) desempate de la clasificación: puntos y seed. **Buchholz no está implementado** (la cabecera de `formats.ts` lo documentaba por error; deuda).
 - **Sin migración ni reinterpretación del histórico:** la producción tiene 0 byes (inventario de sólo lectura), así que ningún torneo existente cambia de resultado. La tabla del torneo se calcula al vuelo; cualquier torneo futuro con byes usa esta regla. `tournaments.champion_bot_id` no se recalcula.
 
+### Empates en círculo
+
+`sortTable` (`apps/tournament-worker/src/results.ts`) ordena la tabla del torneo, la de equipos y la de la temporada. Entre empatados a puntos, los directos se miran por parejas. Si forman un círculo (A gana a B, B a C y C a A) ninguna pareja decide, y antes el orden dependía del orden de entrada ([TD-069](../roadmap/technical-debt.md#td-069)).
+
+**Regla.** Los del círculo, y sólo ellos, se ordenan por:
+
+1. balance de enfrentamientos directos entre ellos (victorias menos derrotas); en un círculo de tres siempre empata;
+2. diferencia de puntuación;
+3. orden de inscripción, y por último el id.
+
+- **Sin círculo, nada cambia:** el orden es exactamente el de antes.
+- **Torneos anteriores:** los creados antes de `CYCLE_TIEBREAK_SINCE` (2027-01-15, 00:00 UTC) conservan el orden anterior, terminados o no, porque su tabla se recalcula en cada lectura. La fecha tiene que ser posterior al despliegue: si se retrasa, hay que moverla antes de desplegar.
+- **Clasificación de la temporada:** usa siempre la regla nueva. En un círculo, las posiciones pueden cambiar la próxima vez que se recalcule; los puntos y el rating, no.
+- **Para cambiar la regla:** es provisional hasta que la confirme el operador. Está toda en `sortTable`. Otras opciones son contar los directos entre **todos** los empatados a puntos y no sólo los del círculo (cambiaría también tablas sin círculo), o saltarse el balance y pasar a la diferencia.
+
 ### Política de clasificación
 
 `STANDINGS_POLICY = official_played_not_reverted` (`apps/tournament-worker/src/standings.ts`): la clasificación de (temporada, modo) y su Elo dependen de resultados oficiales realmente disputados, no del estado administrativo del torneo. `seasonTable` parte de las **batallas**, no de las inscripciones ni de `matches.state`, y sólo cuenta las que son:
@@ -179,10 +194,9 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 | `cancelled` | conserva lo jugado, salvo lo revertido |
 
 - **Unidad de V-D-E:** el enfrentamiento, resuelto con `seriesOutcome` (`results.ts`, el mismo criterio que el cierre del match); 3/1/0 puntos. Un **bye no suma V-D-E** (decisión del operador) y, desde D-OP-24, **tampoco lo cuenta la tabla interna del torneo** (ver «Bye»).
-- **Orden:** puntos, enfrentamientos directos, diferencia de puntuación, mejor seed de inscripción, id.
+- **Orden:** puntos, enfrentamientos directos, diferencia de puntuación, mejor seed de inscripción, id. Si los directos forman un círculo, ver [Empates en círculo](#empates-en-círculo).
 - **Reversión:** `revertOfficialBattle(db, battleId)` (transacción con la batalla bloqueada) pone `battles.reverted_at` y devuelve el Elo si lo tenía. No depende del Elo: si el job `update_standings` llega después, `applyBattleRating` ve la marca y no aplica Elo. Devuelve `reverted`, `already_reverted` o `nothing_to_revert` (no existe, no es oficial, no ha terminado o es técnica). Hoy ningún endpoint ni job la invoca; sólo los tests.
 - **Concurrencia del Elo:** `applyBattleRating` bloquea la batalla y luego las filas de `ratings` (por `bot_id`); la reversión sigue el mismo orden de cerrojos.
-- **Deuda conocida:** [TD-073](../roadmap/technical-debt.md#td-073) (`sortTable` no transitivo con ciclos de directos).
 - Despliegue y vuelta atrás de la migración 018: [upgrades.md](../operations/upgrades.md).
 
 Es un hallazgo nuevo de esta consolidación: [TD-029](../roadmap/technical-debt.md#td-029). La auditoría vio la clasificación vacía, pero no encontró la causa.
