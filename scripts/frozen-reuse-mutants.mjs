@@ -11,6 +11,8 @@
  * Uso (en el laboratorio, nunca en el orquestador):
  *   node scripts/frozen-reuse-mutants.mjs            # todos
  *   node scripts/frozen-reuse-mutants.mjs M4 M5      # sólo esos
+ *   node scripts/frozen-reuse-mutants.mjs --check    # sólo comprueba que cada línea a mutar existe (no escribe;
+ *                                                    # lo ejecuta tests/acceptance/frozen-reuse-mutants-anchors)
  * Sale con 0 sólo si la base está verde y TODOS los mutantes dan ROJO-OK.
  */
 import { spawnSync, execFileSync } from "node:child_process";
@@ -22,7 +24,8 @@ const T = "apps/api/src/routes/tournaments.ts";
 const VE = "apps/api/src/services/version-eligibility.ts";
 const MIG = "apps/api/src/db/migrations.ts";
 const WTE = "apps/web/src/tournament-entry.ts";
-const ENTRY_CHECK = "    await assertTournamentEligible(db, v, { userId: req.auth!.userId, staff: false });\n";
+const ENTRY_CHECK =
+  "        await assertTournamentEligible(db, v, { userId: req.auth!.userId, staff: false }, tournamentLimitsOf(t));\n";
 
 /** `edits[].anchor`: el patrón se busca DESPUÉS de esa marca (y debe ser único ahí). */
 const MUTANTS = [
@@ -127,9 +130,9 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        // OLA 2 · reanclado: la llamada gana `viewer` (EQUIPMENT_PRIVATE); MISMA mutación.
-        from: "  await assertVersionsEligible(db, [{ botId: String(version.bot_id), version: Number(version.version) }], viewer);\n}",
-        to: '  if (version.state === "frozen") return;\n  await assertVersionsEligible(db, [{ botId: String(version.bot_id), version: Number(version.version) }], viewer);\n}',
+        // TD-087 · reanclado: la llamada usa `ref` y detrás va el presupuesto; MISMA mutación.
+        from: "  await assertVersionsEligible(db, [ref], viewer);\n",
+        to: '  if (version.state === "frozen") return;\n  await assertVersionsEligible(db, [ref], viewer);\n',
       },
       {
         file: VE,
@@ -146,7 +149,13 @@ const MUTANTS = [
     // motivo real; sin `viewer` recibe el 409 genérico (violations: []).
     id: "M6v",
     name: "la inscripción no pasa el viewer del dueño (409 genérico para el propio dueño)",
-    edits: [{ file: T, from: ENTRY_CHECK, to: "    await assertTournamentEligible(db, v);\n" }],
+    edits: [
+      {
+        file: T,
+        from: ENTRY_CHECK,
+        to: "        await assertTournamentEligible(db, v, undefined, tournamentLimitsOf(t));\n",
+      },
+    ],
     tests: [API],
     kill: "frozen INVÁLIDA",
   },
@@ -218,8 +227,8 @@ const MUTANTS = [
       {
         file: T,
         // #287 ronda 2: el alta individual va en una transacción (un nivel más de sangría).
-        from: "          loadout_revision: v.loadout_revision,\n          frozen: false,",
-        to: '          loadout_revision: (await db("bot_loadouts").where({ bot_id: botId }).max("revision as m").first()).m,\n          frozen: false,',
+        from: "            loadout_revision: v.loadout_revision,\n            frozen: false,",
+        to: '            loadout_revision: (await db("bot_loadouts").where({ bot_id: botId }).max("revision as m").first()).m,\n            frozen: false,',
       },
     ],
     tests: [API],
@@ -276,6 +285,25 @@ function locate(src, e) {
   if (rest.indexOf(e.from, first + 1) >= 0) return { ok: false, why: "patrón NO único" };
   return { ok: true, at: base + first };
 }
+/** Aplica un mutante EN MEMORIA. `broken` = la primera edición que ya no encuentra su línea. */
+function applyEdits(m) {
+  const originals = new Map(m.edits.map((e) => [e.file, readFileSync(e.file, "utf8")]));
+  const current = new Map(originals);
+  for (const e of m.edits) {
+    const src = current.get(e.file);
+    const loc = locate(src, e);
+    if (!loc.ok) return { originals, current, broken: `${m.id} · ${e.file}: ${loc.why}` };
+    current.set(e.file, src.slice(0, loc.at) + e.to + src.slice(loc.at + e.from.length));
+  }
+  return { originals, current, broken: "" };
+}
+
+if (process.argv.includes("--check")) {
+  const missing = MUTANTS.map((m) => applyEdits(m).broken).filter(Boolean);
+  for (const why of missing) console.error(`ROTO · ${why}`);
+  console.log(`ANCLAS · ${MUTANTS.length - missing.length}/${MUTANTS.length} mutantes aplicables`);
+  process.exit(missing.length ? 1 : 0);
+}
 
 const only = new Set(process.argv.slice(2));
 const selected = MUTANTS.filter((m) => only.size === 0 || only.has(m.id));
@@ -295,22 +323,7 @@ if (base.rc !== 0) {
 
 const rows = [];
 for (const m of selected) {
-  const originals = new Map();
-  let broken = "";
-  for (const e of m.edits) {
-    const src = originals.get(e.file) ?? readFileSync(e.file, "utf8");
-    if (!originals.has(e.file)) originals.set(e.file, src);
-  }
-  const current = new Map(originals);
-  for (const e of m.edits) {
-    const src = current.get(e.file);
-    const loc = locate(src, e);
-    if (!loc.ok) {
-      broken = `${e.file}: ${loc.why}`;
-      break;
-    }
-    current.set(e.file, src.slice(0, loc.at) + e.to + src.slice(loc.at + e.from.length));
-  }
+  const { originals, current, broken } = applyEdits(m);
   if (broken) {
     rows.push({ id: m.id, verdict: "ROTO", rc: "-", detail: broken });
     console.log(`ROTO      · ${m.id} ${m.name} · ${broken}`);
