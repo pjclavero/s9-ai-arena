@@ -182,6 +182,7 @@ printf 'TicketPrevioTicketPrevioTicketPrevio1234' > "$(S)/spectate_ticket_secret
 for f in setup_token.txt spectate_ticket_secret.txt; do
   chown 1000:1000 "$(S)/$f"; chmod 0400 "$(S)/$f"; touch -d '2026-11-01 10:00:00' "$(S)/$f"
 done
+chmod 0700 "$(S)"   # TD-060: ya cerrada; si no, el script la cerraría y la foto cambiaría con razón
 b=$(snapall); rc=$(runas); a=$(snapall)
 printf '{"id":"R22-d03-token-kept","rc":%s,"same_all":%s,"content":"%s","aviso":%s,"tls":"%s"}\n' "$rc" \
   "$([ "$a" = "$b" ] && echo true || echo false)" "$(cat "$(S)/setup_token.txt")" "$(grep -c '^AVISO' "$BASE/out.log")" "$(tlsk)"

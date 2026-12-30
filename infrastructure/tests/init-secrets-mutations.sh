@@ -150,8 +150,9 @@ check M18 "directorio raíz sin trust_dir" "se niega en un dir ajeno"
 # M19 · (R3) el dueño del enlace admitido no se comprueba
 mutate M19 '[ "$lo" = 0 ] || [ "$lo" = "$ME" ] || die "$n es un enlace de uid $lo (no admitido)"' ':' || exit 2
 check M19 "dueño del enlace sin comprobar" "enlace admitido cuyo dueño es otro uid"
-# M20 · (R5) ADOPT deja el directorio 0777
-mutate M20 'chown -h 0:0 -- "$d"; chmod 0755 -- "$d"' 'chown -h 0:0 -- "$d"; chmod 0777 -- "$d"' || exit 2
+# M20 · (R5) ADOPT deja el directorio 0777. Se quita A LA VEZ el cierre a 0700 (TD-060), que lo taparía.
+mutate M20a 'if (( 8#$DIR_MODE & 8#077 )); then' 'if false; then' || exit 2
+SRC=$W/M20a.sh mutate M20 'chown -h 0:0 -- "$d"; chmod 0755 -- "$d"' 'chown -h 0:0 -- "$d"; chmod 0777 -- "$d"' || exit 2
 check M20 "ADOPT deja 0777" "carrera: tras apropiarse"
 # M21 · (R9) nlink del destino de un enlace admitido sin comprobar
 mutate M21 '[ "$(stat -c '"'"'%h'"'"' -- "$t")" = 1 ] || die "$t tiene enlaces duros (nlink > 1)"' ':' || exit 2
@@ -182,6 +183,13 @@ check M32 "owner_ok sin guard de root" "sin privilegios con RUNTIME_UID distinto
 mutate M33 '      owner_ok "$t"
 ' '' || exit 2
 check M33 "owner_ok ausente en el destino del enlace" "cuyo destino es un regular de otro uid"
+
+# ---- TD-060
+# M34 · la carpeta existente no se cierra a 0700
+check M20a "(TD-060) carpeta existente sin cerrar" "[TD060-carpeta-0700]"
+# M35 · la carpeta nueva nace en 0755 y sin cierre posterior
+SRC=$W/M20a.sh mutate M35 'mkdir -m 0700 -- "$DIR"' 'mkdir -m 0755 -- "$DIR"' || exit 2
+check M35 "(TD-060) carpeta nueva en 0755" "[TD060-carpeta-0700]"
 
 echo "== resultado: $([ $fail = 0 ] && echo TODOS_MUERTOS || echo HAY_SUPERVIVIENTES)"
 exit $fail

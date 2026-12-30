@@ -38,6 +38,8 @@
  *      importaciones node:*; un usuario no root (s9cpx-arena) y s9proxy reciben EACCES en
  *      cada intento contra bundle/allowlist/unidad/entorno; cada mutación de root pone el
  *      preflight ROJO por su motivo y VERDE al revertir; el proxy no se reinició.
+ *   R12 (TD-060) la carpeta de secretos está en 0700 con el stack arrancado: el montaje de
+ *      `backup` (root) lee todos los ficheros; otro usuario, ninguno, ni en el host ni en un contenedor.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -430,6 +432,24 @@ export function evaluar(outDir, { commit } = {}) {
         pr.mainPidBefore !== "0" &&
         pr.mainPidBefore === pr.mainPidAfter,
       JSON.stringify(pr),
+    );
+  }
+
+  // R12 · TD-060: carpeta de secretos cerrada, y legible sólo para quien debe
+  const sd = leer(outDir, "secrets-dir.json");
+  if (sd.error) add("R12 carpeta de secretos", false, sd.error);
+  else {
+    const d = sd.value;
+    add("R12 carpeta de secretos de root en 0700", d.dir === "0:0 700", String(d.dir));
+    add(
+      "R12 el montaje de backup (root) lee todos los secretos",
+      Number(d.files) >= 10 && d.readableAsBackup === d.files,
+      `${d.readableAsBackup}/${d.files}`,
+    );
+    add(
+      "R12 otro usuario no la lee, ni en el host ni en un contenedor",
+      d.readableAsOtherUser === 0 && d.hostUserCanList === false,
+      JSON.stringify({ contenedor: d.readableAsOtherUser, host: d.hostUserCanList }),
     );
   }
 

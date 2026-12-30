@@ -236,6 +236,23 @@ describe("TD-064 · init-secrets.sh: funcionamiento normal", () => {
     expect(readFileSync(p, "utf8")).toBe(token);
   });
 
+  it("[TD060-carpeta-0700] cierra a 0700 una carpeta existente en 0755 sin tocar nada de dentro, y la crea en 0700", () => {
+    const modo = () => (lstatSync(secrets).mode & 0o777).toString(8);
+    expect(run().status).toBe(0);
+    expect(modo()).toBe("700");
+    chmodSync(secrets, 0o755); // la instalación de hoy
+    const before = tree();
+    const r = run();
+    expect(r.status, r.stderr).toBe(0);
+    expect(modo()).toBe("700");
+    expect(tree()).toEqual(before);
+    expect(r.stdout).toContain("a 0700 (tenía 755)");
+    expect(run().stdout).not.toContain("tenía"); // ya cerrada: no hay nada que decir
+    rmSync(secrets, { recursive: true });
+    expect(run({ S9_SECRETS_DIR: secrets }).status).toBe(0);
+    expect(modo()).toBe("700");
+  });
+
   it("[TD043-init-existente] en una instalación existente crea spectate_ticket_secret.txt y no toca ningún otro fichero", () => {
     expect(run().status).toBe(0);
     rmSync(join(secrets, "spectate_ticket_secret.txt"));
@@ -570,7 +587,7 @@ describe.skipIf(!userns)("TD-064 · como root (propietarios reales)", () => {
     expect(res["R1-refuse"].files).toBe(0);
     expect(res["R1-refuse"].dir_owner).toBe("1002:1002 755");
     expect(res["R2-adopt"].rc).toBe(0);
-    expect(res["R2-adopt"].dir_owner).toBe("0:0 755");
+    expect(res["R2-adopt"].dir_owner).toBe("0:0 700");
     for (const id of ["R3-adopt-planted-link", "R4-adopt-tmp-link"]) {
       expect(res[id].victim_after, id).toBe(res[id].victim_before);
     }

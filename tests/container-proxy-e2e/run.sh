@@ -43,6 +43,7 @@ fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$REPO/tests/container-proxy-e2e"
+SECRETS="$REPO/infrastructure/secrets"
 STATE="${S9_CPX_STATE:?S9_CPX_STATE (directorio de estado) obligatorio}"
 OUT="$STATE/out"
 LOGS="$STATE/logs"
@@ -97,14 +98,17 @@ do_prepare() {
   # Secretos efímeros con el instalador del repo (propietario 1000 = usuario de las imágenes).
   # TD-064: el checkout es del usuario del runner y root no escribe en un
   # directorio ajeno; S9_SECRETS_ADOPT=1 hace que init-secrets se lo apropie
-  # (root:root 0755) antes de escribir.
+  # (root:root, y TD-060: 0700) antes de escribir.
   sudo -n env RUNTIME_UID=1000 RUNTIME_GID=1000 S9_SECRETS_ADOPT=1 bash "$REPO/infrastructure/scripts/init-secrets.sh" >"$LOGS/init-secrets.log" 2>&1 ||
     { log "init-secrets.sh falló"; return 1; }
   # Copia legible SÓLO para buscar fugas en la evidencia (collect-functional-evidence.sh);
   # $STATE/secrets nunca se sube.
-  for f in "$REPO"/infrastructure/secrets/*.txt "$REPO"/infrastructure/secrets/*.pem; do
-    [ -f "$f" ] && sudo -n cat "$f" >"$STATE/secrets/$(basename "$f")"
-  done
+  # La carpeta queda 0700 de root: se lista con sudo (un comodín de este usuario saldría vacío).
+  local f copied=0
+  while read -r f; do
+    sudo -n cat "$SECRETS/$f" >"$STATE/secrets/$f" && copied=$((copied + 1))
+  done < <(sudo -n find "$SECRETS" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.pem' \) -printf '%f\n')
+  [ "$copied" -ge 10 ] || { log "sólo se copiaron $copied secretos para la búsqueda de fugas"; return 1; }
   cat >"$STATE/compose.env" <<EOF
 IMAGE_PREFIX=$IMAGE_PREFIX
 TAG=$TAG
@@ -343,7 +347,23 @@ do_up() {
   jq -n --argjson tw "${tw:-0}" --argjson bw "${bw:-0}" \
     '{tournamentWorkerContainerExecution: ($tw > 0), buildWorkerContainerSandbox: ($bw > 0)}' >"$OUT/readiness.json"
   services_json
+  secrets_dir_json
   log "stack arriba; proxy pid $(cat "$STATE/proxy.pid"); ejecutores: tw=$tw bw=$bw"
+}
+
+# TD-060 · la carpeta de secretos está en 0700 y el stack ha arrancado con ella: cada servicio leyó sus secretos,
+# montados por fichero. `backup` la monta entera y corre como root: se mide con ese mismo montaje. Dos controles: otro
+# usuario no puede leerla, ni en el host ni en un contenedor. Sólo se cuentan ficheros legibles, nunca su contenido.
+secrets_dir_json() {
+  local count='n=0; for f in /secrets/*; do [ -f "$f" ] && head -c 1 "$f" >/dev/null 2>&1 && n=$((n+1)); done; echo $n'
+  local as_root as_other host_other
+  as_root=$(docker run --rm --network none --user 0 -v "$SECRETS:/secrets:ro" --entrypoint sh "$PROBE_IMG" -c "$count")
+  as_other=$(docker run --rm --network none --user 65534 -v "$SECRETS:/secrets:ro" --entrypoint sh "$PROBE_IMG" -c "$count")
+  if ls "$SECRETS" >/dev/null 2>&1; then host_other=true; else host_other=false; fi
+  jq -n --arg dir "$(sudo -n stat -c '%u:%g %a' "$SECRETS")" --argjson root "${as_root:-0}" \
+    --argjson other "${as_other:--1}" --argjson host "$host_other" \
+    --argjson total "$(sudo -n find "$SECRETS" -maxdepth 1 -type f ! -name '.*' | wc -l)" \
+    '{dir: $dir, files: $total, readableAsBackup: $root, readableAsOtherUser: $other, hostUserCanList: $host}' >"$OUT/secrets-dir.json"
 }
 
 # Identidad y posición de red REAL (docker inspect) de cada servicio. Del entorno sólo se
@@ -595,8 +615,7 @@ do_cleanup() {
   docker ps -aq --filter 'label=s9.managed=true' | xargs -r docker rm -f >/dev/null 2>&1
   docker ps -aq --filter 'name=^bot-' | xargs -r docker rm -f >/dev/null 2>&1
   "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1
-  sudo -n rm -rf "$REPO/infrastructure/secrets/"*.txt "$REPO/infrastructure/secrets/"*.pem "$REPO/infrastructure/secrets/tls" \
-    "$REPO/infrastructure/secrets/restic_ssh_key"* "$REPO/infrastructure/secrets/restic_ssh_known_hosts" 2>/dev/null
+  sudo -n find "$SECRETS" -mindepth 1 -maxdepth 1 ! -name README.md ! -name .gitignore -exec rm -rf {} + 2>/dev/null
   rm -rf "$STATE" 2>/dev/null || sudo -n rm -rf "$STATE"
   echo "limpieza: stack $PROJECT retirado, proxy parado, firewall retirado, estado borrado"
 }

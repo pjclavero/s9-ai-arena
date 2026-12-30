@@ -658,6 +658,42 @@ const versionOverridesDeclared: ReadinessCheck = {
   },
 };
 
+/** TD-060 · Quien tenga una cuenta en el host no debe poder leer la configuración ni listar los secretos. */
+const hostPermissions: ReadinessCheck = {
+  id: "security.host_permissions",
+  block: "seguridad",
+  title: "El .env y la carpeta de secretos están cerrados a otros usuarios del host",
+  proves: "Que se han mirado los permisos del .env, de infrastructure/secrets y de cada secreto, y ninguno es laxo.",
+  doesNotProve:
+    "Que el dueño sea el correcto, ni que los contenedores puedan leerlos (eso es security.secret_mounted), ni nada de las copias en otros sitios.",
+  required: true,
+  async run(ctx: ReadinessContext) {
+    const r = await ctx.probes.hostPermissions();
+    if (!r.probed)
+      return {
+        status: "not_exercised" as const,
+        evidence: `no se han mirado los permisos en el host${r.reason ? ` (${r.reason})` : ""}`,
+        remedy: "Ejecuta el motor en el host como el dueño de infrastructure/secrets, con S9_READINESS_REPO.",
+      };
+    if (r.violations.length > 0)
+      return {
+        status: "failed" as const,
+        evidence: `permisos demasiado abiertos: ${r.violations
+          .map((v) => `${v.path} (${v.mode}, se espera ${v.expected})`)
+          .join(", ")}`,
+        remedy:
+          "chmod 0640 infrastructure/.env, y repite init-secrets.sh: deja la carpeta en 0700 y los secretos en 0400.",
+      };
+    if (r.checked === 0)
+      return {
+        status: "not_exercised" as const,
+        evidence: "la sonda no miró ninguna entrada",
+        remedy: "Revisa que S9_READINESS_REPO apunte a la raíz de la instalación.",
+      };
+    return { status: "verified" as const, evidence: `${r.checked} entradas miradas, ninguna abierta a otros usuarios` };
+  },
+};
+
 export const READINESS_CHECKS: readonly ReadinessCheck[] = [
   storageWritable,
   backupProcessAlive,
@@ -669,6 +705,7 @@ export const READINESS_CHECKS: readonly ReadinessCheck[] = [
   deployedVersionMatches,
   versionOverridesVisible,
   versionOverridesDeclared,
+  hostPermissions,
   realBattleGate,
   spectateGate,
   dbCanaryCheck,

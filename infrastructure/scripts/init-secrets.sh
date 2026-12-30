@@ -23,6 +23,9 @@
 #   4b. Con root, un regular preexistente sólo se acepta si es de root o del uid
 #      del runtime (un fichero plantado por otro usuario se rechaza).
 #   5. chown con -h y sólo sobre ficheros ya comprobados como regulares.
+#   6. (TD-060) El directorio termina SIEMPRE en 0700: ningún otro usuario del host
+#      lista los secretos. Los contenedores los siguen leyendo: Compose monta cada
+#      uno por fichero y es el daemon (root) quien resuelve la ruta.
 # S9_SECRETS_DIR (absoluta) permite ejecutar una COPIA de confianza del script
 # contra el directorio real sin depender de la ubicación del script.
 set -euo pipefail
@@ -182,13 +185,20 @@ install_as() {
 # $DIR no se validan (residual documentado en docs/operations/installation.md).
 dir_id() { stat -c '%F|%d:%i' -- "$1" 2>/dev/null || echo "absent|"; }
 case "$(dir_id "$DIR")" in
-  absent*) mkdir -m 0755 -- "$DIR" ;;
+  absent*) mkdir -m 0700 -- "$DIR" ;;
 esac
 DIR_ID=$(dir_id "$DIR")
 [ "${DIR_ID%%|*}" = directory ] || die "$DIR no es un directorio real (¿enlace?)"
 cd -P -- "$DIR" || die "no se puede entrar en $DIR"
 [ "$(dir_id .)" = "$DIR_ID" ] || die "$DIR cambió entre la comprobación y la entrada (¿carrera?)"
 trust_dir . "$DIR"
+# TD-060 · cierre a 0700, también en una instalación existente. No toca ningún fichero de dentro.
+DIR_MODE=$(stat -c '%a' -- .)
+if (( 8#$DIR_MODE & 8#077 )); then
+  chmod 0700 -- . 2>/dev/null \
+    || die "$DIR tiene modo $DIR_MODE y sólo su dueño (uid $(stat -c %u -- .)) o root puede cerrarlo: ejecuta 'chmod 0700' sobre él"
+  echo "cerrado:   $DIR a 0700 (tenía $DIR_MODE)"
+fi
 # D-03 · tls/ sólo se valida aquí si ya existe; si no, se crea justo antes de generar el
 # autofirmado, y eso sólo en una instalación NUEVA (ninguno de los secretos que genera el propio
 # script existe; los que puede aportar el operador, como restic_ssh_key, no cuentan). En una

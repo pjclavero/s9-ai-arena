@@ -113,6 +113,13 @@ Después:
 
 Nunca imprimas los ficheros de secretos en pantalla ni los pases por la línea de comandos.
 
+**Permisos.** `init-secrets.sh` deja `infrastructure/secrets/` en `0700`, también en una instalación
+existente y sin tocar los ficheros de dentro. Los contenedores siguen leyendo sus secretos: Compose los
+monta uno a uno y quien resuelve la ruta es el daemon; `backup`, que monta la carpeta entera, corre como
+root. Desde entonces `check-secrets.mjs`, `docker compose` y `readiness.ts` se ejecutan **como el dueño de
+la carpeta** (o root): con otro usuario, `check-secrets.mjs` responde «NO COMPROBADO» (rc 2). Lo comprueba
+`security.host_permissions` ([readiness.md](readiness.md#comprobaciones)).
+
 ### Ejecutarlo como el usuario de despliegue (dueño de `secrets/`)
 
 Es la forma recomendada cuando `infrastructure/secrets/` es del usuario de despliegue (lo normal si
@@ -151,7 +158,7 @@ secreto se crea en un temporal exclusivo y se instala con `rename`; prueba:
 - **Directorio ajeno: se niega.** Si `infrastructure/secrets/` (o `tls/`) pertenece a otro usuario,
   root aborta con rc 3 y no escribe nada: un usuario sin privilegios podría haber plantado enlaces.
 - **`S9_SECRETS_ADOPT=1`** hace que root se apropie del directorio (`chown root:root`,
-  `chmod 0755`) y siga. Úsalo **sólo** cuando el directorio es de un usuario de despliegue legítimo
+  y `0700` en `secrets/`) y siga. Úsalo **sólo** cuando el directorio es de un usuario de despliegue legítimo
   (p. ej. el que lo creó en la instalación) y **tras inspeccionarlo en sólo lectura**:
 
   ```bash
@@ -165,7 +172,7 @@ secreto se crea en un temporal exclusivo y se instala con `rename`; prueba:
   root rechaza los regulares preexistentes cuyo dueño no sea root ni `RUNTIME_UID`, y los que
   tengan más de un enlace duro; pero si el atacante es el propio uid del runtime, la única
   defensa es la inspección previa.
-- Como alternativa a `S9_SECRETS_ADOPT`, corrige a mano (`chown root:root`, `chmod 0755`) tras inspeccionar.
+- Como alternativa a `S9_SECRETS_ADOPT`, corrige a mano (`chown root:root`, `chmod 0700`) tras inspeccionar.
 - **Residual aceptado:** los componentes **padre** de `secrets/` (p. ej. `infrastructure/`) no se
   validan; quien controle un padre puede sustituir `secrets/` por un enlace. El script lo detecta en
   la ventana entre la comprobación y la entrada (compara dispositivo:inodo tras `cd -P`), pero no
@@ -187,6 +194,7 @@ ejemplo con `docker manifest inspect ghcr.io/pjclavero/s9-ai-arena/api:sha-<comm
 
 ```bash
 cp infrastructure/.env.example infrastructure/.env
+chmod 0640 infrastructure/.env     # lleva topología: nada para otros usuarios del host
 ```
 
 Edita **como mínimo** (detalle de cada variable en [configuration.md](configuration.md)):

@@ -28,7 +28,7 @@ La web enseña una parte, en sólo lectura, en **Administración → Versiones y
 | Catálogo de comprobaciones | `packages/readiness/checks.ts` |
 | Motor y veredicto | `packages/readiness/engine.ts`, `report.ts` |
 | Contrato de configuración | `packages/readiness/config.ts` |
-| Sondas | `probes-local.ts` (las que usa el CLI), `probes-docker.ts`, `probes-backup.ts`, `probes-overrides.ts`, `backup-evidence.ts` |
+| Sondas | `probes-local.ts` (las que usa el CLI), `probes-docker.ts`, `probes-backup.ts`, `probes-overrides.ts`, `probes-permissions.ts`, `backup-evidence.ts` |
 | CLI | `scripts/readiness.ts` |
 | Mutaciones (calibración) | `packages/readiness/mutations.ts` |
 | Asistente de primer arranque (librería) | `packages/first-run/` (13 dominios) |
@@ -75,6 +75,7 @@ Las sondas Docker leen el daemon en solo lectura (`docker inspect`, métricas de
 | `security.deployed_version` | sí | versión del contenedor en marcha (ADR-016) | con `S9_READINESS_CONTAINER` |
 | `security.version_overrides` | no | overrides `*_TAG` presentes | con `S9_READINESS_REPO` |
 | `security.version_overrides_declared` | sí | overrides declarados en el contrato | con `S9_READINESS_REPO` |
+| `security.host_permissions` | sí | `.env` en 0600 o 0640, `secrets/` en 0700 y cada secreto sin permisos para otros (sólo metadatos, nunca el contenido) | con `S9_READINESS_REPO`, como dueño de `secrets/` |
 | `diagnostics.db_canary` | sí | consulta canaria a la BD | **nunca** (sonda no implementada) |
 | `diagnostics.bundle_redacted` | no | paquete de diagnóstico sin secretos | nunca |
 

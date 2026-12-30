@@ -154,6 +154,7 @@ antes del HELLO contaría como infraestructura; aun así falla cerrado (nunca `v
 
 Todos los secretos son ficheros de Docker secrets bajo `infrastructure/secrets/`, que git ignora.
 El código los lee por la variable `*_FILE` y falla cerrado si el fichero no existe o está vacío.
+La carpeta está en `0700` y cada fichero en `0400` ([TD-060](../roadmap/technical-debt.md#td-060)).
 Sólo se listan por nombre:
 
 | Secreto | Lo consumen |

@@ -171,6 +171,13 @@ function fixture(mut: (d: string) => void = () => {}): string {
     })),
   );
   w("readiness.json", { tournamentWorkerContainerExecution: true, buildWorkerContainerSandbox: true });
+  w("secrets-dir.json", {
+    dir: "0:0 700",
+    files: 19,
+    readableAsBackup: 19,
+    readableAsOtherUser: 0,
+    hostUserCanList: false,
+  });
   w("host-checks.json", {
     listeners: ["10.89.250.1:2375"],
     hostProbes: [
@@ -584,6 +591,19 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       (d) => patch(d, "privilege.json", (v) => ({ ...v, trust: { ...v.trust, bundleRootSha256: "b".repeat(64) } })),
     ],
     ["sin bloque trust", (d) => patch(d, "privilege.json", (v) => ({ ...v, trust: undefined }))],
+    // ── R12 · TD-060: carpeta de secretos ──
+    ["sin medir la carpeta de secretos", (d) => writeFileSync(join(d, "secrets-dir.json"), "")],
+    ["carpeta de secretos en 0755", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, dir: "0:0 755" }))],
+    ["backup no puede leer un secreto", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, readableAsBackup: 18 }))],
+    [
+      "carpeta vacía: 0 de 0 no es un aprobado",
+      (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, files: 0, readableAsBackup: 0 })),
+    ],
+    ["otro usuario del host la lista", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, hostUserCanList: true }))],
+    [
+      "otro usuario la lee en un contenedor",
+      (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, readableAsOtherUser: 19 })),
+    ],
   ];
   for (const [nombre, mut] of casos) {
     it(`${nombre} → FAIL (CLI rc 1)`, () => {

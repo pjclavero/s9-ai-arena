@@ -215,6 +215,10 @@ export const CHECK_COVERAGE: Readonly<Record<string, readonly ConfusionId[]>> = 
  * la copia fallando cada noche. Está en el catálogo para informar, y aquí para
  * dejar dicho que informar no es demostrar.
  */
-export const CHECKS_SIN_COBERTURA: readonly string[] = ["backup.process_alive", "diagnostics.bundle_redacted"];
+export const CHECKS_SIN_COBERTURA: readonly string[] = [
+  "backup.process_alive",
+  "diagnostics.bundle_redacted",
+  "security.host_permissions",
+];
 
 export const DOMAIN_BY_ID: ReadonlyMap<DomainId, Domain> = new Map(DOMAINS.map((d) => [d.id, d]));
