@@ -89,6 +89,13 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
+- **Paso previo al desplegar:** los tickets de espectador llevan un secreto propio (`spectate_ticket_secret.txt`, que crea
+  `init-secrets.sh`), y el proceso que juega las batallas ya no recibe el de las sesiones. Sin el fichero, la API y el
+  `tournament-worker` no arrancan (TD-043, #389).
+- La carpeta de secretos queda en 0700, y `readiness` falla si el `.env` o los secretos están abiertos a otros usuarios
+  del servidor (TD-060, #389).
+- Un bot ya no llega al WebSocket de espectador ni a las métricas: cada puerto escucha sólo en su red. `arena-engine`,
+  que no juega batallas, sale de la red de los bots y de la del proxy de Docker (TD-033, capa 1, #389).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.

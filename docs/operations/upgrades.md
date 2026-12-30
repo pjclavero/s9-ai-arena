@@ -23,6 +23,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Un solo compose canónico](#un-solo-compose-canónico)
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
+- [Seguridad previa a terceros](#seguridad-previa-a-terceros)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -95,6 +96,7 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
    **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
    (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
+   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -468,6 +470,54 @@ replays S9R/1 grabados después (se ven «sin replay» hasta volver a 0.5.0; los
 conoce el modo mantenimiento (sal de él antes). Si el problema está en los **datos**, la vía es
 restaurar el `pg_dump` previo **con** el código anterior; los `down` de las migraciones no son una vía
 de recuperación de datos.
+
+<a id="seguridad-previa-a-terceros"></a>
+## Seguridad previa a terceros
+
+Se aplica una vez, al pasar a la primera versión que incluye el PR #389
+([TD-043](../roadmap/technical-debt.md#td-043), [TD-060](../roadmap/technical-debt.md#td-060),
+[TD-033](../roadmap/technical-debt.md#td-033) capa 1). Sin migraciones. **Trae un secreto nuevo:** sin él, la API y el
+`tournament-worker` no arrancan.
+
+**Antes de recrear nada**, con el árbol ya en la versión nueva y los servicios anteriores en marcha:
+
+1. Sin batallas ni builds en curso ([shutdown.md](shutdown.md#1-preflight)).
+2. Crear el secreto y cerrar la carpeta. No toca los secretos que ya existen:
+
+   ```bash
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?     # como el dueño de infrastructure/secrets
+   ```
+
+   Esperado: `generado:  spectate_ticket_secret.txt`, `cerrado: … a 0700` y rc 0. Si avisa de que no pudo dar el
+   fichero al uid 1000 (sin privilegios es lo normal), sólo sobre ese fichero:
+
+   ```bash
+   sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt
+   sudo stat -c '%F %h %u:%g %a' infrastructure/secrets/spectate_ticket_secret.txt   # regular, 1 enlace, 1000:1000 400
+   ```
+
+3. `chmod 0640 infrastructure/.env` (o 0600).
+4. `node infrastructure/scripts/check-secrets.mjs` como el dueño de la carpeta: **rc 0**. Con rc 1 (falta un fichero) o
+   rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en marcha.
+
+**Recrear**, con `$DC` de [Desplegar](#desplegar) y en este orden:
+
+```bash
+$DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
+$DC up -d --no-build --no-deps bot-build-worker
+$DC up -d --no-build --no-deps arena-engine
+```
+
+El resto de servicios no cambia de configuración: sólo se recrea si cambia su etiqueta. Quien esté viendo una batalla
+en directo tiene que volver a abrirla. Las sesiones no se cierran.
+
+**Verificar:** los cuatro servicios `healthy`; una batalla de práctica se ve en directo y termina; un build pasa;
+`network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` da rc 0; y `readiness` da por
+verificada `security.host_permissions`.
+
+**Vuelta atrás:** volver al árbol y a las etiquetas anteriores y recrear esos mismos cuatro servicios en el mismo orden.
+El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
+La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
 
 ## Vuelta atrás
 

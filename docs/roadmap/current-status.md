@@ -99,7 +99,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 7 P1, 11 P2, 26 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
@@ -112,8 +112,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | [TD-016](technical-debt.md#td-016) | P1 | PARCIAL | piezas del catálogo sin efecto en el motor |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
-| [TD-033](technical-debt.md#td-033) | P1 | ABIERTA (aceptada) | credenciales de BD en la red de los bots |
-| [TD-079](technical-debt.md#td-079) | P1 | ABIERTA | la prueba de aislamiento de red no se ejerce sobre la red real |
+| [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | credenciales de BD en el proceso que habla con los bots (capas 2 y 3) |
 
 ## Blocked
 
@@ -124,14 +123,14 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 
 | Problema | Estado | Deuda |
 |---|---|---|
-| Anfitrión de bots con credenciales de BD en la red `arena` | ABIERTO (aceptado) | [TD-033](technical-debt.md#td-033) |
-| Worker con el secreto de sesión raíz | ABIERTO | [TD-043](technical-debt.md#td-043) |
+| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389, sin desplegar) | [TD-033](technical-debt.md#td-033) |
+| Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
 | Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | falta la IP real del cliente | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
 | Nombres internos en código, tests, CI y configuración | ABIERTO | [TD-008](technical-debt.md#td-008) |
-| Permisos de `.env` y `secrets/` en el host | ABIERTO (sin re-medir) | [TD-060](technical-debt.md#td-060) |
+| Permisos de `.env` y `secrets/` en el host | CERRADO en código (#389); en el host, al aplicar el paso previo | [TD-060](technical-debt.md#td-060) |
 | Rol `organizer` con visibilidad global | CERRADO (#311) | issue #306 |
 
 ## Documentación relacionada
