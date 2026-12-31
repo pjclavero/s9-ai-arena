@@ -130,6 +130,13 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
    (`node infrastructure/scripts/check-running-image-id.mjs`), `/version` del servicio y deriva
    ([runtime-drift-scanner.md](runtime-drift-scanner.md)).
 6. Registrar fecha, servicios, etiquetas anterior y nueva, y resultado.
+7. **Retirar las imágenes de la versión anterior a la anterior**, por nombre (cada versión ocupa unos 5 GB). Conserva la
+   que corre y la previa, que es la vuelta atrás. **Nunca `docker image prune -a`:** borraría los runtimes de los bots, que
+   no tienen contenedor pero hacen falta en cada batalla.
+
+   ```bash
+   sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep ':sha-<commit antiguo>$' | xargs -r -n1 sudo docker rmi
+   ```
 
 `release-gate.mjs --invocacion deploy -- <la invocación>` comprueba la invocación de despliegue
 (`--no-build` presente, directorio de proyecto productivo) antes de ejecutarla, y
