@@ -2,13 +2,18 @@
  * T7.2/T7.4 · Equipos: crear (el creador queda capitán y gana el rol team_captain),
  * listar y gestionar miembros con autorización DE OBJETO (solo el capitán de ESE equipo).
  *
- * FC-C (TD-011) · gestión completa: ver, renombrar y borrar el equipo; añadir y quitar
- * miembros (por email, sin teclear UUID); asignar y quitar BOTS del equipo (antes solo
- * se podía al crear el bot). Y el listado ANÓNIMO ya no expone identificadores de
- * usuarios: solo nombre y recuentos.
+ * FC-C (TD-011) · gestión completa: ver, renombrar y borrar el equipo; quitar miembros;
+ * asignar y quitar BOTS del equipo (antes solo se podía al crear el bot). Y el listado
+ * ANÓNIMO ya no expone identificadores de usuarios: solo nombre y recuentos.
+ *
+ * TD-041 · nadie entra en un equipo sin aceptar una invitación, tampoco si invita un
+ * administrador: ya no hay alta directa (services/team-invitations.ts). Salir, quitar a
+ * alguien y cambiar de capitán están en services/team-membership.ts.
  *
  * Reglas de objeto (todas comprobadas aquí, no en la UI):
- *  - renombrar, borrar, añadir/quitar miembros: capitán del equipo (o admin);
+ *  - renombrar, borrar, invitar, ver y cancelar invitaciones, quitar miembros y nombrar
+ *    otro capitán: capitán del equipo (o admin);
+ *  - aceptar o rechazar una invitación: sólo la persona invitada; abandonar: el miembro;
  *  - añadir un bot: su DUEÑO, que además debe ser miembro del equipo (o admin);
  *  - quitar un bot: su dueño o el capitán del equipo (o admin);
  *  - ver miembros y bots: miembros del equipo (o staff); el resto ve solo recuentos;
@@ -16,7 +21,7 @@
  *    bot sólo cambia si quien lo pide es su DUEÑO (`isBotOwner`, la misma regla que
  *    PATCH /bots/{id}). Ser capitán no da autoridad sobre bots ajenos.
  */
-import { Router } from "express";
+import { Router, type Request } from "express";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { audit } from "../audit.js";
@@ -25,6 +30,16 @@ import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCu
 import { ROLE_RANK } from "../openapi.js";
 import { pathParam } from "../params.js";
 import { isBotOwner } from "../services/bots.js";
+import { sharedRateLimit, SharedRateLimiter, type RateLimiterLike } from "../middleware/shared-rate-limit.js";
+import { leaveTeam, managesTeam, removeMember, setCaptain, type TeamActor } from "../services/team-membership.js";
+import {
+  acceptTeamInvitation,
+  cancelTeamInvitation,
+  createTeamInvitation,
+  declineTeamInvitation,
+  listReceivedInvitations,
+  listSentInvitations,
+} from "../services/team-invitations.js";
 
 type Auth = { userId: string; rank: number } | undefined;
 
@@ -40,8 +55,7 @@ async function getTeamOr404(db: Db, teamId: string): Promise<Record<string, unkn
 }
 
 function assertCaptain(auth: Auth, team: Record<string, unknown>): void {
-  if (!auth) throw forbidden();
-  if (team.captain_id === auth.userId || isAdmin(auth)) return;
+  if (auth && managesTeam(auth, team)) return;
   throw forbidden("Solo el capitán del equipo puede hacer esto");
 }
 
@@ -92,8 +106,26 @@ function validName(name: unknown): string {
   return n;
 }
 
-export function teamRoutes(db: Db): Router {
+const NO_STORE = "private, no-store";
+const actorOf = (req: Request): TeamActor => ({
+  userId: req.auth!.userId,
+  rank: req.auth!.rank,
+  correlationId: req.correlationId,
+});
+
+export interface TeamLimiters {
+  /** Invitaciones enviadas por persona: por defecto, 30 por hora. */
+  invite?: RateLimiterLike;
+  /** Códigos probados por persona: por defecto, 20 cada 15 min. */
+  accept?: RateLimiterLike;
+}
+
+export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
   const router = Router();
+  const inviteLimiter =
+    limiters.invite ?? new SharedRateLimiter(db, "teams.invite", { max: 30, windowMs: 60 * 60_000 });
+  const acceptLimiter =
+    limiters.accept ?? new SharedRateLimiter(db, "teams.accept", { max: 20, windowMs: 15 * 60_000 });
 
   defineOperation(router, "listTeams", async (req, res) => {
     const limit = parseLimit(req.query.limit);
@@ -184,57 +216,62 @@ export function teamRoutes(db: Db): Router {
     res.status(204).end();
   });
 
-  defineOperation(router, "addTeamMember", async (req, res) => {
+  // TD-041 · el límite se cuenta ANTES de mirar nada: no dice si el correo tiene cuenta.
+  defineOperation(
+    router,
+    "createTeamInvitation",
+    async (req, res) => {
+      const out = await createTeamInvitation(db, actorOf(req), pathParam(req, "teamId"), req.body?.email);
+      res.setHeader("Cache-Control", NO_STORE);
+      res.status(201).json(out);
+    },
+    sharedRateLimit(inviteLimiter),
+  );
+
+  defineOperation(router, "listTeamInvitations", async (req, res) => {
     const team = await getTeamOr404(db, pathParam(req, "teamId"));
-    if (team.captain_id !== req.auth!.userId && req.auth!.rank < ROLE_RANK.admin) {
-      throw forbidden("Solo el capitán del equipo gestiona sus miembros");
-    }
-    const { userId, email } = req.body ?? {};
-    let user: Record<string, unknown> | undefined;
-    if (typeof email === "string" && email) {
-      user = await db("users").whereRaw("lower(email) = lower(?)", [email.trim()]).first();
-    } else if (typeof userId === "string" && UUID_RE.test(userId)) {
-      user = await db("users").where({ id: userId }).first();
-    }
-    // Mismo mensaje exista o no el usuario y venga por email o por id.
-    if (!user) throw badRequest("Usuario no encontrado (email o userId)");
-    await db("team_members")
-      .insert({ team_id: team.id, user_id: user.id, role: "member" })
-      .onConflict(["team_id", "user_id"])
-      .ignore();
-    await audit(db, {
-      actorId: req.auth!.userId,
-      action: "team.member_added",
-      target: `team:${team.id}`,
-      correlationId: req.correlationId,
-    });
-    res.status(201).json(await teamToJson(db, team, req.auth));
+    assertCaptain(req.auth, team);
+    res.setHeader("Cache-Control", NO_STORE);
+    res.json({ items: await listSentInvitations(db, String(team.id)) });
+  });
+
+  defineOperation(router, "cancelTeamInvitation", async (req, res) => {
+    await cancelTeamInvitation(db, actorOf(req), pathParam(req, "teamId"), pathParam(req, "invitationId"));
+    res.status(204).end();
+  });
+
+  defineOperation(router, "listMyTeamInvitations", async (req, res) => {
+    res.setHeader("Cache-Control", NO_STORE);
+    res.json({ items: await listReceivedInvitations(db, req.auth!.userId) });
+  });
+
+  defineOperation(
+    router,
+    "acceptTeamInvitation",
+    async (req, res) => {
+      const team = await acceptTeamInvitation(db, actorOf(req), pathParam(req, "invitationId"), req.body?.code);
+      res.json(await teamToJson(db, team, req.auth));
+    },
+    sharedRateLimit(acceptLimiter),
+  );
+
+  defineOperation(router, "declineTeamInvitation", async (req, res) => {
+    await declineTeamInvitation(db, actorOf(req), pathParam(req, "invitationId"));
+    res.status(204).end();
+  });
+
+  defineOperation(router, "leaveTeam", async (req, res) => {
+    await leaveTeam(db, actorOf(req), pathParam(req, "teamId"));
+    res.status(204).end();
+  });
+
+  defineOperation(router, "setTeamCaptain", async (req, res) => {
+    const team = await setCaptain(db, actorOf(req), pathParam(req, "teamId"), req.body?.userId);
+    res.json(await teamToJson(db, team, req.auth));
   });
 
   defineOperation(router, "removeTeamMember", async (req, res) => {
-    const team = await getTeamOr404(db, pathParam(req, "teamId"));
-    if (team.captain_id !== req.auth!.userId && req.auth!.rank < ROLE_RANK.admin) {
-      throw forbidden("Solo el capitán del equipo gestiona sus miembros");
-    }
-    const target = pathParam(req, "userId");
-    if (target === team.captain_id) throw conflict("captain_required", "El capitán no puede salir de su propio equipo");
-    if (!UUID_RE.test(target)) throw notFound();
-    await db.transaction(async (trx) => {
-      // #287 (ronda 4, R3-2) · bots bloqueados en orden de id (el mismo que el cierre de un
-      // torneo y la inscripción de equipo) ANTES del UPDATE: sin orden común, dos o más bots
-      // del miembro podían formar un ciclo de bloqueos con un cierre (deadlock ⇒ 500).
-      await trx("bots").where({ team_id: team.id, owner_id: target }).orderBy("id").forUpdate();
-      await trx("team_members").where({ team_id: team.id, user_id: target }).delete();
-      // Un bot del miembro expulsado deja de pertenecer al equipo: si no, seguiría
-      // representando a un equipo del que su dueño ya no forma parte.
-      await trx("bots").where({ team_id: team.id, owner_id: target }).update({ team_id: null });
-    });
-    await audit(db, {
-      actorId: req.auth!.userId,
-      action: "team.member_removed",
-      target: `team:${team.id}`,
-      correlationId: req.correlationId,
-    });
+    await removeMember(db, actorOf(req), pathParam(req, "teamId"), pathParam(req, "userId"));
     res.status(204).end();
   });
 
@@ -243,18 +280,23 @@ export function teamRoutes(db: Db): Router {
     const auth = req.auth!;
     const { botId } = req.body ?? {};
     if (typeof botId !== "string" || !UUID_RE.test(botId)) throw badRequest("botId obligatorio");
-    const bot = await db("bots").where({ id: botId }).first();
-    // Un bot ajeno (o inexistente) es 404: no se revela la existencia de bots privados.
-    if (!bot || (bot.owner_id !== auth.userId && !isAdmin(auth))) throw notFound("Bot no encontrado entre los tuyos");
-    const member = await db("team_members").where({ team_id: team.id, user_id: bot.owner_id }).first();
-    if (!member) throw forbidden("El dueño del bot debe ser miembro del equipo");
-    await db("bots").where({ id: bot.id }).update({ team_id: team.id });
-    await audit(db, {
-      actorId: auth.userId,
-      action: "team.bot_added",
-      target: `team:${team.id}`,
-      detail: { botId: bot.id },
-      correlationId: req.correlationId,
+    await db.transaction(async (trx) => {
+      const bot = await trx("bots").where({ id: botId }).forUpdate().first();
+      // Un bot ajeno (o inexistente) es 404: no se revela la existencia de bots privados.
+      if (!bot || (bot.owner_id !== auth.userId && !isAdmin(auth))) {
+        throw notFound("Bot no encontrado entre los tuyos");
+      }
+      // TD-041 · la membresía no puede acabar entre comprobarla y asignar el bot (orden: bots → membresía).
+      const member = await trx("team_members").where({ team_id: team.id, user_id: bot.owner_id }).forShare().first();
+      if (!member) throw forbidden("El dueño del bot debe ser miembro del equipo");
+      await trx("bots").where({ id: bot.id }).update({ team_id: team.id });
+      await audit(trx, {
+        actorId: auth.userId,
+        action: "team.bot_added",
+        target: `team:${team.id}`,
+        detail: { botId: bot.id },
+        correlationId: req.correlationId,
+      });
     });
     res.status(201).json(await teamToJson(db, team, req.auth));
   });

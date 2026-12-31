@@ -95,6 +95,17 @@ async function mkBot(c: InstanceType<typeof ApiClient>, name: string) {
   return c.json("POST", "/bots", { json: { name, visibility: "private" } });
 }
 
+/** TD-041 · se entra en un equipo aceptando la invitación, con el código que da quien invita. */
+async function inviteAndAccept(
+  captain: InstanceType<typeof ApiClient>,
+  teamId: string,
+  email: string,
+  invitee: InstanceType<typeof ApiClient>,
+) {
+  const r = await captain.json("POST", `/teams/${teamId}/invitations`, { json: { email } });
+  await invitee.json("POST", `/users/me/team-invitations/${r.invitation.id}/accept`, { json: { code: r.code } });
+}
+
 const counts = async (h: TestDbHandle) => ({
   bots: Number((await h.db("bots").count({ c: "*" }).first())!.c),
   loadouts: Number((await h.db("bot_loadouts").count({ c: "*" }).first())!.c),
@@ -165,14 +176,14 @@ beforeAll(async () => {
   await clientA.json("POST", `/teams/${azul.id}/bots`, { json: { botId: alfa.id } });
   await clientA.json("POST", `/teams/${azul.id}/bots`, { json: { botId: beta.id } });
   const capEmail = DEV_USERS.team_captain;
-  await clientA.json("POST", `/teams/${azul.id}/members`, { json: { email: capEmail } });
   const capClient = new ApiClient({ baseUrl: apiA.url, auth: { token: await tokenFor(A.db, capEmail) } });
+  await inviteAndAccept(clientA, azul.id, capEmail, capClient);
   const ajeno = await mkBot(capClient, "Bot Ajeno");
   await capClient.json("POST", `/bots/${ajeno.id}/loadouts`, { json: L_BASE });
   await A.db("bots").where({ id: ajeno.id }).update({ team_id: azul.id });
   // Un equipo ajeno donde el operador sólo es miembro: no es suyo, no se exporta.
   const otro = await capClient.json("POST", "/teams", { json: { name: "Equipo De Otro" } });
-  await capClient.json("POST", `/teams/${otro.id}/members`, { json: { email: operatorEmail } });
+  await inviteAndAccept(capClient, otro.id, operatorEmail, clientA);
 
   // ------------------------------------------------------------ export
   exportDir = join(tmp, "export");

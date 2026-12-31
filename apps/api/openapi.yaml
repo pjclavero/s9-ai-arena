@@ -249,7 +249,13 @@ info:
   # la última simulación), y getPlatformRules, previewPlatformRules y updatePlatformRules (admin). getBotRatingHistory
   # gana `seasons`. updateBot trata el nombre como createBot: lo recorta, y responde 409 `bot_name_taken` si el dueño ya
   # tiene otro bot con ese nombre (antes, 500). updateSystemSettings admite cinco claves `limits.*`. Sin migración.
-  version: 0.45.0
+  # 0.46.0 · reservada: la usa el PR #388.
+  # 0.47.0 · TD-041 · invitaciones a equipos (8 operaciones nuevas y 1 retirada). CAMBIO DE CONTRATO: desaparece
+  # addTeamMember (POST /teams/{teamId}/members), también para el administrador: nadie entra en un equipo sin aceptar.
+  # Nuevas: createTeamInvitation, listTeamInvitations y cancelTeamInvitation (capitán o admin); listMyTeamInvitations,
+  # acceptTeamInvitation y declineTeamInvitation (la persona invitada); leaveTeam y setTeamCaptain. removeTeamMember
+  # retira además la inscripción del equipo en los torneos abiertos donde contaba con bots de esa persona. Migración 038.
+  version: 0.47.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -668,6 +674,59 @@ paths:
       responses:
         '200': { description: Actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
 
+  /users/me/team-invitations:
+    get:
+      tags: [teams]
+      operationId: listMyTeamInvitations
+      summary: >-
+        TD-041 · Invitaciones a equipos dirigidas al correo de la cuenta y sin responder, también las anteriores a
+        registrarse. Sin el código: lo da quien invita.
+      x-min-role: user
+      responses:
+        '200':
+          description: De la más reciente a la más antigua (100 como mucho)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ReceivedTeamInvitation' } }
+
+  /users/me/team-invitations/{invitationId}/accept:
+    post:
+      tags: [teams]
+      operationId: acceptTeamInvitation
+      summary: >-
+        TD-041 · Aceptar y entrar en el equipo. 403 `invitation_code_invalid` si el código no es el de esa invitación. 404
+        si no es para esta cuenta, ya se respondió, se canceló o caducó. Límite: 20 intentos cada 15 minutos por persona.
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TeamInvitationId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties: { code: { type: string, maxLength: 64 } }
+      responses:
+        '200': { description: Equipo en el que se ha entrado, content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /users/me/team-invitations/{invitationId}/decline:
+    post:
+      tags: [teams]
+      operationId: declineTeamInvitation
+      summary: TD-041 · Rechazar (no hace falta el código). A quien invitó no se le dice.
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TeamInvitationId' }]
+      responses:
+        '204': { description: Rechazada }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /users/{userId}:
     get:
       tags: [users]
@@ -880,10 +939,45 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  /teams/{teamId}/members:
+  /teams/{teamId}/members/{userId}:
+    delete:
+      tags: [teams]
+      operationId: removeTeamMember
+      summary: >-
+        Quitar a un miembro (capitán o admin). Mismos efectos y mismos 409 que leaveTeam. 204 también si ya no era
+        miembro.
+      x-min-role: team_captain
+      parameters: [{ $ref: '#/components/parameters/TeamId' }, { $ref: '#/components/parameters/UserId' }]
+      responses:
+        '204': { description: Eliminado }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /teams/{teamId}/leave:
     post:
       tags: [teams]
-      operationId: addTeamMember
+      operationId: leaveTeam
+      summary: >-
+        TD-041 · Abandonar el equipo. Los bots de quien sale dejan el equipo y siguen siendo suyos. En los torneos con
+        inscripciones abiertas es como retirar su autorización: sale la inscripción del equipo entero. En los ya cerrados
+        no cambia nada: sus bots los terminan. 409 `captain_required` si es el capitán y `team_in_active_tournament` si
+        un bot suyo juega con el equipo un torneo sin terminar inscrito antes de que se guardara el equipo.
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TeamId' }]
+      responses:
+        '204': { description: Fuera del equipo }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /teams/{teamId}/captain:
+    put:
+      tags: [teams]
+      operationId: setTeamCaptain
+      summary: >-
+        TD-041 · Nombrar capitán a otro miembro (capitán o admin). El anterior queda como miembro. 409 `not_a_member` si
+        esa persona no está en el equipo.
       x-min-role: team_captain
       parameters: [{ $ref: '#/components/parameters/TeamId' }]
       requestBody:
@@ -892,21 +986,72 @@ paths:
           application/json:
             schema:
               type: object
-              description: 'FC-C · basta con email O userId (el email evita teclear UUID).'
-              properties:
-                userId: { type: string }
-                email: { type: string, format: email }
+              required: [userId]
+              properties: { userId: { type: string } }
       responses:
-        '201': { description: Miembro añadido, content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
+        '200': { description: Equipo, content: { application/json: { schema: { $ref: '#/components/schemas/Team' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
-  /teams/{teamId}/members/{userId}:
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /teams/{teamId}/invitations:
+    get:
+      tags: [teams]
+      operationId: listTeamInvitations
+      summary: >-
+        TD-041 · Invitaciones pendientes del equipo (capitán o admin). No dice si el correo tiene cuenta ni si alguien la
+        ha rechazado: para quien invita, una rechazada sigue pendiente hasta que caduca o la cancela.
+      x-min-role: team_captain
+      parameters: [{ $ref: '#/components/parameters/TeamId' }]
+      responses:
+        '200':
+          description: Pendientes, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/TeamInvitation' } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [teams]
+      operationId: createTeamInvitation
+      summary: >-
+        TD-041 · Invitar a un correo (capitán o admin). Responde igual tenga cuenta o no. Devuelve UNA vez el código que
+        hace falta para aceptar (`Cache-Control: no-store`): lo entrega quien invita, no se envía ningún correo. Caduca a
+        los 14 días. 409 `invitation_pending` si ese correo ya tiene una de este equipo y `team_invitations_limit` con 20
+        pendientes. Límite: 30 por hora y persona.
+      x-min-role: team_captain
+      parameters: [{ $ref: '#/components/parameters/TeamId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties: { email: { type: string, format: email, maxLength: 254 } }
+      responses:
+        '201': { description: Invitación y código (se muestra una sola vez), content: { application/json: { schema: { $ref: '#/components/schemas/IssuedTeamInvitation' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+
+  /teams/{teamId}/invitations/{invitationId}:
     delete:
       tags: [teams]
-      operationId: removeTeamMember
+      operationId: cancelTeamInvitation
+      summary: TD-041 · Cancelar una invitación pendiente (capitán o admin). 404 si ya se aceptó, caducó o no es de este equipo.
       x-min-role: team_captain
-      parameters: [{ $ref: '#/components/parameters/TeamId' }, { $ref: '#/components/parameters/UserId' }]
+      parameters: [{ $ref: '#/components/parameters/TeamId' }, { $ref: '#/components/parameters/TeamInvitationId' }]
       responses:
-        '204': { description: Eliminado }
+        '204': { description: Cancelada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
 
   # ------------------------------------------------------------------ BOTS
   /bots:
@@ -4114,6 +4259,7 @@ components:
     UserId: { name: userId, in: path, required: true, schema: { type: string } }
     PendingAccountId: { name: accountId, in: path, required: true, schema: { type: string } }
     TeamId: { name: teamId, in: path, required: true, schema: { type: string } }
+    TeamInvitationId: { name: invitationId, in: path, required: true, schema: { type: string } }
     BotId: { name: botId, in: path, required: true, schema: { type: string } }
     BuildId: { name: buildId, in: path, required: true, schema: { type: string } }
     MapId: { name: mapId, in: path, required: true, schema: { type: string } }
@@ -4405,6 +4551,31 @@ components:
               id: { type: string }
               name: { type: string }
               mine: { type: boolean }
+    TeamInvitation:
+      type: object
+      description: Lo que ve quien gestiona el equipo. Todas están pendientes; no hay ningún estado a propósito.
+      required: [id, email, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+    IssuedTeamInvitation:
+      type: object
+      required: [invitation, code]
+      properties:
+        invitation: { $ref: '#/components/schemas/TeamInvitation' }
+        code: { type: string, description: 'Se muestra una sola vez; en la base de datos sólo queda su huella.' }
+    ReceivedTeamInvitation:
+      type: object
+      required: [id, teamId, teamName, invitedBy, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        teamId: { type: string, format: uuid }
+        teamName: { type: string }
+        invitedBy: { type: [string, 'null'], description: Nombre visible de quien invitó }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
     TeamPage:
       type: object
       properties:
