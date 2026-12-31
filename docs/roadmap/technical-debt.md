@@ -878,7 +878,7 @@ Estados posibles:
 
 - **Estado:** PARCIAL (capa 1 en #389; faltan la 2 y la 3)
 - **Hecho, capa 1 (#389):** cada puerto escucha sólo en la interfaz de su red. Un bot ya no llega al espectador ni a las métricas: sólo al puerto efímero de su sesión, con token. `arena-engine`, que no juega batallas, sale de `arena` y de `bot-control`. Lo miden R13 y R14 de `container-proxy-e2e`.
-- **Falta:** el proceso que habla con los bots conserva credenciales de BD. Además, el host tiene una IP en el bridge de `arena`: lo que escuche allí en todas las interfaces es alcanzable desde un bot, y no lo decide Compose.
+- **Falta:** el proceso que habla con los bots conserva credenciales de BD. Además, el host tiene una IP en el bridge de `arena`: `s9-firewall` tapa ahí el `sshd` y el proxy de Docker (medido en R14), pero cualquier otro servicio del host que escuche en todas las interfaces es alcanzable desde un bot.
 - **Prioridad:** P1
 - **Área:** Seguridad / arquitectura
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1566,7 +1566,8 @@ Estados posibles:
 ## TD-079 — La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía
 
 - **Estado:** CERRADA (#389)
-- **Solución aplicada:** `container-proxy-e2e` mide desde la posición de un bot en la red `arena` del stack real, con lista cerrada (R14), y en cada ejecución conecta `postgres` y `api` a `arena` y exige que salga rojo. `run-escape-suite.sh` sigue en su red vacía, con los nombres reales: prueba el sandbox, no la red.
+- **Solución aplicada:** `container-proxy-e2e` mide desde la posición de un bot en la red `arena` del stack real, con lista cerrada (R14), y en cada ejecución conecta `postgres` y `api` a `arena` y exige que salga rojo. También mide la IP que el host tiene en `arena`, con y sin `s9-firewall`. `run-escape-suite.sh` sigue en su red vacía, con los nombres reales: prueba el sandbox, no la red.
+- **Límite de la medida:** en la IP del host sólo se prueban los puertos que usa la plataforma (17, `sshd` y proxy incluidos), en el runner de CI y con el cortafuegos puesto. En cada servidor depende de que `s9-firewall` esté aplicado y cubra el puerto real de `sshd` (`S9FW_SSH_PORTS`); otro servicio que el host abra en todas las interfaces no lo ve esta prueba. UDP no se mide.
 - **Prioridad:** P1 (la fijada en la auditoría de #302)
 - **Área:** Pruebas / seguridad (`tests/sandbox-escape`)
 - **Detectado:** auditoría del PR #302 (REV-01); confirmado por lectura el 2026-12-23

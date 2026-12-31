@@ -96,7 +96,8 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
    **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
    (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
-   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0).
+   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0;
+   sólo necesita Node, no `npm ci`).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -481,11 +482,15 @@ Se aplica una vez, al pasar a la primera versión que incluye el PR #389
 
 **Antes de recrear nada**, con el árbol ya en la versión nueva y los servicios anteriores en marcha:
 
+Los pasos 2 a 4 los ejecuta el **dueño de `infrastructure/secrets`** (`stat -c %U infrastructure/secrets`), sin `sudo`:
+como root, `init-secrets.sh` se niega a escribir en una carpeta ajena. Las órdenes con `sudo` y las de Compose van como
+root.
+
 1. Sin batallas ni builds en curso ([shutdown.md](shutdown.md#1-preflight)).
 2. Crear el secreto y cerrar la carpeta. No toca los secretos que ya existen:
 
    ```bash
-   bash infrastructure/scripts/init-secrets.sh; echo rc=$?     # como el dueño de infrastructure/secrets
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
    ```
 
    Esperado: `generado:  spectate_ticket_secret.txt`, `cerrado: … a 0700` y rc 0. Si avisa de que no pudo dar el
@@ -496,16 +501,17 @@ Se aplica una vez, al pasar a la primera versión que incluye el PR #389
    sudo stat -c '%F %h %u:%g %a' infrastructure/secrets/spectate_ticket_secret.txt   # regular, 1 enlace, 1000:1000 400
    ```
 
-3. `chmod 0640 infrastructure/.env` (o 0600).
-4. `node infrastructure/scripts/check-secrets.mjs` como el dueño de la carpeta: **rc 0**. Con rc 1 (falta un fichero) o
-   rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en marcha.
+3. `chmod 0640 infrastructure/.env` (o 0600). Si el `.env` es de otro usuario, con `sudo`.
+4. `node infrastructure/scripts/check-secrets.mjs`: **rc 0**. Sólo necesita Node: funciona en un servidor sin
+   `node_modules`. Con rc 1 (falta un fichero) o rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en
+   marcha.
 
-**Recrear**, con `$DC` de [Desplegar](#desplegar) y en este orden:
+**Recrear**, como root, con `$DC` de [Desplegar](#desplegar) y en este orden:
 
 ```bash
-$DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
-$DC up -d --no-build --no-deps bot-build-worker
-$DC up -d --no-build --no-deps arena-engine
+sudo $DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
+sudo $DC up -d --no-build --no-deps bot-build-worker
+sudo $DC up -d --no-build --no-deps arena-engine
 ```
 
 El resto de servicios no cambia de configuración: sólo se recrea si cambia su etiqueta. Quien esté viendo una batalla
