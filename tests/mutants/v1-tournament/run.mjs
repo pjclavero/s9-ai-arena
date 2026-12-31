@@ -152,6 +152,47 @@ const MUTANTS = [
     find: "const winner = isTeams ? finished.winner_team_id : finished.winner_bot_id;",
     repl: "const winner = isTeams ? finished.winner_team_id : fp.home;",
   },
+  // ---- TD-015 · liga y doble eliminación con el motor
+  {
+    id: "L1",
+    file: "apps/tournament-worker/src/formats.ts",
+    dies: "V1C_LG_cycle",
+    why: "liga: sólo se juega la ida",
+    find: "      return generateLeague(entrants);",
+    repl: "      return generateRoundRobin(entrants);",
+  },
+  {
+    id: "L2",
+    file: "apps/tournament-worker/src/formats.ts",
+    dies: "V1C_LG_cycle",
+    why: "liga: la vuelta repite los lados de la ida",
+    find: "swapSides: leg % 2 === 1,",
+    repl: "swapSides: false,",
+  },
+  {
+    id: "D1",
+    file: "apps/tournament-worker/src/results.ts",
+    dies: "V1C_DE_reset",
+    why: "doble eliminación: la segunda gran final nunca se juega",
+    find: "if (condWinner && condWinner === p.home) {",
+    repl: "if (condWinner) {",
+  },
+  {
+    id: "D2",
+    file: "apps/tournament-worker/src/results.ts",
+    dies: "V1C_DE_no_reset",
+    why: "doble eliminación: la segunda gran final se juega siempre",
+    find: "if (condWinner && condWinner === p.home) {",
+    repl: "if (false) {",
+  },
+  {
+    id: "D3",
+    file: "apps/tournament-worker/src/results.ts",
+    dies: "V1C_DE_reset",
+    why: "doble eliminación: al cuadro de perdedores baja el ganador",
+    find: 'p[side] = src.take === "winner" ? winner : loser;',
+    repl: "p[side] = winner;",
+  },
   // ---- D-OP-24 · semántica del bye (tests propios: BYE_*; el contrato E2E es V1C_TDM_bye_contract)
   {
     id: "B1",
