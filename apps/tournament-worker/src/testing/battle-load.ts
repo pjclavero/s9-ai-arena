@@ -34,7 +34,10 @@ export interface LoadOptions {
   teamSize?: number;
   /** Batallas SIMULTÁNEAS en el mismo proceso. */
   battles?: number;
-  /** `fighter` deambula disparando sin parar y se detiene si coge la bandera (nunca captura); `runner` captura con el primer bot rojo y el resto quieto. */
+  /**
+   * `fighter` deambula disparando sin parar y se detiene si coge la bandera (nunca captura); `runner` captura con
+   * el primer bot rojo y el resto quieto.
+   */
   bots?: "fighter" | "runner";
   /** Límite de tiempo reglamentario; por defecto, el del conjunto oficial del modo. */
   timeLimitTicks?: number;
