@@ -530,7 +530,7 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
 ## Un rol de base de datos por servicio
 
 Se aplica una vez, al pasar a la primera versión que lo incluye ([TD-033](../roadmap/technical-debt.md#td-033), capa 2,
-[ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). Va **después** de
+[ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). Va **después** de
 [Seguridad previa a terceros](#seguridad-previa-a-terceros), o en la misma ventana. **Trae cuatro secretos nuevos.** Sin
 SQL manual y sin parar nada hasta recrear: los servicios anteriores siguen entrando como `arena`.
 

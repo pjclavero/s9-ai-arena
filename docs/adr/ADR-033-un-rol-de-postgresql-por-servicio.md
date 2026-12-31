@@ -1,4 +1,4 @@
-# ADR-032 · Un rol de PostgreSQL por servicio, aplicado por un servicio puntual
+# ADR-033 · Un rol de PostgreSQL por servicio, aplicado por un servicio puntual
 
 **Estado:** propuesto (2026-12-31; [TD-033](../roadmap/technical-debt.md#td-033), capa 2) · **Ámbito:** `apps/api/src/db/service-roles.ts`, `apps/api/src/db/cli.ts`, `infrastructure/docker-compose.yml` (`db-setup`), `infrastructure/scripts/init-secrets.sh` e `infrastructure/backup/admin-executor.sh`
 

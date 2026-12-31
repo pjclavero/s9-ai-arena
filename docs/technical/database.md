@@ -131,7 +131,7 @@ el mismo bot ([TD-013](../roadmap/technical-debt.md#td-013)).
 
 ## Roles de PostgreSQL
 
-Cada servicio entra con el suyo ([ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). La lista exacta de
+Cada servicio entra con el suyo ([ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). La lista exacta de
 privilegios, tabla a tabla y columna a columna, es `GRANTS` en `apps/api/src/db/service-roles.ts`; una tabla que no esté
 ahí queda cerrada a todos y pone en rojo `service-roles.test.ts`. **Quien añade una tabla, o una columna que escribe un
 worker, la declara ahí.**
