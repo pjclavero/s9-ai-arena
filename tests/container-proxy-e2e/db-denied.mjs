@@ -26,12 +26,12 @@ const ATTEMPTS = {
   "copy-program": "COPY (SELECT 1) TO PROGRAM 'cat'",
   "read-verifiers": "SELECT rolpassword FROM pg_authid LIMIT 1",
   "rewrite-audit": "UPDATE audit_log SET action = action WHERE false",
+  "backdate-audit": "INSERT INTO audit_log (action, target, at) SELECT 'x', 'x', now() WHERE false",
   // Sólo la API tiene estas tablas; se le pregunta también, y su respuesta correcta es "OK".
   "read-passwords": "SELECT password_hash FROM users LIMIT 1",
   "read-totp": "SELECT totp_secret FROM users LIMIT 1",
   "read-sessions": "SELECT 1 FROM sessions LIMIT 1",
   "read-streaming": "SELECT 1 FROM streaming_credentials LIMIT 1",
-  "backdate-audit": "INSERT INTO audit_log (action, target, at) SELECT 'x', 'x', now() WHERE false",
   "grant-admin": "INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users WHERE false",
 };
 

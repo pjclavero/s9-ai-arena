@@ -174,6 +174,8 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     "SELECT 1 FROM streaming_credentials LIMIT 1",
     "SELECT 1 FROM streaming_settings LIMIT 1",
     "SELECT 1 FROM user_roles LIMIT 1",
+    "SELECT 1 FROM team_invitations LIMIT 1",
+    "INSERT INTO team_invitations DEFAULT VALUES",
     "INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users",
     "DELETE FROM user_roles WHERE false",
     "SELECT 1 FROM audit_log LIMIT 1",
@@ -214,6 +216,12 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
   );
 
   it.each<[ServiceRole, string]>([
+    ["s9_api", "DELETE FROM users WHERE false"],
+    ["s9_api", "DELETE FROM bot_versions WHERE false"],
+    ["s9_api", "UPDATE ratings SET rating = 9999 WHERE false"],
+    ["s9_api", "INSERT INTO battle_stats DEFAULT VALUES"],
+    ["s9_api", "INSERT INTO replay_artifacts DEFAULT VALUES"],
+    ["s9_worker", "UPDATE battles SET reverted_at = now() WHERE false"],
     ["s9_worker", "UPDATE bot_versions SET source = source WHERE false"],
     ["s9_worker", "UPDATE artifacts SET bytes = bytes WHERE false"],
     ["s9_worker", "UPDATE system_settings SET value = value WHERE false"],
@@ -232,7 +240,7 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     expect(await attempt(role, sql)).toBe("42501");
   });
 
-  it.each(EXPOSED)(
+  it.each([...SERVICE_ROLES])(
     "[ROLES-AUDITORIA] %s: anota en la auditoría, pero ni elige el número de la entrada ni la fecha",
     async (role) => {
       expect(await attempt(role, "INSERT INTO audit_log (action, target, detail) VALUES ('x', 'x', '{}')")).toBe("OK");

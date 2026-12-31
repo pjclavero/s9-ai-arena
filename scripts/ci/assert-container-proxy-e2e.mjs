@@ -55,6 +55,8 @@
  *      PostgreSQL con SU rol y nadie más se conecta; PostgreSQL no les niega nada; lo concedido
  *      es lo declarado, también tras repetir db-setup; y cada uno, desde su contenedor, recibe
  *      42501 en lo que no le toca (credenciales, sesiones, streaming, roles, DDL, programas).
+ *   R16 (ADR-034) el compose resuelto no nombra map-service; un mapa se genera, se edita y se
+ *      publica, y un torneo sobre él termina con todas sus batallas jugadas en ese mapa.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -116,15 +118,15 @@ export const DB_ROLES = {
   "replay-service": "s9_replay",
 };
 // Intentos de tests/container-proxy-e2e/db-denied.mjs: los de nadie, y los que sólo puede la API.
-export const DB_DENIED_ALL = ["create-role", "create-table", "copy-program", "read-verifiers", "rewrite-audit"];
-export const DB_API_ONLY = [
-  "read-passwords",
-  "read-totp",
-  "read-sessions",
-  "read-streaming",
+export const DB_DENIED_ALL = [
+  "create-role",
+  "create-table",
+  "copy-program",
+  "read-verifiers",
+  "rewrite-audit",
   "backdate-audit",
-  "grant-admin",
 ];
+export const DB_API_ONLY = ["read-passwords", "read-totp", "read-sessions", "read-streaming", "grant-admin"];
 export const EQUIVALENTS = ["backup-equivalent", "bot-equivalent"];
 export const PROBE_TARGETS = [...STACK, ...EQUIVALENTS];
 const NO_ROUTE = new Set(["ENETUNREACH", "EHOSTUNREACH"]);
@@ -430,16 +432,16 @@ export function evaluar(outDir, { commit } = {}) {
     );
   }
 
-  // R15 · ADR-034: mapas y torneo completos en el stack, que ya no tiene contenedor map-service
+  // R16 · ADR-034: mapas y torneo completos en el stack, que ya no tiene contenedor map-service
   if (!fl.error) {
     const m = fl.value.maps ?? {};
     const t = fl.value.tournament ?? {};
     const cfg = leer(outDir, "compose-config.json");
     const refs = cfg.error ? null : JSON.stringify(cfg.value).match(/map-service|MAP_SERVICE/g);
-    add("R15 el compose resuelto no nombra map-service", !cfg.error && refs === null, cfg.error ?? String(refs));
-    add("R15 mapa generado", m.generated?.state === "validated", JSON.stringify(m.generated ?? null));
+    add("R16 el compose resuelto no nombra map-service", !cfg.error && refs === null, cfg.error ?? String(refs));
+    add("R16 mapa generado", m.generated?.state === "validated", JSON.stringify(m.generated ?? null));
     add(
-      "R15 mapa editado: versión nueva en borrador, con el cambio guardado",
+      "R16 mapa editado: versión nueva en borrador, con el cambio guardado",
       m.edited?.state === "draft" &&
         m.edited.version > m.generated?.version &&
         m.edited.nameKept === true &&
@@ -447,13 +449,13 @@ export function evaluar(outDir, { commit } = {}) {
       JSON.stringify(m.edited ?? null),
     );
     add(
-      "R15 mapa editado publicado, con miniatura",
+      "R16 mapa editado publicado, con miniatura",
       m.published?.state === "published" && m.published.version === m.edited?.version && m.published.thumbnail === true,
       JSON.stringify(m.published ?? null),
     );
     const bs = t.battles ?? [];
     add(
-      "R15 torneo terminado, con todas sus batallas jugadas en ese mapa",
+      "R16 torneo terminado, con todas sus batallas jugadas en ese mapa",
       t.state === "finished" &&
         bs.length > 0 &&
         bs.every((b) => b.status === "finished" && b.mapId === m.mapId && b.mapVersion === m.published?.version),

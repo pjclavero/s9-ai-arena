@@ -8,6 +8,10 @@
  * aquí queda cerrada a todos los servicios, y service-roles.test.ts lo pone en rojo: una migración que crea una tabla
  * tiene que decidir quién la usa. Por qué cada servicio necesita lo suyo: docs/technical/database.md.
  *
+ * `s9_api` escribe sólo con las órdenes (INSERT, UPDATE, DELETE) que su código usa en cada tabla, sin bajar a columnas.
+ * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. Lo que nadie llama
+ * en marcha no tiene permiso: `revertOfficialBattle` (tournament-worker) exige el rol dueño.
+ *
  * Los roles son globales del servidor y no viajan en `pg_dump`; por eso no es una migración. Se aplica al terminar
  * `cli.ts migrate|bootstrap` cuando los roles existen o hay contraseñas para crearlos.
  */
@@ -29,50 +33,54 @@ export const PASSWORD_FILES: Readonly<Record<ServiceRole, string>> = Object.free
 
 type Cell = Partial<Record<ServiceRole, string>>;
 const R = "SELECT";
+const RI = "SELECT, INSERT";
+const RIU = "SELECT, INSERT, UPDATE";
+const RD = "SELECT, DELETE";
 const RW = "SELECT, INSERT, UPDATE, DELETE";
 
 /** Tabla → rol → privilegios. Rol ausente = ningún acceso. */
 export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // ── Identidad y credenciales: SÓLO la API ──
-  users: { s9_api: RW },
+  users: { s9_api: RIU },
   roles: { s9_api: R },
-  user_roles: { s9_api: RW },
-  sessions: { s9_api: RW },
-  session_refresh_tokens: { s9_api: RW },
-  password_resets: { s9_api: RW },
+  user_roles: { s9_api: "SELECT, INSERT, DELETE" },
+  sessions: { s9_api: RIU },
+  session_refresh_tokens: { s9_api: RIU },
+  password_resets: { s9_api: RIU },
   pending_accounts: { s9_api: RW },
   admin_recovery_kits: { s9_api: RW },
-  install_state: { s9_api: "SELECT, INSERT, UPDATE" },
+  install_state: { s9_api: RIU },
   api_usage: { s9_api: RW },
-  streaming_settings: { s9_api: RW },
+  streaming_settings: { s9_api: "SELECT, UPDATE" },
   streaming_credentials: { s9_api: RW },
-  streaming_ingests: { s9_api: RW },
+  streaming_ingests: { s9_api: RIU },
   streaming_sessions: { s9_api: RW },
   // ── Equipos, mapas y catálogo ──
   teams: { s9_api: RW },
   team_members: { s9_api: RW },
   team_entry_consents: { s9_api: RW },
+  team_invitations: { s9_api: RW },
   tournament_invitations: { s9_api: RW },
-  maps: { s9_api: RW },
-  map_versions: { s9_api: RW, s9_worker: R },
-  catalog_versions: { s9_api: RW, s9_worker: R },
-  module_definitions: { s9_api: RW, s9_worker: R },
-  loadout_modules: { s9_api: RW },
-  rulesets: { s9_api: RW, s9_worker: R },
+  maps: { s9_api: RIU },
+  map_versions: { s9_api: RIU, s9_worker: R },
+  catalog_versions: { s9_api: RIU, s9_worker: R },
+  module_definitions: { s9_api: RI, s9_worker: R },
+  loadout_modules: { s9_api: RI },
+  rulesets: { s9_api: "SELECT, UPDATE", s9_worker: R },
   // ── Bots y builds ──
-  bots: { s9_api: RW, s9_worker: R, s9_builder: R },
-  bot_loadouts: { s9_api: RW, s9_worker: R, s9_builder: R },
+  bots: { s9_api: RIU, s9_worker: R, s9_builder: R },
+  bot_loadouts: { s9_api: RI, s9_worker: R, s9_builder: R },
   bot_versions: {
-    s9_api: RW,
+    s9_api: RIU,
     s9_worker: R,
     s9_builder: "SELECT, UPDATE (state, rejection_reason, artifact_hash, validated_build_id)",
   },
-  builds: { s9_api: RW, s9_worker: R, s9_builder: "SELECT, UPDATE (status, stages, artifact_hash, updated_at)" },
-  artifacts: { s9_api: "SELECT, INSERT", s9_worker: R, s9_builder: "INSERT" },
+  builds: { s9_api: RIU, s9_worker: R, s9_builder: "SELECT, UPDATE (status, stages, artifact_hash, updated_at)" },
+  artifacts: { s9_api: RI, s9_worker: R, s9_builder: "INSERT" },
   // ── Competición ──
   tournaments: { s9_api: RW, s9_worker: "SELECT, UPDATE (state, catalog_version, champion_bot_id)" },
   entries: { s9_api: RW, s9_worker: R },
-  matches: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (state, pairing, winner_bot_id, winner_team_id)" },
+  matches: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (state, pairing, winner_bot_id, winner_team_id)" },
   battles: {
     s9_api: RW,
     s9_worker:
@@ -85,12 +93,12 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_worker: "SELECT, INSERT, UPDATE (outcome, cpu_ms, diagnostics)",
     s9_replay: "SELECT, UPDATE (diagnostics)",
   },
-  battle_stats: { s9_api: RW, s9_worker: "SELECT, INSERT, DELETE" },
-  ratings: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
-  rating_events: { s9_api: RW, s9_worker: "SELECT, INSERT" },
-  standings: { s9_api: RW, s9_worker: "SELECT, INSERT, DELETE" },
+  battle_stats: { s9_api: RD, s9_worker: "SELECT, INSERT, DELETE" },
+  ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
+  rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT" },
+  standings: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, DELETE" },
   // Sin escritores en el código. DELETE: el reset de V1 la bloquea en exclusiva (LOCK TABLE lo exige).
-  achievements: { s9_api: "SELECT, DELETE" },
+  achievements: { s9_api: RD },
   jobs: {
     s9_api: RW,
     s9_worker:
@@ -102,26 +110,26 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   },
   // ── Replays ──
   replay_artifacts: {
-    s9_api: RW,
+    s9_api: "SELECT, UPDATE",
     s9_worker: "SELECT, INSERT, UPDATE (stats_state)",
     s9_replay:
       "SELECT, UPDATE (state, trashed_at, trashed_by, trash_reason, trash_moved_at, purged_at, purge_requested_at, " +
       "purge_requested_by, restore_requested_at, restore_requested_by)",
   },
-  replay_cleanup_plans: { s9_api: RW },
+  replay_cleanup_plans: { s9_api: RIU },
   replay_janitor_state: { s9_api: R, s9_replay: "SELECT, INSERT, UPDATE" },
   // ── Ajustes, operación y auditoría ──
-  app_runtime_settings: { s9_api: RW, s9_worker: R },
-  system_settings: { s9_api: RW, s9_worker: R, s9_replay: R },
-  maintenance_state: { s9_api: RW, s9_worker: R, s9_builder: R, s9_replay: R },
-  admin_operations: { s9_api: RW },
+  app_runtime_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
+  system_settings: { s9_api: RIU, s9_worker: R, s9_replay: R },
+  maintenance_state: { s9_api: "SELECT, UPDATE", s9_worker: R, s9_builder: R, s9_replay: R },
+  admin_operations: { s9_api: RIU },
   backup_executor_state: { s9_api: R },
   service_heartbeats: { s9_api: R, s9_worker: "SELECT, INSERT, UPDATE", s9_builder: "SELECT, INSERT, UPDATE" },
   security_findings: { s9_api: R },
-  // Sólo inserción. Los workers ni siquiera la leen: guarda correos y acciones de administración. Y sin `id` ni `at`: no
-  // pueden antedatar una entrada ni romper la numeración. Sólo el janitor anota a nombre de quien pidió la limpieza.
+  // Sólo inserción, y nadie elige `id` ni `at`: no se puede antedatar una entrada ni romper la numeración. Los workers ni
+  // siquiera la leen (guarda correos y acciones de administración); de ellos, sólo el janitor anota a nombre de alguien.
   audit_log: {
-    s9_api: "SELECT, INSERT",
+    s9_api: "SELECT, INSERT (actor_id, action, target, detail, correlation_id)",
     s9_worker: "INSERT (action, target, detail)",
     s9_builder: "INSERT (action, target, detail)",
     s9_replay: "INSERT (actor_id, action, target, detail, correlation_id)",

@@ -140,7 +140,7 @@ worker, la declara ahí.**
 | Rol | Servicio | Puede | Por qué |
 |---|---|---|---|
 | `arena` (dueño, superusuario) | postgres, `db-setup`, backup | todo | migrar, dar permisos, `pg_dump` y restaurar |
-| `s9_api` | api | leer y escribir los datos de la aplicación; auditoría y artefactos, sólo leer y añadir | es la única que gestiona cuentas, sesiones, roles y streaming |
+| `s9_api` | api | leer los datos de la aplicación y, en cada tabla, sólo las altas, cambios o borrados que su código hace (en resultados, Elo y estadísticas, sólo el borrado del reset previo a V1); auditoría y artefactos, sólo leer y añadir | es la única que gestiona cuentas, sesiones, roles y streaming |
 | `s9_worker` | tournament-worker | leer bots, artefactos, mapas, catálogo, reglas y ajustes; crear batallas y emparejamientos; escribir resultado, estadísticas, Elo, clasificación, cola y su latido | juega batallas y lleva el calendario |
 | `s9_builder` | bot-build-worker | leer bots, versiones y equipamiento; escribir el estado del build y de la versión, su trabajo y su latido; añadir artefactos | compila y prueba el código de los bots |
 | `s9_replay` | replay-service | leer batallas y participantes; mover replays a la papelera y purgarlos; su estado | limpieza de replays |
@@ -148,9 +148,10 @@ worker, la declara ahí.**
 Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de nada; en la base `arena` tampoco crea tablas, ni
 temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
 workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
-`pending_accounts`, `admin_recovery_kits` ni las tablas `streaming_*`, y en `audit_log` sólo añaden, sin elegir
-número ni fecha. `bot-manager`,
-`arena-engine`, `map-service`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
+`pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
+sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. `revertOfficialBattle` exige el rol dueño: hoy no la
+llama ningún servicio. `bot-manager`,
+`arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
 comando con `-U postgres` falla.
 
 ## Errores / limitaciones
