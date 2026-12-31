@@ -145,6 +145,16 @@ describe("RC2 · P1/P2 · allowlist de imágenes = 3.ª columna de DIGESTS.lock"
     expect(() => loadImageAllowlist("/no/existe/DIGESTS.lock")).toThrow(/no encontrada/);
     expect([...parseImageAllowlist(LOCK_TEXT)].sort()).toEqual([...RUNTIME_IMAGES].sort());
   });
+
+  it("lista de transición: con dos digests del mismo runtime admite los dos, y ningún otro (upgrades.md)", () => {
+    const anterior = `ghcr.io/x/bot-runtime-node@sha256:${realHex}`;
+    const lista = parseImageAllowlist(`${LOCK_TEXT}\nnode node@sha256:${realHex} ${anterior}\n`);
+    const policy = { ...DEFAULT_POLICY, imageAllowlist: lista };
+    for (const Image of [...RUNTIME_IMAGES, anterior])
+      expect(createReq({ ...goodBody(), Image }, policy).ok, Image).toBe(true);
+    const ajena = anterior.replace("runtime-node", "runtime-otro");
+    expect(createReq({ ...goodBody(), Image: ajena }, policy).ok).toBe(false);
+  });
 });
 
 // ── P3/P5 · labels impuestas ─────────────────────────────────────────────────

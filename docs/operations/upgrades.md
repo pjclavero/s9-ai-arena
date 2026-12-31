@@ -17,6 +17,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Desplegar](#desplegar)
 - [RC2: proxy de Docker, red dedicada y firewall](#rc2-proxy-de-docker-red-dedicada-y-firewall)
 - [TD-062: migrar el proxy al artefacto instalado](#td-062)
+- [Cambiar una imagen de runtime de los bots](#runtime-digest)
 - [Override de versión por servicio](#override-de-versión-por-servicio)
 - [Alinear todas las imágenes con un mismo `BUILD_COMMIT`](#alinear-todas-las-imágenes-con-un-mismo-build_commit)
 - [PostgreSQL y Redis](#postgresql-y-redis)
@@ -269,7 +270,8 @@ de confianza.
 
 **Actualizar la allowlist o el código del proxy** en versiones posteriores: repite los pasos 1, 2,
 4 (sin `S9PX_MIGRATE_ENV`) y 5 con el SHA nuevo. Un cambio en `runtimes/DIGESTS.lock` **no** llega
-al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la del árbol difieren.
+al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la del árbol difieren. Si cambia
+`DIGESTS.lock`, sigue [Cambiar una imagen de runtime](#runtime-digest).
 
 **Vuelta atrás.**
 
@@ -287,6 +289,65 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
   migrar en cuanto se corrija la causa.
 - El bundle, la allowlist y el preflight instalados se quedan. No molestan a la unidad antigua, y
   el preflight seguirá diciendo ROJO hasta que se migre.
+
+<a id="runtime-digest"></a>
+## Cambiar una imagen de runtime de los bots
+
+Cuando una versión cambia `runtimes/DIGESTS.lock`, los servicios nuevos lanzan los bots con el digest nuevo y el proxy
+sólo admite los de su copia de la lista. Con las dos cosas desparejadas, ninguna batalla ni validación de ese lenguaje
+arranca. Se evita con una **lista de transición** que admite el digest anterior y el nuevo: el proxy vale para los
+servicios viejos y los nuevos, y la vuelta atrás no lo toca.
+
+Los bots ya compilados no se recompilan: el artefacto es su código y la imagen se elige al lanzarlo.
+
+**El host necesita Node y npm** para construir el bundle del proxy en el clon de root (paso 3). Es npm del host: no
+influye que las imágenes de servicio ya no lo lleven, y el proxy instalado se ejecuta sólo con `/usr/bin/node`.
+
+`SHA` es el commit que se despliega, `ANTERIOR` el que está en uso, y `S=/root/s9-td062/$SHA` el clon de root. Todo como
+root con `umask 022`.
+
+1. **Clon y lista de transición.** Haz el paso 1 de [TD-062](#td-062) y después:
+
+   ```bash
+   L=/root/s9-td062/DIGESTS.transicion.lock
+   { git -C "$S" show "$SHA:runtimes/DIGESTS.lock"; git -C "$S" show "$ANTERIOR:runtimes/DIGESTS.lock"; } \
+     | grep -E '^(python|node) ' | sort -u >"$L"
+   cat "$L"   # una línea por imagen: la que cambia sale dos veces, con dos digests
+   ```
+
+2. **Descargar las imágenes** (el proxy no permite `pull`). Las dos órdenes deben acabar en
+   `RUNTIME_IMAGES_READY=YES`:
+
+   ```bash
+   bash "$S/scripts/ops/pull-runtime-images.sh" --lock "$L"
+   bash "$S/scripts/ops/pull-runtime-images.sh" --lock "$L" --check-only
+   ```
+
+3. **Reinstalar el proxy con la lista de transición.** Se reinicia y corta lo que esté lanzando, así que antes no debe
+   haber batallas ni validaciones en marcha ([shutdown.md](shutdown.md#1-preflight)) y los dos workers deben estar
+   parados. Construye el bundle y compáralo con la CI (paso 2 de [TD-062](#td-062)) **antes** de pararlos. `$DC` es la
+   orden de [Desplegar](#desplegar).
+
+   ```bash
+   $DC stop tournament-worker bot-build-worker
+   S9PX_LOCK_SRC="$L" S9PX_EXPECT_SHA256="$EXPECTED" bash "$S/infrastructure/scripts/install-docker-proxy.sh" install
+   /usr/local/sbin/s9-docker-proxy-preflight validate
+   ```
+
+   `validate` avisa de que la lista instalada no es la del árbol: es lo esperado durante la transición.
+
+4. **Recrear los servicios** ([Desplegar](#desplegar)), incluidos los dos workers, y
+   **probar** con un bot del lenguaje que cambia: una validación y una batalla.
+
+5. **Terminar la transición** cuando ya no se vaya a volver atrás: repite el paso 3 sin `S9PX_LOCK_SRC` y vuelve a
+   arrancar los dos workers. Hasta entonces no borres la imagen de runtime anterior.
+
+**Vuelta atrás durante la transición:** vuelve a las imágenes de servicio anteriores. El proxy no se toca, porque sigue
+admitiendo el digest anterior.
+
+**Vuelta atrás sin lista de transición** (o ya terminada): **antes** de volver a las imágenes viejas, para los dos
+workers y reinstala bundle y lista desde un clon de root en `ANTERIOR`, con el `EXPECTED` de ese commit. `restore` no
+sirve para esto: repone la unidad y el `.env`, no el bundle ni la lista.
 
 ## Override de versión por servicio
 

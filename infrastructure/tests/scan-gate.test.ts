@@ -388,6 +388,10 @@ cp "${dir}/informe.json" "$2"
     const control = escaneos.filter((p) => String(p.run).includes("node@sha256:"));
     expect(control).toHaveLength(1);
     for (const p of escaneos) expect(p["continue-on-error"]).toBeUndefined();
+    // Sin `shell: bash` GitHub usa `bash -e`, sin pipefail: `… | tee … || rc=$?` guardaría el código de `tee`.
+    const tuberias = pasos.filter((p) => /[^|]\|[^|]/.test(String(p.run ?? "")));
+    expect(tuberias).toContain(control[0]);
+    for (const p of tuberias) expect(p.shell, p.name).toBe("bash");
   });
 
   it("las tres imágenes Node arrancan con el MISMO CMD que bot-manager (TD-081) y sin npm", () => {
