@@ -210,4 +210,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar una batalla CTF se rechaza mientras el modo esté deshabilitado (#376) | CODE_VERIFIED | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.48.0 con 187 operaciones, motor 0.6.0, migraciones hasta la 038 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.49.0 con 187 operaciones, motor 0.6.0, migraciones hasta la 038 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

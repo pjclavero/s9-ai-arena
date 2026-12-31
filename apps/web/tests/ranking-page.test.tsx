@@ -62,6 +62,15 @@ describe("N6 · RankingPage (#/ranking, GET /standings)", () => {
     expect(apiMock).toHaveBeenCalledWith("GET", "/standings?mode=deathmatch");
   });
 
+  it("V-09 el rating se enseña con un decimal como mucho, no con todos los de la base de datos", async () => {
+    apiMock.mockResolvedValue([
+      { rank: 1, botId: "bot-1", botName: "Vector", rating: 1023.6000088421537, wins: 1, losses: 0, draws: 0 },
+    ]);
+    render(<RankingPage />);
+    const row = await screen.findByTestId("ranking-row");
+    expect([...row.querySelectorAll("td")].map((td) => td.textContent)).toEqual(["1", "Vector", "1023.6", "1-0-0"]);
+  });
+
   it("vacío: mensaje claro, no lista vacía engañosa", async () => {
     apiMock.mockResolvedValue([]);
     render(<RankingPage />);

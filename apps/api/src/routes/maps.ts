@@ -5,6 +5,7 @@
 import { mapModeCompatibility, type MapCompatInput } from "../../../../packages/game-rules/map-compat.js";
 import { Router } from "express";
 import multer from "multer";
+import { asUploadError } from "../middleware/upload-error.js";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { audit } from "../audit.js";
@@ -339,7 +340,7 @@ export function mapRoutes(db: Db): Router {
       const row = await insertMapVersion(db, map, req.auth!);
       res.status(201).json(mapVersionToJson(row, req.auth));
     },
-    (req, res, next) => upload.single("file")(req, res, next),
+    (req, res, next) => upload.single("file")(req, res, (err: unknown) => next(err && asUploadError(err))),
   );
 
   // N4/R10 slice 2 + FC-C: el editor visual guarda progreso a medias (WIP). NO gatea

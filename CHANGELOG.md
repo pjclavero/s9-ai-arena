@@ -93,6 +93,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   (TD-071, #388).
 - Listados: un filtro mal formado ya no se presenta como «cursor inválido» (TD-067, #388).
 - Ayuda de Streaming: explica que el bitrate recomendado se puede cambiar; decía que se ajusta solo (#388).
+- Validación de la V1: quien crea una batalla de práctica la ve siempre, aunque ningún bot sea suyo; un bot público con
+  su versión congelada por un torneo se puede elegir como rival; subir un fichero con el formulario mal formado da 400,
+  no 500; cerrar las inscripciones pide confirmación; la ficha de un torneo no arrastra avisos ni permisos del anterior;
+  el Ranking redondea; consta el tamaño de las copias; Moderación enseña el dueño y busca (#398).
 
 ### Cambiado
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
@@ -110,6 +114,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
 - Contrato de API (OpenAPI) 0.46.0: `result=aborted` incluye las batallas detenidas sin resultado (#388).
 - Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#391).
+- Contrato de API (OpenAPI) 0.49.0, aditivo: `q` y `ownerName` en `GET /bots`, y 400 y 413 al importar un mapa (#398).
 
 ### Seguridad
 - Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).

@@ -362,7 +362,7 @@ Cerrar sesiones funciona también con el **modo mantenimiento** activo (como «S
 
 ## Moderación de bots
 
-Para **moderadores y administradores**. Lista los bots (todos, también los privados), abre sus versiones y permite:
+Para **moderadores y administradores**. Lista los bots (todos, también los privados) con su dueño, los busca por el nombre del bot o del dueño, abre sus versiones y permite:
 
 - **Suspender** una versión: motivo obligatorio, contraseña (y código 2FA) y la frase literal `SUSPENDER <nombre del bot> v<versión>`, que exige el servidor. Una versión suspendida:
   - no se puede elegir para batallas ni inscribir en torneos nuevos;
