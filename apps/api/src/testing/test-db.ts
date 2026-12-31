@@ -20,6 +20,7 @@ import { join } from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { createDb, type Db } from "../db/connection.js";
 import { migrateToLatest } from "../db/migrations.js";
+import { applyServiceGrants, ensureServiceRoles, SERVICE_ROLES, type ServiceRole } from "../db/service-roles.js";
 
 // R1.4 (ERR-SEC-01): los tests firman y verifican tokens en el MISMO proceso.
 // En vez de reintroducir un literal de secreto, activamos el modo de desarrollo
@@ -143,7 +144,31 @@ export async function launchEmbedded(port: number): Promise<EmbeddedPostgres & {
 export interface TestDbHandle {
   db: Db;
   url: string;
+  /** TD-033 · conexión con el rol de un servicio, como en el stack: `db` es el dueño y no detecta un permiso que falta. */
+  as(role: ServiceRole): Promise<Db>;
   stop(): Promise<void>;
+}
+
+/** Contraseñas fijas de prueba: los roles son del servidor entero y varios ficheros pueden compartirlo (DATABASE_URL). */
+export const TEST_ROLE_PASSWORDS = Object.fromEntries(
+  SERVICE_ROLES.map((r) => [r, `solo-para-pruebas-${r}`]),
+) as Record<ServiceRole, string>;
+
+function roleConnections(db: Db, url: string) {
+  const open = new Map<ServiceRole, Db>();
+  let ready: Promise<unknown> | undefined;
+  return {
+    async as(role: ServiceRole): Promise<Db> {
+      ready ??= ensureServiceRoles(db, TEST_ROLE_PASSWORDS).then(() => applyServiceGrants(db));
+      await ready;
+      const u = new URL(url);
+      u.username = role;
+      u.password = TEST_ROLE_PASSWORDS[role];
+      if (!open.has(role)) open.set(role, createDb(u.toString()));
+      return open.get(role)!;
+    },
+    close: () => Promise.all([...open.values()].map((d) => d.destroy())),
+  };
 }
 
 /**
@@ -170,10 +195,13 @@ async function startExternalTestDb(serverUrl: string, opts: { migrate?: boolean 
   const db = createDb(url.toString());
   if (opts.migrate !== false) await migrateToLatest(db);
 
+  const roles = roleConnections(db, url.toString());
   return {
     db,
     url: url.toString(),
+    as: roles.as,
     async stop() {
+      await roles.close();
       await db.destroy();
       // FORCE (PostgreSQL ≥ 13) corta conexiones rezagadas del pool antes de borrar.
       await admin.raw(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
@@ -200,10 +228,13 @@ export async function startTestDb(opts: { migrate?: boolean } = {}): Promise<Tes
   const db = createDb(url);
   if (opts.migrate !== false) await migrateToLatest(db);
 
+  const roles = roleConnections(db, url);
   return {
     db,
     url,
+    as: roles.as,
     async stop() {
+      await roles.close();
       await db.destroy();
       await pg.stop();
       rmSync(dataDir, { recursive: true, force: true });

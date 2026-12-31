@@ -207,6 +207,7 @@ fi
 FRESH=1
 for n in postgres_password.txt jwt_secret.txt grafana_admin_password.txt restic_password.txt \
   arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt spectate_ticket_secret.txt \
+  db_api_password.txt db_worker_password.txt db_builder_password.txt db_replay_password.txt \
   artifact_signing_key.pem \
   artifact_verify_key.pem streamer_control_secret.txt stream_secrets_private.pem stream_secrets_public.pem; do
   [ "$(lkind "$n")" = absent ] || FRESH=0
@@ -284,6 +285,12 @@ gen setup_token.txt
 # TD-043 · secreto propio de los tickets de espectador: lo montan `api` (firma) y `tournament-worker` (verifica). Así el
 # worker, que escucha a los bots, no monta `jwt_secret`. Es nuevo e independiente: crearlo no cierra ninguna sesión.
 gen spectate_ticket_secret.txt
+# TD-033 (capa 2) · contraseña del rol de PostgreSQL de cada servicio. Crearlas no cambia nada en marcha: las aplica
+# `docker compose run --rm db-setup`. `postgres_password.txt` sigue siendo la del rol dueño (postgres, db-setup, backup).
+gen db_api_password.txt
+gen db_worker_password.txt
+gen db_builder_password.txt
+gen db_replay_password.txt
 
 # R-DEPLOY · R2: clave de firma de artefactos (ed25519, PEM PKCS8) para el
 # bot-build-worker (ARTIFACT_SIGNING_KEY_FILE, ERR-SEC-15). Idempotente.

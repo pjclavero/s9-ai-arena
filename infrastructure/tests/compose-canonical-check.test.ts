@@ -253,7 +253,18 @@ describe("CONTRATO · el conjunto canónico lo fija deploy-contract.json, no est
     // REVIEW (cierre funcional): `bot-build-worker` se une DESDE que su spec
     // canónica cablea el sandbox real (red arena, DOCKER_PROXY_URL,
     // BUILD_SANDBOX_HOST, extra_hosts). Desplegarlo EXIGE recrearlo.
-    expect(res.recrear).toEqual(["api", "backup", "bot-build-worker", "postgres", "queue", "tournament-worker"]);
+    // TD-033 (capa 2): `replay-service` cambia de secreto (su propio rol de PostgreSQL) y `map-service` deja de recibir
+    // credenciales de la BD: los dos pasan también a `recrear`.
+    expect(res.recrear).toEqual([
+      "api",
+      "backup",
+      "bot-build-worker",
+      "map-service",
+      "postgres",
+      "queue",
+      "replay-service",
+      "tournament-worker",
+    ]);
   });
 
   it("el TAG y el prefijo salen del contrato: nadie los vuelve a decidir aquí", () => {
@@ -464,13 +475,24 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // REVIEW (cierre funcional): `bot-build-worker` también pasa a `recrear`
     // (sandbox real del build: red arena, proxy, host anunciado). El worker suma
     // además la red arena, el proxy y la clave pública de verificación.
-    expect(res.recrear).toEqual(["api", "backup", "bot-build-worker", "postgres", "queue", "tournament-worker"]);
-    // Estos seis (antes ocho; el worker y el bot-build-worker pasaron a `recrear`, ver arriba) sólo arrastran una procedencia equivocada: su spec ya coincide
+    // TD-033 (capa 2): `replay-service` cambia de secreto (su propio rol de PostgreSQL) y `map-service` deja de recibir
+    // credenciales de la BD: los dos pasan también a `recrear`.
+    expect(res.recrear).toEqual([
+      "api",
+      "backup",
+      "bot-build-worker",
+      "map-service",
+      "postgres",
+      "queue",
+      "replay-service",
+      "tournament-worker",
+    ]);
+    // Estos cuatro (antes ocho; el worker y el bot-build-worker pasaron a `recrear`, ver arriba) sólo arrastran una procedencia equivocada: su spec ya coincide
     // con el canónico, así que canonizar no les cambia nada. Ocho, y no siete:
     // este bloque renderiza con VARS_PROD, que NO lleva TOURNAMENT_WORKER_TAG,
     // así que aquí el worker sigue en 4d469dc y sólo arrastra procedencia. El
     // override vive en el CONTRATO, y es el bloque de arriba el que lo mide.
-    expect(res.reetiquetar).toEqual(["arena-engine", "bot-manager", "gateway", "map-service", "replay-service", "web"]);
+    expect(res.reetiquetar).toEqual(["arena-engine", "bot-manager", "gateway", "web"]);
   });
 
   it("api sólo diverge en lo declarado por el cierre funcional (TD-030) y la concurrencia", () => {
@@ -516,17 +538,15 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // que se despliegue el compose nuevo.
     // V1 ADM-SETUP · y `setup_token` (nuevo, sólo en `api`) falta en el vivo hasta desplegar.
     // TD-043 · y `spectate_ticket_secret`, igual.
+    // TD-033 · y `db_api_password`, su rol propio, en lugar de la contraseña del dueño (`postgres_password`), que sobra.
     expect(codigos(otros)).toEqual([
-      CODIGOS.SECRETO_FALTA,
-      CODIGOS.SECRETO_FALTA,
-      CODIGOS.SECRETO_FALTA,
-      CODIGOS.SECRETO_FALTA,
-      CODIGOS.SECRETO_FALTA,
-      CODIGOS.SECRETO_INESPERADO,
+      ...Array(6).fill(CODIGOS.SECRETO_FALTA),
+      ...Array(2).fill(CODIGOS.SECRETO_INESPERADO),
     ]);
     const secretos = otros.map((x: any) => String(x.detail)).join(" | ");
     for (const s of [
       "artifact_verify_key",
+      "db_api_password",
       "setup_token",
       "spectate_ticket_secret",
       "stream_secrets_public",
@@ -534,8 +554,9 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     ]) {
       expect(secretos, s).toContain(s);
     }
-    const inesperado = otros.find((x: any) => x.code === CODIGOS.SECRETO_INESPERADO);
-    expect(String(inesperado.detail)).toContain("arena_engine_internal_secret");
+    const inesperados = otros.filter((x: any) => x.code === CODIGOS.SECRETO_INESPERADO);
+    const sobran = inesperados.map((x: any) => String(x.detail)).join(" | ");
+    for (const s of ["arena_engine_internal_secret", "postgres_password"]) expect(sobran, s).toContain(s);
   });
 
   it("backup diverge en imagen, hostname de restic y healthcheck", () => {

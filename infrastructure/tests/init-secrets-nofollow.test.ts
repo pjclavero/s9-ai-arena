@@ -57,6 +57,11 @@ const GENERATED = [
   "setup_token.txt",
   // TD-043 · secreto propio de los tickets de espectador (api firma, tournament-worker verifica).
   "spectate_ticket_secret.txt",
+  // TD-033 · contraseña del rol de PostgreSQL de cada servicio.
+  "db_api_password.txt",
+  "db_worker_password.txt",
+  "db_builder_password.txt",
+  "db_replay_password.txt",
 ];
 
 let base: string;
@@ -713,7 +718,7 @@ describe.skipIf(!userns)("D-03 · init-secrets.sh como dueño sin privilegios de
   it("D03-instalacion-limpia: lo genera todo en 0400 y el TLS autofirmado", () => {
     const r = scenarios()["R23-d03-clean"];
     expect(r.rc).toBe(0);
-    expect(r.files, "14 secretos + setup_token.txt + spectate_ticket_secret.txt + restic_ssh_key.pub").toBe(17);
+    expect(r.files, "14 secretos + setup_token + spectate_ticket_secret + 4 db_*_password + restic_ssh_key.pub").toBe(21);
     expect(r.not_0400).toBe(0);
     expect(r.token).toBe("regular file 65534:65534 400 1 40");
     expect(r.tls_fullchain).toBe("regular file");

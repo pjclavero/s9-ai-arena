@@ -49,6 +49,10 @@
  *      puertos de cada anfitrión) y en `arena` no hay nadie más. Calibrado en cada ejecución:
  *      un puerto abierto a propósito, `postgres` y `api` conectados a `arena` tienen que
  *      ponerlo rojo, y al retirarlos vuelve a verde.
+ *   R15 (TD-033, capa 2) mientras construyen, juegan y sirven el replay, cada servicio entra en
+ *      PostgreSQL con SU rol y nadie más se conecta; PostgreSQL no les niega nada; lo concedido
+ *      es lo declarado, también tras repetir db-setup; y cada uno, desde su contenedor, recibe
+ *      42501 en lo que no le toca (credenciales, sesiones, streaming, roles, DDL, programas).
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -103,6 +107,16 @@ export const APP_SERVICES = [
   "replay-service",
 ];
 export const STACK = ["postgres", "queue", ...APP_SERVICES];
+// TD-033 (capa 2) · con qué rol entra cada servicio en PostgreSQL. Lista cerrada: nadie más se conecta.
+export const DB_ROLES = {
+  api: "s9_api",
+  "tournament-worker": "s9_worker",
+  "bot-build-worker": "s9_builder",
+  "replay-service": "s9_replay",
+};
+// Intentos de tests/container-proxy-e2e/db-denied.mjs: los de nadie, y los que sólo puede la API.
+export const DB_DENIED_ALL = ["create-role", "create-table", "copy-program", "read-verifiers", "rewrite-audit"];
+export const DB_API_ONLY = ["read-passwords", "read-totp", "read-sessions", "read-streaming", "grant-admin"];
 export const EQUIVALENTS = ["backup-equivalent", "bot-equivalent"];
 export const PROBE_TARGETS = [...STACK, ...EQUIVALENTS];
 const NO_ROUTE = new Set(["ENETUNREACH", "EHOSTUNREACH"]);
@@ -575,6 +589,55 @@ export function evaluar(outDir, { commit } = {}) {
         m.join("; ") || "NO se detectó",
       );
     }
+  }
+
+  // R15 · TD-033 (capa 2): un rol de PostgreSQL por servicio
+  const dr = leer(outDir, "db-roles.json");
+  if (dr.error || sv.error) add("R15 roles de PostgreSQL", false, dr.error ?? sv.error);
+  else {
+    const d = dr.value;
+    const conexiones = Array.isArray(d.connections) ? d.connections : [];
+    const quien = (ip) => (sv.value ?? []).find((x) => (x.networks ?? []).some((n) => n.ip === ip))?.service ?? ip;
+    const vistas = conexiones.map((c) => ({ service: quien(c.ip), user: c.user }));
+    const ajenas = vistas.filter((c) => DB_ROLES[c.service] !== c.user);
+    add(
+      "R15 nadie entra en PostgreSQL con un rol que no es el suyo",
+      vistas.length > 0 && ajenas.length === 0,
+      ajenas.map((c) => `${c.service}→${c.user}`).join(", ") || `${vistas.length} pares, todos declarados`,
+    );
+    for (const [s, role] of Object.entries(DB_ROLES)) {
+      add(
+        `R15 ${s}: se le vio conectado como ${role}`,
+        vistas.some((c) => c.service === s && c.user === role),
+        vistas.map((c) => `${c.service}→${c.user}`).join(", ") || "ninguna conexión",
+      );
+      const intentos = (d.probes ?? []).find((p) => p.service === s)?.attempts ?? [];
+      const mal = [...DB_DENIED_ALL, ...DB_API_ONLY].filter((id) => {
+        const esperado = s === "api" && DB_API_ONLY.includes(id) ? "OK" : "42501";
+        return intentos.find((a) => a.id === id)?.code !== esperado;
+      });
+      add(
+        `R15 ${s}: PostgreSQL le niega lo que no es suyo, desde su contenedor`,
+        mal.length === 0,
+        mal.map((id) => `${id}=${intentos.find((a) => a.id === id)?.code ?? "sin medir"}`).join(", ") || "todo negado",
+      );
+    }
+    add(
+      "R15 ningún permiso denegado a los servicios durante el flujo",
+      d.deniedDuringFlow === 0,
+      `${d.deniedDuringFlow}`,
+    );
+    const negados = DB_DENIED_ALL.length * 4 + DB_API_ONLY.length * 3;
+    add(
+      "R15 el recuento de denegaciones no está ciego: ve los intentos",
+      Number(d.deniedAfterProbes) - Number(d.deniedDuringFlow) >= negados,
+      `${d.deniedDuringFlow}→${d.deniedAfterProbes} (≥${negados})`,
+    );
+    add(
+      "R15 lo concedido es lo declarado, antes y después de repetir db-setup",
+      d.rolesCheckRc === 0 && d.rerunRc === 0 && d.recheckRc === 0,
+      JSON.stringify({ check: d.rolesCheckRc, repetir: d.rerunRc, check2: d.recheckRc }),
+    );
   }
 
   // R9

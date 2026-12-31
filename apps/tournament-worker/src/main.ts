@@ -12,6 +12,7 @@ import { writeFileSync } from "node:fs";
 import { versionPayload } from "../../../packages/build-info/index.js";
 import { requireWritableDataDir } from "../../replay-service/src/data-dir.js";
 import { createDb } from "../../api/src/db/connection.js";
+import { requireDatabaseAccess } from "../../api/src/db/service-roles.js";
 import { SpectateGateway } from "../../api/src/spectate/gateway.js";
 import { spectateTicketSecret } from "../../api/src/auth/tokens.js";
 import { startWorkerRuntimeSettings } from "./runtime-settings-wiring.js";
@@ -67,6 +68,8 @@ function log(msg: string, extra: Record<string, unknown> = {}): void {
 spectateTicketSecret();
 
 const db = createDb();
+// TD-033 (capa 2) · sin su rol de PostgreSQL o sin sus permisos lo dice y termina; una BD caída no lo dispara.
+await requireDatabaseAccess(db, "s9_worker", "tournament-worker");
 
 // V1 ADM-8 · el MISMO latido, también en la BD (`service_heartbeats`, 033): el panel «Estado del sistema» de la web lo
 // lee sin privilegios nuevos. Un fallo de la BD no impide escribir el fichero del healthcheck (ver service-heartbeat.ts).

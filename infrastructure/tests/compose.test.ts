@@ -33,7 +33,8 @@ const TABLE_6_2 = [...CORE, "postgres", "streamer", "bot-runtime-template"];
 // Operación (T10.4): cron de backup dentro del stack.
 // R-DEPLOY · R2: bot-build-worker (ejecuta el pipeline de builds, separado del
 // bot-manager API/control). No es de la tabla 6.2 original: se lista aparte.
-const OPERATION = ["backup", "bot-build-worker"];
+// TD-033 · db-setup: servicio puntual (perfil propio) de migraciones, roles y permisos.
+const OPERATION = ["backup", "bot-build-worker", "db-setup"];
 const OBSERVABILITY = [
   "prometheus",
   "alertmanager",
@@ -261,11 +262,61 @@ describe("secretos por archivo (nunca en claro)", () => {
   });
 });
 
+describe("[TD033-roles-bd] cada servicio entra en PostgreSQL con su rol y sólo monta su contraseña", () => {
+  const ROLES: Record<string, [string, string]> = {
+    api: ["s9_api", "db_api_password"],
+    "tournament-worker": ["s9_worker", "db_worker_password"],
+    "bot-build-worker": ["s9_builder", "db_builder_password"],
+    "replay-service": ["s9_replay", "db_replay_password"],
+  };
+  // El dueño: el propio PostgreSQL, las migraciones, la copia y el exportador opcional de métricas (pendiente, TD-033).
+  const OWNER = ["backup", "db-setup", "postgres", "postgres-exporter"];
+  const mounts = (s: string): string[] => (services[s].secrets ?? []).map((x: any) => x.source ?? x);
+  const dbSecrets = (s: string) => mounts(s).filter((x) => /^(postgres|db_\w+)_password$/.test(x));
+
+  it("los cuatro servicios con base de datos: usuario, fichero y secreto propios, y ninguno más", () => {
+    for (const [s, [user, secret]] of Object.entries(ROLES)) {
+      expect(services[s].environment.PGUSER, s).toBe(user);
+      expect(services[s].environment.PGPASSWORD_FILE, s).toBe(`/run/secrets/${secret}`);
+      expect(dbSecrets(s), s).toEqual([secret]);
+      // Un DSN propio por servicio: el general sólo es el respaldo de una BD externa sin separar.
+      expect(services[s].environment.DATABASE_URL, s).toMatch(/^\$\{[A-Z_]+_DATABASE_URL:-\$\{DATABASE_URL:-\}\}$/);
+    }
+  });
+
+  it("la contraseña del dueño sólo la montan postgres, db-setup, backup y el exportador opcional", () => {
+    const quien = Object.keys(services).filter((s) => mounts(s).includes("postgres_password"));
+    expect(quien.sort()).toEqual(OWNER);
+  });
+
+  it("nadie más recibe una credencial ni una dirección de la base de datos (map-service incluido)", () => {
+    for (const s of Object.keys(services)) {
+      if (s in ROLES || OWNER.includes(s)) continue;
+      expect(dbSecrets(s), s).toEqual([]);
+      const env = Object.keys(services[s].environment ?? {});
+      expect(env.filter((k) => /^PG|DATABASE_URL$/.test(k)), s).toEqual([]);
+    }
+    expect(Object.keys(services["map-service"].networks ?? {}).length).toBeGreaterThan(0);
+    expect(services["map-service"].networks).not.toContain("data");
+  });
+
+  it("db-setup es puntual: perfil propio, sin reinicio y con las cuatro contraseñas que aplica", () => {
+    expect(services["db-setup"].profiles).toEqual(["db-setup"]);
+    expect(services["db-setup"].restart).toBe("no");
+    expect(services["db-setup"].networks).toEqual(["data"]);
+    expect(dbSecrets("db-setup").sort()).toEqual(
+      ["postgres_password", ...Object.values(ROLES).map(([, secret]) => secret)].sort(),
+    );
+    expect(services["db-setup"].environment.S9_DB_ROLES_DIR).toBe("/run/secrets");
+  });
+});
+
 describe("resolución completa con docker compose config (si hay CLI; no requiere daemon)", () => {
   it.skipIf(!hasCompose())("production incluye postgres y los nueve core", () => {
     const list = configServices(["production"]);
     for (const s of [...CORE, "postgres"]) expect(list).toContain(s);
     expect(list).not.toContain("streamer");
+    expect(list).not.toContain("db-setup");
     expect(list).not.toContain("bot-runtime-template");
   });
 

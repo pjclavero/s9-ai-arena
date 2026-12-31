@@ -18,7 +18,7 @@ const countOf = async (t: string) => Number((await h.db.raw(`SELECT count(*)::in
 
 async function run(argv: string[], env: Record<string, string> = {}) {
   const lines: string[] = [];
-  const code = await resetCli(h.db, argv, env, (l) => lines.push(l));
+  const code = await resetCli(await h.as("s9_api"), argv, env, (l) => lines.push(l));
   return { code, out: lines.join("\n") };
 }
 

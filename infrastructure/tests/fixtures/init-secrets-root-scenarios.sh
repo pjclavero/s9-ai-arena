@@ -179,7 +179,8 @@ printf '{"id":"R21-d03-idempotent","rc1":%s,"rc2":%s,"same_all":%s,"token":"%s",
 # R22 (D-03, token existente y ya seguro): no se regenera ni se toca nada del directorio; sin AVISO.
 mk14; printf 'TokenPrevioD03TokenPrevioD03TokenPrevio' > "$(S)/setup_token.txt"
 printf 'TicketPrevioTicketPrevioTicketPrevio1234' > "$(S)/spectate_ticket_secret.txt"   # TD-043: ya creado
-for f in setup_token.txt spectate_ticket_secret.txt; do
+for r in api worker builder replay; do printf 'RolPrevio%s1234567890123456789012345678' "$r" > "$(S)/db_${r}_password.txt"; done   # TD-033
+for f in setup_token.txt spectate_ticket_secret.txt db_{api,worker,builder,replay}_password.txt; do
   chown 1000:1000 "$(S)/$f"; chmod 0400 "$(S)/$f"; touch -d '2026-11-01 10:00:00' "$(S)/$f"
 done
 chmod 0700 "$(S)"   # TD-060: ya cerrada; si no, el script la cerraría y la foto cambiaría con razón

@@ -36,6 +36,8 @@ import { DEV_USERS } from "../../api/src/db/seeds/dev.js";
 
 const DAY = 86_400_000;
 let h: TestDbHandle;
+/** TD-033 · el janitor, con el rol de PostgreSQL de su servicio. */
+let janitorDb: TestDbHandle["db"];
 let replay: Replay;
 let dir: string;
 let outside: string;
@@ -45,6 +47,7 @@ const made: string[] = [];
 beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
+  janitorDb = await h.as("s9_replay");
   await initPhysics();
   replay = await record(
     {
@@ -149,7 +152,7 @@ async function publish(
 }
 
 function janitor(extra: Partial<ConstructorParameters<typeof ReplayJanitor>[0]> = {}) {
-  return new ReplayJanitor({ db: h.db, dir, now: () => clock, log: () => undefined, ...extra });
+  return new ReplayJanitor({ db: janitorDb, dir, now: () => clock, log: () => undefined, ...extra });
 }
 
 const artifact = (id: string) => h.db("replay_artifacts").where({ battle_id: id }).first();
