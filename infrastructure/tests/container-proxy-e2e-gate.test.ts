@@ -227,9 +227,7 @@ function fixture(mut: (d: string) => void = () => {}): string {
   const dbIps = Object.fromEntries(Object.keys(DB_ROLES).map((s, i) => [s, `172.21.0.${20 + i}`]));
   patch(d, "services.json", (v) =>
     v.map((s: any) =>
-      DB_ROLES[s.service]
-        ? { ...s, networks: [...s.networks, { name: "s9cpx_data", ip: dbIps[s.service] }] }
-        : s,
+      DB_ROLES[s.service] ? { ...s, networks: [...s.networks, { name: "s9cpx_data", ip: dbIps[s.service] }] } : s,
     ),
   );
   const codes = (ids: string[], code: string) => ids.map((id) => ({ id, code }));
@@ -723,10 +721,7 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       "las métricas no escuchan en platform",
       (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8086))),
     ],
-    [
-      "métricas en todas las interfaces (IPv6 ::)",
-      (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`),
-    ],
+    ["métricas en todas las interfaces (IPv6 ::)", (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`)],
     // ── R14 · TD-079: alcance de un bot ──
     ["sin medir la IP del host en arena", (d) => writeFileSync(join(d, "bot-host-gateway.json"), "[]")],
     [
@@ -775,7 +770,19 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
     ["un servicio entra con el rol de otro", (d) => setConn(d, "s9_builder", { user: "s9_api" })],
     ["un desconocido entra en la BD", (d) => setConn(d, "s9_replay", { ip: "172.21.0.99" })],
     ["sin ver ninguna conexión", (d) => patch(d, "db-roles.json", (v) => ({ ...v, connections: [] }))],
-    ["un permiso denegado en el flujo", (d) => patch(d, "db-roles.json", (v) => ({ ...v, deniedDuringFlow: 1 }))],
+    [
+      "el worker entra con su rol y TAMBIÉN como el dueño",
+      (d) =>
+        patch(d, "db-roles.json", (v) => {
+          const { ip } = v.connections.find((c: any) => c.user === "s9_worker");
+          return { ...v, connections: [...v.connections, { ip, user: "arena" }] };
+        }),
+    ],
+    [
+      "un permiso denegado en el flujo",
+      (d) =>
+        patch(d, "db-roles.json", (v) => ({ ...v, deniedDuringFlow: 1, deniedAfterProbes: v.deniedAfterProbes + 1 })),
+    ],
     ["recuento de denegaciones ciego", (d) => patch(d, "db-roles.json", (v) => ({ ...v, deniedAfterProbes: 0 }))],
     ["roles:check con diferencias", (d) => patch(d, "db-roles.json", (v) => ({ ...v, rolesCheckRc: 1 }))],
     ["repetir db-setup cambia algo", (d) => patch(d, "db-roles.json", (v) => ({ ...v, recheckRc: 1 }))],

@@ -303,7 +303,17 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
       const file = join(root, "td033.dump");
       expect(d("cp", `${PG}:/tmp/td033.dump`, file).status).toBe(0);
       expect(d("cp", file, `${PG2}:/tmp/td033.dump`).status).toBe(0);
-      const flags = ["--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "-U", "arena", "-d", "arena"];
+      const flags = [
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-acl",
+        "--exit-on-error",
+        "-U",
+        "arena",
+        "-d",
+        "arena",
+      ];
       const restore = d("exec", PG2, "pg_restore", ...flags, "/tmp/td033.dump");
       expect(restore.status, restore.stderr).toBe(0);
       const port = d("port", PG2, "5432").stdout.trim().split("\n")[0]!.split(":").pop();

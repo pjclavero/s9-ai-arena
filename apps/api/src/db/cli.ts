@@ -80,7 +80,9 @@ const db = createDb();
 const OWNER_COMMANDS = /^(migrate|seed|bootstrap|rollback:.+|roles:.+)$/;
 
 async function ownerRole(): Promise<boolean> {
-  const { rows } = (await db.raw("SELECT has_schema_privilege('public', 'CREATE') AS ok")) as { rows: { ok: boolean }[] };
+  const { rows } = (await db.raw("SELECT has_schema_privilege('public', 'CREATE') AS ok")) as {
+    rows: { ok: boolean }[];
+  };
   return rows[0].ok;
 }
 

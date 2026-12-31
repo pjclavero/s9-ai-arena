@@ -30,7 +30,9 @@ async function count(table: string): Promise<number> {
 
 describe("seedDemoTeams", () => {
   it("falla si el propietario no existe, en vez de crearlo", async () => {
-    await expect(seedDemoTeams(await h.as("s9_api"), "no-existe@arena.local")).rejects.toThrow(/No existe ningún usuario/);
+    await expect(seedDemoTeams(await h.as("s9_api"), "no-existe@arena.local")).rejects.toThrow(
+      /No existe ningún usuario/,
+    );
     expect(await count("users")).toBe(1);
   });
 

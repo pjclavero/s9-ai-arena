@@ -294,7 +294,10 @@ describe("[TD033-roles-bd] cada servicio entra en PostgreSQL con su rol y sólo 
       if (s in ROLES || OWNER.includes(s)) continue;
       expect(dbSecrets(s), s).toEqual([]);
       const env = Object.keys(services[s].environment ?? {});
-      expect(env.filter((k) => /^PG|DATABASE_URL$/.test(k)), s).toEqual([]);
+      expect(
+        env.filter((k) => /^PG|DATABASE_URL$/.test(k)),
+        s,
+      ).toEqual([]);
     }
     expect(Object.keys(services["map-service"].networks ?? {}).length).toBeGreaterThan(0);
     expect(services["map-service"].networks).not.toContain("data");

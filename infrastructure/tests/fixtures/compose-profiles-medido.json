@@ -55,6 +55,9 @@
     "bots": [
       "bot-runtime-template"
     ],
+    "db-setup": [
+      "db-setup"
+    ],
     "observability": [
       "alertmanager",
       "cadvisor",

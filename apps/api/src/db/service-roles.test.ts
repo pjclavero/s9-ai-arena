@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startTestDb, TEST_ROLE_PASSWORDS, type TestDbHandle } from "../testing/test-db.js";
+import { audit } from "../audit.js";
 import { createDb } from "./connection.js";
 import { seedDev } from "./seeds/dev.js";
 import {
@@ -62,7 +63,8 @@ function cli(cmd: string, env: Record<string, string>) {
 }
 function secretsDir(passwords: Partial<Record<ServiceRole, string>> = TEST_ROLE_PASSWORDS): string {
   const d = mkdtempSync(join(dir, "secrets-"));
-  for (const [role, p] of Object.entries(passwords)) writeFileSync(join(d, PASSWORD_FILES[role as ServiceRole]), `${p}\n`);
+  for (const [role, p] of Object.entries(passwords))
+    writeFileSync(join(d, PASSWORD_FILES[role as ServiceRole]), `${p}\n`);
   return d;
 }
 
@@ -106,7 +108,8 @@ describe("[ROLES-APLICAR] lo concedido es lo declarado", () => {
   it("queda conforme, y repetirlo no cambia nada (ni la contraseña)", async () => {
     await h.as("s9_api"); // crea roles y permisos
     expect(await serviceRoleProblems(h.db)).toEqual([]);
-    const verifiers = () => h.db.raw("SELECT rolname, rolpassword FROM pg_authid WHERE rolname LIKE 's9\\_%' ORDER BY 1");
+    const verifiers = () =>
+      h.db.raw("SELECT rolname, rolpassword FROM pg_authid WHERE rolname LIKE 's9\\_%' ORDER BY 1");
     const before = (await verifiers()).rows;
     expect(before).toHaveLength(SERVICE_ROLES.length);
     for (const r of before) expect(r.rolpassword).toMatch(/^SCRAM-SHA-256\$/);
@@ -197,15 +200,18 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     "DELETE FROM artifacts WHERE false",
     "UPDATE knex_migrations SET name = name WHERE false",
   ];
-  it.each([...SERVICE_ROLES])("%s: ni roles, ni DDL, ni programas o ficheros del servidor, ni reescribe la auditoría", async (role) => {
-    for (const sql of EVERYONE) {
-      const code = await attempt(role, sql);
-      if (sql.startsWith("SET ROLE")) expect(code, sql).not.toBe("OK");
-      else expect(code, sql).toBe("42501");
-    }
-    const owner = (await h.db.raw("SELECT current_user AS u")).rows[0].u;
-    expect(await attempt(role, `SET ROLE "${owner}"`)).toBe("42501");
-  });
+  it.each([...SERVICE_ROLES])(
+    "%s: ni roles, ni DDL, ni programas o ficheros del servidor, ni reescribe la auditoría",
+    async (role) => {
+      for (const sql of EVERYONE) {
+        const code = await attempt(role, sql);
+        if (sql.startsWith("SET ROLE")) expect(code, sql).not.toBe("OK");
+        else expect(code, sql).toBe("42501");
+      }
+      const owner = (await h.db.raw("SELECT current_user AS u")).rows[0].u;
+      expect(await attempt(role, `SET ROLE "${owner}"`)).toBe("42501");
+    },
+  );
 
   it.each<[ServiceRole, string]>([
     ["s9_worker", "UPDATE bot_versions SET source = source WHERE false"],
@@ -226,16 +232,26 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     expect(await attempt(role, sql)).toBe("42501");
   });
 
-  it.each(EXPOSED)("[ROLES-AUDITORIA] %s: anota en la auditoría, pero ni elige el número de la entrada ni la fecha", async (role) => {
-    expect(await attempt(role, "INSERT INTO audit_log (action, target, detail) VALUES ('x', 'x', '{}')")).toBe("OK");
-    const id = "INSERT INTO audit_log (id, action, target) OVERRIDING SYSTEM VALUE VALUES (9000000000, 'x', 'x')";
-    expect(await attempt(role, id)).toBe("42501");
-    const at = "INSERT INTO audit_log (action, target, at) VALUES ('x', 'x', '2020-01-01')";
-    expect(await attempt(role, at)).toBe("42501");
+  it.each(EXPOSED)(
+    "[ROLES-AUDITORIA] %s: anota en la auditoría, pero ni elige el número de la entrada ni la fecha",
+    async (role) => {
+      expect(await attempt(role, "INSERT INTO audit_log (action, target, detail) VALUES ('x', 'x', '{}')")).toBe("OK");
+      const id = "INSERT INTO audit_log (id, action, target) OVERRIDING SYSTEM VALUE VALUES (9000000000, 'x', 'x')";
+      expect(await attempt(role, id)).toBe("42501");
+      const at = "INSERT INTO audit_log (action, target, at) VALUES ('x', 'x', '2020-01-01')";
+      expect(await attempt(role, at)).toBe("42501");
+    },
+  );
+
+  it("[ROLES-AUDITORIA] el cierre de un build se anota con audit() y el rol del build-worker", async () => {
+    await audit(await h.as("s9_builder"), { action: "td033.prueba", target: "bot:x@1", detail: { ok: true } });
+    const row = await h.db("audit_log").where({ action: "td033.prueba" }).first();
+    expect(row).toMatchObject({ actor_id: null, target: "bot:x@1", detail: { ok: true }, correlation_id: null });
   });
 
   it("control: la API sí hace lo suyo con las mismas sentencias, y el intento no está ciego", async () => {
-    for (const sql of CREDENTIALS.filter((s) => s.startsWith("SELECT"))) expect(await attempt("s9_api", sql), sql).toBe("OK");
+    for (const sql of CREDENTIALS.filter((s) => s.startsWith("SELECT")))
+      expect(await attempt("s9_api", sql), sql).toBe("OK");
     await h.db.raw("GRANT SELECT ON sessions TO s9_worker");
     expect(await attempt("s9_worker", "SELECT 1 FROM sessions LIMIT 1")).toBe("OK");
     await applyServiceGrants(h.db);
