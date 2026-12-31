@@ -39,7 +39,7 @@ Si pierdes demasiadas decisiones **seguidas** (`maxConsecutiveTimeouts`, 20 por 
 
 - **Batalla individual:** pierdes en ese momento, aunque fueras ganando.
 - **Batalla por equipos:** tu equipo sigue con los bots que le queden y todavía puede ganar; pierde cuando todos están descalificados. Si gana, la victoria también cuenta para ti en la clasificación. En tu rating cuentas como derrotado: si tu equipo pierde o empata, bajas como tal; si gana, no subes como tus compañeros, porque es como si hubieras empatado con cada rival.
-- **Si un bot ni siquiera llega a arrancar o a conectarse,** su equipo pierde la batalla en ese momento, aunque los demás estén listos.
+- **Si un bot ni siquiera llega a arrancar o a conectarse por un fallo suyo,** su equipo pierde la batalla en ese momento, aunque los demás estén listos.
 - **Si todos los bandos que quedan caen a la vez,** la batalla es un empate.
 
 Consejos:

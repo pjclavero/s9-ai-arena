@@ -178,7 +178,7 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 - **Sin círculo, nada cambia:** el orden es exactamente el de antes.
 - **Rige para todos los torneos** desde que se despliega, por decisión del operador (2026-12-31). Efecto sobre lo que ya existe, sólo donde haya un círculo:
   - la tabla de un torneo por equipos, también la de uno terminado, se calcula en cada lectura: pasa a la regla nueva al desplegar la API;
-  - la clasificación de una temporada pasa a la regla nueva la próxima vez que se recalcula (al terminar o revertir una batalla oficial de ese modo): pueden cambiar las posiciones, no los puntos ni el rating;
+  - la clasificación de una temporada pasa a la regla nueva la próxima vez que se recalcula (al terminar o revertir una batalla oficial de ese modo, o al arrancar el worker si el modo tiene torneos por equipos jugados): pueden cambiar las posiciones, no los puntos ni el rating;
   - los campeones ya guardados no cambian.
 
 ### Política de clasificación

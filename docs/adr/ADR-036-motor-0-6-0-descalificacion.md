@@ -1,6 +1,6 @@
 # ADR-036 · Motor 0.6.0: un bando con todos sus bots descalificados pierde
 
-**Estado:** propuesto (rama `fix/v1-validacion-motor`) · **Sustituye en la versión a:** ADR-024 · **Ámbito:** `apps/arena-engine/src/sim/{modes,battle}.ts`, `replay.ts`, `checkpoint.ts`, `engine-deps.json`.
+**Estado:** propuesto (#396) · **Sustituye en la versión a:** ADR-024 · **Ámbito:** `apps/arena-engine/src/sim/{modes,battle}.ts`, `replay.ts`, `checkpoint.ts`, `engine-deps.json`.
 
 ## Contexto
 
@@ -39,5 +39,5 @@ Casos que la documentación no resolvía, decididos por lo más conservador:
 
 - Las batallas ya jugadas conservan su resultado, su Elo y su clasificación.
 - Algunas batallas terminan antes.
-- **No cambia:** un bot que no llega a arrancar o a conectarse hace perder a todo su equipo en el acto, y si fallan bots de los dos bandos sólo se culpa al primero (TD-088).
+- **No cambia:** un bot que no llega a arrancar o a conectarse por un fallo suyo hace perder a todo su equipo en el acto, y si fallan bots de los dos bandos sólo se culpa al primero (TD-088).
 - Despliegue y vuelta atrás: `docs/operations/upgrades.md`.
