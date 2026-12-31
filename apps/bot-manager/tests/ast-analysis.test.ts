@@ -83,7 +83,7 @@ describe("B3 · Dockerfile de bot-manager instala python3 (comprobación INDIREC
     const dockerfile = readFileSync("infrastructure/docker/bot-manager/Dockerfile", "utf8");
     expect(dockerfile).toMatch(/apk add[^\n]*python3/);
     // No debe ampliarse la superficie de la imagen genérica (compartida por
-    // api/web/map-service/replay-service/tournament-worker): esa NO debe
+    // api/web/replay-service/tournament-worker): esa NO debe
     // instalar python3.
     const generic = readFileSync("infrastructure/docker/node-service/Dockerfile", "utf8");
     expect(generic).not.toMatch(/python3/);
@@ -97,7 +97,7 @@ describe("B3 · Dockerfile de bot-manager instala python3 (comprobación INDIREC
     );
     const botBuildWorkerBlock = compose.slice(
       compose.indexOf("\n  bot-build-worker:"),
-      compose.indexOf("\n  map-service:"),
+      compose.indexOf("\n  replay-service:"),
     );
     expect(botManagerBlock).toMatch(/dockerfile: infrastructure\/docker\/bot-manager\/Dockerfile/);
     expect(botBuildWorkerBlock).toMatch(/dockerfile: infrastructure\/docker\/bot-manager\/Dockerfile/);

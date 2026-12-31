@@ -105,7 +105,6 @@ export const APP_SERVICES = [
   "tournament-worker",
   "bot-manager",
   "bot-build-worker",
-  "map-service",
   "replay-service",
 ];
 export const STACK = ["postgres", "queue", ...APP_SERVICES];
@@ -428,6 +427,37 @@ export function evaluar(outDir, { commit } = {}) {
       "R8 espectador en directo por el gateway (init y snapshots)",
       Number(sp.types?.init) >= 1 && Number(sp.types?.snapshot) >= 1,
       JSON.stringify(sp),
+    );
+  }
+
+  // R15 · ADR-034: mapas y torneo completos en el stack, que ya no tiene contenedor map-service
+  if (!fl.error) {
+    const m = fl.value.maps ?? {};
+    const t = fl.value.tournament ?? {};
+    const cfg = leer(outDir, "compose-config.json");
+    const refs = cfg.error ? null : JSON.stringify(cfg.value).match(/map-service|MAP_SERVICE/g);
+    add("R15 el compose resuelto no nombra map-service", !cfg.error && refs === null, cfg.error ?? String(refs));
+    add("R15 mapa generado", m.generated?.state === "validated", JSON.stringify(m.generated ?? null));
+    add(
+      "R15 mapa editado: versión nueva en borrador, con el cambio guardado",
+      m.edited?.state === "draft" &&
+        m.edited.version > m.generated?.version &&
+        m.edited.nameKept === true &&
+        m.edited.checksumChanged === true,
+      JSON.stringify(m.edited ?? null),
+    );
+    add(
+      "R15 mapa editado publicado, con miniatura",
+      m.published?.state === "published" && m.published.version === m.edited?.version && m.published.thumbnail === true,
+      JSON.stringify(m.published ?? null),
+    );
+    const bs = t.battles ?? [];
+    add(
+      "R15 torneo terminado, con todas sus batallas jugadas en ese mapa",
+      t.state === "finished" &&
+        bs.length > 0 &&
+        bs.every((b) => b.status === "finished" && b.mapId === m.mapId && b.mapVersion === m.published?.version),
+      JSON.stringify(t),
     );
   }
 

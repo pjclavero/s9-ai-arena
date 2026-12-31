@@ -11,7 +11,7 @@ y en [docs/technical/services.md](../technical/services.md).
 ## Índice
 
 - [Diagrama](#diagrama)
-- [Los 12 servicios](#los-12-servicios)
+- [Los 11 servicios](#los-11-servicios)
 - [Fuera del perfil production](#fuera-del-perfil-production)
 - [Persistencia](#persistencia)
 - [Comunicaciones](#comunicaciones)
@@ -46,10 +46,10 @@ y en [docs/technical/services.md](../technical/services.md).
               │                                queue (redis)
               ├──── pg_dump ──── backup ──── SFTP ──► <backup-host> (restic)
               │
-          map-service (en memoria, nadie lo llama)   bot-manager (control; /healthz)
+          bot-manager (control; /healthz)
 ```
 
-## Los 12 servicios
+## Los 11 servicios
 
 | Servicio | Responsabilidad real | Persistencia | Estado |
 |---|---|---|---|
@@ -60,7 +60,6 @@ y en [docs/technical/services.md](../technical/services.md).
 | `tournament-worker` | Ejecuta **todos** los trabajos `run_battle`, calendarios, resultados y clasificación. Corre el motor **en proceso** y conduce cada vehículo con el código de su bot en un contenedor (por el proxy Docker del host). Aloja el WebSocket de espectador | PostgreSQL + replays en disco | FUNCIONA (autoridad única, [TD-002](../roadmap/technical-debt.md#td-002) cerrada) |
 | `bot-manager` | Proceso de control: `/healthz` y readiness de la autoridad de lanzamiento | volúmenes de fuentes y caché | sin función de negocio activa |
 | `bot-build-worker` | Ejecuta el pipeline de build (análisis, firma) de los trabajos `bot_build` | PostgreSQL | FUNCIONA: ejecuta el bot en el sandbox de contenedor; sin `DOCKER_PROXY_URL`/`BUILD_SANDBOX_HOST` rechaza ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
-| `map-service` | Almacén de mapas **en memoria**, sólo lectura | volúmenes montados sin uso | **sin uso** ([TD-017](../roadmap/technical-debt.md#td-017)) |
 | `replay-service` | Guarda y sirve replays (índice y segmentos), re-verificación y retención | **sólo disco** (no tiene tabla) | FUNCIONA. Es un servicio interno, sin puertos publicados: el acceso de los usuarios pasa por la API, que autoriza antes de leer (`apps/api/src/replay-access.ts`) |
 | `queue` | Redis 7.4.9 (AOF, `noeviction`) | volumen | sólo canal de aviso, sin productor ([TD-026](../roadmap/technical-debt.md#td-026)) |
 | `postgres` | PostgreSQL 16.14 (fijado por digest) | volumen | FUNCIONA |
@@ -103,7 +102,7 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 |---|---|---|
 | `public` | con salida | gateway (publica puertos), backup (sólo salida a SFTP), streamer y alertmanager (sólo salida) |
 | `platform` | `internal: true` | casi todos los servicios de aplicación y redis |
-| `data` | `internal: true` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
+| `data` | `internal: true` | postgres, api, tournament-worker, bot-build-worker, replay-service, backup |
 | `build` | `internal: true` | bot-manager, bot-build-worker |
 | `arena` | `internal: true` | tournament-worker, bot-build-worker y los contenedores de bots (sin ruta a BD ni API) |
 
@@ -113,7 +112,7 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 |---|---|---|
 | Estado de los trabajos | tabla `jobs` (PostgreSQL) | Redis no es autoridad |
 | Estado de una batalla | `battles.status`, escrito por el worker | sólo el worker lo escribe (reserva atómica con lease); `POST /battles/{id}/run` delega en la cola ([TD-002](../roadmap/technical-debt.md#td-002), cerrada) |
-| Contenido de los mapas | `map_versions.content`, escrito por la **API** | map-service no es autoridad aunque su nombre lo sugiera |
+| Contenido de los mapas | `map_versions.content`, escrito por la **API** | `apps/map-service` es sólo la biblioteca que usa ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) |
 | Fichero de replay | disco (`arena_replays`) | sin tabla; la BD sólo guarda la referencia |
 | Contrato HTTP y RBAC | `apps/api/openapi.yaml` (`x-min-role`) | las rutas fuera del contrato se declaran con `defineExtension` |
 | Identidad de build | `BUILD_COMMIT` en cada imagen + `/version` (ADR-016) | presente en las imágenes de V1; producción está en dos commits por despliegues parciales ([TD-006](../roadmap/technical-debt.md#td-006)) |
@@ -121,7 +120,7 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 ## Lo que la arquitectura aparenta y no es
 
 - `arena-engine` aparenta ser «el motor», pero las batallas se simulan **dentro del tournament-worker**, que importa el motor como librería.
-- `map-service` aparenta ser la autoridad de mapas, pero la API importa su librería y persiste por su cuenta.
+- `apps/map-service` aparenta ser un servicio, pero es una biblioteca: los mapas los guarda la API ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)).
 - `queue` (Redis) aparenta ser la cola, pero la cola es PostgreSQL.
 - El WebSocket de espectador vive en el `tournament-worker`, no en la API; el gateway enruta `/ws/` hacia él.
 
@@ -136,12 +135,12 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 
 | Afirmación | Estado | Fuente |
 |---|---|---|
-| 12 servicios en el perfil `production` | CODE_VERIFIED | `infrastructure/docker-compose.yml` (`profiles:` de cada servicio) |
+| 11 servicios en el perfil `production` | CODE_VERIFIED | `infrastructure/docker-compose.yml` (`profiles:` de cada servicio) |
 | Rutas del gateway | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf` (`location`) |
 | Motor en proceso dentro del worker | CODE_VERIFIED | `apps/tournament-worker/src/main.ts:62-65`; `engine-executor.ts:20-27` |
 | El WebSocket de espectador vive en el worker | CODE_VERIFIED | `apps/tournament-worker/src/main.ts:59-60` |
 | La API persiste los mapas | CODE_VERIFIED | `apps/api/src/routes/maps.ts` (`insertMapVersion`) |
-| map-service en memoria | CODE_VERIFIED | `apps/map-service/src/main.ts:20-42` |
+| `map-service` no es un servicio | CODE_VERIFIED | `infrastructure/tests/map-service-retired.test.ts` |
 | La cola es PostgreSQL | CODE_VERIFIED | `apps/tournament-worker/src/queue.ts`; `apps/bot-manager/src/build-worker.ts` |
 | Redis sin productor | CODE_VERIFIED | `apps/tournament-worker/src/redis-signal.ts:207`; `notify(` sólo en tests |
 | Redes `internal` | CODE_VERIFIED | `infrastructure/docker-compose.yml`, bloque `networks:` |

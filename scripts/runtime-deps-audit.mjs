@@ -32,7 +32,6 @@ export const ENTRYPOINTS = Object.freeze([
   "apps/tournament-worker/src/main.ts",
   "apps/bot-manager/src/main.ts",
   "apps/bot-manager/src/build-worker-main.ts",
-  "apps/map-service/src/main.ts",
   "apps/replay-service/src/main.ts",
 ]);
 

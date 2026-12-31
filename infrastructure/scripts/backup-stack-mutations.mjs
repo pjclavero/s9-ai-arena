@@ -28,7 +28,7 @@ const RESPALDO = OBJETIVO + ".mutation-backup";
 
 const MUTACIONES = {
   M1: {
-    desc: "el conjunto de APP_STACK se compara por TAMAÑO en vez de por igualdad (11 servicios cualesquiera pasarían)",
+    desc: "el conjunto de APP_STACK se compara por TAMAÑO en vez de por igualdad (10 servicios cualesquiera pasarían)",
     cambios: [["  return A.length === B.length && A.every((x, i) => x === B[i]);", "  return A.length === B.length;"]],
   },
   M2: {
@@ -40,7 +40,7 @@ const MUTACIONES = {
     cambios: [["    if (perfil === perfilDeRender || rechazados.has(perfil)) continue;", "    if (true) continue;"]],
   },
   M4: {
-    desc: "el total esperado ya no tiene que cuadrar con 11+1",
+    desc: "el total esperado ya no tiene que cuadrar con 10+1",
     cambios: [["  if (total !== app.length + bk.length)", "  if (false)"]],
   },
   M5: {
@@ -89,7 +89,7 @@ const MUTACIONES = {
   // en la dirección ruidosa. M15 apaga sólo la segunda, y ahí sí hay un caso
   // —`${BACKUP_TAG:-${TAG:-latest}}`— que NINGUNA otra comprobación ve.
   M14: {
-    desc: "backup puede volver a colgar del TAG global (mover TAG arrastraría la copia con los otros once)",
+    desc: "backup puede volver a colgar del TAG global (mover TAG arrastraría la copia con los otros diez)",
     cambios: [
       ["    if (centinela[svc]?.imagen !== imagen)", "    if (false)"],
       ['    if (String(conVars(sinSuVariable)[svc]?.imagen ?? "").includes(CENTINELA))', "    if (false)"],

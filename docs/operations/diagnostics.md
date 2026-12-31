@@ -165,8 +165,8 @@ DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructur
 ### Primer vistazo
 
 ```bash
-docker compose ls                                     # proyecto infrastructure, running(13), CONFIG FILES
-$DC ps --format '{{.Service}}\t{{.Status}}'           # 13 servicios; backup puede estar unhealthy
+docker compose ls                                     # proyecto infrastructure, running(12), CONFIG FILES
+$DC ps --format '{{.Service}}\t{{.Status}}'           # 12 servicios; backup puede estar unhealthy
 docker ps --filter label=com.docker.compose.project=infrastructure --format '{{.Names}}\t{{.Status}}'
 df -h /var/lib/docker; docker system df
 ```

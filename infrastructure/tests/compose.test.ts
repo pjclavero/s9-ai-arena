@@ -18,17 +18,7 @@ const COMPOSE_PATH = join(here, "..", "docker-compose.yml");
 const doc = parse(readFileSync(COMPOSE_PATH, "utf8"), { merge: true });
 const services: Record<string, any> = doc.services;
 
-const CORE = [
-  "gateway",
-  "web",
-  "api",
-  "arena-engine",
-  "tournament-worker",
-  "bot-manager",
-  "map-service",
-  "replay-service",
-  "queue",
-];
+const CORE = ["gateway", "web", "api", "arena-engine", "tournament-worker", "bot-manager", "replay-service", "queue"];
 const TABLE_6_2 = [...CORE, "postgres", "streamer", "bot-runtime-template"];
 // Operación (T10.4): cron de backup dentro del stack.
 // R-DEPLOY · R2: bot-build-worker (ejecuta el pipeline de builds, separado del
@@ -62,8 +52,8 @@ function configServices(profiles: string[]): string[] {
   return execFileSync("docker", args, { encoding: "utf8" }).trim().split("\n");
 }
 
-describe("tabla 6.2 · los doce servicios", () => {
-  it("existen los doce servicios del dosier (más el perfil observability)", () => {
+describe("tabla 6.2 · los once servicios (map-service se retiró, ADR-034)", () => {
+  it("existen los once servicios del dosier (más el perfil observability)", () => {
     for (const s of TABLE_6_2) expect(services, `falta ${s}`).toHaveProperty(s);
     expect(Object.keys(services).sort()).toEqual([...TABLE_6_2, ...OPERATION, ...OBSERVABILITY].sort());
   });
@@ -289,7 +279,7 @@ describe("[TD033-roles-bd] cada servicio entra en PostgreSQL con su rol y sólo 
     expect(quien.sort()).toEqual(OWNER);
   });
 
-  it("nadie más recibe una credencial ni una dirección de la base de datos (map-service incluido)", () => {
+  it("nadie más recibe una credencial ni una dirección de la base de datos", () => {
     for (const s of Object.keys(services)) {
       if (s in ROLES || OWNER.includes(s)) continue;
       expect(dbSecrets(s), s).toEqual([]);
@@ -299,8 +289,6 @@ describe("[TD033-roles-bd] cada servicio entra en PostgreSQL con su rol y sólo 
         s,
       ).toEqual([]);
     }
-    expect(Object.keys(services["map-service"].networks ?? {}).length).toBeGreaterThan(0);
-    expect(services["map-service"].networks).not.toContain("data");
   });
 
   it("db-setup es puntual: perfil propio, sin reinicio y con las cuatro contraseñas que aplica", () => {
@@ -315,7 +303,7 @@ describe("[TD033-roles-bd] cada servicio entra en PostgreSQL con su rol y sólo 
 });
 
 describe("resolución completa con docker compose config (si hay CLI; no requiere daemon)", () => {
-  it.skipIf(!hasCompose())("production incluye postgres y los nueve core", () => {
+  it.skipIf(!hasCompose())("production incluye postgres y los ocho core", () => {
     const list = configServices(["production"]);
     for (const s of [...CORE, "postgres"]) expect(list).toContain(s);
     expect(list).not.toContain("streamer");

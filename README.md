@@ -29,7 +29,7 @@ bots:
 - un pipeline que valida y aísla el código no confiable de cada bot;
 - un motor de simulación reproducible bit a bit;
 - visor en directo, replays, clasificaciones y estadísticas;
-- un despliegue Docker Compose de 12 servicios, con copias de seguridad.
+- un despliegue Docker Compose de 11 servicios, con copias de seguridad.
 
 Resuelve un problema concreto: poder enfrentar programas escritos por personas distintas con
 reglas iguales, resultados verificables y sin que el código de un jugador pueda dañar la
@@ -103,7 +103,7 @@ gateway (nginx) ── único servicio con puertos publicados
 ```
 
 Completan el stack: `queue` (Redis, canal de aviso opcional), `bot-manager`, `arena-engine` (como
-servicio), `map-service` y `backup` (restic sobre SFTP).
+servicio) y `backup` (restic sobre SFTP).
 
 Arquitectura real, con autoridades y redes: [docs/overview/architecture.md](docs/overview/architecture.md).
 

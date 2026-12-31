@@ -81,7 +81,6 @@ const HTTP_SERVICES: { id: string; label: string; env?: string; url: string }[] 
   { id: "gateway", label: "Entrada (gateway)", url: "http://gateway" },
   { id: "arena-engine", label: "Motor de combate", env: "ARENA_ENGINE_URL", url: "http://arena-engine:8081" },
   { id: "replay-service", label: "Servicio de replays", env: "REPLAY_SERVICE_URL", url: "http://replay-service:8083" },
-  { id: "map-service", label: "Servicio de mapas", url: "http://map-service:8082" },
   { id: "bot-manager", label: "Gestor de bots", url: "http://bot-manager:8084" },
   { id: "streamer", label: "Streamer", env: "STREAMER_CONTROL_URL", url: "http://streamer:8090" },
 ];

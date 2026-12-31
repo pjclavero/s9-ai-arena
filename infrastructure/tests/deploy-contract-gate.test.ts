@@ -248,14 +248,20 @@ describe("C · gate de TAG · por EFECTO, no por cadena", () => {
     const r = verificarTag({ ...contrato, entorno: { ...contrato.entorno, TAG: "local" } }, doc);
     expect(r.ok).toBe(false);
     expect(r.fallos.every((f: any) => f.codigo === CODIGOS.TAG_DERIVA)).toBe(true);
-    // Ocho, y no nueve: `tournament-worker` lleva un override activo
-    // (TOURNAMENT_WORKER_TAG, #143) y por eso NO cae con el TAG global. Que la
-    // cuenta baje al activar un override no es una regresión, es la prueba de
-    // que el override aísla; la línea de abajo lo dice explícitamente para que
-    // el número no se pueda "arreglar" sin entender por qué cambió.
+    // La lista exacta de los que siguen al TAG global, no un recuento: así, si uno deja de caer, se ve cuál.
+    // Faltan a propósito `tournament-worker`, que lleva un override activo (TOURNAMENT_WORKER_TAG, #143) y por
+    // eso NO cae con el TAG global —es la prueba de que el override aísla—, y `postgres` y `queue`, que van
+    // fijados por digest.
     const afectados = r.fallos.map((f: any) => f.detalle.split(":")[0]);
-    expect(afectados).not.toContain("tournament-worker");
-    expect(r.fallos.length).toBeGreaterThanOrEqual(8);
+    expect(afectados.sort()).toEqual([
+      "api",
+      "arena-engine",
+      "bot-build-worker",
+      "bot-manager",
+      "gateway",
+      "replay-service",
+      "web",
+    ]);
   });
 
   it("con el override activo, mover el TAG global NO arrastra al servicio adelantado", () => {

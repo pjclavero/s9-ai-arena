@@ -30,7 +30,6 @@ una dirección de una instalación concreta).
 | 3000 | web | no |
 | 8080 | api | no |
 | 8081 | arena-engine (HTTP interno y WebSocket de bots) · tournament-worker (WebSocket de espectador) | no |
-| 8082 | map-service | no |
 | 8083 | replay-service | no |
 | 8084 | bot-manager | no |
 | 5432 / 6379 | postgres / queue | no |
@@ -146,7 +145,7 @@ Sólo los procesos que, **por código**, instancian `ProxyContainerRunner` desde
 | `bot-build-worker` | sí | `apps/bot-manager/src/build-worker-wiring.ts` | sí | `http://docker-proxy.internal:2375` |
 | `arena-engine` | **no** (legado): tiene el código, pero `/run` está apagado y nadie lo llama | `apps/arena-engine/src/service.ts` | **no** ([TD-033](../roadmap/technical-debt.md#td-033), capa 1) | no la recibe |
 | `bot-manager` | **no**: sólo exige la URL no vacía y la publica en `/healthz` | `apps/bot-manager/src/main.ts` | **no** | `http://docker-proxy.internal:2375` (inalcanzable desde aquí, a propósito) |
-| api, web, gateway, map-service, replay-service, queue, postgres, backup | no | — | no | — |
+| api, web, gateway, replay-service, queue, postgres, backup | no | — | no | — |
 | contenedores de bots | no | red `arena` únicamente | no | — |
 
 Un servicio que pase a consumir el proxy sin entrar en la red, o uno que entre sin consumirlo, pone
