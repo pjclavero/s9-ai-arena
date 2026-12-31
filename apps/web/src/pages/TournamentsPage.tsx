@@ -4,7 +4,7 @@
  * Formularios con onSubmit (Enter funciona) y errores anunciados (role="alert").
  */
 import { useState, type FormEvent } from "react";
-import { api, type Me } from "../api.js";
+import { api, ApiRequestError, type Me } from "../api.js";
 import { useResource, ResourceView } from "../resource.js";
 import type { BlockedEntry } from "./TournamentBlockedEntries.js";
 import {
@@ -57,6 +57,9 @@ const MODES = TOURNAMENT_CREATE_MODES;
  *  la API rechaza CTF en torneos y, sin preset, el torneo nace sin tamaño de equipo, no se monta
  *  «Inscribir equipo» y los equipos no se pueden seleccionar. */
 export const TEAM_TOURNAMENT_MODE = "team_deathmatch";
+
+/** TD-085 · la API rechaza el alta por su tamaño. */
+const SIZE_ERRORS: ReadonlySet<string> = new Set(["rounds_per_pairing_too_high", "tournament_too_many_battles"]);
 
 interface TournamentList {
   items: Tournament[];
@@ -136,6 +139,8 @@ export function TournamentsPage(props: { me: Me | null }) {
       window.location.hash = `#/tournaments/${t.id}`;
     } catch (err) {
       setError((err as Error).message || "no se pudo crear el torneo");
+      // TD-085 · los límites cambiaron con el formulario abierto: se piden otra vez, sin perder lo escrito.
+      if (err instanceof ApiRequestError && SIZE_ERRORS.has(String(err.body?.error))) reload({ silent: true });
     } finally {
       setCreating(false);
     }

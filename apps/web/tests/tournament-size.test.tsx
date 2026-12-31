@@ -11,7 +11,7 @@ vi.mock("../src/api.js", async (importOriginal) => ({
   api: vi.fn(),
 }));
 
-import { api } from "../src/api.js";
+import { api, ApiRequestError } from "../src/api.js";
 import { TournamentSettings } from "../src/pages/TournamentOptions.js";
 import { durationText } from "../src/pages/TournamentSizePreview.js";
 import { TournamentsPage } from "../src/pages/TournamentsPage.js";
@@ -124,6 +124,35 @@ describe("TD-085 · validación en el formulario", () => {
     submit();
     expect((await screen.findByRole("alert")).textContent).toContain("límite de 10 batallas");
     expect(posts).toEqual([]);
+  });
+
+  it("TD085_WEB_AVISO_PARTIDAS con más partidas de las permitidas avisa, en vez de decir cuántos caben", async () => {
+    await open(LIMITS);
+    fill("tournament-rounds", "10");
+    expect(text("tournament-size-fits")).toContain("caben hasta 16 participantes");
+    fill("tournament-rounds", "11");
+    expect(text("tournament-size-fits")).toContain("como mucho 10 partidas por enfrentamiento");
+    expect(text("tournament-size-fits")).not.toContain("caben");
+    expect(screen.getByTestId("tournament-size-fits").className).toContain("warn");
+  });
+
+  it("TD085_WEB_REFRESCA si la API rechaza el tamaño, pide los límites de ahora y conserva lo escrito", async () => {
+    for (const error of ["rounds_per_pairing_too_high", "tournament_too_many_battles"]) {
+      let limits = LIMITS;
+      apiMock.mockImplementation(async (method: string) => {
+        if (method !== "POST") return { items: [], creationLimits: limits };
+        limits = { maxRoundsPerPairing: 3, maxBattles: 20 };
+        throw new ApiRequestError(400, { error, message: "No cabe" });
+      });
+      render(<TournamentsPage me={ME} />);
+      await screen.findByTestId("tournament-size-fits");
+      fill("tournament-rounds", "5");
+      submit();
+      await waitFor(() => expect(text("tournament-size-fits")).toContain("como mucho 3 partidas"));
+      expect(screen.getByText("No cabe")).toBeTruthy();
+      expect((screen.getByTestId("tournament-rounds") as HTMLInputElement).value).toBe("5");
+      cleanup();
+    }
   });
 
   it("TD085_WEB_SIN_LIMITES una API que no los da: se enseña el total y decide ella", async () => {

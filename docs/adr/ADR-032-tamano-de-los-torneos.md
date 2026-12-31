@@ -22,7 +22,7 @@ El operador decidió: 10 partidas por enfrentamiento como máximo, 1 si no se in
 
    Se compara con el límite la cota superior. Un fallo técnico durante el torneo sólo puede reducir el número.
 2. **Dos ajustes**, en **Administración → Ajustes → Límites**: partidas por enfrentamiento (de 1 a 50; de fábrica, 10) y batallas por torneo (de 10 a 500; de fábrica, 150). La API los lee en cada petición. Un valor guardado que no se entiende vuelve al de fábrica, nunca a «sin límite».
-3. **Un torneo nace con el límite de batallas vigente y lo conserva**, en su copia de reglas (`rules.tournamentMaxBattles`), como las categorías prohibidas de la [ADR-031](ADR-031-reglas-de-plataforma.md). Cambiar el ajuste, hacia arriba o hacia abajo, no toca los torneos ya creados. El máximo de partidas sólo se comprueba al crear, porque después no se puede cambiar.
+3. **Un torneo nace con el límite de batallas vigente y lo conserva**, en su copia de reglas (`rules.tournamentMaxBattles`), como las categorías prohibidas de la [ADR-031](ADR-031-reglas-de-plataforma.md). Cambiar el ajuste, hacia arriba o hacia abajo, no toca los torneos ya creados. El máximo de partidas sólo se comprueba al crear, porque después no se puede cambiar. Para que ningún torneo nuevo nazca sin límite, crear uno con un ruleset que no juega el modo pedido, o que el motor no conoce, se rechaza (409 `ruleset_mode_mismatch`, `ruleset_unresolvable`): antes se creaba sin copia de reglas y todas sus batallas fallaban.
 4. **Dónde se rechaza**, siempre dentro de la transacción y sin dejar nada escrito:
    - al **crear**, si se piden más partidas de las permitidas o si no cabría ni un torneo de 2 participantes (400);
    - al **inscribir** un bot o un equipo, si con él se pasaría del límite (409). Sólo se rechaza al que llega: quien ya estaba, sigue;
@@ -68,4 +68,4 @@ Participantes que caben con 150 batallas:
 
 - Un torneo puede llenarse. La ficha enseña cuántas batallas salen con lo inscrito y cuál es su límite.
 - En un suizo, un participante más puede añadir una ronda, así que el total sube a saltos.
-- **Vuelta atrás:** volver a las imágenes anteriores. No hay migración. El dato guardado en las reglas no molesta al código anterior, los ajustes quedan sin efecto y deja de haber límite.
+- **Vuelta atrás:** volver a las imágenes anteriores. No hay migración. El dato guardado en las reglas no molesta al código anterior, los ajustes quedan sin efecto y deja de haber límite. Los torneos creados mientras tanto tendrán después el techo de 500.

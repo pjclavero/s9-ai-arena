@@ -55,11 +55,13 @@ export function TournamentSizePreview(props: {
     ? `Con ${participants} ${unit}: ${battlesText(size.min, size.max)}` +
       (limits ? ` (límite por torneo: ${limits.maxBattles}).` : ".")
     : `Escribe al menos 2 ${unit} y un número válido de partidas por enfrentamiento para ver el total.`;
-  const room =
-    fits === 0
+  const tooManyRounds = !!limits && rounds > limits.maxRoundsPerPairing;
+  const room = tooManyRounds
+    ? `Se admiten como mucho ${limits.maxRoundsPerPairing} partidas por enfrentamiento: baja el número.`
+    : fits === 0
       ? "Con estas partidas por enfrentamiento no cabe ni un torneo de 2: baja el número."
       : `Con estas opciones caben hasta ${fits} ${unit}: al llegar ahí no se admiten más inscripciones.`;
-  const over = fits === 0 || (size !== null && !!limits && size.max > limits.maxBattles);
+  const over = tooManyRounds || fits === 0 || (size !== null && !!limits && size.max > limits.maxBattles);
   const duration =
     size && measured
       ? `Duración estimada: ${durationText(size.max * measured.mean)}, y hasta ` +

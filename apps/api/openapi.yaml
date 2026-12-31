@@ -252,7 +252,8 @@ info:
   # 0.46.0 · listReplays: `result=aborted` incluye las batallas detenidas por el límite técnico y por el tope de grabación.
   # Sin operaciones ni campos nuevos. Sin migración.
   # 0.48.0 · TD-085, tamaño de los torneos (aditivo en campos; sin operaciones nuevas). createTournament responde 400
-  # `rounds_per_pairing_too_high` o `tournament_too_many_battles`; enterTournament, enterTournamentTeam y closeEntries,
+  # `rounds_per_pairing_too_high` o `tournament_too_many_battles`, y 409 `ruleset_mode_mismatch` o
+  # `ruleset_unresolvable` (antes creaba un torneo injugable); enterTournament, enterTournamentTeam y closeEntries,
   # 409 `tournament_too_many_battles`. listTournaments gana `creationLimits` y getTournament, `battlePlan`.
   # updateSystemSettings admite `tournaments.max_rounds_per_pairing` y `tournaments.max_battles`. Sin migración.
   version: 0.48.0
@@ -1669,7 +1670,7 @@ paths:
       responses:
         '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
         '400': { description: 'Datos inválidos · tournament_mode_not_allowed (B3: capture_the_flag y zone_control no se admiten en torneos; detalle mode y allowedModes) · #310 rules_required (formato teams sin `rules`) · ADR-022 rules_invalid (también si falta teamSize) / rules_team_size · TD-085 rounds_per_pairing_too_high (`roundsPerPairing`, `maxRoundsPerPairing`) · tournament_too_many_battles (no cabría ni con 2 participantes; `participants`, `battles`, `maxBattles`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
-        '409': { description: 'ADR-022 · rules_mode_mismatch (el preset juega otro modo)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'ADR-022 · rules_mode_mismatch (el preset juega otro modo) · TD-085, sin `rules`: ruleset_mode_mismatch (el ruleset no juega el modo pedido) · ruleset_unresolvable (el motor no conoce el ruleset). No se crea nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /tournaments/{tournamentId}/entries:
     post:

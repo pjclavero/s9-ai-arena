@@ -340,15 +340,15 @@ export function tournamentRoutes(
         budgetCredits: budget,
         catalogVersion: catalogVersion ?? null,
       });
-      if (snapshot && forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
+      if (forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
       // TD-085 · nace con el límite vigente y lo conserva: cambiar el ajuste no toca los torneos ya creados.
-      if (snapshot) snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
+      snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
       const [row] = await trx("tournaments")
         .insert({
           name,
           format,
           mode,
-          rules: snapshot ? JSON.stringify(snapshot) : null,
+          rules: JSON.stringify(snapshot),
           ruleset_id: rulesetId,
           budget_credits: budget,
           catalog_version: catalogVersion ?? null,

@@ -2,6 +2,8 @@
  * TD-085 · Límites de tamaño de los torneos en la API, con PostgreSQL real: se rechaza antes de escribir (al crear,
  * inscribir y cerrar), y cambiar un ajuste no toca los torneos que ya existen (ADR-032).
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
@@ -9,6 +11,7 @@ import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
 import { DEFAULT_RULESET_ID, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
+import { tournamentBattles, type TournamentFormat } from "../../../packages/game-rules/tournament-size.js";
 import { TOURNAMENT_SETTING_DEFS } from "../../../packages/system-settings/tournament-settings.js";
 import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
 
@@ -118,6 +121,37 @@ describe("TD-085 · al crear", () => {
     expect(r.body).toMatchObject({ error: "tournament_too_many_battles", battles: 12, maxBattles: 10 });
     expect(await rowsOf("tournaments")).toBe(before);
     await created({ format: "double_elimination", roundsPerPairing: 3 });
+  });
+});
+
+describe("TD-085 · ningún torneo nuevo nace sin su límite", () => {
+  const rejected = async (body: Record<string, unknown>, error: string) => {
+    const before = [await rowsOf("tournaments"), await rowsOf("audit_log")];
+    const r = await create(body);
+    expect([r.status, r.body.error], JSON.stringify(body)).toEqual([409, error]);
+    expect(r.body.message).toContain(String(body.rulesetId));
+    expect([await rowsOf("tournaments"), await rowsOf("audit_log")]).toEqual(before);
+  };
+
+  it("TD085_API_RULESET_MODO un ruleset de otro modo es 409 en los dos cruces y no crea nada", async () => {
+    await rejected({ mode: "deathmatch", rulesetId: "team-deathmatch-mvp" }, "ruleset_mode_mismatch");
+    await rejected({ mode: "team_deathmatch", rulesetId: "deathmatch-mvp" }, "ruleset_mode_mismatch");
+    for (const [mode, rulesetId] of [
+      ["deathmatch", "deathmatch-mvp"],
+      ["team_deathmatch", "team-deathmatch-mvp"],
+      ["team_deathmatch", DEFAULT_RULESET_ID], // lo que envía la web sin tocar el ruleset
+    ]) {
+      expect((await plan(await created({ mode, rulesetId }))).limit).toBe(150);
+    }
+  });
+
+  it("TD085_API_RULESET_MOTOR un ruleset que el motor no conoce es 409 y no crea nada", async () => {
+    const id = "tam-desconocido";
+    const [base] = await h.db("rulesets").where({ id: "deathmatch-mvp" });
+    const config = JSON.stringify({ mode: "deathmatch", engineRulesetId: "no_existe@1" });
+    const forbidden_categories = JSON.stringify(base.forbidden_categories ?? []);
+    await h.db("rulesets").insert({ ...base, id, name: id, config, forbidden_categories });
+    await rejected({ mode: "deathmatch", rulesetId: id }, "ruleset_unresolvable");
   });
 });
 
@@ -243,6 +277,30 @@ describe("TD-085 · los torneos que ya existen", () => {
     expect(await rowsOf("audit_log")).toBe(audits);
     const cancel = await request(app).post(`/tournaments/${id}/actions/cancel`).set(as(organizer)).send({});
     expect([cancel.status, cancel.body.state]).toEqual([200, "cancelled"]);
+  });
+});
+
+describe("TD-085 · notas de despliegue", () => {
+  it("TD085_SQL la consulta de upgrades.md da el total de la fórmula y sólo los que pasan de 500", async () => {
+    const doc = readFileSync(join(import.meta.dirname, "../../../docs/operations/upgrades.md"), "utf8");
+    const sql = /```sql\n(\s+WITH pendientes[\s\S]*?)```/.exec(doc)![1];
+    const formats: TournamentFormat[] = ["round_robin", "league", "single_elimination", "double_elimination", "swiss"];
+    const expected = new Map<string, number>();
+    for (const format of formats) {
+      for (const n of [2, 5, 8]) {
+        const id = await created({ format });
+        await fill(id, n);
+        await h.db("tournaments").where({ id }).update({ rounds_per_pairing: 501 });
+        expected.set(id, tournamentBattles(format, n, 501).max);
+      }
+    }
+    const small = await created();
+    await fill(small, 5);
+    const rows: { id: string; batallas: string }[] = (await h.db.raw(sql)).rows;
+    const total = new Map(rows.map((r) => [r.id, Number(r.batallas)]));
+    for (const [id, battles] of expected) expect(total.get(id)).toBe(battles);
+    expect(total.has(small)).toBe(false);
+    expect(Math.min(...total.values())).toBeGreaterThan(500);
   });
 });
 
