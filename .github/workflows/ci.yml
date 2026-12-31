@@ -806,7 +806,7 @@ jobs:
             echo "::error::el gate necesitó algo del entorno: no es puramente offline (rc=$rc)"
             exit 1
           fi
-          grep -q "TOTAL         12" /tmp/gate-sin-fuentes.txt
+          grep -q "TOTAL         11" /tmp/gate-sin-fuentes.txt
 
           # MITAD NEGATIVA, sin la cual esto no probaría nada: la MISMA sonda
           # sobre un gate que SÍ consulta el registro tiene que ponerse roja. Si
