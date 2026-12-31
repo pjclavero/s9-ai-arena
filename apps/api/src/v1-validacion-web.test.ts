@@ -175,8 +175,8 @@ describe("V-03 · el creador de una batalla de práctica la ve", () => {
       for (const r of [index, part]) {
         expect(r.status, JSON.stringify(r.body).slice(0, 300)).toBe(200);
         expect(JSON.stringify(r.body)).not.toContain(SEED);
+        expect(r.body.projection).toBe(PUBLIC_PROJECTION_FORMAT);
       }
-      expect([index.body.projection, part.body.projection]).toEqual([PUBLIC_PROJECTION_FORMAT, PUBLIC_PROJECTION_FORMAT]);
       expect(part.body.snapshots.length).toBeGreaterThan(0);
 
       expect((await get(`/replays/${id}`, "user")).status).toBe(404);
