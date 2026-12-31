@@ -1,5 +1,5 @@
 # Gateway Nginx (dosier 6.2). Contexto de build: raíz del repo.
-FROM nginx:1.27-alpine
+FROM nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 
 # Config por defecto: modo standalone (TLS en el gateway). El Compose puede
 # montar nginx-behind-proxy.conf encima (GATEWAY_CONF, docs/despliegue.md).

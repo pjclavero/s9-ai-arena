@@ -89,6 +89,11 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
+- Imágenes de servicio: Node 22.24.0, nginx 1.30.9 y Alpine 3.24.4, fijadas por digest, y sin npm dentro. La CI escanea
+  cada una y se para si hay una vulnerabilidad crítica con arreglo. Los servicios arrancan sin `npx` y paran al momento
+  (TD-031).
+- Runtime de bots de Node: `ws` 8.23.4. Los bots ya publicados lo usan sin recompilarse; hay que descargar la imagen
+  nueva y reinstalar la lista del proxy de Docker (`docs/operations/upgrades.md`).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.

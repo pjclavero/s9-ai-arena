@@ -1,6 +1,7 @@
 # Servicio backup (T10.4): restic + pg_dump + cron dentro del stack.
 # Contexto de build: raíz del repo.
-FROM alpine:3.20
+# TD-031 · Alpine 3.24 y no 3.25: la 3.25 ya no trae `postgresql16-client`.
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # fix/backup-sftp-scheduled-runtime: el backend `sftp:` de restic invoca el
 # binario `ssh` (restic no habla SFTP por su cuenta; delega en el cliente

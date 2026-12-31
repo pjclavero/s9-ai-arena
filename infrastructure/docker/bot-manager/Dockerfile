@@ -18,7 +18,7 @@
 # podía validarse jamás. Solo se instala el intérprete: sin pip, sin
 # paquetes de terceros — el analizador embebido (PY_ANALYZER en
 # ast-analysis.ts) solo usa `ast` y `json`, de la librería estándar.
-FROM node:22.15-alpine
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
 
 WORKDIR /app
 
@@ -31,7 +31,12 @@ RUN apk add --no-cache python3
 COPY package.json package-lock.json tsconfig.json vitest.config.ts ./
 COPY packages ./packages
 COPY sdks/javascript ./sdks/javascript
-RUN npm ci --ignore-scripts
+# TD-031 · Sin npm, corepack ni yarn en la imagen: el servicio no los usa y arrastran vulnerabilidades propias. En el
+# mismo RUN, para que su caché no quede en la capa. `npx` es un atajo que sólo entiende `npx tsx <fichero>`.
+RUN npm ci --ignore-scripts \
+ && rm -rf /root/.npm /opt/yarn-* /usr/local/lib/node_modules \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+COPY infrastructure/docker/node-service/npx /usr/local/bin/npx
 
 COPY apps ./apps
 COPY maps ./maps

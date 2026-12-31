@@ -1,7 +1,7 @@
 # Panel web (E7 · T7.4): SPA de React+Vite. No es un servicio Node — se compila
 # a estáticos y los sirve nginx. Por eso no usa node-service/Dockerfile.
 # Contexto de build: raíz del repo.
-FROM node:22.15-alpine AS build
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75 AS build
 
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json vitest.config.ts ./
@@ -33,7 +33,7 @@ COPY docs/user/rules.json ./docs/user/rules.json
 COPY scripts/portable/lib ./scripts/portable/lib
 RUN npx vite build apps/web
 
-FROM nginx:1.27-alpine
+FROM nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
 COPY infrastructure/docker/web/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 3000

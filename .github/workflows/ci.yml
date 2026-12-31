@@ -463,6 +463,34 @@ jobs:
           name: backup-image-tar
           path: /tmp/backup-image.tar
           retention-days: 1
+      # TD-031 · Arranque sin npx: sano, un solo node, sin zombis y parada dentro del plazo, en la imagen real.
+      - name: Arranque y parada del servicio dentro de su imagen
+        if: contains(fromJSON('["api", "tournament-worker", "replay-service", "arena-engine"]'), matrix.service)
+        timeout-minutes: 6
+        run: >-
+          bash infrastructure/scripts/image-start-stop.sh ${{ matrix.service }}
+          "${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:sha-${{ github.sha }}"
+      # TD-031 · Escaneo de la imagen recién construida: bloquea con una CRITICAL que ya tenga arreglo.
+      # Se arregla renovando la base (docs/development/releases.md), no saltando el paso.
+      - name: Instalar Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.72.0
+      - name: CONTROL POSITIVO · la base antigua (node:22.15-alpine) pone el escaneo en rojo
+        if: matrix.service == 'gateway'
+        run: |
+          rc=0
+          bash infrastructure/scripts/scan-service-image.sh \
+            node@sha256:152270cd4bd094d216a84cbc3c5eb1791afb05af00b811e2f0f04bdc6c473602 | tee /tmp/control.txt || rc=$?
+          if [ "$rc" -eq 0 ] || ! grep -q '^trivy → FINDINGS' /tmp/control.txt; then
+            echo "::error::el escaneo no detecta la base antigua (rc=$rc): su verde no significaría nada"
+            exit 1
+          fi
+      - name: Escaneo de la imagen (Trivy, bloquea CRITICAL con arreglo)
+        run: >-
+          bash infrastructure/scripts/scan-service-image.sh ${{ matrix.service == 'backup'
+          && '--input /tmp/backup-image.tar'
+          || format('{0}/{1}:sha-{2}', env.IMAGE_PREFIX, matrix.service, github.sha) }}
 
   # ── Etapa 5b: procedencia de imagen (ADR-016) ──────────────────────────────
   # El gate de despliegue anterior comparaba "imagen declarada == imagen

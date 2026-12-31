@@ -2,7 +2,7 @@
  * PRC (TD-004) · Autorización de replays a través del GATEWAY REAL.
  *
  * Ejecuta nginx de verdad (contenedor, misma versión mayor que la imagen del
- * gateway: nginx 1.27) con las confs REALES del repo —
+ * gateway: nginx 1.30) con las confs REALES del repo —
  * infrastructure/gateway/nginx.conf (TLS en el gateway) y
  * nginx-behind-proxy.conf (TLS fuera)— a las que SÓLO se les sustituyen los
  * nombres de servicio Docker por 127.0.0.1:<puerto>, los `listen` y el
@@ -55,7 +55,7 @@ import { emptyArena, gunnerLoadout, scoutLoadout } from "../../../apps/arena-eng
 import { HunterBot } from "../../../apps/arena-engine/src/stubs.js";
 
 const RUN = process.env.S9_RUN_GATEWAY_SECURITY_E2E === "1";
-const NGINX_IMAGE = process.env.S9_GATEWAY_TEST_NGINX_IMAGE ?? "nginxinc/nginx-unprivileged:1.27-alpine";
+const NGINX_IMAGE = process.env.S9_GATEWAY_TEST_NGINX_IMAGE ?? "nginxinc/nginx-unprivileged:1.30-alpine";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TAG = `prcsec-gw-${process.pid}`;
 

@@ -17,6 +17,8 @@
  *                        reintenta: reintentar un hallazgo es esconderlo).
  *   ejecutar compose     corre el escáner de Compose.
  *   clasificar trivy     clasifica el informe JSON que dejó la acción de Trivy.
+ *                        `--severidades=CRITICAL` acota las que bloquean (por
+ *                        defecto CRITICAL y HIGH).
  *   resumir              agrega los estados y los publica como outputs del job.
  *
  * Cada subcomando añade una línea JSON al fichero de estados
@@ -254,7 +256,18 @@ function main(argv) {
   if (sub === "clasificar" && resto[0] === "trivy") {
     const fichero = resto.find((a, i) => i > 0 && !a.startsWith("--"));
     const exigir = resto.includes("--exigir");
-    const r = clasificarInformeTrivy({ fichero, outcome: process.env.S9_TRIVY_OUTCOME || "success" });
+    const pedidas = resto.find((a) => a.startsWith("--severidades="));
+    const severidades = pedidas?.slice("--severidades=".length).split(",");
+    if (severidades?.some((s) => !["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"].includes(s))) {
+      // Una severidad mal escrita no casaría con nada y el informe saldría «limpio».
+      console.error(`severidad desconocida en ${pedidas}`);
+      return 2;
+    }
+    const r = clasificarInformeTrivy({
+      fichero,
+      outcome: process.env.S9_TRIVY_OUTCOME || "success",
+      severidades,
+    });
     // `--exigir` es para quien NO tiene semáforo detrás (scripts sueltos como
     // scripts/scan-runtime-vulns.sh): ahí el propio código de salida es el
     // veredicto, así que sólo CLEAN sale con 0 y el motivo se imprime con su
