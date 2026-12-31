@@ -427,9 +427,7 @@ export function evaluar(outDir, { commit } = {}) {
     );
     add(
       "R15 mapa editado publicado, con miniatura",
-      m.published?.state === "published" &&
-        m.published.version === m.edited?.version &&
-        m.published.thumbnail === true,
+      m.published?.state === "published" && m.published.version === m.edited?.version && m.published.thumbnail === true,
       JSON.stringify(m.published ?? null),
     );
     const bs = t.battles ?? [];

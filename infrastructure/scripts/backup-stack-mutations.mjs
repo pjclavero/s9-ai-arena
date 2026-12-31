@@ -89,7 +89,7 @@ const MUTACIONES = {
   // en la dirección ruidosa. M15 apaga sólo la segunda, y ahí sí hay un caso
   // —`${BACKUP_TAG:-${TAG:-latest}}`— que NINGUNA otra comprobación ve.
   M14: {
-    desc: "backup puede volver a colgar del TAG global (mover TAG arrastraría la copia con los otros once)",
+    desc: "backup puede volver a colgar del TAG global (mover TAG arrastraría la copia con los otros diez)",
     cambios: [
       ["    if (centinela[svc]?.imagen !== imagen)", "    if (false)"],
       ['    if (String(conVars(sinSuVariable)[svc]?.imagen ?? "").includes(CENTINELA))', "    if (false)"],

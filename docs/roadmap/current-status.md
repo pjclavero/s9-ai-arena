@@ -13,8 +13,8 @@ CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verd
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
 MAIN VS PROD:    sin diferencias funcionales. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.45.0 (180 operaciones) · migraciones hasta la 037, en main y en producción
-P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
+P0 / P1 / P2:    3 P0, 7 P1 y 10 P2 abiertos en el registro de deuda
+P3 CONOCIDOS:    26 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice

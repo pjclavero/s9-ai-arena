@@ -3,7 +3,7 @@
 // Lo que esta suite tiene que ser capaz de demostrar, y por qué cada cosa:
 //
 //   · APP_STACK renderiza EXACTAMENTE 10 servicios, BACKUP_STACK exactamente 1,
-//     y el total esperado es 12 — contra el contrato y el compose REALES del
+//     y el total esperado es 11 — contra el contrato y el compose REALES del
 //     repositorio, no contra un ejemplo de juguete.
 //   · Elegir un perfil más ancho NO mete `backup` en el bloque de aplicación:
 //     se prueba mutando el contrato (perfil `production`) y mutando el COMPOSE
@@ -14,7 +14,7 @@
 //     renderizador se apartara de lo que Docker hace, el gate compararía el
 //     stack contra una ficción. Re-medido sobre VM108 el 2026-09-04 con el
 //     árbol en ad0a42b: development 11, production 12, external-db 11, sin
-//     perfil 0.
+//     perfil 0; y en la CI sin map-service (ADR-034): 10, 11, 10 y 0.
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -97,13 +97,13 @@ describe("los dos bloques, sobre el contrato y el compose reales", () => {
     expect(conTag("uno")).not.toEqual(conTag("dos"));
   });
 
-  it("el total esperado es 12 = 11 + 1, y los bloques son disjuntos", () => {
+  it("el total esperado es 11 = 10 + 1, y los bloques son disjuntos", () => {
     const r = verificarSeparacion(contrato, doc);
     expect(r.fallos).toEqual([]);
-    expect(r.app).toHaveLength(11);
+    expect(r.app).toHaveLength(10);
     expect(r.backup).toHaveLength(1);
-    expect(r.total).toBe(12);
-    expect(contrato.bloques.total_esperado).toBe(12);
+    expect(r.total).toBe(11);
+    expect(contrato.bloques.total_esperado).toBe(11);
   });
 
   it("el gate completo sale VERDE y su CLI devuelve rc=0", () => {

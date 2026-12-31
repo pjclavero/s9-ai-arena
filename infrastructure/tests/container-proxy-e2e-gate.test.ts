@@ -553,7 +553,14 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       "compose resuelto ausente (no se puede afirmar que falte map-service)",
       (d) => writeFileSync(join(d, "compose-config.json"), ""),
     ],
-    ["mapa sin generar", (d) => patch(d, "flow.json", (v) => ({ ...v, maps: { ...v.maps, generated: undefined } }))],
+    [
+      "el mapa generado no quedó validado",
+      (d) =>
+        patch(d, "flow.json", (v) => ({
+          ...v,
+          maps: { ...v.maps, generated: { ...v.maps.generated, state: "draft" } },
+        })),
+    ],
     [
       "la edición del mapa no se guardó",
       (d) =>
@@ -574,13 +581,16 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       "torneo sin terminar",
       (d) => patch(d, "flow.json", (v) => ({ ...v, tournament: { ...v.tournament, state: "running" } })),
     ],
-    ["torneo sin batallas", (d) => patch(d, "flow.json", (v) => ({ ...v, tournament: { ...v.tournament, battles: [] } }))],
+    [
+      "torneo sin batallas",
+      (d) => patch(d, "flow.json", (v) => ({ ...v, tournament: { ...v.tournament, battles: [] } })),
+    ],
     [
       "el torneo se jugó en otro mapa",
       (d) =>
         patch(d, "flow.json", (v) => ({
           ...v,
-          tournament: { ...v.tournament, battles: [{ status: "finished", mapId: "mvp-arena-01", mapVersion: 1 }] },
+          tournament: { ...v.tournament, battles: [{ status: "finished", mapId: "mvp-arena-01", mapVersion: 2 }] },
         })),
     ],
     // ── R11 · TD-062: frontera de privilegio ──

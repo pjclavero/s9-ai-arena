@@ -18,16 +18,7 @@ const COMPOSE_PATH = join(here, "..", "docker-compose.yml");
 const doc = parse(readFileSync(COMPOSE_PATH, "utf8"), { merge: true });
 const services: Record<string, any> = doc.services;
 
-const CORE = [
-  "gateway",
-  "web",
-  "api",
-  "arena-engine",
-  "tournament-worker",
-  "bot-manager",
-  "replay-service",
-  "queue",
-];
+const CORE = ["gateway", "web", "api", "arena-engine", "tournament-worker", "bot-manager", "replay-service", "queue"];
 const TABLE_6_2 = [...CORE, "postgres", "streamer", "bot-runtime-template"];
 // Operación (T10.4): cron de backup dentro del stack.
 // R-DEPLOY · R2: bot-build-worker (ejecuta el pipeline de builds, separado del

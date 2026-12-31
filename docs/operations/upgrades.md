@@ -539,12 +539,13 @@ quita el contenedor antiguo, que seguiría en marcha.
    ```bash
    ID=$(sudo docker ps -aq --filter label=com.docker.compose.project=infrastructure \
      --filter label=com.docker.compose.service=map-service)
-   echo "$ID"                                            # una sola línea; vacío = ya no está
-   sudo docker stop -t 30 "$ID" && sudo docker rm "$ID"  # sin -v
+   echo "$ID"                                       # una sola línea; vacío = ya no está
+   [ -n "$ID" ] && sudo docker stop -t 30 "$ID" && sudo docker rm "$ID"   # sin -v
    ```
 
-3. Borrar `MAP_SERVICE_TAG` y `MAP_SERVICE_ENTRY` de `infrastructure/.env`, si están. No es urgente: Compose las ignora.
-   Apunta antes el valor de `MAP_SERVICE_TAG`: es la etiqueta para volver atrás.
+3. Apuntar el valor de `MAP_SERVICE_TAG` en `infrastructure/.env`: es la etiqueta para volver atrás. Si no está, vale la
+   de `TAG` de la versión anterior. Después, borrar `MAP_SERVICE_TAG` y `MAP_SERVICE_ENTRY`, si están. No es urgente:
+   Compose las ignora.
 4. **No** borres los volúmenes `infrastructure_arena_maps` e `infrastructure_arena_assets`: los monta `backup`. La imagen
    antigua, cuando des por buena la versión.
 
