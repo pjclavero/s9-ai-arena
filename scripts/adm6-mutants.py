@@ -86,7 +86,7 @@ M = [
     # --- stack
     ("M13 el worker reclama trabajos en mantenimiento",
      # V1 ADM-7 · la condición incluye la caducidad del mantenimiento manual (035).
-     [(Q, "        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n      ORDER BY created_at, id", "      ORDER BY created_at, id")],
+     [(Q, "        AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n        -- W-11 · con la captura de bandera deshabilitada sus batallas esperan en la cola (ctf-gate.ts).", "        -- W-11 · con la captura de bandera deshabilitada sus batallas esperan en la cola (ctf-gate.ts).")],
      WT, "ADM6_WORKER_NO_RECLAMA"),
     ("M14 una batalla empieza en mantenimiento",
      [(RUNNER, "      AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))\n    RETURNING *", "    RETURNING *")],
@@ -122,7 +122,7 @@ M = [
      [(EX, "  if ! maintenance_bound \"$id\"; then", "  if false; then")],
      ET, "ADM6_EXEC_MANTENIMIENTO_AJENO"),
     ("M22 sin cerrojo con el cron",
-     [(EX, "  if ! flock -w \"$EXEC_LOCK_TIMEOUT\" 8; then", "  if false; then")],
+     [(EX, "  flock -E 75 -w \"$EXEC_LOCK_TIMEOUT\" 8 || lock_rc=$?", "  :")],
      ET, "ADM6_EXEC_CERROJO"),
     ("M23 la contraseña de la BD viaja en argv",
      [(EX, "pq() { psql -X -q -At -v ON_ERROR_STOP=1 ", "pq() { psql -X -q -At -v ON_ERROR_STOP=1 -v pgpw=\"$PGPASSWORD\" ")],
