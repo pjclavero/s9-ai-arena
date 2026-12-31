@@ -65,7 +65,7 @@ Estados posibles:
 | [TD-030](#td-030) | Variables de la API que el compose no entrega | P2 | Configuración | CERRADA |
 | [TD-031](#td-031) | Imágenes de servicio vulnerables y sin escaneo | P1 | Seguridad / imágenes | ABIERTA |
 | [TD-032](#td-032) | Compatibilidad modo ↔ ruleset ↔ mapa sin validar en `POST /battles` | P1 | API / batallas | CERRADA |
-| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capas 1 y 2 hechas, #389 y PRNUM) |
+| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capas 1 y 2 hechas, #389 y #392) |
 | [TD-034](#td-034) | Límite de arranque del bot medido en tiempo de pared | P1 | Bots / build | CERRADA en la integración `integration/production-readiness` (REVIEW + CI real); incluida en el commit de producción RC5.5 |
 | [TD-035](#td-035) | Volúmenes `arena_bot_sources` y `arena_build_cache` sin uso | P4 | Infraestructura | ABIERTA |
 | [TD-036](#td-036) | Procedencia del código no expuesta en la API de batallas | P3 | API / bots | ABIERTA |
@@ -876,9 +876,9 @@ Estados posibles:
 <a id="td-033"></a>
 ## TD-033 — Anfitrión de bots con credenciales de BD en la red `arena`
 
-- **Estado:** PARCIAL (capa 1 en #389 y capa 2 en PRNUM; falta la 3). **Ejecutar código de terceros no está plenamente asegurado** hasta completarla y validarla.
+- **Estado:** PARCIAL (capa 1 en #389 y capa 2 en #392; falta la 3). **Ejecutar código de terceros no está plenamente asegurado** hasta completarla y validarla.
 - **Hecho, capa 1 (#389):** cada puerto escucha sólo en la interfaz de su red. Un bot ya no llega al espectador ni a las métricas: sólo al puerto efímero de su sesión, con token. `arena-engine`, que no juega batallas, sale de `arena` y de `bot-control`. Lo miden R13 y R14 de `container-proxy-e2e`.
-- **Hecho, capa 2 (PRNUM):** cada servicio entra en PostgreSQL con su propio rol, sin superusuario y con lo mínimo ([ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). Los que tratan con bots no pueden leer ni escribir contraseñas, TOTP, sesiones, tokens ni credenciales de streaming, ni conceder roles. Lo miden `service-roles.test.ts` y R15 de `container-proxy-e2e`.
+- **Hecho, capa 2 (#392):** cada servicio entra en PostgreSQL con su propio rol, sin superusuario y con lo mínimo ([ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). Los que tratan con bots no pueden leer ni escribir contraseñas, TOTP, sesiones, tokens ni credenciales de streaming, ni conceder roles. Lo miden `service-roles.test.ts` y R15 de `container-proxy-e2e`.
 - **Falta:** separar el anfitrión de bots en un proceso sin credenciales (capa 3). Hasta entonces, quien tome ese proceso puede falsear resultados y puntuaciones y leer el código de los bots, con el rol de su servicio. Además, el host tiene una IP en el bridge de `arena`: `s9-firewall` tapa ahí el `sshd` y el proxy de Docker (medido en R14), pero cualquier otro servicio del host que escuche en todas las interfaces es alcanzable desde un bot.
 - **Prioridad:** P1
 - **Área:** Seguridad / arquitectura

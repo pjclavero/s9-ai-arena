@@ -123,7 +123,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 
 | Problema | Estado | Deuda |
 |---|---|---|
-| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (PRNUM), sin desplegar. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
+| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (#392), sin desplegar. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
 | Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |

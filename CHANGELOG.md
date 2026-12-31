@@ -101,7 +101,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - **Paso previo al desplegar:** cada servicio entra en PostgreSQL con su propio usuario y los permisos justos. Los que
   tratan con bots no alcanzan contraseñas, sesiones, tokens ni claves de streaming. Hay que crear cuatro secretos con
   `init-secrets.sh` y ejecutar `docker compose run --rm db-setup`, que ahora también es quien migra (TD-033, capa 2,
-  PRNUM).
+  #392).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.
