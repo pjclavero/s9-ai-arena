@@ -9,7 +9,7 @@
 #   0. W-14 · Lee en `system_settings` la hora de la copia y la retención de replays guardadas en la web y, si han
 #      cambiado, actualiza el crontab (lib/schedule.sh). Si no puede leerlas o no valen, sigue lo último válido.
 #   1. Publica su latido y lo que la web enseña en `backup_executor_state`: horario vigente, retención, última
-#      copia (de las métricas de backup.sh) y, cada EXEC_SNAPSHOTS_EVERY s o tras cada orden, la lista de snapshots y la
+#      copia (de las métricas de backup.sh) y, cada EXEC_SNAPSHOTS_EVERY s y con cada orden, la lista de snapshots y la
 #      salud del repositorio. NUNCA credenciales, rutas ni contenido del dump.
 #   2. Reclama UNA orden `pending` de sus tipos (UPDATE … FOR UPDATE SKIP LOCKED, lease renovado en segundo plano),
 #      VUELVE A VALIDAR sus parámetros (la fila no es de fiar) y la ejecuta con el cerrojo de copias (flock, el mismo
@@ -63,6 +63,8 @@ set -uo pipefail
 : "${RESTORE_TARGET_ASSETS:=/restore-target/assets}"
 : "${EXEC_POLL_SECONDS:=5}"
 : "${EXEC_SNAPSHOTS_EVERY:=600}"
+# Plazo para listar los snapshots: un repositorio que no contesta no deja una orden sin cerrar.
+: "${EXEC_LIST_TIMEOUT:=60}"
 : "${EXEC_LEASE_SECONDS:=300}"
 : "${EXEC_LIVE_LEASE_SECONDS:=1800}"
 # Cada cuánto renueva el lease el subproceso de renovación (que muere si muere el ejecutor: REV359-F1).
@@ -162,6 +164,15 @@ SQL
 
 finish_op() { # $1 id $2 done|failed $3 json
   local out
+  # F3-02 · La web deja de consultar en cuanto ve la orden terminada: la lista de copias y la última copia se publican
+  # ANTES de cerrarla. Sólo en las órdenes que crean copias (`kind` es el de run_one). Si no se puede publicar, o restic
+  # no contesta a tiempo, la orden se cierra igual.
+  case "${kind:-}" in
+    backup.run | restore.live)
+      publish_snapshots
+      publish_heartbeat
+      ;;
+  esac
   out="$(pq -v id="$1" -v owner="$OWNER" -v st="$2" -v result="$(bounded_json "$3")" -f - <<'SQL'
 WITH u AS (
   UPDATE admin_operations SET status = :'st', result = :'result'::jsonb, finished_at = now(), lease_expires_at = NULL
@@ -336,7 +347,7 @@ fill_sizes() { # $1 lista JSON, de la más reciente a la más antigua. Deja FILL
 # Lista de snapshots (sin rutas) y salud del repositorio: `restic snapshots --json` + jq.
 publish_snapshots() {
   local raw snaps repo
-  if raw="$(restic snapshots --json 2>/dev/null)" && snaps="$(printf '%s' "$raw" | jq -c '
+  if raw="$(timeout "$EXEC_LIST_TIMEOUT" restic snapshots --json 2>/dev/null)" && snaps="$(printf '%s' "$raw" | jq -c '
         [ .[] | select(.id | test("^[0-9a-f]{8,64}$"))
           | {id, shortId: .short_id, time, tags: (.tags // []), host: .hostname,
              sizeBytes: (.summary.total_bytes_processed // null), files: (.summary.total_files_processed // null)} ]

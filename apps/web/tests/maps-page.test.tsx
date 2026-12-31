@@ -61,6 +61,14 @@ describe("R8.2 gestión de mapas", () => {
     expect(screen.queryByLabelText("publicar-arena-01-v1")).toBeNull();
   });
 
+  it("F3_03 un mapa publicado y retirado dice que está retirado, no «Disponible para batallas»", async () => {
+    apiMock.mockResolvedValue({ items: [{ ...MAPS[0], retired: true }] });
+    render(<MapsPage me={ME} />);
+    expect(await screen.findByText("Retirado: no se ofrece para batallas nuevas")).toBeTruthy();
+    expect(screen.queryByText("Disponible para batallas")).toBeNull();
+    expect(screen.queryByLabelText("publicar-arena-01-v1")).toBeNull();
+  });
+
   it("importar un mapa inválido ANUNCIA los checks del validador (role=alert)", async () => {
     apiMock.mockImplementation(async (method: string, path: string) => {
       if (method === "GET" && path === "/maps") return { items: [] };

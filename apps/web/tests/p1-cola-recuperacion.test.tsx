@@ -253,7 +253,7 @@ describe("P1-COLA · las acciones se ven, se envían y dicen qué pasó", () => 
 
   it("P1_INTENTOS_SOBRE_MAXIMO: 4/3 se muestra tal cual y se explica", async () => {
     await open([{ ...JOB, attempts: 4, attemptsOverMax: true }]);
-    expect(screen.getByTestId(`admin-job-${JID}`).textContent).toContain("needs_review · 4/3");
+    expect(screen.getByTestId(`admin-job-${JID}`).textContent).toContain("pendiente de revisión · 4/3");
     expect(screen.getByTestId(`attempts-over-max-${JID}`).textContent).toContain("el número es real");
   });
 

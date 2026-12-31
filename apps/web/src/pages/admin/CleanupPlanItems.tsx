@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { api } from "../../api.js";
 import { describeApiError } from "../../errors.js";
 import { Button } from "../../ui/primitives.js";
-import { formatBytes, type CleanupPlan } from "./AdminReplaysPage.js";
+import { formatBytes, replayClassText, type CleanupPlan } from "./AdminReplaysPage.js";
 
 type Item = Omit<CleanupPlan["items"][number], "createdAt"> & { createdAt: string | null; state?: string };
 const PAGE = 200;
@@ -49,7 +49,7 @@ export function CleanupPlanItems({ plan }: { plan: CleanupPlan }) {
       <ul data-testid="cleanup-items">
         {items.map((i) => (
           <li key={i.battleId}>
-            {i.battleId.slice(0, 8)} · {i.class ?? "—"} · {formatBytes(i.bytes)} ·{" "}
+            {i.battleId.slice(0, 8)} · {replayClassText(i.class)} · {formatBytes(i.bytes)} ·{" "}
             {i.createdAt ? new Date(i.createdAt).toLocaleString() : "—"}
             {i.state && i.state !== "published" ? " · ya no está publicado: no se tocará" : ""}
           </li>

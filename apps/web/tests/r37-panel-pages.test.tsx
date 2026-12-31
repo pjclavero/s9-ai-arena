@@ -105,6 +105,35 @@ describe("R3.7 seguir un torneo: cola, en curso, cuadro e historial", () => {
     { id: "b-final", status: "finished", round: 2, mode: "deathmatch", participants: [] },
   ];
 
+  it("F3_04 en un torneo por equipos agrupa a los compañeros y dice si cuenta bots o equipos", async () => {
+    const bot = (botName: string, team: string) => ({ botId: `id-${botName}`, botName, version: 1, team });
+    const participants = [bot("Cae1", "A"), bot("Cae2", "A"), bot("B2", "B"), bot("B1", "B")];
+    apiMock.mockImplementation(async (_method: string, path: string) => {
+      if (path === "/tournaments/t1")
+        return {
+          id: "t1",
+          name: "Copa",
+          format: "teams",
+          mode: "team_deathmatch",
+          state: "finished",
+          entryCount: 6,
+          battlePlan: { participants: 3, minBattles: 3, maxBattles: 3, limit: 150 },
+        };
+      if (path === "/tournaments/t1/battles")
+        return { items: [{ id: "b1", status: "finished", round: 1, mode: "team_deathmatch", participants }] };
+      if (path === "/tournaments/t1/team-standings") return [];
+      return { items: [] };
+    });
+    render(<TournamentDetailPage id="t1" me={ME} />);
+    const title = "Cae1 v1, Cae2 v1 (A) vs B1 v1, B2 v1 (B)";
+    expect((await screen.findByTestId("bracket")).textContent).toContain(title);
+    expect(screen.getByTestId("finished-battles").textContent).toContain(title);
+    expect(document.body.textContent).toContain("6 bots inscritos");
+    expect(screen.getByTestId("tournament-settings-battles").textContent).toBe(
+      "3 batallas con 3 equipos inscritos (límite: 150)",
+    );
+  });
+
   function mockDetail(state = "running") {
     apiMock.mockImplementation(async (method: string, path: string) => {
       if (path === "/tournaments/t1")
