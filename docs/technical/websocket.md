@@ -11,7 +11,7 @@ El directo de una batalla se sirve por WebSocket desde el **gateway de espectado
 Estado actual:
 
 - el visor web arranca Phaser correctamente y pide el ticket ([TD-009](../roadmap/technical-debt.md#td-009), corregido en la integración del cierre funcional);
-- el worker recibe el MISMO secreto que la API (`jwt_secret` por fichero) y verifica los tickets; un test de compose exige esa coherencia ([TD-028](../roadmap/technical-debt.md#td-028), corregido en la rama, pendiente de despliegue);
+- el worker recibe el MISMO secreto de tickets que la API (`spectate_ticket_secret` por fichero) y no el de sesión; un test de compose exige las dos cosas ([TD-028](../roadmap/technical-debt.md#td-028), [TD-043](../roadmap/technical-debt.md#td-043));
 - las batallas duran segundos, así que casi nunca hay nada «en directo».
 
 ## Índice
@@ -108,7 +108,7 @@ Los valores concretos están en [configuration.md](../operations/configuration.m
 | `SPECTATE_WS_URL` | API | Base del `wsUrl`; `wss://` obligatorio en producción. El compose no la entrega hoy ([TD-030](../roadmap/technical-debt.md#td-030)) y el valor por defecto `ws://localhost:8081/spectate` no sirve a un navegador: propuesta (para B/REVIEW) un valor relativo `/ws/spectate`, que el cliente ya admite |
 | `S9_PUBLIC_SPECTATE_ENABLED` | API (sólo siembra) | Valor inicial del espectador anónimo. Manda la fila `app_runtime_settings` (Administración o `PATCH /admin/settings/public-access`); el worker la lee de la base y refresca cada 5 s. Apagado por defecto y cerrado si la base no responde |
 | `SPECTATE_PORT` | worker | Puerto del gateway |
-| `JWT_SECRET_FILE` (o `SPECTATE_TICKET_SECRET_FILE`) | API (firma) y worker (verificación) | La clave del ticket se deriva por HKDF del mismo secreto: ambos montan `jwt_secret`. Lo exige `apps/api/src/spectate/ticket-secret-compose.test.ts` ([TD-028](../roadmap/technical-debt.md#td-028)) |
+| `SPECTATE_TICKET_SECRET_FILE` | API (firma) y worker (verificación) | Secreto propio de los tickets: ambos montan `spectate_ticket_secret` y ninguno arranca si el fichero falta o está vacío. Lo exige `apps/api/src/spectate/ticket-secret-compose.test.ts` ([TD-043](../roadmap/technical-debt.md#td-043)). Sin la variable (sólo desarrollo) la clave se deriva por HKDF de la de sesión |
 
 ## Seguridad
 
@@ -121,7 +121,7 @@ Detalle transversal en [security.md](security.md) (A).
 
 ## Errores / limitaciones
 
-- **Privilegio del worker**: para verificar tickets el worker recibe el secreto de SESIÓN (con él podría firmar tokens de sesión). Mejor: un `spectate_ticket_secret` dedicado montado en API y worker (`SPECTATE_TICKET_SECRET_FILE`); requiere tocar el bloque `api`, el `secrets:` de primer nivel e `init-secrets.sh` (propiedad de REVIEW; propuesto como deuda nueva).
+- **Privilegio del worker**: el worker sólo tiene el secreto de los tickets. Quien lo robara podría fabricar tickets de espectador (también de una batalla no pública), no sesiones.
 - **Despliegue**: el cambio de compose exige **recrear** el `tournament-worker` (lo refleja `compose-canonical-check.test.ts`).
 - **Directo casi imposible**: el worker simula sin ritmo de tiempo real (0,2–2,6 s por batalla en la auditoría) y desconecta a los 3 s.
 - **`#/live`**: depende de `GET /public/battles/live`, que con la bandera apagada responde `{enabled:false}` («La emisión pública está desactivada»).
@@ -154,7 +154,7 @@ Verificado contra `27f70bb`; filas FC-D contra los carriles del cierre funcional
 | Mensajes `init`/`snapshot`/`event`/`debug`/`result` | CODE_VERIFIED | `gateway.ts:264-283,302-320` |
 | `attachBattle` y `detachBattle` a los 3 s | CODE_VERIFIED | `apps/tournament-worker/src/engine-executor.ts:208-254` |
 | Visor roto en navegador (estado de octubre; **cerrado**, [TD-009](../roadmap/technical-debt.md#td-009)) | HISTÓRICO | Auditoría 2026-10-15; hoy el visor lo ejerce `tests/browser/specs/golden-path.spec.ts` |
-| Worker con `jwt_secret` (FC-D) | CODE_VERIFIED | `infrastructure/docker-compose.yml:338-339`; test `apps/api/src/spectate/ticket-secret-compose.test.ts` (rc=0; quitar el secreto ⇒ 2 rojos, secreto ajeno ⇒ 1 rojo) |
+| Worker con el secreto de tickets y sin el de sesión (FC-D, TD-043) | CODE_VERIFIED | `infrastructure/docker-compose.yml`; test `apps/api/src/spectate/ticket-secret-compose.test.ts` (rc=0; quitar el secreto ⇒ 2 rojos, secreto ajeno ⇒ 1 rojo) |
 | Ticket verificado en la cadena real TLS→gateway→worker | RUNTIME_VERIFIED | `tests/browser/env/ticket-probe.ts` desde `run.sh`: compartido `{"code":4404}`, ajeno `{"code":4401}` (TD028_PROBE_RC=0) |
 | Rechazos terminales sin reconexión | RUNTIME_VERIFIED | `tests/browser/specs/viewer.spec.ts` (1 sola petición de ticket); `apps/web/src/viewer/spectator-client.ts:191,379` |
 | En producción `/ws/` responde 426 | RUNTIME_VERIFIED | Auditoría B pasada 1 (GET anónimos) |

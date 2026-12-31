@@ -23,6 +23,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Un solo compose canónico](#un-solo-compose-canónico)
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
+- [Seguridad previa a terceros](#seguridad-previa-a-terceros)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -95,6 +96,8 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
    **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
    (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
+   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0;
+   sólo necesita Node, no `npm ci`).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -133,13 +136,13 @@ imagen, qué spec, qué runtime».
 
 Desplegar una versión que incluya RC2 añade pasos en el **host**, además de recrear servicios. Van
 en este orden, con la ejecución real todavía apagada (`DOCKER_PROXY_URL` vacío en
-`tournament-worker` y `arena-engine`):
+`tournament-worker`):
 
 1. **Runtimes de los bots por digest** (el proxy no permite `pull`):
    `bash scripts/ops/pull-runtime-images.sh` y después `--check-only`, que debe dar
    `RUNTIME_IMAGES_READY=YES` ([installation.md](installation.md#imágenes-de-runtime-de-los-bots)).
-2. **Red `bot-control`:** la crea Compose al recrear `bot-build-worker`, `tournament-worker` y
-   `arena-engine` (bridge `s9-botctl0`, `10.89.250.0/24`; [networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)).
+2. **Red `bot-control`:** la crea Compose al recrear `bot-build-worker` y `tournament-worker`
+   (bridge `s9-botctl0`, `10.89.250.0/24`; [networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)).
 3. **Firewall:** `sudo bash infrastructure/firewall/s9-firewall.sh install` y `check` (rc 0). Se
    inserta en caliente; nunca recargar ni hacer flush de nftables ([firewall.md](firewall.md)).
 4. **Proxy:** `/etc/s9-ai-arena/docker-proxy.env` con `DOCKER_PROXY_BIND=10.89.250.1` y
@@ -147,7 +150,7 @@ en este orden, con la ejecución real todavía apagada (`DOCKER_PROXY_URL` vací
    `validate` ([docker-proxy.md](docker-proxy.md#instalación)). Con el entorno de RC1 (bind en
    `docker0`) `install` aborta sin cambiar nada.
 5. **Verificación:** `node scripts/ops/network-probe.mjs --project <proyecto> --expect-members
-   arena-engine,bot-build-worker,tournament-worker --expect-default-route-blocked` (rc 0).
+   bot-build-worker,tournament-worker --expect-default-route-blocked` (rc 0).
 
 Encender la ejecución real (fijar `DOCKER_PROXY_URL` en `tournament-worker`) sigue siendo un gate
 aparte del operador.
@@ -469,6 +472,59 @@ replays S9R/1 grabados después (se ven «sin replay» hasta volver a 0.5.0; los
 conoce el modo mantenimiento (sal de él antes). Si el problema está en los **datos**, la vía es
 restaurar el `pg_dump` previo **con** el código anterior; los `down` de las migraciones no son una vía
 de recuperación de datos.
+
+<a id="seguridad-previa-a-terceros"></a>
+## Seguridad previa a terceros
+
+Se aplica una vez, al pasar a la primera versión que incluye el PR #389
+([TD-043](../roadmap/technical-debt.md#td-043), [TD-060](../roadmap/technical-debt.md#td-060),
+[TD-033](../roadmap/technical-debt.md#td-033) capa 1). Sin migraciones. **Trae un secreto nuevo:** sin él, la API y el
+`tournament-worker` no arrancan.
+
+**Antes de recrear nada**, con el árbol ya en la versión nueva y los servicios anteriores en marcha:
+
+Los pasos 2 a 4 los ejecuta el **dueño de `infrastructure/secrets`** (`stat -c %U infrastructure/secrets`), sin `sudo`:
+como root, `init-secrets.sh` se niega a escribir en una carpeta ajena. Las órdenes con `sudo` y las de Compose van como
+root.
+
+1. Sin batallas ni builds en curso ([shutdown.md](shutdown.md#1-preflight)).
+2. Crear el secreto y cerrar la carpeta. No toca los secretos que ya existen:
+
+   ```bash
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
+   ```
+
+   Esperado: `generado:  spectate_ticket_secret.txt`, `cerrado: … a 0700` y rc 0. Si avisa de que no pudo dar el
+   fichero al uid 1000 (sin privilegios es lo normal), sólo sobre ese fichero:
+
+   ```bash
+   sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt
+   sudo stat -c '%F %h %u:%g %a' infrastructure/secrets/spectate_ticket_secret.txt   # regular, 1 enlace, 1000:1000 400
+   ```
+
+3. `chmod 0640 infrastructure/.env` (o 0600). Si el `.env` es de otro usuario, con `sudo`.
+4. `node infrastructure/scripts/check-secrets.mjs`: **rc 0**. Sólo necesita Node: funciona en un servidor sin
+   `node_modules`. Con rc 1 (falta un fichero) o rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en
+   marcha.
+
+**Recrear**, como root, con `$DC` de [Desplegar](#desplegar) y en este orden:
+
+```bash
+sudo $DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
+sudo $DC up -d --no-build --no-deps bot-build-worker
+sudo $DC up -d --no-build --no-deps arena-engine
+```
+
+El resto de servicios no cambia de configuración: sólo se recrea si cambia su etiqueta. Quien esté viendo una batalla
+en directo tiene que volver a abrirla. Las sesiones no se cierran.
+
+**Verificar:** los cuatro servicios `healthy`; una batalla de práctica se ve en directo y termina; un build pasa;
+`network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` da rc 0; y `readiness` da por
+verificada `security.host_permissions`.
+
+**Vuelta atrás:** volver al árbol y a las etiquetas anteriores y recrear esos mismos cuatro servicios en el mismo orden.
+El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
+La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
 
 ## Vuelta atrás
 

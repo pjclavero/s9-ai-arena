@@ -454,6 +454,7 @@ describe("W-17 · versiones y comprobaciones", () => {
       "security.deployed_version",
       "security.version_overrides",
       "security.version_overrides_declared",
+      "security.host_permissions",
       "gate.s9_enable_real_battle_runs",
       "gate.s9_public_spectate_enabled",
       "diagnostics.bundle_redacted",

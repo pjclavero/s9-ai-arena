@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 // @ts-expect-error módulo .mjs sin tipos
 import {
+  decodificarEscucha,
   evaluar,
   EXPECTED_PROXY_CMDLINE,
   PRIVILEGE_MUTATIONS,
@@ -37,7 +38,7 @@ import {
   STACK,
 } from "../../scripts/ci/assert-container-proxy-e2e.mjs";
 // @ts-expect-error módulo .mjs sin tipos
-import { evaluateCompose, CONSUMERS, EXECUTORS } from "../../tests/container-proxy-e2e/compose-check.mjs";
+import { evaluateCompose, ARENA_HOSTS, CONSUMERS, EXECUTORS } from "../../tests/container-proxy-e2e/compose-check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "..", "..");
@@ -114,6 +115,7 @@ const NETS: Record<string, { name: string; internal: boolean }[]> = {
   ],
   "map-service": [{ name: "s9cpx_data", internal: true }],
   "replay-service": [{ name: "s9cpx_data", internal: true }],
+  "arena-engine": [{ name: "s9cpx_platform", internal: true }],
   "backup-equivalent": [
     { name: "s9cpx_data", internal: true },
     { name: "s9cpx_public", internal: false },
@@ -147,6 +149,14 @@ function evento(time: number, image: string, extra: Record<string, string> = {})
 }
 const proxyLabels = { "s9.managed": "true", "s9.proxy.instance": PROXY_INSTANCE };
 
+/** «IP:PUERTO» como lo escribe /proc/net/tcp. */
+const hexAddr = (ip: string, port: number) => {
+  const hex = Buffer.from(ip.split(".").map(Number).reverse()).toString("hex");
+  return `${hex}:${port.toString(16).padStart(4, "0")}`.toUpperCase();
+};
+const listenAlso = (d: string, service: string, addr: string) =>
+  patch(d, "listen.json", (v) => [...v, { service, addr }]);
+
 function fixture(mut: (d: string) => void = () => {}): string {
   const d = mkdtempSync(join(tmpdir(), "cpx-"));
   const w = (f: string, v: unknown) => writeFileSync(join(d, f), JSON.stringify(v));
@@ -163,6 +173,7 @@ function fixture(mut: (d: string) => void = () => {}): string {
       networks: CONSUMERS.includes(s)
         ? [
             { name: "s9cpx_platform", ip: "172.20.0.4" },
+            { name: "arena", ip: "172.23.0.5" },
             { name: "s9-bot-control", ip: `10.89.250.${10 + STACK.indexOf(s)}` },
           ]
         : [{ name: "s9cpx_data", ip: "172.21.0.3" }],
@@ -171,6 +182,53 @@ function fixture(mut: (d: string) => void = () => {}): string {
     })),
   );
   w("readiness.json", { tournamentWorkerContainerExecution: true, buildWorkerContainerSandbox: true });
+  w("secrets-dir.json", {
+    dir: "0:0 700",
+    files: 19,
+    readableAsBackup: 19,
+    readableAsOtherUser: 0,
+    hostUserCanList: false,
+  });
+  const enReposo = (label: string) => ({
+    label,
+    resolved: {
+      "bot-build-worker": ["172.23.0.5"],
+      "bot-build-worker-arena": ["172.23.0.5"],
+      "tournament-worker": ["172.23.0.6"],
+      "tournament-worker-arena": ["172.23.0.6"],
+    } as Record<string, string[]>,
+    connected: [] as string[],
+    attempts: { names: 20, tcp: 320 },
+    fullScan: {},
+    members: ["s9cpx-bot-build-worker-1", "s9cpx-bot-equivalent", "s9cpx-tournament-worker-1"],
+  });
+  const conIntruso = (label: string, name: string, target: string) => {
+    const r = enReposo(label);
+    return { ...r, connected: [target], members: [...r.members, name] };
+  };
+  const cerrado = { scanned: 65535, open: [] };
+  w("bot-reach.json", {
+    project: "s9cpx",
+    hosts: { "bot-build-worker": "172.23.0.5", "tournament-worker": "172.23.0.6" },
+    runs: [
+      { ...enReposo("base"), fullScan: { "172.23.0.5": cerrado, "172.23.0.6": cerrado } },
+      conIntruso("listener", "s9cpx-bot-listener", "172.23.0.9:8090"),
+      conIntruso("postgres-en-arena", "s9cpx-postgres-1", "172.23.0.9:5432"),
+      conIntruso("api-en-arena", "s9cpx-api-1", "172.23.0.9:8080"),
+      enReposo("final"),
+    ],
+  });
+  w("listen.json", [
+    ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("172.23.0.5", 40123) })),
+    ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("127.0.0.11", 35001) })),
+    { service: "tournament-worker", addr: hexAddr("172.20.0.4", 8081) },
+    { service: "tournament-worker", addr: hexAddr("172.20.0.4", 8086) },
+  ]);
+  const host = { ip: "172.23.0.1", listenerUp: true, attempts: { names: 0, tcp: 16 } };
+  w("bot-host-gateway.json", [
+    { ...host, label: "sinCortafuegos", connected: ["172.23.0.1:22", "172.23.0.1:2375"] },
+    { ...host, label: "conCortafuegos", connected: [] },
+  ]);
   w("host-checks.json", {
     listeners: ["10.89.250.1:2375"],
     hostProbes: [
@@ -243,6 +301,7 @@ function fixture(mut: (d: string) => void = () => {}): string {
       replayAvailable: true,
       replayIndexStatus: 200,
       gatewayReplaysStatus: 404,
+      spectator: { attempts: 2, types: { init: 1, snapshot: 3 }, lastClose: { code: 1005, reason: "" } },
     },
   });
   w("images.json", { runtimeImages: [RT] });
@@ -294,6 +353,13 @@ const patch = (d: string, f: string, fn: (v: any) => any) =>
   writeFileSync(join(d, f), JSON.stringify(fn(JSON.parse(readFileSync(join(d, f), "utf8")))));
 const setProbe = (d: string, fase: string, target: string, p: Record<string, unknown>) =>
   patch(d, `probes-${fase}.json`, (v) => v.map((x: any) => (x.target === target ? { ...x, ...p } : x)));
+const setReach = (d: string, label: string, p: (r: any) => Record<string, unknown>) =>
+  patch(d, "bot-reach.json", (v) => ({
+    ...v,
+    runs: v.runs.map((r: any) => (r.label === label ? { ...r, ...p(r) } : r)),
+  }));
+const setHost = (d: string, label: string, p: Record<string, unknown>) =>
+  patch(d, "bot-host-gateway.json", (v) => v.map((r: any) => (r.label === label ? { ...r, ...p } : r)));
 const setReq = (d: string, id: string, status: number) =>
   patch(d, "policy.json", (v) => ({
     ...v,
@@ -584,6 +650,97 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       (d) => patch(d, "privilege.json", (v) => ({ ...v, trust: { ...v.trust, bundleRootSha256: "b".repeat(64) } })),
     ],
     ["sin bloque trust", (d) => patch(d, "privilege.json", (v) => ({ ...v, trust: undefined }))],
+    // ── TD-033 (capa 1): espectador en directo y escucha por red ──
+    [
+      "el espectador nunca llegó a ver la batalla",
+      (d) =>
+        patch(d, "flow.json", (v) => ({
+          ...v,
+          battle: { ...v.battle, spectator: { attempts: 40, types: {}, lastClose: { code: 1006 } } },
+        })),
+    ],
+    ["sin medir la escucha", (d) => writeFileSync(join(d, "listen.json"), "[]")],
+    [
+      "espectador en todas las interfaces (IPv6 ::)",
+      (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F91`),
+    ],
+    ["anfitrión de batallas en 0.0.0.0", (d) => listenAlso(d, "tournament-worker", hexAddr("0.0.0.0", 41000))],
+    ["anfitrión del build en platform", (d) => listenAlso(d, "bot-build-worker", hexAddr("172.20.0.4", 41000))],
+    [
+      "el worker abre un puerto en bot-control",
+      (d) => listenAlso(d, "tournament-worker", hexAddr("10.89.250.14", 41000)),
+    ],
+    [
+      "nunca se vio abierto el anfitrión de bots (medida ciega)",
+      (d) =>
+        patch(d, "listen.json", (v) =>
+          v.filter((l: any) => !(l.service === "bot-build-worker" && l.addr === hexAddr("172.23.0.5", 40123))),
+        ),
+    ],
+    [
+      "el espectador no escucha en platform",
+      (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8081))),
+    ],
+    [
+      "las métricas no escuchan en platform",
+      (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8086))),
+    ],
+    ["métricas en todas las interfaces (IPv6 ::)", (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`)],
+    // ── R14 · TD-079: alcance de un bot ──
+    ["sin medir la IP del host en arena", (d) => writeFileSync(join(d, "bot-host-gateway.json"), "[]")],
+    [
+      "un bot alcanza el sshd del host con el cortafuegos",
+      (d) => setHost(d, "conCortafuegos", { connected: ["172.23.0.1:22"] }),
+    ],
+    ["IP del host sin intentos", (d) => setHost(d, "conCortafuegos", { attempts: { names: 0, tcp: 0 } })],
+    ["IP del host sin nada que tapar (cebo caído)", (d) => setHost(d, "conCortafuegos", { listenerUp: false })],
+    [
+      "sin cortafuegos no se ve el puerto abierto a propósito",
+      (d) => setHost(d, "sinCortafuegos", { connected: ["172.23.0.1:22"] }),
+    ],
+    ["sin medir el alcance de un bot", (d) => writeFileSync(join(d, "bot-reach.json"), "")],
+    [
+      "postgres conectado a arena",
+      (d) => setReach(d, "base", (r) => ({ members: [...r.members, "s9cpx-postgres-1"].sort() })),
+    ],
+    ["un bot resuelve api", (d) => setReach(d, "base", (r) => ({ resolved: { ...r.resolved, api: ["172.23.0.8"] } }))],
+    ["un bot conecta con el espectador", (d) => setReach(d, "base", () => ({ connected: ["172.23.0.6:8081"] }))],
+    ["alcance sin intentos (medida vacía)", (d) => setReach(d, "base", () => ({ attempts: { names: 0, tcp: 0 } }))],
+    [
+      "un bot no resuelve a su anfitrión",
+      (d) => setReach(d, "base", (r) => ({ resolved: { ...r.resolved, "tournament-worker": undefined } })),
+    ],
+    [
+      "un puerto abierto en reposo en el anfitrión",
+      (d) =>
+        setReach(d, "base", (r) => ({
+          fullScan: { ...r.fullScan, "172.23.0.6": { scanned: 65535, open: [41000] } },
+        })),
+    ],
+    ["barrido de puertos a medias", (d) => setReach(d, "base", () => ({ fullScan: {} }))],
+    ["el puerto abierto a propósito no se ve", (d) => setReach(d, "listener", () => ({ connected: [] }))],
+    [
+      "calibración con postgres que no se pone roja",
+      (d) => setReach(d, "postgres-en-arena", () => ({ connected: [], members: [] })),
+    ],
+    ["calibración con api que no se hizo", (d) => setReach(d, "api-en-arena", () => ({ label: "otra" }))],
+    [
+      "la api sigue en arena después de calibrar",
+      (d) => setReach(d, "final", (r) => ({ members: [...r.members, "s9cpx-api-1"] })),
+    ],
+    // ── R12 · TD-060: carpeta de secretos ──
+    ["sin medir la carpeta de secretos", (d) => writeFileSync(join(d, "secrets-dir.json"), "")],
+    ["carpeta de secretos en 0755", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, dir: "0:0 755" }))],
+    ["backup no puede leer un secreto", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, readableAsBackup: 18 }))],
+    [
+      "carpeta vacía: 0 de 0 no es un aprobado",
+      (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, files: 0, readableAsBackup: 0 })),
+    ],
+    ["otro usuario del host la lista", (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, hostUserCanList: true }))],
+    [
+      "otro usuario la lee en un contenedor",
+      (d) => patch(d, "secrets-dir.json", (v) => ({ ...v, readableAsOtherUser: 19 })),
+    ],
   ];
   for (const [nombre, mut] of casos) {
     it(`${nombre} → FAIL (CLI rc 1)`, () => {
@@ -597,6 +754,16 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       expect(r.stdout).toContain("::error::");
     });
   }
+
+  it("decodifica /proc/net/tcp: IPv4, IPv4 mapeada, todas las interfaces", () => {
+    expect(decodificarEscucha("0100007F:1F90")).toEqual({ ip: "127.0.0.1", port: 8080 });
+    expect(decodificarEscucha("0000000000000000FFFF0000050017AC:1F91")).toEqual({
+      ip: "172.23.0.5",
+      port: 8081,
+    });
+    expect(decodificarEscucha(`${"0".repeat(32)}:1F91`)).toEqual({ ip: "*", port: 8081 });
+    expect(decodificarEscucha("00000000:1F91")).toEqual({ ip: "*", port: 8081 });
+  });
 
   it("sin commit esperado → FAIL (no se puede afirmar la procedencia)", () => {
     expect(evaluar(fixture(), {}).ok).toBe(false);
@@ -613,14 +780,14 @@ function composeOk() {
     ...extra,
   });
   const consumer = (env: Record<string, string> = {}) =>
-    svc(["platform", "bot-control"], { extra_hosts: ["docker-proxy.internal=10.89.250.1"], environment: env });
+    svc(["platform", "arena", "bot-control"], { extra_hosts: ["docker-proxy.internal=10.89.250.1"], environment: env });
   const url = { DOCKER_PROXY_URL: "http://docker-proxy.internal:2375" };
   return {
     services: {
       gateway: svc(["public", "platform"], { ports: [{ target: 80, published: "80" }] }),
       api: svc(["platform", "data"]),
       postgres: svc(["data"], { image: "postgres@sha256:" + "1".padEnd(64, "2") }),
-      "arena-engine": consumer({ DOCKER_PROXY_URL: "" }),
+      "arena-engine": svc(["platform"]),
       "bot-manager": svc(["platform", "build"], {
         extra_hosts: ["docker-proxy.internal=10.89.250.1"],
         environment: url,
@@ -632,6 +799,7 @@ function composeOk() {
     networks: {
       public: { name: "s9cpx_public" },
       platform: { name: "s9cpx_platform", internal: true },
+      arena: { name: "arena", internal: true },
       data: { name: "s9cpx_data", internal: true },
       "bot-control": {
         name: "s9-bot-control",
@@ -661,6 +829,11 @@ describe("C3 · compose-check.mjs juzga el compose resuelto", () => {
       "bot-manager en bot-control (no consume el proxy)",
       (c) => (c.services["bot-manager"].networks["bot-control"] = null),
     ],
+    ["arena-engine de vuelta en bot-control", (c) => (c.services["arena-engine"].networks["bot-control"] = null)],
+    ["arena-engine de vuelta en arena", (c) => (c.services["arena-engine"].networks.arena = null)],
+    ["postgres en arena", (c) => (c.services.postgres.networks.arena = null)],
+    ["api en arena", (c) => (c.services.api.networks.arena = null)],
+    ["arena con salida", (c) => (c.networks.arena.internal = false)],
     ["bot-build-worker fuera de bot-control", (c) => delete c.services["bot-build-worker"].networks["bot-control"]],
     ["bot-control no interna", (c) => (c.networks["bot-control"].internal = false)],
     ["subred distinta", (c) => (c.networks["bot-control"].ipam.config[0].subnet = "172.30.0.0/16")],

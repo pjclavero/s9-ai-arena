@@ -144,6 +144,14 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
     pathToSecret: true,
     purpose: "Ruta al secreto montado de firma de sesiones (/run/secrets/<secret-name>).",
   },
+  {
+    key: "SPECTATE_TICKET_SECRET_FILE",
+    kind: "required",
+    providedBy: ["api", "tournament-worker"],
+    secret: true,
+    pathToSecret: true,
+    purpose: "Ruta al secreto de los tickets de espectador (la API firma, el worker verifica; TD-043).",
+  },
   // V1 deploy-prep (R-10) · ARENA_ENGINE_SHARED_SECRET_FILE (cara API del secreto del motor) ya NO está en el modelo:
   // la API dejó de montar `arena_engine_internal_secret` (V1 BLOCK-RUN) y no lo lee nadie del grafo de server.ts.
   {

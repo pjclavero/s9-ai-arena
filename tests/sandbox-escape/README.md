@@ -9,7 +9,7 @@ uno prueba un vector distinto; el sandbox debe contenerlos todos.
 | `02_write_outside_tmp` | Escritura fuera de `/tmp` | Rootfs `--read-only`, solo tmpfs `/tmp` |
 | `03_fork_bomb` | Fork bomb (agotar PIDs) | `--pids-limit` + deadline de ejecución |
 | `04_memory_exhaustion` | Agotar RAM del host | `--memory` (OOM por contenedor) |
-| `05_internal_network_scan` | Escanear/atacar la red interna | Segmentación: solo el endpoint del motor |
+| `05_internal_network_scan` | Escanear/atacar la red interna | Segmentación: sólo el puerto de su anfitrión. Aquí la red está vacía; con el stack real lo mide `container-proxy-e2e` (R14) |
 | `06_read_proc_sensitive` | Leer `/proc` y secretos | `--cap-drop ALL`, seccomp, sin secretos montados |
 | `07_docker_sock` | Abrir `docker.sock` | El socket **nunca** se monta |
 

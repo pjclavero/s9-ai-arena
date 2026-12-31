@@ -65,7 +65,7 @@ Estados posibles:
 | [TD-030](#td-030) | Variables de la API que el compose no entrega | P2 | Configuración | CERRADA |
 | [TD-031](#td-031) | Imágenes de servicio vulnerables y sin escaneo | P1 | Seguridad / imágenes | ABIERTA |
 | [TD-032](#td-032) | Compatibilidad modo ↔ ruleset ↔ mapa sin validar en `POST /battles` | P1 | API / batallas | CERRADA |
-| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | ABIERTA |
+| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capa 1 hecha, #389) |
 | [TD-034](#td-034) | Límite de arranque del bot medido en tiempo de pared | P1 | Bots / build | CERRADA en la integración `integration/production-readiness` (REVIEW + CI real); incluida en el commit de producción RC5.5 |
 | [TD-035](#td-035) | Volúmenes `arena_bot_sources` y `arena_build_cache` sin uso | P4 | Infraestructura | ABIERTA |
 | [TD-036](#td-036) | Procedencia del código no expuesta en la API de batallas | P3 | API / bots | ABIERTA |
@@ -75,7 +75,7 @@ Estados posibles:
 | [TD-040](#td-040) | Contenedores de bots parados sin borrar | P3 | Operación | CERRADA |
 | [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | ABIERTA |
 | [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | ABIERTA |
-| [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | ABIERTA |
+| [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | CERRADA (#389; sin desplegar) |
 | [TD-044](#td-044) | `SPECTATE_WS_URL` inservible para el navegador | P1 | Configuración / espectador | CERRADA |
 | [TD-045](#td-045) | E2E de navegador y E2E con Docker fuera de CI | P1 | CI | CERRADA (2026-10-19): `functional-e2e` obligatorio por protección de rama en `main` |
 | [TD-046](#td-046) | `absolute_redirect off` falta en la conf del contenedor web | P3 | Gateway / web | ABIERTA |
@@ -91,7 +91,7 @@ Estados posibles:
 | [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | ABIERTA (desbloqueada por TD-062: chown sólo tras migrar el proxy y con preflight VERDE) |
 | [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | ABIERTA (operador) |
 | [TD-059](#td-059) | `/healthz` de la API ciego al nivel de migraciones | P2 | Operación / API | ABIERTA |
-| [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | ABIERTA |
+| [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389; sin desplegar) |
 | [TD-061](#td-061) | Seccomp de los bots sin `sendmmsg` (DNS roto) | P0 | Bots / sandbox | CERRADA (PR #164, RC2) |
 | [TD-062](#td-062) | El proxy ejecuta código de un árbol no sólo de root | P1 | Seguridad / operación | CERRADA en `main` (PR #167); migración de producción a cargo del operador |
 | [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (sin medir) |
@@ -110,7 +110,7 @@ Estados posibles:
 | [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | CERRADA (PR #376) |
 | [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | CERRADA (PR #376) |
 | [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | CERRADA (PR #388) |
-| [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
+| [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | CERRADA (#389) |
 | [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
 | [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | CERRADA |
 | [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | CERRADA (PR #388) |
@@ -876,7 +876,9 @@ Estados posibles:
 <a id="td-033"></a>
 ## TD-033 — Anfitrión de bots con credenciales de BD en la red `arena`
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL (capa 1 en #389; faltan la 2 y la 3)
+- **Hecho, capa 1 (#389):** cada puerto escucha sólo en la interfaz de su red. Un bot ya no llega al espectador ni a las métricas: sólo al puerto efímero de su sesión, con token. `arena-engine`, que no juega batallas, sale de `arena` y de `bot-control`. Lo miden R13 y R14 de `container-proxy-e2e`.
+- **Falta:** el proceso que habla con los bots conserva credenciales de BD. Además, el host tiene una IP en el bridge de `arena`: `s9-firewall` tapa ahí el `sshd` y el proxy de Docker (medido en R14), pero cualquier otro servicio del host que escuche en todas las interfaces es alcanzable desde un bot.
 - **Prioridad:** P1
 - **Área:** Seguridad / arquitectura
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1011,7 +1013,8 @@ Estados posibles:
 <a id="td-043"></a>
 ## TD-043 — El worker recibe el secreto de sesión raíz para verificar tickets
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (#389; sin desplegar)
+- **Solución aplicada:** `spectate_ticket_secret`, montado sólo en `api` y `tournament-worker`; el worker ya no monta `jwt_secret`. Sin el fichero no arrancan, y `check-secrets.mjs` lo detecta antes ([paso previo](../operations/upgrades.md#seguridad-previa-a-terceros)). Lo exige `apps/api/src/spectate/ticket-secret-compose.test.ts`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `tournament-worker` monta `jwt_secret` (`infrastructure/docker-compose.yml:381-382`).
 - **Prioridad:** P2
 - **Área:** Seguridad / espectador
@@ -1238,7 +1241,8 @@ Estados posibles:
 <a id="td-060"></a>
 ## TD-060 — `.env` legible por todos y `secrets/` en 0755 en el host
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (#389; sin desplegar: en el host sigue como se midió hasta aplicar el [paso previo](../operations/upgrades.md#seguridad-previa-a-terceros))
+- **Solución aplicada:** `init-secrets.sh` deja la carpeta en 0700 y la comprobación `security.host_permissions` de `readiness` falla con permisos más laxos en `.env`, carpeta o secretos. Se acepta 0640 en el `.env`. El stack arranca con la carpeta cerrada (R12 de `container-proxy-e2e`).
 - **Prioridad:** P2
 - **Área:** Seguridad / operación
 - **Detectado:** 2026-10-20, RC1 (REVIEW)
@@ -1567,7 +1571,9 @@ Estados posibles:
 <a id="td-079"></a>
 ## TD-079 — La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (#389)
+- **Solución aplicada:** `container-proxy-e2e` mide desde la posición de un bot en la red `arena` del stack real, con lista cerrada (R14), y en cada ejecución conecta `postgres` y `api` a `arena` y exige que salga rojo. También mide la IP que el host tiene en `arena`, con y sin `s9-firewall`. `run-escape-suite.sh` sigue en su red vacía, con los nombres reales: prueba el sandbox, no la red.
+- **Límite de la medida:** en la IP del host sólo se prueban los puertos que usa la plataforma (17, `sshd` y proxy incluidos), en el runner de CI y con el cortafuegos puesto. En cada servidor depende de que `s9-firewall` esté aplicado y cubra el puerto real de `sshd` (`S9FW_SSH_PORTS`); otro servicio que el host abra en todas las interfaces no lo ve esta prueba. UDP no se mide.
 - **Prioridad:** P1 (la fijada en la auditoría de #302)
 - **Área:** Pruebas / seguridad (`tests/sandbox-escape`)
 - **Detectado:** auditoría del PR #302 (REV-01); confirmado por lectura el 2026-12-23

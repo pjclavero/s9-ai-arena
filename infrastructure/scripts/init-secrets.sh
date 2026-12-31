@@ -23,6 +23,9 @@
 #   4b. Con root, un regular preexistente sólo se acepta si es de root o del uid
 #      del runtime (un fichero plantado por otro usuario se rechaza).
 #   5. chown con -h y sólo sobre ficheros ya comprobados como regulares.
+#   6. (TD-060) El directorio termina SIEMPRE en 0700: ningún otro usuario del host
+#      lista los secretos. Los contenedores los siguen leyendo: Compose monta cada
+#      uno por fichero y es el daemon (root) quien resuelve la ruta.
 # S9_SECRETS_DIR (absoluta) permite ejecutar una COPIA de confianza del script
 # contra el directorio real sin depender de la ubicación del script.
 set -euo pipefail
@@ -182,13 +185,20 @@ install_as() {
 # $DIR no se validan (residual documentado en docs/operations/installation.md).
 dir_id() { stat -c '%F|%d:%i' -- "$1" 2>/dev/null || echo "absent|"; }
 case "$(dir_id "$DIR")" in
-  absent*) mkdir -m 0755 -- "$DIR" ;;
+  absent*) mkdir -m 0700 -- "$DIR" ;;
 esac
 DIR_ID=$(dir_id "$DIR")
 [ "${DIR_ID%%|*}" = directory ] || die "$DIR no es un directorio real (¿enlace?)"
 cd -P -- "$DIR" || die "no se puede entrar en $DIR"
 [ "$(dir_id .)" = "$DIR_ID" ] || die "$DIR cambió entre la comprobación y la entrada (¿carrera?)"
 trust_dir . "$DIR"
+# TD-060 · cierre a 0700, también en una instalación existente. No toca ningún fichero de dentro.
+DIR_MODE=$(stat -c '%a' -- .)
+if (( 8#$DIR_MODE & 8#077 )); then
+  chmod 0700 -- . 2>/dev/null \
+    || die "$DIR tiene modo $DIR_MODE y sólo su dueño (uid $(stat -c %u -- .)) o root puede cerrarlo: ejecuta 'chmod 0700' sobre él"
+  echo "cerrado:   $DIR a 0700 (tenía $DIR_MODE)"
+fi
 # D-03 · tls/ sólo se valida aquí si ya existe; si no, se crea justo antes de generar el
 # autofirmado, y eso sólo en una instalación NUEVA (ninguno de los secretos que genera el propio
 # script existe; los que puede aportar el operador, como restic_ssh_key, no cuentan). En una
@@ -196,7 +206,8 @@ trust_dir . "$DIR"
 [ "$(lkind tls)" = absent ] || trust_dir tls "$DIR/tls"
 FRESH=1
 for n in postgres_password.txt jwt_secret.txt grafana_admin_password.txt restic_password.txt \
-  arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt artifact_signing_key.pem \
+  arena_engine_internal_secret.txt replay_ingest_secret.txt setup_token.txt spectate_ticket_secret.txt \
+  artifact_signing_key.pem \
   artifact_verify_key.pem streamer_control_secret.txt stream_secrets_private.pem stream_secrets_public.pem; do
   [ "$(lkind "$n")" = absent ] || FRESH=0
 done
@@ -270,6 +281,9 @@ gen replay_ingest_secret.txt
 # haya usado. Si se vacía, este script lo vuelve a generar: con la instalación YA completada no reabre
 # nada; ANTES del primer admin, el fichero nuevo vuelve a abrir el asistente (REV352-08).
 gen setup_token.txt
+# TD-043 · secreto propio de los tickets de espectador: lo montan `api` (firma) y `tournament-worker` (verifica). Así el
+# worker, que escucha a los bots, no monta `jwt_secret`. Es nuevo e independiente: crearlo no cierra ninguna sesión.
+gen spectate_ticket_secret.txt
 
 # R-DEPLOY · R2: clave de firma de artefactos (ed25519, PEM PKCS8) para el
 # bot-build-worker (ARTIFACT_SIGNING_KEY_FILE, ERR-SEC-15). Idempotente.

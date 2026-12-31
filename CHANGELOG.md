@@ -103,6 +103,13 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   en las imágenes de Node) (#375).
 - Dependencias: `ws` 8.23.4, por cuatro avisos de denegación de servicio que alcanzan a los puertos que ven los bots y
   los espectadores, y `js-yaml` 4.3.3, sólo de desarrollo (#390).
+- **Paso previo al desplegar:** los tickets de espectador llevan un secreto propio (`spectate_ticket_secret.txt`, que crea
+  `init-secrets.sh`), y el proceso que juega las batallas ya no recibe el de las sesiones. Sin el fichero, la API y el
+  `tournament-worker` no arrancan (TD-043, #389).
+- La carpeta de secretos queda en 0700, y `readiness` falla si el `.env` o los secretos están abiertos a otros usuarios
+  del servidor (TD-060, #389).
+- Un bot ya no llega al WebSocket de espectador ni a las métricas: cada puerto escucha sólo en su red. `arena-engine`,
+  que no juega batallas, sale de la red de los bots y de la del proxy de Docker (TD-033, capa 1, #389).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.

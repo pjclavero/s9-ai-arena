@@ -52,6 +52,7 @@ export function nominalEnv(): Record<string, string | undefined> {
     PGDATABASE: "arena",
     PGPASSWORD_FILE: "/run/secrets/<secret-name>",
     JWT_SECRET_FILE: "/run/secrets/<secret-name>",
+    SPECTATE_TICKET_SECRET_FILE: "/run/secrets/<secret-name>",
     REPLAY_INGEST_SECRET_FILE: "/run/secrets/<secret-name>",
     RESTIC_REPOSITORY: "sftp:<usuario>@<backup-host>:/<repo>",
     RESTIC_PASSWORD_FILE: "/run/secrets/<secret-name>",
@@ -102,6 +103,9 @@ export function nominalProbes(): ReadinessProbes {
     async versionOverrides() {
       // Nominal = el estado SANO declarado: un único TAG para todo el stack.
       return { probed: true, globalTag: "4d469dc", active: [], undeclared: [] };
+    },
+    async hostPermissions() {
+      return { probed: true, checked: 18, violations: [] };
     },
     async secretMounted() {
       return { probed: true, existsOnHost: true, mountedInProcess: true, readableBytes: 64 };
@@ -395,6 +399,47 @@ export const MUTATIONS: readonly ReadinessMutation[] = [
         readableBytes: 0,
         reason: "sonda no disponible en este entorno",
       });
+    },
+  },
+  {
+    checkId: "security.host_permissions",
+    name: ".env legible por cualquier usuario del host",
+    apply: (c) => {
+      c.probes.hostPermissions = async () => ({
+        probed: true,
+        checked: 18,
+        violations: [{ path: "infrastructure/.env", mode: "0644", expected: "0600 o 0640" }],
+      });
+    },
+  },
+  {
+    checkId: "security.host_permissions",
+    name: "carpeta de secretos en 0755: cualquiera los lista",
+    apply: (c) => {
+      c.probes.hostPermissions = async () => ({
+        probed: true,
+        checked: 18,
+        violations: [{ path: "infrastructure/secrets", mode: "0755", expected: "0700" }],
+      });
+    },
+  },
+  {
+    checkId: "security.host_permissions",
+    name: "no se miraron los permisos (esto NO es «están bien»)",
+    apply: (c) => {
+      c.probes.hostPermissions = async () => ({
+        probed: false,
+        checked: 0,
+        violations: [],
+        reason: "sin permiso para mirar",
+      });
+    },
+  },
+  {
+    checkId: "security.host_permissions",
+    name: "la sonda dice que miró y no vio ninguna entrada",
+    apply: (c) => {
+      c.probes.hostPermissions = async () => ({ probed: true, checked: 0, violations: [] });
     },
   },
   {

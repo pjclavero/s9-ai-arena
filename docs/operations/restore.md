@@ -175,7 +175,31 @@ cp -a /tmp/restore-secrets/secrets/. infrastructure/secrets/      # comprobar an
 rm -rf /tmp/restore-secrets
 ```
 
-No imprimas ni copies los secretos a pantalla o logs. Comprueba dueño y permisos (uid 1000, `0400`).
+Una copia anterior a la 0.5.0 o al secreto de los tickets de espectador (#389) no trae todos los ficheros que el compose
+actual exige, y `cp -a` deja la carpeta con los permisos que tenía entonces (`0755`). Antes de seguir, **como el dueño de
+`infrastructure/secrets`** (`stat -c %U infrastructure/secrets`):
+
+```bash
+bash infrastructure/scripts/init-secrets.sh; echo rc=$?      # crea sólo lo que falta y cierra la carpeta a 0700
+node infrastructure/scripts/check-secrets.mjs; echo rc=$?    # rc 0: están todos los que declara el compose
+```
+
+Si el primero avisa de que no pudo dar un fichero nuevo al uid 1000 (lo normal sin privilegios), sólo sobre cada fichero
+que haya anunciado como `generado:`; por ejemplo:
+
+```bash
+sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt
+```
+
+Comprobación, sin abrir ninguno: la carpeta en `700` y cada secreto en `400` del uid 1000. Un `spectate_ticket_secret.txt`
+nuevo no pierde nada: sólo hay que volver a abrir las batallas que se estuvieran viendo en directo.
+
+```bash
+sudo stat -c '%a %u:%g %n' infrastructure/secrets
+sudo find infrastructure/secrets -maxdepth 1 -type f -printf '%m %U:%G %f\n'
+```
+
+No imprimas ni copies los secretos a pantalla o logs.
 
 ## Fase 3 · Datos
 

@@ -105,7 +105,7 @@ Detalle: [docs/technical/data-flow.md](../technical/data-flow.md).
 | `platform` | `internal: true` | casi todos los servicios de aplicación y redis |
 | `data` | `internal: true` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
 | `build` | `internal: true` | bot-manager, bot-build-worker |
-| `arena` | `internal: true` | arena-engine y los contenedores de bots (sin ruta a BD ni API) |
+| `arena` | `internal: true` | tournament-worker, bot-build-worker y los contenedores de bots (sin ruta a BD ni API) |
 
 ## Autoridades
 

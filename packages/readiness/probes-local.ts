@@ -15,6 +15,7 @@ import type { ReadinessProbes } from "./engine.ts";
 import { backupLastRunProbe, backupLastSnapshotProbe, backupProcessAliveProbe } from "./probes-backup.ts";
 import { deployedVersionProbe } from "./probes-docker.ts";
 import { versionOverridesProbe } from "./probes-overrides.ts";
+import { hostPermissionsProbe } from "./probes-permissions.ts";
 
 const NEEDS_INFRA = "sonda no disponible en este entorno (requiere infraestructura)";
 
@@ -85,6 +86,8 @@ export function localProbes(env: Record<string, string | undefined> = process.en
     // autoridad. Sin `S9_READINESS_REPO` no observa nada y lo dice — «no hay
     // overrides» y «no he mirado» son afirmaciones distintas.
     versionOverrides: versionOverridesProbe(env.S9_READINESS_REPO ?? ""),
+    // TD-060 · permisos de .env y secrets/ en el host, con la misma variable. Sólo metadatos.
+    hostPermissions: hostPermissionsProbe(env.S9_READINESS_REPO ?? ""),
     async secretMounted() {
       // `probed: false`: NO se ha mirado el espacio de montaje. Antes esto
       // producía un `failed` — un falso fallo que afirmaba "no está montado"

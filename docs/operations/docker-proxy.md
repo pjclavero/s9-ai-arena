@@ -4,7 +4,7 @@
 > el host como unidad systemd y es el único proceso con `/var/run/docker.sock`. RC2 cambia su
 > alcance de red (red dedicada `bot-control`) y su política (control de cliente, allowlist de
 > imágenes y propiedad de contenedores). La ejecución real de bots es una **puerta del operador**:
-> `DOCKER_PROXY_URL` viene vacío por defecto en `tournament-worker`/`arena-engine` y hay que fijarlo
+> `DOCKER_PROXY_URL` viene vacío por defecto en `tournament-worker` y hay que fijarlo
 > tras instalar y validar el proxy (en una instalación operativa está fijado). Índice de
 > operación: [index.md](index.md) · Seguridad: [../technical/security.md](../technical/security.md).
 
@@ -57,7 +57,7 @@ OLA2-MF · por qué se añadieron borrado y listado, y sus límites:
 
 El proxy escucha **sólo** en la IP de gateway de la red dedicada `s9-bot-control` (bridge del host
 `s9-botctl0`, subred `10.89.250.0/24`, gateway `10.89.250.1`), y sólo la consumen los servicios que
-crean contenedores (por AST: `bot-build-worker`, `tournament-worker` y `arena-engine`; el
+crean contenedores (por AST: `bot-build-worker` y `tournament-worker`; el
 `bot-manager` no). Desde el Compose:
 
 ```yaml

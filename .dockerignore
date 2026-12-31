@@ -3,3 +3,5 @@ node_modules
 **/node_modules
 **/dist
 *.log
+# TD-060 · los secretos del despliegue nunca entran en el contexto de build (y la carpeta es 0700).
+infrastructure/secrets
