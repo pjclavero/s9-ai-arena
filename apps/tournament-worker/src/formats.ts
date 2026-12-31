@@ -12,7 +12,8 @@
  *  - Bye (D-OP-24): avance/descanso administrativo; no es victoria, derrota ni empate, no suma
  *    puntos ni partidas, no da Elo; en eliminatorias permite avanzar.
  *  - Liga / round robin: 1) puntos (victoria 3, empate 1); 2) enfrentamiento
- *    directo; 3) diferencia de puntuación total; 4) orden de seed.
+ *    directo; 3) diferencia de puntuación total; 4) orden de seed. Un empate en círculo se
+ *    resuelve por el balance de directos entre los del círculo (`sortTable`).
  *  - Suizo: 1) puntos; 2) seed. (Buchholz NO está implementado: se documentó pero el código
  *    sólo ordena por puntos y seed; deuda anotada, D-OP-24.) El bye vale 0 puntos.
  *  - Eliminatorias: no hay tabla; el desempate por emparejamiento es el de la
@@ -20,6 +21,10 @@
  *    mejor seed, documentado en la entrega).
  *  - Equipos: como liga, sobre el marcador agregado de la plantilla.
  */
+import { LEAGUE_LEGS, type TournamentFormat } from "../../../packages/game-rules/tournament-size.js";
+
+// TD-085 · viven con la fórmula del número de batallas: si cambian aquí, cambia el total que se anuncia y se limita.
+export { recommendedSwissRounds, type TournamentFormat } from "../../../packages/game-rules/tournament-size.js";
 
 export interface Entrant {
   id: string;
@@ -107,7 +112,7 @@ export function generateRoundRobin(
  * MISMO número de veces por lado, requisito de T9.4).
  */
 export function generateLeague(entrants: Entrant[], opts: { legs?: number } = {}): Pairing[] {
-  const legs = opts.legs ?? 2;
+  const legs = opts.legs ?? LEAGUE_LEGS;
   const perLeg = entrants.length % 2 === 0 ? entrants.length - 1 : entrants.length;
   const pairings: Pairing[] = [];
   for (let leg = 0; leg < legs; leg++) {
@@ -341,10 +346,6 @@ export interface SwissStanding {
   byes?: number;
 }
 
-export function recommendedSwissRounds(n: number): number {
-  return Math.max(1, Math.ceil(Math.log2(Math.max(2, n))));
-}
-
 /**
  * Una ronda suiza: empareja por puntuación (adyacentes tras ordenar por
  * puntos, luego seed) EVITANDO repetir rival mientras sea evitable
@@ -433,9 +434,6 @@ export function generateTeams(teams: TeamEntry[]): Pairing[] {
 }
 
 // -------------------------------------------------------------- utilidades
-
-export type TournamentFormat =
-  "league" | "round_robin" | "single_elimination" | "double_elimination" | "swiss" | "teams";
 
 /**
  * Calendario inicial de un formato individual. El suizo solo genera su

@@ -360,8 +360,8 @@ const MUTANTS = [
     name: "removeTeamMember sin bloquear sus bots en orden de id (deadlock con el cierre, R3-2)",
     edits: [
       {
-        file: "apps/api/src/routes/teams.ts",
-        from: '      await trx("bots").where({ team_id: team.id, owner_id: target }).orderBy("id").forUpdate();\n',
+        file: "apps/api/src/services/team-membership.ts",
+        from: '  await trx("bots").where({ team_id: team.id, owner_id: userId }).orderBy("id").forUpdate();\n',
         to: "",
       },
     ],

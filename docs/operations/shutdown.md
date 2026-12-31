@@ -53,7 +53,7 @@ del sistema pare bien los contenedores**: para el stack antes, con un plazo ampl
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-$DC stop -t 45 streamer gateway web api arena-engine tournament-worker bot-manager bot-build-worker map-service replay-service backup
+$DC stop -t 45 streamer gateway web api arena-engine tournament-worker bot-manager bot-build-worker replay-service backup
 $DC stop -t 120 queue postgres
 $DC ps -a --format '{{.Service}} {{.Status}}'      # "Exited (0)" o "Exited (143)"
 ```
@@ -91,7 +91,7 @@ vuelven solos con `unless-stopped`; hay que arrancarlos:
 
 ```bash
 $DC up -d --no-build
-$DC ps --format '{{.Service}} {{.Status}}'          # 13 servicios; ~25 s postgres, ~50 s api
+$DC ps --format '{{.Service}} {{.Status}}'          # 12 servicios; ~25 s postgres, ~50 s api
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz
 ```
 

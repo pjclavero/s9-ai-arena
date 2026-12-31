@@ -134,6 +134,9 @@ describe("R3.7 seguir un torneo: cola, en curso, cuadro e historial", () => {
     const bracket = await screen.findByTestId("bracket");
     expect(within(bracket).getByText("Ronda 1")).toBeTruthy();
     expect(within(bracket).getByText("Ronda 2")).toBeTruthy();
+    // V-12 · el estado de cada batalla, en palabras.
+    expect(bracket.textContent).toContain("terminada —");
+    expect(bracket.textContent).not.toMatch(/finished|running|scheduled/);
 
     const feed = screen.getByTestId("battle-feed");
     expect(feed.getAttribute("aria-live")).toBe("polite");

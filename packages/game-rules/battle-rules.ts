@@ -1082,6 +1082,8 @@ export interface BattleRulesSnapshot {
   engineVersion: string;
   /** W-19 · sólo en torneos: categorías que la plataforma prohibía al crearlo. Ausente = ninguna. */
   forbiddenCategories?: ModuleCategory[];
+  /** TD-085 · sólo en torneos: su límite de batallas, fijado al crearlo. Ausente = nació antes de que existiera. */
+  tournamentMaxBattles?: number;
 }
 
 /**

@@ -44,8 +44,8 @@ El camino `api → arena-engine /run` y la ingesta HTTP de replays son legado si
 | navegador → gateway → `web` (`/`) | estáticos | — | rutas desconocidas ⇒ SPA | — | FUNCIONA |
 | `api` → `arena-engine` `POST /run` | `apps/arena-engine/src/service.ts` | arena-engine (ejecución) | 401 sin secreto; 503 sin runner; la API devuelve `{status:"failed"}` | cabecera `x-arena-engine-auth` (secreto `arena_engine_internal_secret`), sólo red `platform` | **legado sin consumidor** ([TD-039](../roadmap/technical-debt.md#td-039)): la API ya no lo llama |
 | `api` → `replay-service` `POST /replays/:battleId` | **RETIRADA** (V1 REPLAYS PR-4b) | — | el replay-service ya no tiene la ruta (404); el lanzador HTTP apagado no hace la petición y devuelve siempre `replay.ingested: false` (estricto ⇒ `failed`) | — | RETIRADO: sólo el tournament-worker publica replays ([battles.md](battles.md#publicación-del-replay-sólo-el-worker)) |
-| `bot-build-worker` / `tournament-worker` / `arena-engine` → `s9-docker-proxy` | subconjunto de la API de Docker (create/start/stop/json/stats) | el proxy (allowlist de endpoints, de imágenes y propiedad por labels) | 403 fuera de la allowlist, con imagen ajena, sobre un contenedor ajeno o desde un cliente no admitido; 404 si el contenedor no existe | sin TLS; red dedicada `bot-control` (`docker-proxy.internal` → `10.89.250.1`, IP fija, nunca `host-gateway`), firewall de host y control de cliente por IP de origen ([docker-proxy.md](../operations/docker-proxy.md), [networking.md](../operations/networking.md)). `bot-manager` no lo consume | integrado en `main` (RC2) y cubierto por `functional-e2e / container-proxy-e2e`; sin desplegar |
-| `gateway` → `grafana` (`/grafana/`) | — | — | 502 sin el perfil | autenticación de Grafana | perfil no desplegado |
+| `bot-build-worker` / `tournament-worker` → `s9-docker-proxy` | subconjunto de la API de Docker (create/start/stop/json/stats) | el proxy (allowlist de endpoints, de imágenes y propiedad por labels) | 403 fuera de la allowlist, con imagen ajena, sobre un contenedor ajeno o desde un cliente no admitido; 404 si el contenedor no existe | sin TLS; red dedicada `bot-control` (`docker-proxy.internal` → `10.89.250.1`, IP fija, nunca `host-gateway`), firewall de host y control de cliente por IP de origen ([docker-proxy.md](../operations/docker-proxy.md), [networking.md](../operations/networking.md)). `bot-manager` no lo consume | integrado en `main` (RC2) y cubierto por `functional-e2e / container-proxy-e2e`; sin desplegar |
+| `gateway` → `grafana` (`/grafana/`) | — | — | 404 sin el perfil | autenticación de Grafana | perfil no desplegado |
 
 ## WebSocket
 
@@ -60,7 +60,7 @@ Detalle del protocolo: [websocket.md](websocket.md) y [bots.md](bots.md).
 
 | Productor → consumidor | Contrato | Autoridad | Errores | Seguridad |
 |---|---|---|---|---|
-| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Una violación de unicidad por carrera se convierte en 500 ([TD-013](../roadmap/technical-debt.md#td-013)) | red `data` (interna); rol único `arena`; contraseña por fichero |
+| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Un correo o un nombre repetido por carrera da 409 ([TD-013](../roadmap/technical-debt.md#td-013), cerrada) | red `data` (interna); rol único `arena`; contraseña por fichero |
 | `backup` → `postgres` (`pg_dump -U arena`) | volcado lógico | — | un fallo marca la ejecución como fallida en las métricas | sólo lectura de datos |
 
 Mapa de quién escribe y lee cada tabla: [database.md](database.md#quién-escribe-y-quién-lee).
@@ -76,7 +76,7 @@ Cola: [queue.md](queue.md).
 
 | Productor → consumidor | Contrato | Autoridad | Errores | Seguridad | Estado |
 |---|---|---|---|---|---|
-| `arena-engine` (ProxyContainerRunner) / `bot-manager` → `s9-docker-proxy` → `docker.sock` | crear, arrancar, parar, inspeccionar, estadísticas (`apps/bot-manager/src/docker-proxy.ts`) | el proxy aplica la política: red `arena`, usuario de sandbox | rechaza `privileged`, bind-mounts, red del host y cambio de usuario | sólo el proxy del host toca el socket; ningún contenedor lo monta | sin uso activo: `DOCKER_PROXY_URL` vacío en arena-engine |
+| `tournament-worker` / `bot-build-worker` (ProxyContainerRunner) → `s9-docker-proxy` → `docker.sock` | crear, arrancar, parar, inspeccionar, estadísticas (`apps/bot-manager/src/docker-proxy.ts`) | el proxy aplica la política: red `arena`, usuario de sandbox | rechaza `privileged`, bind-mounts, red del host y cambio de usuario | sólo el proxy del host toca el socket; ningún contenedor lo monta | en uso por los dos anfitriones de bots; `arena-engine` no está en `bot-control` ni recibe su URL |
 
 Operación: [docs/operations/docker-proxy.md](../operations/docker-proxy.md).
 
@@ -86,7 +86,7 @@ Operación: [docs/operations/docker-proxy.md](../operations/docker-proxy.md).
 |---|---|---|---|
 | `arena_replays` | tournament-worker (`ingestReplay`, en disco); replay-service (ingesta HTTP, retención) | replay-service; api (sólo lectura: `getReplay`/`verifyReplay` leen `battles.replay_ref`); backup (sólo lectura) | formato de replay del motor (índice + segmentos). Ver [replays.md](replays.md) |
 | `arena_bot_sources`, `arena_build_cache` | pipeline de build | bot-manager, backup (sólo lectura las fuentes) | — |
-| `arena_maps`, `arena_assets` | (ninguno en el flujo actual) | map-service (montado sin uso), backup | — |
+| `arena_maps`, `arena_assets` | (ninguno en el flujo actual) | backup (sólo lectura) | — |
 | `backup_metrics` | backup | healthcheck del backup; Prometheus si se despliega | textfile collector |
 
 ## SFTP (backup)

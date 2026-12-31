@@ -13,9 +13,6 @@ import { classifyDbError, dbEndpointFromEnv, type DbEndpoint } from "../../tourn
 
 export type DbOutageReason = "db_unavailable" | "db_query_timeout";
 
-/** `query_timeout` de pg vencido en el cliente: no lleva código, y knex le antepone el SQL. */
-const CLIENT_QUERY_TIMEOUT = /(?:^| - )Query read timeout$/;
-
 /** Fallos seguidos de una consulta atascada antes de abandonarla: el mismo tope que el tournament-worker. */
 export const MAX_QUERY_TIMEOUTS = 2;
 
@@ -34,11 +31,10 @@ export class StuckQuery extends Error {
 
 /**
  * ¿Este error es un corte de la BD? La lista de códigos (SQLSTATE y de red) y su atribución por origen es la del
- * tournament-worker (`classifyDbError`); aquí sólo se añade el plazo de consulta del cliente. `null` = no es un corte.
+ * tournament-worker (`classifyDbError`). `null` = no es un corte.
  */
 export function dbOutageReason(err: unknown, endpoint: DbEndpoint = dbEndpointFromEnv()): DbOutageReason | null {
   if (err instanceof StuckQuery) return null;
-  if (err instanceof Error && CLIENT_QUERY_TIMEOUT.test(err.message)) return "db_query_timeout";
   return classifyDbError(err, endpoint) ?? null;
 }
 

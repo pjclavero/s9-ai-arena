@@ -513,9 +513,9 @@ case "${1:---dry-run}" in
     log info "DRY-RUN: plan de restauración"
     echo "PLAN 1 · restic snapshots --tag s9-arena-data (elegir snapshot)"
     echo "PLAN 2 · restic restore <snapshot resuelto: --snapshot <id> o latest> --target <destino>"
-    echo "PLAN 3 · pg_restore -c -h \$PGHOST -U \$PGUSER -d \$PGDATABASE <destino>/…/pgdump-*.dump"
+    echo "PLAN 3 · pg_restore -c --if-exists --no-owner --no-acl -h \$PGHOST -U \$PGUSER -d \$PGDATABASE <destino>/…/pgdump-*.dump"
     echo "PLAN 4 · copiar mapas/fuentes/replays a los volúmenes y restic restore --tag s9-arena-secrets"
-    echo "PLAN 5 · restore.sh --verify <destino> (manifest.sha256) + migraciones al día"
+    echo "PLAN 5 · restore.sh --verify <destino> (manifest.sha256) + migraciones, roles y permisos: docker compose run --rm db-setup"
     echo "CONFIG $( [ -n "${RESTIC_REPOSITORY:-}" ] && echo OK || echo "INCOMPLETA: falta RESTIC_REPOSITORY" )"
     if [[ "${RESTIC_REPOSITORY:-}" == sftp:* ]]; then
       echo "SFTP · ssh $(command -v ssh >/dev/null 2>&1 && echo presente || echo AUSENTE), known_hosts verificado (StrictHostKeyChecking yes, nunca 'no')"

@@ -11,11 +11,12 @@
  *      gateway, internal);
  *   2. sus miembros son EXACTAMENTE los servicios que, por código, instancian
  *      `ProxyContainerRunner` (AST del grafo de imports desde su SERVICE_ENTRY),
- *      en todos los perfiles que los renderizan;
+ *      en todos los perfiles que los renderizan, menos el motor legado (TD-033:
+ *      tiene el código, pero no lo usa y no recibe la URL: ver SIN_PROXY);
  *   3. el alias `docker-proxy.internal` va a la IP fija del gateway de esa red y
  *      ningún servicio usa `host-gateway`;
  *   4. el interruptor de ejecución real se mantiene (URL vacía por defecto en
- *      tournament-worker y arena-engine);
+ *      tournament-worker);
  *   5. el compose no publica ni expone 2375, no usa `network_mode: host` ni
  *      publica puertos nuevos;
  *   6. el conjunto de servicios con RUTA POR DEFECTO al host (alguna red no
@@ -250,18 +251,24 @@ describe("RC2 · bot-control — contrato de la red (compose resuelto)", () => {
   });
 });
 
+/**
+ * TD-033 (capa 1) · tiene el código del consumidor pero NO consume: `POST /run` está apagado y sin quien lo llame. Vale
+ * sólo mientras el compose no le dé ni la URL ni el interruptor (test «exclusión del motor legado»).
+ */
+const SIN_PROXY = ["arena-engine"];
+
 describe("RC2 · bot-control — miembros = consumidores del proxy por código (N1/N2/N3)", () => {
   const prod = render("production");
   const matrix = needsProxyMatrix(prod);
   const consumers = Object.entries(matrix)
-    .filter(([, v]) => v.sites.length > 0)
+    .filter(([k, v]) => v.sites.length > 0 && !SIN_PROXY.includes(k))
     .map(([k]) => k)
     .sort();
 
   it("matriz SERVICE / NEEDS_PROXY verificada en código (AST desde SERVICE_ENTRY)", () => {
     // Fijada a propósito: un consumidor nuevo o uno que deja de serlo es un cambio
     // de topología que se revisa, no que se absorbe.
-    expect(consumers).toEqual(["arena-engine", "bot-build-worker", "tournament-worker"]);
+    expect(consumers).toEqual(["bot-build-worker", "tournament-worker"]);
     // bot-manager (control) NO es consumidor: sólo exige la URL no vacía.
     expect(matrix["bot-manager"].entry).toBe("apps/bot-manager/src/main.ts");
     expect(matrix["bot-manager"].sites).toEqual([]);
@@ -271,6 +278,15 @@ describe("RC2 · bot-control — miembros = consumidores del proxy por código (
     expect(matrix["tournament-worker"].sites).toContain("apps/tournament-worker/src/main.ts");
     expect(matrix["bot-build-worker"].sites).toContain("apps/bot-manager/src/build-worker-wiring.ts");
     expect(matrix["arena-engine"].sites).toContain("apps/arena-engine/src/service.ts");
+  });
+
+  it("[TD033-exclusion] exclusión del motor legado: sin URL del proxy, sin interruptor, sin alias y sólo en platform", () => {
+    for (const s of SIN_PROXY) {
+      expect(prod.services[s].environment, s).not.toHaveProperty("DOCKER_PROXY_URL");
+      expect(prod.services[s].environment, s).not.toHaveProperty("ARENA_ENGINE_RUN_ENABLED");
+      expect([...extraHosts(prod.services[s]).keys()], s).toEqual([]);
+      expect(nets(prod.services[s]), s).toEqual(["platform"]);
+    }
   });
 
   for (const profile of PROFILES) {
@@ -290,9 +306,9 @@ describe("RC2 · bot-control — miembros = consumidores del proxy por código (
       "postgres",
       "replay-service",
       "queue",
-      "map-service",
       "api",
       "bot-manager",
+      "arena-engine",
     ]) {
       expect(prod.services[s], s).toBeDefined();
       expect(nets(prod.services[s]), s).not.toContain(NET_KEY);
@@ -343,9 +359,8 @@ describe("RC2 · alias, URL e interruptor de ejecución", () => {
     for (const s of members(prod)) expect(extraHosts(prod.services[s]).get(PROXY_ALIAS), s).toBe(GATEWAY_IP);
   });
 
-  it("interruptor: tournament-worker y arena-engine con DOCKER_PROXY_URL vacía por defecto", () => {
+  it("interruptor: tournament-worker con DOCKER_PROXY_URL vacía por defecto", () => {
     expect(prod.services["tournament-worker"].environment?.DOCKER_PROXY_URL).toBe("");
-    expect(prod.services["arena-engine"].environment?.DOCKER_PROXY_URL).toBe("");
   });
 
   it("bot-build-worker y bot-manager con la URL por defecto del contrato", () => {

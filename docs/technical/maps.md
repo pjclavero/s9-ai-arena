@@ -13,7 +13,7 @@ Desde el cierre funcional FC-C:
 
 Un organizer puede publicar mapas ajenos para curarlos, pero no editarlos.
 
-El **servicio** `map-service` desplegado sigue sin uso. La decisión es retirarlo ([TD-017](../roadmap/technical-debt.md#td-017)).
+`map-service` es sólo esa librería: el servicio del mismo nombre se retiró ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)).
 
 ## Índice
 
@@ -27,7 +27,7 @@ El **servicio** `map-service` desplegado sigue sin uso. La decisión es retirarl
   - [Conversión al motor](#conversión-al-motor)
   - [Editor web](#editor-web)
   - [Compatibilidad con modos](#compatibilidad-con-modos)
-  - [map-service (servicio): decisión](#map-service-servicio-decisión)
+  - [map-service es una librería](#map-service-es-una-librería)
 - [Uso](#uso)
 - [Ejemplo](#ejemplo)
 - [Errores / limitaciones](#errores--limitaciones)
@@ -106,7 +106,7 @@ La API comprueba primero la **forma** (`assertMapShape`) y traduce cualquier exc
 | `GET /maps/{mapId}/versions/{v}/content` | anónimo | **Nuevo.** El InternalMap completo, para reabrir o exportar. Misma visibilidad |
 | `POST /maps` (multipart `file`) | `user` | Admite JSON de Tiled o InternalMap. El **formato de autoría antiguo** del editor (`id`/`width`/`walls`) da `400` con un mensaje que remite al editor. Si no es publicable, `422 map_invalid` |
 | `POST /maps/drafts` (JSON) | `user` | Ver la tabla de [versionado](#versionado-estados-y-normalización). `403` si el mapa es ajeno |
-| `POST /maps/generate` | `organizer` | Generador determinista. `403` si el `mapId` resultante es de otro |
+| `POST /maps/generate` | `organizer` | Generador determinista. `params.modes` (lista) o `params.mode` fijan los modos del mapa; sin ellos, captura de bandera. `400` si alguno no existe. Con `zone_control` da siempre `422`: el generador no crea zonas. `403` si el `mapId` resultante es de otro |
 | `POST /maps/{id}/versions/{v}/actions/publish` | `user` | Dueño u organizer+. `409` si ya está publicado o tiene errores (incluye los `checks`) |
 | `PUT /maps/{id}/versions/{v}` | `admin` | Siempre `409` |
 
@@ -148,11 +148,9 @@ El contenido base añade **`mvp-arena-02` v1**: la **misma geometría**, que dec
 
 Es un mapa aparte, y no una v2 de `mvp-arena-01`, por dos motivos: la v1 es inmutable, y las pruebas de fail-closed de B usan «mvp-arena-01 v2» como versión inexistente.
 
-### map-service (servicio): decisión
+### map-service es una librería
 
-`apps/map-service/src/main.ts` sirve un `MapService` en memoria, vacío, que nadie consulta. La autoridad de los mapas es la API (persistencia, propiedad, validación). **Decisión:** se mantiene `apps/map-service` como **librería**, se retira el **servicio** del perfil `production` del compose y no se crea una frontera de red que no aporta nada.
-
-El cambio de compose lo hace REVIEW; está propuesto en el informe DEV-C. Hasta entonces, su healthcheck verde no significa nada ([TD-017](../roadmap/technical-debt.md#td-017)).
+La autoridad de los mapas es la API (persistencia, propiedad, validación). `apps/map-service` es la **librería** que importa; no abre puertos ni tiene contenedor. El servicio se retiró porque nadie lo consultaba ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)). En una instalación anterior hay que quitar su contenedor una vez: [upgrades.md](../operations/upgrades.md#retirada-de-map-service).
 
 ## Uso
 
@@ -183,7 +181,7 @@ POST /api/v1/maps/drafts (mapId de otro, como organizer) → 403 forbidden
 
 - **FUNCIONA ACTUALMENTE**: crear, editar y guardar en servidor, reabrir tras F5 o tras logout y login, editar, publicar y usar en una batalla (E2E de navegador); export e import simétricos; propiedad por mapa; borradores privados; mapa publicado jugable por `resolveBattleMap`.
 - **PARCIAL**: validación modo ↔ mapa (función lista y web filtrando; falta que `POST /battles` la llame).
-- **PENDIENTE**: borrado; edición de polígonos y materiales; retirar el servicio map-service del compose (REVIEW).
+- **PENDIENTE**: borrado; edición de polígonos y materiales.
 
 ## Documentación relacionada
 
@@ -205,4 +203,4 @@ Verificado la integración del cierre funcional (`integration/functional-closure
 | Publicar: dueño u organizer+ | CODE_VERIFIED / RUNTIME_VERIFIED | `routes/maps.ts:364-374`; `fc-c-content.test.ts:214` |
 | Editor guarda, reabre tras F5, publica y se usa en batalla (navegador real) | RUNTIME_VERIFIED | `tests/browser/specs/golden-path.spec.ts` (Chromium 1.48.2, fase golden de `npm run test:browser`, rc=0) |
 | Modos del mapa de serie (v1 corregida; mvp-arena-02 con deathmatch) | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/api/src/db/seeds/dev.ts` (`seedContent`, `mvpArena02`); `fc-c-content.test.ts:276` |
-| El servicio map-service no tiene consumidores | CODE_VERIFIED | `apps/map-service/src/main.ts:22-41`; ningún `MAP_SERVICE_URL` en `apps/` |
+| Nada depende de un servicio map-service | CODE_VERIFIED | `infrastructure/tests/map-service-retired.test.ts` |

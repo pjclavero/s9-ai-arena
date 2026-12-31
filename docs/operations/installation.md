@@ -82,7 +82,8 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
 `setup_token.txt` (token del asistente de primer arranque; se monta sólo en `api` y **Compose no
-arranca la API sin él**), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
+arranca la API sin él**), `db_{api,worker,builder,replay}_password.txt` (rol de PostgreSQL de cada servicio), `spectate_ticket_secret.txt` (tickets de espectador; `api` y
+`tournament-worker`), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
 crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
 proxy) no se crea.
 
@@ -111,6 +112,13 @@ Después:
    los certificados reales.
 
 Nunca imprimas los ficheros de secretos en pantalla ni los pases por la línea de comandos.
+
+**Permisos.** `init-secrets.sh` deja `infrastructure/secrets/` en `0700`, también en una instalación
+existente y sin tocar los ficheros de dentro. Los contenedores siguen leyendo sus secretos: Compose los
+monta uno a uno y quien resuelve la ruta es el daemon; `backup`, que monta la carpeta entera, corre como
+root. Desde entonces `check-secrets.mjs`, `docker compose` y `readiness.ts` se ejecutan **como el dueño de
+la carpeta** (o root): con otro usuario, `check-secrets.mjs` responde «NO COMPROBADO» (rc 2). Lo comprueba
+`security.host_permissions` ([readiness.md](readiness.md#comprobaciones)).
 
 ### Ejecutarlo como el usuario de despliegue (dueño de `secrets/`)
 
@@ -150,7 +158,7 @@ secreto se crea en un temporal exclusivo y se instala con `rename`; prueba:
 - **Directorio ajeno: se niega.** Si `infrastructure/secrets/` (o `tls/`) pertenece a otro usuario,
   root aborta con rc 3 y no escribe nada: un usuario sin privilegios podría haber plantado enlaces.
 - **`S9_SECRETS_ADOPT=1`** hace que root se apropie del directorio (`chown root:root`,
-  `chmod 0755`) y siga. Úsalo **sólo** cuando el directorio es de un usuario de despliegue legítimo
+  y `0700` en `secrets/`) y siga. Úsalo **sólo** cuando el directorio es de un usuario de despliegue legítimo
   (p. ej. el que lo creó en la instalación) y **tras inspeccionarlo en sólo lectura**:
 
   ```bash
@@ -164,7 +172,7 @@ secreto se crea en un temporal exclusivo y se instala con `rename`; prueba:
   root rechaza los regulares preexistentes cuyo dueño no sea root ni `RUNTIME_UID`, y los que
   tengan más de un enlace duro; pero si el atacante es el propio uid del runtime, la única
   defensa es la inspección previa.
-- Como alternativa a `S9_SECRETS_ADOPT`, corrige a mano (`chown root:root`, `chmod 0755`) tras inspeccionar.
+- Como alternativa a `S9_SECRETS_ADOPT`, corrige a mano (`chown root:root`, `chmod 0700`) tras inspeccionar.
 - **Residual aceptado:** los componentes **padre** de `secrets/` (p. ej. `infrastructure/`) no se
   validan; quien controle un padre puede sustituir `secrets/` por un enlace. El script lo detecta en
   la ventana entre la comprobación y la entrada (compara dispositivo:inodo tras `cd -P`), pero no
@@ -186,6 +194,7 @@ ejemplo con `docker manifest inspect ghcr.io/pjclavero/s9-ai-arena/api:sha-<comm
 
 ```bash
 cp infrastructure/.env.example infrastructure/.env
+chmod 0640 infrastructure/.env     # lleva topología: nada para otros usuarios del host
 ```
 
 Edita **como mínimo** (detalle de cada variable en [configuration.md](configuration.md)):
@@ -220,7 +229,7 @@ Compose). Sólo necesita Node ≥ 22.15, sin `npm ci`.
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-$DC config --services          # deben salir 13 servicios (12 de `production` + `streamer`)
+$DC config --services          # deben salir 12 servicios (11 de `production` + `streamer`)
 $DC pull
 ```
 
@@ -275,9 +284,13 @@ Detalle, propietarios y verificación: [docker-proxy.md](docker-proxy.md#fronter
 ## 7. Arrancar
 
 ```bash
+$DC up -d --no-build --wait postgres
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap     # esquema, roles por servicio y contenido base (§8)
 $DC up -d --no-build
 $DC ps
 ```
+
+El segundo paso va antes que los demás servicios: cada uno entra en PostgreSQL con su propio rol, que crea `db-setup`.
 
 `--no-build` garantiza que no se construye nada en el host. El orden lo resuelven los
 `depends_on` y los healthchecks. Sin `--profile production --profile streaming` (o `COMPOSE_PROFILES`) **no arranca
@@ -291,11 +304,11 @@ Esperable en el primer arranque:
 
 ## 8. Base de datos y contenido base
 
-La API **no** aplica migraciones al arrancar. Hay que ejecutar una vez `bootstrap` (migraciones +
-ruleset, catálogo y mapa base, **sin usuarios**). Es idempotente:
+La API **no** aplica migraciones al arrancar. `bootstrap` (migraciones, roles y permisos por servicio +
+ruleset, catálogo y mapa base, **sin usuarios**) ya se ejecutó en el paso 7. Es idempotente:
 
 ```bash
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts bootstrap
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap
 # → "Contenido base aplicado (ruleset, catálogo, mapa). Sin usuarios."
 ```
 
@@ -331,18 +344,14 @@ Desde el host (sustituye el puerto si cambiaste `HTTP_PORT`):
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/healthz          # gateway → "ok"
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz   # API → {"status":"ok","service":"api"}
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${HTTP_PORT:-80}/   # web → 200
-$DC ps --format '{{.Service}} {{.Status}}'                 # 13 servicios (12 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
+$DC ps --format '{{.Service}} {{.Status}}'                 # 12 servicios (11 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
 ```
 
 Con `GATEWAY_CONF=nginx.conf` el puerto 80 redirige a HTTPS salvo `/healthz` y `/version`: usa
 `curl -k https://127.0.0.1:${HTTPS_PORT:-443}/api/v1/healthz`.
 
-**No uses** como prueba:
-
-- `/api/healthz`: el gateway no lo enruta a la API; responde la web con un `200 text/html`
-  (falso verde).
-- `infrastructure/scripts/smoke.sh`: comprueba `/api/healthz` y `/replays/healthz` (este último no
-  existe → 404), así que nunca sale verde con sentido ([TD-020](../roadmap/technical-debt.md#td-020)).
+`bash infrastructure/scripts/smoke.sh <url>` comprueba a la vez el gateway, la API, la base de datos y la web, y sale
+con 1 si alguno no contesta. No ve los servicios internos: para esos, `docker compose ps`.
 
 Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readiness.md).
 
@@ -371,7 +380,6 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 - **FUNCIONA ACTUALMENTE (V1 0.5.0):** primer administrador desde el navegador (asistente `#/setup`
   con `setup_token.txt`, paso 9) y `create-admin` sin SQL como último recurso; `.env.example` con
   `TAG`/`BACKUP_TAG` vacías a propósito y `check-env.mjs` que impide seguir sin una etiqueta publicada.
-- **PENDIENTE:** humo fiable ([TD-020](../roadmap/technical-debt.md#td-020)).
 
 ## Documentación relacionada
 
@@ -391,8 +399,8 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 | `.env.example` trae `TAG=` y `BACKUP_TAG=` vacías y `check-env.mjs` las rechaza (rc 1) | CODE_VERIFIED + TEST | `infrastructure/tests/check-env.test.ts` |
 | La API no migra al arrancar; `bootstrap` = migrate + seedContent sin usuarios | CODE_VERIFIED | `apps/api/src/server.ts:15-58`; `apps/api/src/db/cli.ts:56-59` |
 | Sin perfil no arranca ningún servicio | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml config --services` → 0 |
-| `/api/healthz` cae en la web; `/api/v1/healthz` es la API | CODE_VERIFIED + RUNTIME_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-107`; entorno aislado |
-| `smoke.sh` comprueba `/api/healthz` y `/replays/healthz` | CODE_VERIFIED | `infrastructure/scripts/smoke.sh:21-24` |
+| `/api/v1/healthz` es la API; `/api/healthz` responde 404 | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
+| `smoke.sh` sale en rojo si falta el gateway, la API, la base de datos o la web | TEST | `infrastructure/tests/smoke.test.ts` |
 | Contenedores Node bajan a uid 1000 | CODE_VERIFIED | `infrastructure/docker/node-service/Dockerfile:13-15,46`; `entrypoint.sh` |
 | `pull-runtime-images.sh` descarga sólo la 3ª columna del lock, por digest, y falla si `image inspect` no muestra el digest | CODE_VERIFIED + RUNTIME_VERIFIED | `infrastructure/tests/pull-runtime-images.test.ts`; Docker rootless aislado: rc=0 con el lock real, rc=1 con un digest inexistente |
 | En un host sin las imágenes de runtime, `--check-only` da `ABSENT` y rc=1 | RUNTIME_VERIFIED (2026-10-21, sólo lectura) | `--check-only` contra un host real sin las imágenes |

@@ -30,12 +30,14 @@ async function count(table: string): Promise<number> {
 
 describe("seedDemoTeams", () => {
   it("falla si el propietario no existe, en vez de crearlo", async () => {
-    await expect(seedDemoTeams(h.db, "no-existe@arena.local")).rejects.toThrow(/No existe ningún usuario/);
+    await expect(seedDemoTeams(await h.as("s9_api"), "no-existe@arena.local")).rejects.toThrow(
+      /No existe ningún usuario/,
+    );
     expect(await count("users")).toBe(1);
   });
 
   it("crea los equipos pedidos con tres bots cada uno", async () => {
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo", "Equipo Azul"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo", "Equipo Azul"]);
 
     expect(await count("teams")).toBe(2);
     expect(await count("bots")).toBe(6);
@@ -74,7 +76,7 @@ describe("seedDemoTeams", () => {
   it("es idempotente: repetirlo no duplica equipos ni bots", async () => {
     const before = { teams: await count("teams"), bots: await count("bots"), loadouts: await count("bot_loadouts") };
 
-    const r = await seedDemoTeams(h.db, OWNER, ["Equipo Rojo", "Equipo Azul"]);
+    const r = await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo", "Equipo Azul"]);
 
     expect(await count("teams")).toBe(before.teams);
     expect(await count("bots")).toBe(before.bots);
@@ -91,7 +93,7 @@ describe("seedDemoTeams", () => {
     expect(await h.db("bot_versions").where({ bot_id: bot.id })).toHaveLength(0);
 
     const bots = await count("bots");
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     expect(await count("bots")).toBe(bots);
     const versions = await h.db("bot_versions").where({ bot_id: bot.id });
@@ -102,7 +104,7 @@ describe("seedDemoTeams", () => {
   });
 
   it("un equipo adicional se añade sin tocar los existentes", async () => {
-    await seedDemoTeams(h.db, OWNER, ["Elimelech"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Elimelech"]);
 
     expect(await count("teams")).toBe(3);
     expect(await count("bots")).toBe(9);
@@ -118,7 +120,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     await h.db("bot_versions").where({ id: v1.id }).update({ state: "rejected" });
 
     const loadoutsAntes = await count("bot_loadouts");
-    const r = await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    const r = await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id }).orderBy("version", "asc");
     expect(versions).toHaveLength(2);
@@ -158,7 +160,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     );
     const viejaAntes = await h.db("bot_loadouts").where({ id: vieja.id }).first();
 
-    await seedDemoTeams(h.db, OWNER, ["Elimelech"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Elimelech"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id }).orderBy("version", "asc");
     expect(versions).toHaveLength(2);
@@ -180,7 +182,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     expect(antes).toHaveLength(1);
     expect(antes[0].state).toBe("draft");
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     const despues = await h.db("bot_versions").where({ bot_id: bot.id });
     expect(despues).toHaveLength(1);
@@ -192,7 +194,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     const [v1] = await h.db("bot_versions").where({ bot_id: bot.id });
     await h.db("bot_versions").where({ id: v1.id }).update({ state: "published" });
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id });
     expect(versions).toHaveLength(1);
@@ -204,7 +206,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     const [v1] = await h.db("bot_versions").where({ bot_id: bot.id });
     await h.db("bot_versions").where({ id: v1.id }).update({ state: "suspended" });
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id }).orderBy("version", "asc");
     expect(versions).toHaveLength(2);
@@ -217,7 +219,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     const [v1] = await h.db("bot_versions").where({ bot_id: bot.id });
     await h.db("bot_versions").where({ id: v1.id }).update({ state: "retired" });
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id }).orderBy("version", "asc");
     expect(versions).toHaveLength(2);
@@ -230,10 +232,10 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     const [v1] = await h.db("bot_versions").where({ bot_id: bot.id });
     await h.db("bot_versions").where({ id: v1.id }).update({ state: "rejected" });
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
     expect(await h.db("bot_versions").where({ bot_id: bot.id })).toHaveLength(2);
 
-    const r = await seedDemoTeams(h.db, OWNER, ["Equipo Rojo"]);
+    const r = await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Rojo"]);
     expect(await h.db("bot_versions").where({ bot_id: bot.id })).toHaveLength(2);
     const entry = r.bots.find((b) => b.name === "Equipo Rojo · Artillero");
     expect(entry?.created).toBe(false);
@@ -250,7 +252,7 @@ describe("seedDemoTeams · B5 (versión inservible: rejected/suspended/retired)"
     const codigoViejo = Buffer.from("# código antiguo, ya no coincide con el repo\n");
     await h.db("bot_versions").where({ id: v1.id }).update({ source: codigoViejo });
 
-    await seedDemoTeams(h.db, OWNER, ["Equipo Azul"]);
+    await seedDemoTeams(await h.as("s9_api"), OWNER, ["Equipo Azul"]);
 
     const versions = await h.db("bot_versions").where({ bot_id: bot.id });
     expect(versions).toHaveLength(1);

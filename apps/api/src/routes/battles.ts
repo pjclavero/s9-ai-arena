@@ -136,10 +136,16 @@ export function spectateWsBase(): string {
 /**
  * Encola `run_battle` de forma IDEMPOTENTE (dedupe_key `run_battle:<id>`, el mismo
  * convenio que usa el scheduler de torneos). Devuelve true si insertó la fila.
+ * V-03 · `requestedBy`: quien creó la batalla de práctica. `battles` no tiene esa columna; el trabajo se crea en la
+ * misma transacción, no se borra y conserva su payload al reencolarse. Con él, replay-access.ts le deja ver su batalla.
  */
-export async function enqueueRunBattle(db: Db, battleId: string): Promise<boolean> {
+export async function enqueueRunBattle(db: Db, battleId: string, requestedBy?: string): Promise<boolean> {
   const rows = await db("jobs")
-    .insert({ kind: "run_battle", payload: JSON.stringify({ battleId }), dedupe_key: `run_battle:${battleId}` })
+    .insert({
+      kind: "run_battle",
+      payload: JSON.stringify({ battleId, requestedBy }),
+      dedupe_key: `run_battle:${battleId}`,
+    })
     .onConflict("dedupe_key")
     .ignore()
     .returning("id");
@@ -704,7 +710,7 @@ export function battleRoutes(
       );
       // AUTORIDAD ÚNICA (TD-002): la batalla la ejecuta el tournament-worker. El
       // dedupe_key hace idempotente el encolado (mismo convenio que el scheduler).
-      await enqueueRunBattle(trx, row.id);
+      await enqueueRunBattle(trx, row.id, req.auth!.userId);
       return row;
     });
     res.status(202).json(battleToJson(battle, await db("participants").where({ battle_id: battle.id })));

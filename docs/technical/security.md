@@ -130,10 +130,10 @@ Todas las claves usan `req.ip`. Con un salto de proxy sin contar, colapsan en un
 | Análisis | estructura, análisis estático y AST (`acorn` para JS, `python3` para Python), dependencias permitidas (`runtimes/*/ALLOWED-PACKAGES.md`), detección de secretos (`secret-scan.ts`) | FUNCIONA |
 | Ejecución de validación | `protocol_test`, `smoke_battle`, `resource_limits` en sandbox de contenedor | FUNCIONA en `main` (`ContainerBuildSandbox`); sin sandbox configurado el build falla cerrado ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
 | Firma | artefactos firmados con `artifact_signing_key`; sin clave, el worker no arranca | FUNCIONA (sin artefactos todavía) |
-| Verificación antes de lanzar | `artifactGuard` en el worker | **no cableado** ([TD-015](../roadmap/technical-debt.md#td-015)) |
+| Verificación antes de lanzar | `artifactGuard` en el worker | activo: un artefacto manipulado queda descalificado (`r25-firma-lanzamiento.test.ts`) |
 | Contenedores de bot | sólo la red `arena` (sin ruta a BD, Redis ni API), `read_only`, `cap_drop: ALL`, `no-new-privileges`, límites de CPU, memoria y `pids`; imágenes de runtime fijadas por digest | definido; no se ejecuta hoy |
 | Acceso a Docker | ningún contenedor monta `docker.sock`. El proxy del host (`s9-docker-proxy`) sólo permite crear, arrancar, parar, inspeccionar y ver estadísticas, y rechaza `privileged`, bind-mounts, red del host y cambio de usuario. RC2 añade: bind obligatorio (nunca comodín, `docker0` ni `host-gateway`), **control del cliente por IP de origen** (`DOCKER_PROXY_ALLOWED_CLIENTS`, sólo la subred de `bot-control`), **allowlist de imágenes** (3.ª columna de `runtimes/DIGESTS.lock`), **propiedad por labels impuestas** (`s9.managed`, `s9.proxy.instance`; un contenedor ajeno como `postgres` → 403) y límites obligatorios. Ver [docker-proxy.md](../operations/docker-proxy.md#política-rc2) | código y tests (en proceso y Docker real); despliegue pendiente |
-| Alcance del proxy (RC2, tres capas independientes) | (a) red `bot-control` (`internal`, sólo los tres consumidores; [networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)); (b) firewall de host `S9-HOST-GUARD`: 2375 sólo desde `s9-botctl0` + `10.89.250.0/24`, y DROP de sshd desde los bridges de Docker ([firewall.md](../operations/firewall.md)); (c) control de cliente en el proxy, que además excluye la IP de bind y las direcciones locales del host | integrado; medido en el stack Compose real por `container-proxy-e2e` (gateway/backup ⇒ 403 sin firewall, TIMEOUT con él); sin aplicar en producción ([TD-053](../roadmap/technical-debt.md#td-053)) |
+| Alcance del proxy (RC2, tres capas independientes) | (a) red `bot-control` (`internal`, sólo los dos consumidores; [networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)); (b) firewall de host `S9-HOST-GUARD`: 2375 sólo desde `s9-botctl0` + `10.89.250.0/24`, y DROP de sshd desde los bridges de Docker ([firewall.md](../operations/firewall.md)); (c) control de cliente en el proxy, que además excluye la IP de bind y las direcciones locales del host | integrado; medido en el stack Compose real por `container-proxy-e2e` (gateway/backup ⇒ 403 sin firewall, TIMEOUT con él); sin aplicar en producción ([TD-053](../roadmap/technical-debt.md#td-053)) |
 | Frontera de privilegio del proxy (TD-062) | el proxy tiene el grupo `docker` (= root): todo lo que ejecuta o lee como política es de root y no lo escribe nadie más, con sus padres hasta `/`. Bundle autocontenido en `/usr/local/lib/s9-docker-proxy/` (root:root 0644, sólo importa `node:*`) ejecutado por `/usr/bin/node --no-addons`; allowlist en `/etc/s9-docker-proxy/DIGESTS.lock`; la unidad no usa `npx`/`tsx` ni `WorkingDirectory` y el árbol de despliegue le es inaccesible. El instalador corre desde un clon de root fijado al SHA revisado (nunca desde el árbol: se niega con rc 2) y el preflight instalado (`/usr/local/sbin/s9-docker-proxy-preflight`) falla con cualquier ruta, padre, unidad, entorno o proceso que no cumpla. Ver [docker-proxy.md](../operations/docker-proxy.md#frontera-de-privilegio-td-062) | código + tests (propietarios reales, EACCES, 20 mutaciones) + CI (`container-proxy-e2e` R11, unidad systemd real); **producción: unidad de RC1, abierta hasta migrar** ([TD-062](../roadmap/technical-debt.md#td-062)) |
 | Seccomp de los bots | `apps/bot-manager/security/seccomp-bot.json`, `defaultAction` ERRNO; desde RC2 incluye `sendmmsg` (sin él glibc no resuelve nombres y el bot no descarga su artefacto, [TD-061](../roadmap/technical-debt.md#td-061)) | integrado; test estático + Docker real por nombre |
 | Verificación de no-privilegios | `infrastructure/scripts/scan-compose.mjs` en CI; `sandbox-escape-suite.test.ts`; job `sandbox-escape` en `e6-security.yml` | FUNCIONA en CI |
@@ -154,12 +154,15 @@ antes del HELLO contaría como infraestructura; aun así falla cerrado (nunca `v
 
 Todos los secretos son ficheros de Docker secrets bajo `infrastructure/secrets/`, que git ignora.
 El código los lee por la variable `*_FILE` y falla cerrado si el fichero no existe o está vacío.
+La carpeta está en `0700` y cada fichero en `0400` ([TD-060](../roadmap/technical-debt.md#td-060)).
 Sólo se listan por nombre:
 
 | Secreto | Lo consumen |
 |---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
-| `jwt_secret` | api (sesión; de él se deriva por HKDF la clave de los tickets de espectador si no hay una explícita) |
+| `postgres_password` | postgres, db-setup, backup |
+| `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (y db-setup): un rol de PostgreSQL por servicio ([database.md](database.md#roles-de-postgresql)) |
+| `jwt_secret` | sólo api (sesión) |
+| `spectate_ticket_secret` | api (firma los tickets de espectador) y tournament-worker (los verifica) |
 | `arena_engine_internal_secret` | api y arena-engine (`POST /run`) |
 | `replay_ingest_secret` | api y replay-service (escrituras de replay) |
 | `artifact_signing_key` | bot-build-worker |
@@ -169,7 +172,7 @@ Sólo se listan por nombre:
 
 Hay que tener en cuenta dos cosas:
 - `ARENA_DEV_INSECURE_SECRETS=1` genera secretos efímeros. Es **sólo** para desarrollo y tests.
-- El `tournament-worker` verifica tickets de espectador pero no recibe `jwt_secret` ni `SPECTATE_TICKET_SECRET_FILE` ([TD-028](../roadmap/technical-debt.md#td-028)).
+- El `tournament-worker` verifica tickets de espectador con un secreto propio y no recibe `jwt_secret`: escucha a los bots, y con él podría fabricar sesiones ([TD-043](../roadmap/technical-debt.md#td-043)).
 
 Procedimientos: [docs/operations/configuration.md](../operations/configuration.md).
 
@@ -253,10 +256,11 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 | Lectura anónima de replays a través del borde, al margen de la política de visibilidad | CERRADO (PR #158, incluida en el commit de producción RC5.5) | [TD-004](../roadmap/technical-debt.md#td-004) |
 | Autorización de participantes en batallas y lectura de datos de bots privados ajenos | CERRADO (PR #152 y PR #178) | [TD-005](../roadmap/technical-debt.md#td-005) |
 | Runtime con versiones anteriores a parches de seguridad y a los gates I/J | MEJORADO (V1 0.5.0 en producción, en dos commits por despliegues parciales) | [TD-006](../roadmap/technical-debt.md#td-006) |
-| Registro abierto con rol de desarrollador; límites por IP debilitados | PARCIAL: el registro ya se puede cerrar desde la web; falta la IP real | [TD-012](../roadmap/technical-debt.md#td-012) |
+| Registro abierto con rol de desarrollador; límites por IP debilitados | CERRADO: el registro se puede cerrar desde la web y los límites usan la IP real (con `TRUST_PROXY_HOPS` acorde a los saltos) | [TD-012](../roadmap/technical-debt.md#td-012) |
 | Listado anónimo de equipos con identificadores de usuarios | CERRADO | [TD-011](../roadmap/technical-debt.md#td-011) |
+| Alta de miembros por correo: revelaba cuentas y no pedía consentimiento | CERRADO en `main`, sin desplegar | [TD-041](../roadmap/technical-debt.md#td-041) |
 | Información de infraestructura en el repositorio público | ABIERTO | [TD-008](../roadmap/technical-debt.md#td-008) |
-| Garantías documentadas no cableadas (verificación de firma y suspensiones) | PARCIAL: `artifactGuard` cableado en el worker (`apps/tournament-worker/src/main.ts:90`) | [TD-015](../roadmap/technical-debt.md#td-015) |
+| Garantías documentadas no cableadas (verificación de firma y suspensiones) | CERRADO: `artifactGuard` activo en el worker, que tampoco lanza una versión suspendida | [TD-015](../roadmap/technical-debt.md#td-015) |
 | Pruebas que no detectan regresiones de seguridad | ABIERTO | [TD-018](../roadmap/technical-debt.md#td-018) |
 
 Las vulnerabilidades se reportan al responsable del repositorio, no en issues públicos.

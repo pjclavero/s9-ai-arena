@@ -4,15 +4,17 @@
  * Formularios con onSubmit (Enter funciona) y errores anunciados (role="alert").
  */
 import { useState, type FormEvent } from "react";
-import { api, type Me } from "../api.js";
+import { api, ApiRequestError, type Me } from "../api.js";
 import { useResource, ResourceView } from "../resource.js";
 import type { BlockedEntry } from "./TournamentBlockedEntries.js";
 import {
   EMPTY_TOURNAMENT_OPTIONS,
   TournamentOptionsFields,
   tournamentOptionsBody,
+  type BattlePlan,
   type TournamentOptionsError,
 } from "./TournamentOptions.js";
+import type { CreationLimits } from "./TournamentSizePreview.js";
 import { TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME, labelOf, modeName } from "../battle-result.js";
 
 export interface Tournament {
@@ -30,6 +32,8 @@ export interface Tournament {
   mapPool?: string[];
   budgetCredits?: number;
   roundsPerPairing?: number;
+  /** TD-085 · tamaño con lo inscrito ahora (sólo en el detalle). */
+  battlePlan?: BattlePlan;
   entriesCloseAt?: string;
   /** V1 · TI-02 · inscripciones de bots PROPIOS de quien pregunta (sólo en el detalle y con sesión). */
   viewerEntries?: { botId: string; version: number; replaceable?: boolean }[];
@@ -54,9 +58,19 @@ const MODES = TOURNAMENT_CREATE_MODES;
  *  «Inscribir equipo» y los equipos no se pueden seleccionar. */
 export const TEAM_TOURNAMENT_MODE = "team_deathmatch";
 
+/** TD-085 · la API rechaza el alta por su tamaño. */
+const SIZE_ERRORS: ReadonlySet<string> = new Set(["rounds_per_pairing_too_high", "tournament_too_many_battles"]);
+
+interface TournamentList {
+  items: Tournament[];
+  creationLimits?: CreationLimits;
+}
+
 /** V1 · TI-01 · `me = null`: listado PÚBLICO de sólo lectura (sin el formulario de alta). */
 export function TournamentsPage(props: { me: Me | null }) {
-  const [list, reload] = useResource(() => api<{ items: Tournament[] }>("GET", "/tournaments"), []);
+  const [list, reload] = useResource(() => api<TournamentList>("GET", "/tournaments"), []);
+  // TD-085 · límites de un torneo nuevo, según la API; sin listado todavía, no se sabe y valida ella.
+  const limits = list.status === "ready" ? list.data.creationLimits : undefined;
   const [name, setName] = useState("");
   const [format, setFormat] = useState("single_elimination");
   const [mode, setMode] = useState("deathmatch");
@@ -101,7 +115,7 @@ export function TournamentsPage(props: { me: Me | null }) {
     e.preventDefault(); // envío también con Enter (ERR-VIS-10 a11y)
     setError("");
     setOptionsError(null);
-    const checked = tournamentOptionsBody(options);
+    const checked = tournamentOptionsBody(options, { format, limits });
     if (checked.error) {
       setOptionsError(checked.error);
       return;
@@ -125,6 +139,8 @@ export function TournamentsPage(props: { me: Me | null }) {
       window.location.hash = `#/tournaments/${t.id}`;
     } catch (err) {
       setError((err as Error).message || "no se pudo crear el torneo");
+      // TD-085 · los límites cambiaron con el formulario abierto: se piden otra vez, sin perder lo escrito.
+      if (err instanceof ApiRequestError && SIZE_ERRORS.has(String(err.body?.error))) reload({ silent: true });
     } finally {
       setCreating(false);
     }
@@ -260,7 +276,14 @@ export function TournamentsPage(props: { me: Me | null }) {
                 abierto.
               </small>
             </p>
-            <TournamentOptionsFields value={options} mode={mode} error={optionsError} onChange={setOptions} />
+            <TournamentOptionsFields
+              value={options}
+              mode={mode}
+              format={format}
+              limits={limits}
+              error={optionsError}
+              onChange={setOptions}
+            />
             {error && (
               <p className="error" role="alert">
                 {error}

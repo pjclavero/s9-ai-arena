@@ -114,6 +114,14 @@ describe("EQ3 Centro de Ayuda · offline y sin GitHub", () => {
     expect(requested.every((u) => u.includes("/api/v1/rulesets"))).toBe(true);
   });
 
+  it("Streaming: el bitrate no se ajusta solo; se pone el recomendado y se puede cambiar", async () => {
+    installFetch("ok");
+    await show("#/help/administracion/streaming");
+    const text = screen.getByTestId("help-article").textContent!;
+    expect(text).toMatch(/bitrate recomendado; puedes ajustarlo en «Configuración avanzada»/);
+    expect(text).not.toMatch(/se ajusta solo/);
+  });
+
   it("con la API caída la hoja de un modo se lee entera y sólo la tabla de rulesets avisa", async () => {
     installFetch("down");
     await show("#/help/modos/zone_control");

@@ -441,7 +441,7 @@ describe("W-17 · versiones y comprobaciones", () => {
 
   it("LOTEC_CHECKS_NO_COMPROBABLE: lo que no contesta o sólo sabe el servidor nunca sale como correcto", async () => {
     const { body, version, check } = await read();
-    for (const id of ["web", "gateway", "arena-engine", "replay-service", "map-service", "bot-manager", "streamer"]) {
+    for (const id of ["web", "gateway", "arena-engine", "replay-service", "bot-manager", "streamer"]) {
       expect(version(id), id).toMatchObject({ result: "not_checkable", reason: "no_answer", observedAt: null });
     }
     // El mismo criterio que «Estado y avisos»: sin latido registrado, el worker de validación no es un fallo.
@@ -454,6 +454,7 @@ describe("W-17 · versiones y comprobaciones", () => {
       "security.deployed_version",
       "security.version_overrides",
       "security.version_overrides_declared",
+      "security.host_permissions",
       "gate.s9_enable_real_battle_runs",
       "gate.s9_public_spectate_enabled",
       "diagnostics.bundle_redacted",

@@ -57,7 +57,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | Variable | Usada por | Por defecto (compose) | Obligatoria | Notas |
 |---|---|---|---|---|
 | `TAG` | todas las imágenes propias | `latest` | **sí** | fija `sha-<commit>`; `latest` no se publica |
-| `<SERVICIO>_TAG` (`API_TAG`, `WEB_TAG`, `GATEWAY_TAG`, `ARENA_ENGINE_TAG`, `MAP_SERVICE_TAG`, `REPLAY_SERVICE_TAG`, `BOT_MANAGER_TAG`, `BOT_RUNTIME_TAG`, `STREAMER_TAG`, `TOURNAMENT_WORKER_TAG`) | ese servicio | `${TAG}` | no | override por servicio; sólo reproducible si vive en `.env` ([upgrades.md](upgrades.md#override-de-versión-por-servicio)) |
+| `<SERVICIO>_TAG` (`API_TAG`, `WEB_TAG`, `GATEWAY_TAG`, `ARENA_ENGINE_TAG`, `REPLAY_SERVICE_TAG`, `BOT_MANAGER_TAG`, `BOT_RUNTIME_TAG`, `STREAMER_TAG`, `TOURNAMENT_WORKER_TAG`) | ese servicio | `${TAG}` | no | override por servicio; sólo reproducible si vive en `.env` ([upgrades.md](upgrades.md#override-de-versión-por-servicio)) |
 | `BACKUP_TAG` | `backup` | `latest` | **sí** | no sigue a `TAG` a propósito |
 | `IMAGE_PREFIX` | todas las imágenes propias | `ghcr.io/pjclavero/s9-ai-arena` | no | registro alternativo o imágenes locales |
 | `COMPOSE_PROFILES` | Compose | — | no | `production,streaming`; se ignora si se pasa cualquier `--profile` en la línea de órdenes |
@@ -65,7 +65,8 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `HTTP_PORT` / `HTTPS_PORT` | `gateway` (puertos publicados) | `80` / `443` | no | único servicio con puertos al host |
 | `GATEWAY_CONF` | `gateway` (fichero montado) | `nginx.conf` | no | `nginx-behind-proxy.conf` detrás de proxy ([networking.md](networking.md)) |
 | `TRUST_PROXY_HOPS` | `api` | `1` | no | entero `0..8`; inválido → la API no arranca; `2` detrás de un proxy inverso |
-| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `map-service`, `replay-service` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo |
+| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `replay-service`, `db-setup` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo. Con sólo esta, todos comparten usuario |
+| `API_DATABASE_URL`, `WORKER_DATABASE_URL`, `BUILD_WORKER_DATABASE_URL`, `REPLAY_DATABASE_URL`, `ADMIN_DATABASE_URL` | el servicio de cada una; la última, `db-setup` | `${DATABASE_URL}` | no | base externa con un usuario por servicio ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
 | `ARENA_ENGINE_URL` | `api` | `http://arena-engine:8081` | no | **legado**: la API ya no cablea el runner HTTP de `/run` (cierre funcional; `server.ts`) |
 | `S9_ENABLE_REAL_BATTLE_RUNS` | `api` | vacío (apagado) | no | **legado**: sólo cambia `realBattleRuns.enabled` en `/system/status`; `POST /battles/{id}/run` ya sólo delega en la cola |
 | `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | límite de `/run` concurrentes |
@@ -73,22 +74,19 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `REPLAY_INGEST_REQUIRED` | `api` | vacío | no | camino legado `/run` (apagado): `1` = la batalla es `failed` (la ingesta está retirada desde V1 REPLAYS PR-4b; nunca hay archivo) |
 | `DOCKER_PROXY_URL` | `tournament-worker` | vacío (sin defecto a propósito) | **sí** para ejecutar batallas | vacío = el worker NO reclama `run_battle` y lo anuncia al arrancar (`battleExecution: disabled`); con valor, ejecuta cada batalla con el artefacto firmado de cada bot |
 | `DOCKER_PROXY_URL` | `bot-build-worker` | `http://docker-proxy.internal:2375` | **sí** para validar bots | sin proxy, todo build se rechaza «sandbox no verificado» |
-| `DOCKER_PROXY_URL` | `arena-engine` | vacío | no | camino legado; vacío = el motor no lanza contenedores |
 | `ARENA_ENGINE_RUN_ENABLED` | `arena-engine` | sin definir (**apagado**) | no | interruptor de `POST /run` (vía legada, fuera de V1, a retirar: [TD-074](../roadmap/technical-debt.md#td-074)). Sólo `1`/`true` lo enciende; apagado responde 404 antes de comprobar el secreto. El compose no lo define a propósito: `/run` se salta el límite de concurrencia del worker. No encenderlo en producción |
 | `DOCKER_PROXY_URL` | `bot-manager` | `http://docker-proxy.internal:2375` | no | sólo se exige no vacía y se publica en `/healthz`; `bot-manager` no consume el proxy y no está en `bot-control` (desde él es ENETUNREACH). El proxy vive en el host ([docker-proxy.md](docker-proxy.md)) |
 | `SANDBOX_STARTUP_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `30000` | no | reloj de **plataforma** del arranque de cada bot ([TD-034](../roadmap/technical-debt.md#td-034)): petición de lanzamiento del contenedor → señal `ready` del bootstrap (create/start de la Engine, runtime, descarga y sha256 del artefacto, SDK). Agotarlo es infraestructura (build: reintento → «no verificable»; batalla: `container_unavailable`, se reintenta), nunca rechazo del bot. Entero `1..600000`; inválido → el sandbox no arranca (build-worker no arranca; tournament-worker no ejecuta batallas y lo anuncia). Subirlo sólo si la Engine es lenta de forma sostenida: no afecta al límite del bot |
 | `BOT_EXECUTION_TIMEOUT_MS` | `tournament-worker`, `bot-build-worker` | `5000` | no | reloj del **bot** ([TD-034](../roadmap/technical-debt.md#td-034)): empieza en la señal `ready` (nunca antes) y cubre import del código del usuario, constructor, conexión y HELLO. Agotarlo es culpa del bot (`protocol_test` rechazado / `bot_timeout`). Es también el `handshakeTimeoutMs` del ProtocolServer. Las decisiones tienen su propio límite (`maxDecisionMs`, deadline del protocolo). Entero `1..600000`; inválido → como arriba |
 | `TOURNAMENT_WORKER_CONCURRENCY` | `tournament-worker`, `api` | `1` (compose y worker) | no | batallas simultáneas por worker **mientras no se guarde un valor desde la web** (Ajustes → «Servicio de batallas», ADM-2, que manda desde entonces); la API la usa para calcular el presupuesto de CPU y memoria de los bots. Entero `1..16` o `auto`; vacío = `1`; cualquier otra cosa **impide arrancar** el worker (no se degrada). `auto` calcula `min((CPU_cgroup − 0,5) / (0,5·bots), RAM_libre_cgroup / (0,25 GiB·bots + 0,5 GiB))` con `bots` = 8 (una 4v4), leyendo los límites efectivos del cgroup (v2 y v1) y no los del host; en 4 vCPU da 1. Cada bot reserva 0,5 CPU / 256 MiB / 64 PIDs, así que una 4v4 son 4 CPU y 2 GiB de límites más el motor en proceso. El defecto 1 viene de AUD2-10 (3 batallas 4v4 en 4 vCPU provocaron soft lockups en el diagnóstico 0.5.0). Instalaciones existentes: el valor de su `.env` manda; si estaba vacío, el worker pasa ahora a 1. **Advertencia:** los contenedores de bot los crea el docker-proxy fuera del cgroup del worker, así que `auto` es optimista; no lo uses en producción sin medir. Medición y límites: `docs/operations/worker-concurrency.md`. |
 | `TOURNAMENT_WORKER_CPU_SAMPLE_MS` | `tournament-worker` | `2000` | no | intervalo del muestreo de CPU de cada contenedor de bot (`GET stats?stream=false` vía docker-proxy). Entero `1000..10000`; inválido impide arrancar. Sólo alimenta `participants.cpu_ms` (informativo, cota inferior); no aplica límites ni decide resultados. Antes era fijo, 500 ms. |
-| `ARENA_NETWORK` | `arena-engine` | `arena` | no | red de los contenedores de bots (nombre fijo) |
-| `ARENA_ENGINE_HOST` | `arena-engine` | `arena-engine` | no | nombre con el que los bots alcanzan al motor |
 | `SPECTATE_WS_URL` | `api` | `/ws/spectate` | no | base del WebSocket de espectador para el NAVEGADOR: ruta del mismo origen (el cliente la ancla a `wss://` bajo https) o `wss://…`; `ws://` en claro se rechaza con `NODE_ENV=production` |
 | `CORS_ORIGIN` | `api` | `http://localhost:5173` | no | mismo defecto que el código; la web es same-origin por el gateway |
 | `S9_PUBLIC_SPECTATE_ENABLED` | `api` | vacío (apagado) | no | **sólo valor inicial**: la primera API que arranca sobre una BD sin fila `app_runtime_settings` (migración 021) la crea con este valor; **desde entonces manda la fila**, no el entorno. Se cambia en Administración → «Acceso público / Broadcast» (`PATCH /admin/settings/public-access`, sólo admin), sin reiniciar. Quitar o poner la variable con la fila ya creada **no** cierra ni abre nada. Sin lectura válida de la BD el valor es apagado (fail-closed); el entorno no se usa como fallback. El `tournament-worker` no crea la fila: lee la misma que la API y no mira esta variable |
 | `S9_PUBLIC_REPLAYS_ENABLED` | `api` | vacío (apagado) | no | **sólo valor inicial**, igual que el anterior: replays públicos (anónimos) sólo de batallas `finished` mostrables en público (todos los bots `public` o torneo con retransmisión). Para cerrarlos, apágalos en Administración (o `PATCH` con `publicReplaysEnabled: false`), no quites la variable; el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) |
 | `S9_RUNTIME_SETTINGS_REFRESH_MS` | `api`, `tournament-worker` | `5000` | no | cada cuánto relee cada proceso la fila `app_runtime_settings`: es la **latencia máxima** con que un cambio hecho en otro proceso llega a éste (el proceso que lo guarda lo aplica en el acto). Entero `500..60000`; otro valor ⇒ `5000`. Si la BD no responde, el último valor se conserva `3 ×` este tiempo y después ambos ajustes valen apagado |
 | `S9_METRICS_ENABLED` | `api` | vacío (apagado) | no | `/metrics` |
-| `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `MAP_SERVICE_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
+| `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
 | `RESTIC_REPOSITORY` | `backup` | vacío | **sí** para tener copias | `sftp:usuario@host:/ruta` (ruta dentro del chroot) o ruta montada |
 | `RESTIC_HOSTNAME` | `backup` | un nombre lógico fijo | **sí** (vacío aborta el arranque) | agrupa la retención; no cambiarlo en producción |
 | `BACKUP_CRON` | `backup` | `15 4 * * *` | no | hora del contenedor (UTC); **valor por defecto**: manda la hora guardada en Administración → Backups ([backup.md](backup.md#horario-y-retención)) |
@@ -108,9 +106,10 @@ No se configuran en `.env`; se documentan para diagnóstico.
 
 | Variable | Servicios | Valor |
 |---|---|---|
-| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, map-service, replay-service, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
-| `REDIS_URL` | los mismos (salvo backup) | `redis://queue:6379` |
-| `PORT` | api 8080 · arena-engine 8081 · map-service 8082 · replay-service 8083 · bot-manager 8084 | — |
+| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, replay-service | `postgres` / `s9_api`, `s9_worker`, `s9_builder`, `s9_replay` / `arena` / `/run/secrets/db_{api,worker,builder,replay}_password` |
+| las mismas | db-setup, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
+| `REDIS_URL` | los cuatro servicios de la primera fila | `redis://queue:6379` |
+| `PORT` | api 8080 · arena-engine 8081 · replay-service 8083 · bot-manager 8084 | — |
 | `SPECTATE_PORT` | tournament-worker | `8081` (WebSocket de espectador, enrutado por el gateway en `/ws/`) |
 | `REPLAYS_DIR` / `ARENA_DATA_DIRS` | tournament-worker, replay-service | `/data/replays` |
 | `LOG_FORMAT` | servicios propios | `json` |
@@ -128,7 +127,6 @@ bloque `environment` o en una lista interna con motivo. Las que siguen sin pasar
 |---|---|---|---|
 | `NODE_ENV` | api (`/system/status`, chequeo `wss://`) | sin definir | no se fija en las imágenes: el rechazo de `ws://` en claro sólo se activa con `production`. Como el compose pasa `SPECTATE_WS_URL=/ws/spectate`, el valor efectivo ya es seguro (deuda registrada en el informe de cierre) |
 | `GIT_COMMIT` / `COMMIT_SHA` | api (`/system/status`) | sin definir | **legado**: sólo respaldo si falta `BUILD_COMMIT`; `/system/status` lee primero `BUILD_COMMIT` (ADR-016) y devuelve `null` si no hay ninguno (DIAG-1) |
-| `SPECTATE_TICKET_SECRET_FILE` | api, tournament-worker | derivado de `jwt_secret` (HKDF) | secreto dedicado del ticket propuesto como deuda (el worker recibe hoy `jwt_secret`) |
 | `ARENA_ENGINE_RUN_TIMEOUT_MS`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_REQUIRED` | api | derivado / `10000` | ajustes del camino legado `/run` |
 | `RUNTIME_DIGESTS_LOCK` | tournament-worker, bot-build-worker | `runtimes/DIGESTS.lock` copiado en la imagen | sólo para una ruta distinta |
 | `S9_READINESS_CONTAINER`, `S9_READINESS_BACKUP_CONTAINER`, `S9_READINESS_REPO` | `scripts/readiness.ts` (host) | vacío | se pasan en la línea de comandos del host ([readiness.md](readiness.md)) |
@@ -140,8 +138,10 @@ Ficheros en `infrastructure/secrets/` (generados por `init-secrets.sh`), montado
 
 | Secreto | Servicios | Variable que lo lee |
 |---|---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
-| `jwt_secret` | api, tournament-worker (verifica el ticket de espectador, TD-028) | `JWT_SECRET_FILE` |
+| `postgres_password` (dueño de la base) | postgres, db-setup, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
+| `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (api, tournament-worker, bot-build-worker, replay-service) y db-setup, que las aplica | `PGPASSWORD_FILE` |
+| `jwt_secret` | api | `JWT_SECRET_FILE` |
+| `spectate_ticket_secret` | api (firma los tickets de espectador), tournament-worker (los verifica) | `SPECTATE_TICKET_SECRET_FILE` |
 | `arena_engine_internal_secret` | arena-engine (la API **ya no lo monta**: V1 BLOCK-RUN) | `ARENA_ENGINE_INTERNAL_SECRET_FILE` (la API ya no recibe `ARENA_ENGINE_SHARED_SECRET_FILE`; el residuo de [TD-074](../roadmap/technical-debt.md#td-074) se retiró del compose y del modelo de readiness) |
 | `replay_ingest_secret` | api, replay-service (**sin efecto** desde V1 REPLAYS PR-4b: nadie lo lee; retirarlo del Compose es deuda post-V1) | `REPLAY_INGEST_SECRET_FILE` |
 | `artifact_signing_key` | bot-build-worker (firma) | `ARTIFACT_SIGNING_KEY_FILE` |
@@ -155,7 +155,8 @@ Además el servicio `backup` monta todo `infrastructure/secrets` en `/secrets:ro
 un snapshot aparte (`s9-arena-secrets`).
 
 Sin secreto, los servicios **fallan cerrados** (no arrancan): la API exige `JWT_SECRET_FILE` o
-`JWT_SECRET` salvo `ARENA_DEV_INSECURE_SECRETS=1`, que es sólo de desarrollo.
+`JWT_SECRET` salvo `ARENA_DEV_INSECURE_SECRETS=1`, que es sólo de desarrollo. La API y el
+`tournament-worker` tampoco arrancan si falta el fichero de `SPECTATE_TICKET_SECRET_FILE` o está vacío.
 
 ## Configuración del host (fuera del compose)
 

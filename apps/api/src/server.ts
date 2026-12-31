@@ -1,6 +1,7 @@
 /** Entrypoint de la API: PORT + DATABASE_URL (cap. 6.2). Servida tras el gateway bajo /api/v1. */
 import express from "express";
 import { createDb } from "./db/connection.js";
+import { requireDatabaseAccess } from "./db/service-roles.js";
 import { createApp } from "./app.js";
 import { mountVersionEndpoint } from "../../../packages/build-info/index.js";
 import { resolveTrustProxyHops } from "./middleware/proxy-trust.js";
@@ -10,8 +11,14 @@ import { RuntimeSettingsStore } from "./runtime-settings.js";
 import { announceSetupIfOpen } from "./services/install-state.js";
 import { setupTokenSourceFromEnv } from "./services/setup-token.js";
 import { expireMaintenanceIfDue } from "./services/admin-backups.js";
+import { spectateTicketSecret } from "./auth/tokens.js";
+
+// TD-043 · sin el secreto de los tickets de espectador (fichero ausente o vacío) la API no arranca, antes de tocar la BD.
+spectateTicketSecret();
 
 const db = createDb();
+// TD-033 (capa 2) · sin su rol de PostgreSQL o sin sus permisos la API lo dice y termina; una BD caída no lo dispara.
+await requireDatabaseAccess(db, "s9_api", "api");
 const port = Number(process.env.PORT ?? 8080);
 // R1.8 · ERR-SEC-05: se resuelve UNA vez y falla cerrado (valor inválido =
 // no arranca). Se aplica también al envolvente para que ningún middleware

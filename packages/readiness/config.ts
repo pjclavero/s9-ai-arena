@@ -105,25 +105,25 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
   {
     key: "PGHOST",
     kind: "required",
-    providedBy: ["api", "replay-service", "map-service", "tournament-worker", "bot-build-worker", "backup"],
+    providedBy: ["api", "replay-service", "tournament-worker", "bot-build-worker", "backup"],
     purpose: "Host de PostgreSQL en la red interna (nombre de servicio, nunca una IP en el repo).",
   },
   {
     key: "PGUSER",
     kind: "required",
-    providedBy: ["api", "replay-service", "map-service", "tournament-worker", "bot-build-worker", "backup"],
-    purpose: "Usuario de PostgreSQL con el que se conectan los servicios.",
+    providedBy: ["api", "replay-service", "tournament-worker", "bot-build-worker", "backup"],
+    purpose: "Rol de PostgreSQL de ese servicio: uno por servicio (TD-033).",
   },
   {
     key: "PGDATABASE",
     kind: "required",
-    providedBy: ["api", "replay-service", "map-service", "tournament-worker", "bot-build-worker", "backup"],
+    providedBy: ["api", "replay-service", "tournament-worker", "bot-build-worker", "backup"],
     purpose: "Base de datos de la arena.",
   },
   {
     key: "PGPASSWORD_FILE",
     kind: "required",
-    providedBy: ["api", "replay-service", "map-service", "tournament-worker", "bot-build-worker", "backup"],
+    providedBy: ["api", "replay-service", "tournament-worker", "bot-build-worker", "backup"],
     secret: true,
     pathToSecret: true,
     purpose: "Ruta al secreto montado con la contraseña de PostgreSQL (/run/secrets/<secret-name>).",
@@ -143,6 +143,14 @@ export const CONFIG_MODEL: readonly ConfigEntry[] = [
     secret: true,
     pathToSecret: true,
     purpose: "Ruta al secreto montado de firma de sesiones (/run/secrets/<secret-name>).",
+  },
+  {
+    key: "SPECTATE_TICKET_SECRET_FILE",
+    kind: "required",
+    providedBy: ["api", "tournament-worker"],
+    secret: true,
+    pathToSecret: true,
+    purpose: "Ruta al secreto de los tickets de espectador (la API firma, el worker verifica; TD-043).",
   },
   // V1 deploy-prep (R-10) · ARENA_ENGINE_SHARED_SECRET_FILE (cara API del secreto del motor) ya NO está en el modelo:
   // la API dejó de montar `arena_engine_internal_secret` (V1 BLOCK-RUN) y no lo lee nadie del grafo de server.ts.

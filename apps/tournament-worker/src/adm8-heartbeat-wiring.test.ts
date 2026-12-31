@@ -63,4 +63,32 @@ describe("main.ts cablea el latido en la BD (AST)", () => {
     });
     expect(beatCallsDb).toBe(true);
   });
+
+  it("TD083_CABLEADO: la conexión lleva plazos y el latido calla si el bucle no reclama", () => {
+    const connections = calls(ast, "createDb");
+    expect(connections).toHaveLength(1);
+    expect((connections[0].arguments as N[]).map(name)).toEqual(["undefined", "DB_TIMEOUTS"]);
+
+    const stalled = (n: unknown): boolean => {
+      let seen = false;
+      walk(n, (x) => {
+        if (x.type === "MemberExpression" && name(x.object) === "worker" && name(x.property) === "stalled") seen = true;
+      });
+      return seen;
+    };
+    const made = calls(ast, "makeWorkerBeat");
+    expect(made).toHaveLength(1);
+    const props = ((made[0].arguments as N[])[0].properties as N[]).filter((p) => name(p.key) === "stalled");
+    expect(props.some((p) => stalled(p.value))).toBe(true);
+
+    let guarded = false;
+    let writesFile = false;
+    walk(ast, (x) => {
+      if (x.type !== "FunctionDeclaration" || name(x.id) !== "beat") return;
+      const first = ((x.body as N).body as N[])[0];
+      guarded = first.type === "IfStatement" && stalled(first.test) && name(first.consequent) === "ReturnStatement";
+      writesFile = calls(x.body, "fileBeat").length > 0;
+    });
+    expect({ guarded, writesFile }).toEqual({ guarded: true, writesFile: true });
+  });
 });

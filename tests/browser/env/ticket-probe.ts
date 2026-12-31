@@ -3,14 +3,14 @@
  * través de la cadena real: TLS (proxy inverso externo) → gateway nginx (`/ws/`) →
  * tournament-worker (SpectateGateway) — tres procesos distintos.
  *
- * Firma un ticket con `signSpectateTicket` usando el JWT_SECRET_FILE que se le
+ * Firma un ticket con `signSpectateTicket` usando el SPECTATE_TICKET_SECRET_FILE que se le
  * pase (el de la API, o uno ajeno como control negativo) y abre el WebSocket
  * como lo hace el navegador (ticket en el subprotocolo). Imprime el código de
  * cierre:
  *   4404 battle_not_live  ⇒ el worker VERIFICÓ el ticket (la batalla no está viva);
  *   4401 invalid_ticket   ⇒ el worker NO comparte el secreto del emisor.
  *
- * Uso: JWT_SECRET_FILE=<f> tsx ticket-probe.ts <wssBase> <battleId>
+ * Uso: SPECTATE_TICKET_SECRET_FILE=<f> tsx ticket-probe.ts <wssBase> <battleId>
  * Salida: una línea JSON {code, reason}. rc=0 siempre que obtenga un cierre.
  */
 import { WebSocket } from "ws";

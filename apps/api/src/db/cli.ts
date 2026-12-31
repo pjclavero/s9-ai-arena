@@ -27,6 +27,13 @@
  * misma librería; `apply` exige en el ENTORNO (nunca en argv) la huella del plan que imprimió `dry-run`.
  * Ver docs/operations/v1-reset.md.
  *
+ * TD-033 (capa 2) · `migrate`, `bootstrap`, `seed` y los `rollback:*` cambian el esquema: exigen el rol dueño (`arena`),
+ * que en el stack sólo tiene `docker compose run --rm db-setup`. Al terminar, los tres primeros dejan los roles de
+ * servicio y sus permisos al día (service-roles.ts); los roles se crean si S9_DB_ROLES_DIR apunta a sus contraseñas.
+ *   ... cli.ts roles:apply   sólo roles y permisos (repara; no migra)
+ *   ... cli.ts roles:check   compara lo concedido con lo declarado (rc 1 si difiere); no cambia nada
+ *   ... cli.ts roles:drop    vuelta atrás: retira los roles de servicio; los datos y `arena` no se tocan
+ *
  * `seed` incluye usuarios de desarrollo con contraseña conocida: SOLO para
  * desarrollo. `bootstrap` aplica únicamente el contenido base (ruleset,
  * catálogo y mapa) y es el comando apto para un entorno real.
@@ -57,13 +64,49 @@ import {
 } from "./password-input.js";
 import { resetPasswordLocal, ResetPasswordCliError } from "../services/account-recovery.js";
 import { resetCli } from "../services/v1-reset.js";
+import {
+  applyServiceGrants,
+  dropServiceRoles,
+  ensureServiceRoles,
+  readRolePasswords,
+  serviceRoleProblems,
+  ServiceRolesError,
+} from "./service-roles.js";
 
 const cmd = process.argv[2];
 const db = createDb();
 
+/** Órdenes que cambian el esquema o los roles: con el rol de un servicio fallarían a medias, así que se avisa antes. */
+const OWNER_COMMANDS = /^(migrate|seed|bootstrap|rollback:.+|roles:.+)$/;
+
+async function ownerRole(): Promise<boolean> {
+  const { rows } = (await db.raw("SELECT has_schema_privilege('public', 'CREATE') AS ok")) as {
+    rows: { ok: boolean }[];
+  };
+  return rows[0].ok;
+}
+
+/** Roles y permisos al día. Las contraseñas se leen ANTES de migrar: si falta un secreto, no se ha tocado nada. */
+const rolesDir = process.env.S9_DB_ROLES_DIR;
+const readPasswords = () => (rolesDir ? readRolePasswords(rolesDir) : null);
+async function syncRoles(passwords: ReturnType<typeof readPasswords>): Promise<void> {
+  if (passwords) await ensureServiceRoles(db, passwords);
+  const roles = await applyServiceGrants(db);
+  console.log(roles.length ? `Permisos aplicados: ${roles.join(", ")}.` : "Sin roles de servicio en esta base.");
+}
+
 try {
-  if (cmd === "migrate") {
+  if (OWNER_COMMANDS.test(cmd ?? "") && !(await ownerRole())) {
+    console.error(
+      `cli.ts ${cmd}: este usuario de PostgreSQL no puede cambiar el esquema. En el stack: ` +
+        "docker compose run --rm db-setup npx tsx apps/api/src/db/cli.ts " +
+        cmd,
+    );
+    process.exitCode = 2;
+  } else if (cmd === "migrate") {
+    const passwords = readPasswords();
     await migrateToLatest(db);
+    await syncRoles(passwords);
     console.log("Migraciones aplicadas.");
   } else if (cmd === "rollback:1") {
     await rollbackLast(db);
@@ -88,13 +131,27 @@ try {
     );
     process.exitCode = 2;
   } else if (cmd === "seed") {
+    const passwords = readPasswords();
     await migrateToLatest(db);
     await seedDev(db);
+    await syncRoles(passwords);
     console.log("Seeds de desarrollo aplicados.");
   } else if (cmd === "bootstrap") {
+    const passwords = readPasswords();
     await migrateToLatest(db);
     await seedContent(db);
+    await syncRoles(passwords);
     console.log("Contenido base aplicado (ruleset, catálogo, mapa). Sin usuarios.");
+  } else if (cmd === "roles:apply") {
+    await syncRoles(readPasswords());
+  } else if (cmd === "roles:check") {
+    const problems = await serviceRoleProblems(db);
+    for (const p of problems) console.error(p);
+    console.log(problems.length ? `Permisos: ${problems.length} diferencias.` : "Permisos conformes.");
+    if (problems.length) process.exitCode = 1;
+  } else if (cmd === "roles:drop") {
+    const roles = await dropServiceRoles(db);
+    console.log(roles.length ? `Roles retirados: ${roles.join(", ")}.` : "No había roles de servicio.");
   } else if (cmd === "create-admin") {
     // TD-023 · primer administrador sin SQL. La contraseña NUNCA va en argv.
     try {
@@ -165,10 +222,15 @@ try {
     }
   } else {
     console.error(
-      "Uso: cli.ts <migrate|rollback:1|rollback:name|rollback:all|seed|bootstrap|create-admin|reset-password|reset-v1|demo-teams>",
+      "Uso: cli.ts <migrate|rollback:1|rollback:name|rollback:all|seed|bootstrap|create-admin|reset-password|reset-v1|demo-teams|" +
+        "roles:apply|roles:check|roles:drop>",
     );
     process.exitCode = 2;
   }
+} catch (e) {
+  if (!(e instanceof ServiceRolesError)) throw e;
+  console.error(`cli.ts ${cmd}: ${e.message}`);
+  process.exitCode = 2;
 } finally {
   await db.destroy();
 }

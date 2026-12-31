@@ -69,6 +69,9 @@ function binariosFalsos(): { ffmpeg: string; chromium: string } {
       "#!/bin/sh",
       'case " $* " in *" -frames:v 1 "*) head -c 20736 /dev/urandom; exit 0 ;; esac',
       'for a in "$@"; do salida=$a; done',
+      // #254 · como el real: crea el fichero y escribe después. Quien lo lea en cuanto existe, lo lee vacío.
+      ': > "$salida" || exit 1',
+      "sleep 0.3",
       'printf video-falso > "$salida" || exit 1',
       "sleep 20",
       "",
@@ -189,10 +192,9 @@ describe("B13 · preflight del directorio de grabación (modo record)", () => {
       // ...y, al grabar de verdad, el fichero aparece EN ESE directorio.
       const start = await fetch(`http://127.0.0.1:${s.port}/control/start`, { method: "POST" });
       expect(start.status).toBe(200);
-      const apareció = await esperar(() => readdirSync(dir).some((f) => f.endsWith(".mp4")));
-      expect(apareció, `no se grabó nada en ${dir}: ${readdirSync(dir).join(", ")}`).toBe(true);
-      const fichero = readdirSync(dir).find((f) => f.endsWith(".mp4"))!;
-      expect(readFileSync(join(dir, fichero), "utf8")).toBe("video-falso");
+      const videos = () => readdirSync(dir).filter((f) => f.endsWith(".mp4"));
+      const grabado = await esperar(() => videos().some((f) => readFileSync(join(dir, f), "utf8") === "video-falso"));
+      expect(grabado, `no se grabó nada en ${dir}: ${readdirSync(dir).join(", ")}`).toBe(true);
 
       const status = await (await fetch(`http://127.0.0.1:${s.port}/status`)).json();
       expect(status.target, "el destino declarado y el directorio comprobado son el mismo").toBe(dir);

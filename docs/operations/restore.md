@@ -175,7 +175,31 @@ cp -a /tmp/restore-secrets/secrets/. infrastructure/secrets/      # comprobar an
 rm -rf /tmp/restore-secrets
 ```
 
-No imprimas ni copies los secretos a pantalla o logs. Comprueba dueño y permisos (uid 1000, `0400`).
+Una copia anterior a la 0.5.0 o al secreto de los tickets de espectador (#389) no trae todos los ficheros que el compose
+actual exige, y `cp -a` deja la carpeta con los permisos que tenía entonces (`0755`). Antes de seguir, **como el dueño de
+`infrastructure/secrets`** (`stat -c %U infrastructure/secrets`):
+
+```bash
+bash infrastructure/scripts/init-secrets.sh; echo rc=$?      # crea sólo lo que falta y cierra la carpeta a 0700
+node infrastructure/scripts/check-secrets.mjs; echo rc=$?    # rc 0: están todos los que declara el compose
+```
+
+Si el primero avisa de que no pudo dar un fichero nuevo al uid 1000 (lo normal sin privilegios), sobre cada fichero
+del que avise (si la carpeta se copió sin root, pueden ser todos); por ejemplo:
+
+```bash
+sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt     # y los db_*_password.txt nuevos
+```
+
+Comprobación, sin abrir ninguno: la carpeta en `700` y cada secreto en `400` del uid 1000. Un `spectate_ticket_secret.txt`
+nuevo no pierde nada: sólo hay que volver a abrir las batallas que se estuvieran viendo en directo.
+
+```bash
+sudo stat -c '%a %u:%g %n' infrastructure/secrets
+sudo find infrastructure/secrets -maxdepth 1 -type f -printf '%m %U:%G %f\n'
+```
+
+No imprimas ni copies los secretos a pantalla o logs.
 
 ## Fase 3 · Datos
 
@@ -217,10 +241,17 @@ $DC start postgres
 ```bash
 DUMP=$(find "$STAGE" -maxdepth 1 -name 'pgdump-*.dump' | sort | tail -1)
 $DC cp "$DUMP" postgres:/tmp/restore.dump
-$DC exec postgres sh -c 'pg_restore -c --if-exists -U arena -d arena /tmp/restore.dump && rm /tmp/restore.dump'
+$DC exec postgres sh -c 'pg_restore -c --if-exists --no-owner --no-acl -U arena -d arena /tmp/restore.dump && rm /tmp/restore.dump'
 ```
 
-Usuario **`arena`**: el rol `postgres` no existe en esta instalación.
+Usuario **`arena`**: el rol `postgres` no existe en esta instalación. Los roles de cada servicio son del servidor, no de
+la base, y **no van en la copia**: se crean con sus permisos, y se aplican las migraciones que falten, antes de arrancar
+nada más:
+
+```bash
+$DC run --rm db-setup
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts roles:check     # «Permisos conformes.»
+```
 
 ## Fase 6 · Volúmenes
 
@@ -249,12 +280,10 @@ $DC ps --format '{{.Service}} {{.Status}}'
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/healthz
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz
 $DC exec postgres psql -U arena -d arena -tAc "SELECT count(*) FROM users;"   # comparar con lo esperado
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts migrate                   # aplica migraciones si el código es más nuevo que el dump
 rm -rf /tmp/restore-data                                                       # no dejar datos en claro
 ```
 
-`/api/v1/healthz` **no** informa de migraciones; no uses `/api/healthz` ni `smoke.sh` como
-criterio ([TD-020](../roadmap/technical-debt.md#td-020)). Lanza después una copia manual
+`/api/v1/healthz` **no** informa de migraciones; `smoke.sh` tampoco. Lanza después una copia manual
 ([backup.md](backup.md#copia-manual)) para comprobar que el nuevo host también copia.
 
 ## Ensayo

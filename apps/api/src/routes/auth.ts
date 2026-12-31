@@ -38,7 +38,7 @@ import { sessionViewToJson } from "../auth/session-view.js";
 import { ROLE_RANK } from "../openapi.js";
 import { isUuid } from "../params.js";
 import { redeemRecoveryToken } from "../services/account-recovery.js";
-import { emailReservedByLink, emailTaken, insertUserAccount } from "../services/pending-accounts.js";
+import { emailReservedByLink, emailTaken, insertUserAccount, isUniqueViolation } from "../services/pending-accounts.js";
 import { requireRegistrationOpen } from "../services/registration.js";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -310,13 +310,18 @@ export function authRoutes(deps: AuthDeps): Router {
       const normalized = email.toLowerCase();
       if (await db("users").where({ email: normalized }).first()) throw emailTaken();
       const passwordHash = await hashPassword(password);
-      const user = await db.transaction(async (trx) => {
-        const t = trx as unknown as Db;
-        // Calcular la huella tarda: mientras, un administrador pudo cerrar el registro o crear una cuenta con ese correo.
-        await requireRegistrationOpen(t);
-        if (await emailReservedByLink(t, normalized)) throw emailTaken();
-        return insertUserAccount(t, { email: normalized, passwordHash, displayName });
-      });
+      const user = await db
+        .transaction(async (trx) => {
+          const t = trx as unknown as Db;
+          // Calcular la huella tarda: mientras, un administrador pudo cerrar el registro o crear una cuenta con ese correo.
+          await requireRegistrationOpen(t);
+          if (await emailReservedByLink(t, normalized)) throw emailTaken();
+          return insertUserAccount(t, { email: normalized, passwordHash, displayName });
+        })
+        .catch((e: unknown) => {
+          // TD-013 · otro envío simultáneo con el mismo correo entró antes: el 409 de siempre, no un 500.
+          throw isUniqueViolation(e) ? emailTaken() : e;
+        });
       res.status(201).json(userToJson(user, ["user", "developer"], { includePrivate: true }));
     },
     rateLimit(deps.registerLimiter, "register"),

@@ -77,7 +77,7 @@ Constantes globales (`packages/game-rules/constants.ts`):
 `Battle.step()` sigue siempre los mismos 9 pasos (`battle.ts:219-504`):
 
 1. **Comandos**. Sólo en tick de decisión. Se construye la observación de cada bot, se le entregan sus eventos y se llama a `decide()`.
-2. **Acción segura**. Si un bot no responde (`null`), repite su último movimiento sin disparar. Tras 20 *timeouts* seguidos queda descalificado.
+2. **Acción segura**. Si un bot no responde (`null`), repite su último movimiento sin disparar. Tras 20 *timeouts* seguidos queda descalificado. Un bando con todos sus bots descalificados pierde ([ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)).
 3. **Validación y aplicación**:
    - energía del tick;
    - movimiento, con el *throttle* y el giro saneados a [-1, 1];
@@ -130,7 +130,7 @@ El snapshot público para espectadores es otro objeto, con su propia lista cerra
 
 **Las minas no aparecen** hasta que explotan. La cubre el test de fugas `sensors-fog.test.ts`.
 
-Limitación conocida: la radio no aplica alcance ni filtra por equipo ([equipment.md](equipment.md#radio-radio_a), [TD-016](../roadmap/technical-debt.md#td-016)).
+La radio sólo llega al propio equipo y dentro de su alcance ([equipment.md](equipment.md#radio-radio_a)).
 
 ## Observaciones y comandos
 
@@ -191,7 +191,7 @@ El catálogo de candados está en el histórico `ENGINE_REGRESSION_LOCKS`; ver [
 
 ## Estado actual
 
-Revisado el 2026-11-20 contra `main` `80f4952`: motor **0.5.0** (`apps/arena-engine/src/engine-deps.json`), integrado en `main` con la OLA 2 (#293, #294) en una sola subida ([ADR-024](../adr/ADR-024-motor-0-5-0-ola2.md)). El verificador es de versión única (`engine-compat.ts`): un replay de 0.4.0 o anterior da `engine_version_mismatch`; ya no se reproducen replays de 0.3.0 (enmienda de ADR-022).
+Revisado el 2026-11-20 contra `main` `80f4952`: motor **0.5.0** (`apps/arena-engine/src/engine-deps.json`), integrado en `main` con la OLA 2 (#293, #294) en una sola subida ([ADR-024](../adr/ADR-024-motor-0-5-0-ola2.md)). Con el motor 0.5.0 el verificador era de versión única (`engine-compat.ts`): un replay de 0.4.0 o anterior da `engine_version_mismatch`; ya no se reproducen replays de 0.3.0 (enmienda de ADR-022). **Motor 0.6.0** ([ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)): verifica también los replays de 0.5.0, con su resultado original.
 
 - **FUNCIONA ACTUALMENTE**: simulación determinista, 7 modos en el motor (`deathmatch`, `team_deathmatch`, `capture_the_flag`, `zone_control`, `last_man_standing`, `domination`, `juggernaut`; la plataforma ofrece los cuatro primeros), replays verificables y estadísticas por re-simulación. Desde la 0.4.0: prórroga, desempates por familia de modo y CTF con salvaguarda técnica ([ADR-022](../adr/ADR-022-motor-0-4-0-reglas-ctf-prorroga.md)). En la plataforma, el `tournament-worker` ejecuta el motor en proceso con el código de cada bot en su contenedor (`apps/tournament-worker/src/container-agents.ts`); el camino HTTP `POST /run` del motor es un camino legado sin consumidor ([TD-039](../roadmap/technical-debt.md#td-039)).
 - **PARCIAL**: la radio se entrega sólo al propio equipo y dentro de `radio.rangeM` (`radioDeliverableTo`, `apps/arena-engine/src/sim/sensors.ts`; ver [equipment.md](equipment.md)); los campos del catálogo sin efecto se eliminaron o se implementaron en la OLA 2 ([equipment.md](equipment.md#campos-eliminados-en-la-ola-2-y-campos-sólo-de-validación), [TD-016](../roadmap/technical-debt.md#td-016)). Ojo: `BattleResult.disqualified` lista **vehículos** (`veh_N`), no bots; el worker los traduce. `MatchRunner` y `checkpoint` no se usan.

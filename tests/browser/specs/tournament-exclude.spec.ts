@@ -88,6 +88,7 @@ test.describe("@golden torneo · excluir lo que bloquea el cierre", () => {
     await expect(page.getByTestId("tournament-state")).toHaveAttribute("data-state", "open");
     await expect(page.getByTestId("blocked-entries")).toHaveCount(0);
     await player.ok("POST", `/bots/${ids[2]}/versions/1/actions/retire`, {});
+    page.once("dialog", (d) => void d.accept());
     await page.getByTestId("close-entries").click();
     await expect(page.getByTestId("blocked-entries-announce")).toContainText("Inscripciones que no compiten");
     const row = page.getByTestId("blocked-entry");
@@ -110,6 +111,7 @@ test.describe("@golden torneo · excluir lo que bloquea el cierre", () => {
     await expect(row).toHaveCount(0);
     await shot(page, info, "torneo-inscripcion-excluida");
 
+    page.once("dialog", (d) => void d.accept());
     await page.getByTestId("close-entries").click();
     await expect(page.getByTestId("tournament-state")).toHaveAttribute("data-state", /^(closed|running|finished)$/);
     await expect

@@ -43,7 +43,7 @@ Detalle paso a paso en [battles.md](battles.md#flujo-de-datos-paso-a-paso). Resu
 5. **Cierre** `finishBattle` en una transacción condicionada al titular: resultado (`battle-result/v1`), replay, `participants.outcome`/`cpu_ms`, `process_result`. Después `runStatsJob`.
 6. **Fallos**: `SportingFailure` → derrota del culpable, sin reintento. `InfrastructureFailure` → la batalla vuelve a `scheduled` (si sigue siendo nuestra) y la cola reintenta; agotado, `failed (infrastructure)`. Error no clasificado tras reservar → se libera la reserva y el trabajo va a `needs_review`.
 
-Una batalla `failed` sigue impidiendo que el match o el torneo se cierren ([TD-015](../roadmap/technical-debt.md#td-015)).
+Una batalla `failed` ya no impide que el match o el torneo se cierren (#299).
 
 ### Arranque de los bots: dos relojes (TD-034)
 
@@ -133,18 +133,17 @@ El rechazo sin sandbox es la medida de seguridad deliberada. El sandbox ya está
 
 | Worker | Latido | Identidad de build |
 |---|---|---|
-| tournament-worker | `/tmp/heartbeat` cada 30 s; healthcheck < 120 s | `/tmp/version.json` (mismo cuerpo que `/version`), que lee el gate con `docker exec` |
+| tournament-worker | `/tmp/heartbeat` y su fila de `service_heartbeats` cada 30 s, si la BD contesta y el bucle consigue reclamar trabajo; healthcheck < 120 s | `/tmp/version.json` (mismo cuerpo que `/version`), que lee el gate con `docker exec` |
 | bot-build-worker | `/tmp/heartbeat` cuando la BD contesta (como mucho cada 5 s) y durante un build, dentro de su bloqueo; healthcheck < 120 s. Con el mismo contacto, y como mucho cada 30 s, su fila de `service_heartbeats` (migración 036) | `/version` en la imagen de bot-manager |
 
-El latido del tournament-worker es un `setInterval` aparte del bucle de trabajo, así que demuestra que
-el proceso está vivo, **no** que avance ([TD-083](../roadmap/technical-debt.md#td-083)). El del bot-build-worker sí depende del
-bucle: con la BD caída más de 120 s pasa a `unhealthy`. Docker no lo reinicia por eso, y vuelve a
-`healthy` solo. Para ver el avance hay que consultar `jobs` (ver [docs/operations/diagnostics.md](../operations/diagnostics.md)).
+Con la BD caída o sin contestar más de 120 s, los dos pasan a `unhealthy`. Docker no los reinicia por eso, y vuelven a
+`healthy` solos. El tournament-worker tampoco late si reclamar trabajo falla por otra causa (esquema ausente, SQL
+incorrecto); en los dos casos lo registra una vez, y otra al recuperarse. Durante una batalla sigue latiendo: su latido
+demuestra que puede trabajar, **no** que la batalla avance. Para ver el avance hay que consultar `jobs` (ver [docs/operations/diagnostics.md](../operations/diagnostics.md)).
 
 ## Errores / limitaciones
 
 - [TD-001](../roadmap/technical-debt.md#td-001) y [TD-002](../roadmap/technical-debt.md#td-002): cerradas (PR #152); ya no hay límite de «ningún build aprobado» ni stub.
-- [TD-015](../roadmap/technical-debt.md#td-015): guardas no cableadas; `failed` bloquea los torneos.
 - [TD-026](../roadmap/technical-debt.md#td-026): el aviso Redis no tiene productor.
 - [TD-028](../roadmap/technical-debt.md#td-028): espectador sin secreto.
 

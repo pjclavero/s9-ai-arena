@@ -32,6 +32,9 @@ import { createBots, EXAMPLE_LOADOUT, insertScheduledBattle, type TestBot } from
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
 let h: TestDbHandle;
+let apiDb: TestDbHandle["db"];
+let workerDb: TestDbHandle["db"];
+let builderDb: TestDbHandle["db"];
 let app: Express;
 let admin: string;
 let adminId: string;
@@ -44,8 +47,12 @@ beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
   clearStandingsCache();
+  // TD-033 · cada pieza con su rol de PostgreSQL; `h.db` (el dueño) sólo prepara y comprueba.
+  apiDb = await h.as("s9_api");
+  workerDb = await h.as("s9_worker");
+  builderDb = await h.as("s9_builder");
   app = createApp({
-    db: h.db,
+    db: apiDb,
     botManager: new FakeBotManager(h.db),
     anonQuota: { max: 10_000, windowMs: 3600_000 },
     adminUsersLimiter: new SlidingWindowLimiter(10_000, 60_000),
@@ -84,7 +91,7 @@ const doomed = new Set<string>();
 const executed = new Map<string, number>();
 function makeWorker(opts: { onExhausted?: "settle" | "none"; leaseMs?: number; executor?: any } = {}) {
   return new TournamentWorker({
-    db: h.db,
+    db: workerDb,
     workerId: `adm4-${++n}`,
     handlers: {
       run_battle: makeRunBattleHandler({
@@ -191,7 +198,7 @@ async function scheduleTournament(format: string, count: number): Promise<string
     .db("jobs")
     .where({ dedupe_key: `generate_schedule:${tid}` })
     .first();
-  await handleGenerateSchedule(job as JobRow, { db: h.db, workerId: "adm4-sched" });
+  await handleGenerateSchedule(job as JobRow, { db: workerDb, workerId: "adm4-sched" });
   await h.db("jobs").where({ id: job.id }).update({ status: "done" });
   return tid;
 }
@@ -360,7 +367,7 @@ describe("ADM-4 · cancelar", () => {
       });
     const resources = new BattleResourceRegistry();
     const w = new TournamentWorker({
-      db: h.db,
+      db: workerDb,
       workerId: `adm4-run-${++n}`,
       handlers: { run_battle: makeRunBattleHandler({ executor, leaseMs: 900, resources }) },
       onExhausted: onBattleJobExhausted,
@@ -388,11 +395,11 @@ describe("ADM-4 · cancelar", () => {
     // nadie la vuelve a ejecutar
     await drainAll(makeWorker());
     expect(calls).toBe(1);
-    expect(await claimBattle(h.db, b, "otro-titular")).toBeNull();
+    expect(await claimBattle(workerDb, b, "otro-titular")).toBeNull();
     // contenedores: el reaper retira los que pudieran quedar de una batalla cancelada
     const removed: string[] = [];
     const report = await reapOnce({
-      db: h.db,
+      db: workerDb,
       resources: new BattleResourceRegistry(),
       runner: {
         list: async () => [
@@ -434,7 +441,7 @@ describe("ADM-4 · cancelar", () => {
     const b = await practiceBattle();
     expect((await cancel(admin, b)).status).toBe(200);
     expect((await jobOf(b)).status).toBe("failed");
-    expect(await claimJob(h.db, { workerId: "adm4-claim", kinds: ["run_battle"] })).toBeNull();
+    expect(await claimJob(workerDb, { workerId: "adm4-claim", kinds: ["run_battle"] })).toBeNull();
     await drainAll(makeWorker());
     expect(executed.get(b)).toBeUndefined();
   });
@@ -511,7 +518,7 @@ describe("ADM-4 · reencolar needs_review", () => {
     const holder = await h.db.transaction();
     await holder("jobs").where({ id: j.id }).forUpdate().first();
     const ctx = { actorId: adminId };
-    const both = Promise.allSettled([requeueJob(h.db, ctx, j.id), requeueJob(h.db, ctx, j.id)]);
+    const both = Promise.allSettled([requeueJob(apiDb, ctx, j.id), requeueJob(apiDb, ctx, j.id)]);
     await new Promise((r) => setTimeout(r, 400));
     await holder.commit();
     const rs = await both;
@@ -528,13 +535,13 @@ describe("ADM-4 · reencolar needs_review", () => {
     const b = await practiceBattle();
     await toReview(b, "none");
     const j = await jobOf(b);
-    expect(await claimBattle(h.db, b, "titular-vivo", 60_000)).not.toBeNull();
+    expect(await claimBattle(workerDb, b, "titular-vivo", 60_000)).not.toBeNull();
     const r = await requeue(admin, j.id);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe("battle_busy");
     expect(await battleOf(b)).toMatchObject({ status: "running", claimed_by: "titular-vivo" });
     expect((await jobOf(b)).status).toBe("needs_review");
-    expect(await claimBattle(h.db, b, "intruso")).toBeNull();
+    expect(await claimBattle(workerDb, b, "intruso")).toBeNull();
     const d = await discard(admin, j.id);
     expect(d.status).toBe(409);
     expect(d.body.error).toBe("battle_busy");
@@ -639,7 +646,7 @@ describe("ADM-4 · desatascar un torneo con calendario (matriz 5.T3)", () => {
       .db("jobs")
       .where({ dedupe_key: `run_battle:${live}` })
       .update({ status: "running", locked_by: "w" });
-    expect(await claimBattle(h.db, live, "titular-vivo", 60_000)).not.toBeNull();
+    expect(await claimBattle(workerDb, live, "titular-vivo", 60_000)).not.toBeNull();
     await h
       .db("jobs")
       .where({ dedupe_key: `run_battle:${waiting}` })
@@ -790,7 +797,7 @@ describe("ADM-4 · revisión #354", () => {
     const parked = await jobOf(b);
     expect((await requeue(admin, parked.id)).status).toBe(200);
     // llega tarde el cierre de la entrega aparcada
-    await onBattleJobExhausted(parked as JobRow, { db: h.db, workerId: "tardio" });
+    await onBattleJobExhausted(parked as JobRow, { db: workerDb, workerId: "tardio" });
     expect((await battleOf(b)).status).toBe("scheduled");
     expect((await jobOf(b)).status).toBe("queued");
     executed.delete(b);
@@ -804,10 +811,10 @@ describe("ADM-4 · revisión #354", () => {
     const j = await jobOf(b);
     const old = new Date(Date.now() - 3_600_000);
     await h.db("jobs").where({ id: j.id }).update({ status: "running", locked_by: "W", attempts: 2, locked_at: old });
-    expect(await claimBattle(h.db, b, "owner-2", 60_000)).not.toBeNull();
-    await renewBattleLease(h.db, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 1 });
+    expect(await claimBattle(workerDb, b, "owner-2", 60_000)).not.toBeNull();
+    await renewBattleLease(workerDb, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 1 });
     expect(new Date((await jobOf(b)).locked_at as Date).getTime()).toBe(old.getTime());
-    await renewBattleLease(h.db, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 2 });
+    await renewBattleLease(workerDb, b, "owner-2", 60_000, { id: j.id, workerId: "W", attempts: 2 });
     expect(new Date((await jobOf(b)).locked_at as Date).getTime()).toBeGreaterThan(old.getTime());
     await h.db("battles").where({ id: b }).update({ status: "scheduled", claimed_by: null, lease_expires_at: null });
   });
@@ -818,15 +825,15 @@ describe("ADM-4 · revisión #354", () => {
       .db("jobs")
       .insert({ kind: "tournament_dry_run", payload: JSON.stringify({ tournamentId: tid }) })
       .returning("id");
-    const claimed = await claimJob(h.db, { workerId: "dry-1", kinds: ["tournament_dry_run"] });
+    const claimed = await claimJob(workerDb, { workerId: "dry-1", kinds: ["tournament_dry_run"] });
     expect(claimed?.id).toBe(row.id);
     // otra entrega se quedó con el trabajo (reencolado y reclamado de nuevo)
     await h.db("jobs").where({ id: row.id }).update({ locked_by: "dry-2", attempts: 2 });
-    await handleTournamentDryRun(claimed!, { db: h.db, workerId: "dry-1" });
+    await handleTournamentDryRun(claimed!, { db: workerDb, workerId: "dry-1" });
     expect((await h.db("jobs").where({ id: row.id }).first()).payload.report).toBeUndefined();
     // la entrega vigente sí lo escribe
     const current = await h.db("jobs").where({ id: row.id }).first();
-    await handleTournamentDryRun(current as JobRow, { db: h.db, workerId: "dry-2" });
+    await handleTournamentDryRun(current as JobRow, { db: workerDb, workerId: "dry-2" });
     expect((await h.db("jobs").where({ id: row.id }).first()).payload.report).toBeTruthy();
   });
 });
@@ -959,7 +966,7 @@ describe("P1-COLA · lo que la web ofrece coincide con lo que la API acepta", ()
 
     const busy = await practiceBattle();
     await toReview(busy, "none");
-    expect(await claimBattle(h.db, busy, "titular-vivo", 60_000)).not.toBeNull();
+    expect(await claimBattle(workerDb, busy, "titular-vivo", 60_000)).not.toBeNull();
     const bj = (await jobOf(busy)).id;
     await expectRequeueBlockedLikeApi(bj, "battle_busy");
     const item = await listed(bj);
@@ -1191,7 +1198,7 @@ describe("Descartar un bot_build aparcado", () => {
   let owner: string;
   beforeAll(async () => {
     // Cableado por defecto (QueueBotManager): enviar una versión ENCOLA su build, como en producción.
-    queueApp = createApp({ db: h.db, anonQuota: { max: 10_000, windowMs: 3600_000 } });
+    queueApp = createApp({ db: apiDb, anonQuota: { max: 10_000, windowMs: 3600_000 } });
     owner = await tokenFor(h.db, DEV_USERS.developer);
   });
 
@@ -1239,7 +1246,7 @@ describe("Descartar un bot_build aparcado", () => {
       },
     };
     for (let i = 1; i <= 3; i++) {
-      await runBuildWorkerOnce(h.db, executor, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+      await runBuildWorkerOnce(builderDb, executor, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
     }
     const job = await buildJob(buildId);
     expect(job.status).toBe("needs_review");
@@ -1301,7 +1308,7 @@ describe("Descartar un bot_build aparcado", () => {
     const again = await submit(botId);
     expect(again.status, JSON.stringify(again.body)).toBe(202);
     expect(again.body.id).not.toBe(buildId);
-    const tick = await runBuildWorkerOnce(h.db, new FakeBotManager(h.db), { workerId: "b2" });
+    const tick = await runBuildWorkerOnce(builderDb, new FakeBotManager(h.db), { workerId: "b2" });
     expect(tick.outcome).toBe("done");
     expect((await versionOf(botId)).state).toBe("validated");
   }, 60_000);
@@ -1332,7 +1339,7 @@ describe("Descartar un bot_build aparcado", () => {
     await h.db("builds").where({ id: buildId }).update({ status: "running" });
 
     const executor = { enqueueBuild: vi.fn(async () => undefined) };
-    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "b" })).outcome).toBe("needs_review");
+    expect((await runBuildWorkerOnce(builderDb, executor, { workerId: "b" })).outcome).toBe("needs_review");
     expect(executor.enqueueBuild).not.toHaveBeenCalled();
     expect((await buildOf(buildId)).status).toBe("failed");
     expect((await versionOf(botId)).state).toBe("rejected");
@@ -1357,7 +1364,7 @@ describe("Descartar un bot_build aparcado", () => {
     expect((await versionOf(botId)).state).toBe("validating");
     expect((await buildOf(second.body.id)).status).toBe("queued");
     expect((await buildJob(second.body.id)).status).toBe("queued");
-    await runBuildWorkerOnce(h.db, new FakeBotManager(h.db), { workerId: "b3" });
+    await runBuildWorkerOnce(builderDb, new FakeBotManager(h.db), { workerId: "b3" });
     expect((await versionOf(botId)).state).toBe("validated");
   }, 60_000);
 
@@ -1376,7 +1383,7 @@ describe("Descartar un bot_build aparcado", () => {
     const gate = new Promise<void>((r) => (release = r));
     const inside = new Promise<void>((r) => (entered = r));
     const tick = runBuildWorkerOnce(
-      h.db,
+      builderDb,
       {
         enqueueBuild: async (req) => {
           entered();
@@ -1401,7 +1408,7 @@ describe("Descartar un bot_build aparcado", () => {
       // otro worker lo da por huérfano, agota los intentos y lo aparca; el admin lo descarta
       const boom = { enqueueBuild: () => Promise.reject(new Error("sandbox caído")) };
       for (let i = 1; i <= 2; i++) {
-        await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
+        await runBuildWorkerOnce(builderDb, boom, { workerId: "b", now: new Date(Date.now() + i * 3600_000) });
       }
       expect((await buildJob(buildId)).status).toBe("needs_review");
       expect((await discard(admin, (await buildJob(buildId)).id)).status).toBe(200);
@@ -1431,7 +1438,7 @@ describe("Descartar un bot_build aparcado", () => {
         throw new Error("fallo después de persistir");
       },
     };
-    expect((await runBuildWorkerOnce(h.db, lateFailure, { workerId: "b" })).outcome).toBe("done");
+    expect((await runBuildWorkerOnce(builderDb, lateFailure, { workerId: "b" })).outcome).toBe("done");
     expect((await buildJob(buildId)).status).toBe("done");
     expect((await buildOf(buildId)).status).toBe("passed");
     expect((await versionOf(botId)).state).toBe("validated");
@@ -1449,16 +1456,16 @@ describe("Descartar un bot_build aparcado", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
       // 1.ª vez: todo o nada. Sigue `running` y el build abierto; el fallo no se propaga (el proceso no muere)
-      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b" })).outcome).toBe("unclosed");
+      expect((await runBuildWorkerOnce(builderDb, boom, { workerId: "b" })).outcome).toBe("unclosed");
       expect((await buildJob(buildId)).status).toBe("running");
       expect((await buildOf(buildId)).status).toBe("queued");
 
       // al vencer el lock se reclama; si tampoco se puede cerrar, se aparca el trabajo solo
       const later = new Date(Date.now() + 3600_000);
-      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: later })).outcome).toBe("needs_review");
+      expect((await runBuildWorkerOnce(builderDb, boom, { workerId: "b", now: later })).outcome).toBe("needs_review");
       expect((await buildJob(buildId)).status).toBe("needs_review");
       const muchLater = new Date(Date.now() + 24 * 3600_000);
-      expect((await runBuildWorkerOnce(h.db, boom, { workerId: "b", now: muchLater })).outcome).toBe("idle");
+      expect((await runBuildWorkerOnce(builderDb, boom, { workerId: "b", now: muchLater })).outcome).toBe("idle");
 
       const lines = logged.mock.calls.map((c) => JSON.parse(String(c[0])));
       expect(lines.slice(0, 2).map((l) => [l.jobId, l.parkedWithoutClosing, l.code, l.name])).toEqual([

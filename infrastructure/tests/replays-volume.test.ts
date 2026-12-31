@@ -242,7 +242,7 @@ describe("B7 · entrypoint: ajusta la propiedad y baja de root SIEMPRE", () => {
     expect(chowns).toEqual(["chown -h node:node /data/replays", "chown -h node:node /data/logs"]);
   });
 
-  it("sin ARENA_DATA_DIRS no toca NADA, pero sigue bajando a node (api, web, map-service…)", () => {
+  it("sin ARENA_DATA_DIRS no toca NADA, pero sigue bajando a node (api, web…)", () => {
     const r = correrEntrypoint({});
     expect(r.status, r.stderr).toBe(0);
     expect(r.llamadas.filter((l) => l.startsWith("chown"))).toEqual([]);

@@ -243,7 +243,7 @@ describe("torneo · copia inmutable de reglas (ADR-022)", () => {
       const replay = { header: await recipeHeaderOf(out) };
       expect(replay.header.ruleset).toEqual(JSON.parse(JSON.stringify(snapshot!.engineRuleset)));
       expect(replay.header.ruleset.timeoutTiebreak).toEqual(["alive", "lives", "kills"]);
-      expect(replay.header.versions.engine).toBe("0.5.0"); // ADR-024 · motor de la OLA 2
+      expect(replay.header.versions.engine).toBe("0.6.0"); // ADR-036
       expect(out.versions.rulesetEngine).toBe("duel@1");
       expect(replay.header.ruleset.spectator).toEqual({ delaySeconds: 30 });
     } finally {

@@ -100,10 +100,9 @@ export function summarizeBattle(b: BattleLike): BattleSummaryView {
     else if (winner === "draw" || (b.participants ?? []).some((p) => p.outcome === "draw")) outcome = "empate";
     else {
       const wins = (b.participants ?? []).filter((p) => p.outcome === "win");
-      outcome =
-        wins.length > 0
-          ? `gana ${wins.map((p) => (p.team ? teamText(p.team) : p.botId.slice(0, 8))).join(", ")}`
-          : "sin ganador";
+      // V-12 · por equipos ganan varios bots del MISMO bando: se nombra una vez.
+      const sides = new Set(wins.map((p) => (p.team ? teamText(p.team) : p.botId.slice(0, 8))));
+      outcome = sides.size > 0 ? `gana ${[...sides].join(", ")}` : "sin ganador";
     }
   }
   let score: string | null = null;
@@ -193,6 +192,12 @@ export const TOURNAMENT_STATE_NAME: Record<string, string> = {
   running: "en juego",
   finished: "terminado",
   cancelled: "cancelado",
+};
+export const BATTLE_STATUS_NAME: Record<string, string> = {
+  scheduled: "en cola",
+  running: "en curso",
+  finished: "terminada",
+  failed: "fallida",
 };
 export const MATCH_STATE_NAME: Record<string, string> = {
   scheduled: "pendiente",

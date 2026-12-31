@@ -165,8 +165,9 @@ tlsk() { if [ -e "$(S)/tls" ] || [ -L "$(S)/tls" ]; then echo present; else echo
 # ¿Aparece el token en la salida? El patrón se lee del FICHERO (-f): el token nunca va en argv.
 leaks() { local t; t="$(S)/setup_token.txt"; if [ -s "$t" ]; then grep -c -F -f "$t" "$BASE/out.log"; else echo 0; fi; }
 d03json() { # id rc antes14 despues14
-  printf '{"id":"%s","rc":%s,"same14":%s,"token":"%s","tls":"%s","leaks":%s,"aviso":%s,"refused":%s}\n' "$1" "$2" \
-    "$([ "$3" = "$4" ] && echo true || echo false)" "$(tok)" "$(tlsk)" "$(leaks)" \
+  printf '{"id":"%s","rc":%s,"same14":%s,"token":"%s","ticket":"%s","tls":"%s","leaks":%s,"aviso":%s,"refused":%s}\n' "$1" "$2" \
+    "$([ "$3" = "$4" ] && echo true || echo false)" "$(tok)" \
+    "$(stat -c '%F %u:%g %a %h %s' "$(S)/spectate_ticket_secret.txt" 2>/dev/null || echo absent)" "$(tlsk)" "$(leaks)" \
     "$(grep -c '^AVISO' "$BASE/out.log")" "$(grep -c 'ERROR (TD-064)' "$BASE/out.log")"; }
 
 # R20 (D-03, regresión exacta): 14 secretos 1000:1000 0400 en un dir de 1002 0755; ejecuta 1002.
@@ -177,7 +178,12 @@ printf '{"id":"R21-d03-idempotent","rc1":%s,"rc2":%s,"same_all":%s,"token":"%s",
   "$([ "$a1" = "$a2" ] && echo true || echo false)" "$(tok)" "$(tlsk)"
 # R22 (D-03, token existente y ya seguro): no se regenera ni se toca nada del directorio; sin AVISO.
 mk14; printf 'TokenPrevioD03TokenPrevioD03TokenPrevio' > "$(S)/setup_token.txt"
-chown 1000:1000 "$(S)/setup_token.txt"; chmod 0400 "$(S)/setup_token.txt"; touch -d '2026-11-01 10:00:00' "$(S)/setup_token.txt"
+printf 'TicketPrevioTicketPrevioTicketPrevio1234' > "$(S)/spectate_ticket_secret.txt"   # TD-043: ya creado
+for r in api worker builder replay; do printf 'RolPrevio%s1234567890123456789012345678' "$r" > "$(S)/db_${r}_password.txt"; done   # TD-033
+for f in setup_token.txt spectate_ticket_secret.txt db_{api,worker,builder,replay}_password.txt; do
+  chown 1000:1000 "$(S)/$f"; chmod 0400 "$(S)/$f"; touch -d '2026-11-01 10:00:00' "$(S)/$f"
+done
+chmod 0700 "$(S)"   # TD-060: ya cerrada; si no, el script la cerraría y la foto cambiaría con razón
 b=$(snapall); rc=$(runas); a=$(snapall)
 printf '{"id":"R22-d03-token-kept","rc":%s,"same_all":%s,"content":"%s","aviso":%s,"tls":"%s"}\n' "$rc" \
   "$([ "$a" = "$b" ] && echo true || echo false)" "$(cat "$(S)/setup_token.txt")" "$(grep -c '^AVISO' "$BASE/out.log")" "$(tlsk)"

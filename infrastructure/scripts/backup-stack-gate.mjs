@@ -8,9 +8,9 @@
  *   de aplicación se despliega con `development`. Medido hoy contra el compose
  *   real (`docker compose config --services`):
  *
- *       development   11 servicios   (sin backup)
- *       production    12 servicios   (con backup)
- *       external-db   11 servicios   (con backup, sin postgres)
+ *       development   10 servicios   (sin backup)
+ *       production    11 servicios   (con backup)
+ *       external-db   10 servicios   (con backup, sin postgres)
  *       (sin perfil)   0 servicios
  *
  *   Es decir: **elegir un perfil un poco más ancho arranca la copia de
@@ -20,9 +20,9 @@
  *
  * Por eso el contrato declara DOS BLOQUES SEPARADOS y este gate los verifica:
  *
- *   APP_STACK     modo perfil              perfil `development`      11 servicios
+ *   APP_STACK     modo perfil              perfil `development`      10 servicios
  *   BACKUP_STACK  modo servicio explícito  `backup`, --no-deps        1 servicio
- *   TOTAL ESPERADO                                                   12
+ *   TOTAL ESPERADO                                                   11
  *
  * Las SEIS garantías, cada una con su código propio (nunca un booleano suelto:
  * "el conjunto no cuadra" y "el perfil elegido arrastra backup" son defectos
@@ -60,7 +60,7 @@
  *                        (`${BACKUP_TAG:-${TAG:-latest}}`) sería cierta en el
  *                        texto y falsa en el render. Sin esta garantía, alinear
  *                        la copia obligaba a pasar TAG en la línea de comandos,
- *                        que mueve la referencia de los otros ONCE servicios.
+ *                        que mueve la referencia de los otros DIEZ servicios.
  *
  * El renderizador NO se reimplementa aquí: se importa el de
  * `deploy-contract-gate.mjs` (#138), que ya está calibrado contra la salida
@@ -196,7 +196,7 @@ export function verificarBackup(contrato, doc) {
 
   // G6 · la imagen del bloque de copia es la DECLARADA, y su versión NO cuelga
   // del TAG global. Sin esto, alinear la copia obligaba a mover TAG en la línea
-  // de comandos, lo que cambia la referencia de los otros once servicios a la
+  // de comandos, lo que cambia la referencia de los otros diez servicios a la
   // vez: un descuido de argv recreaba el stack entero. La segunda mitad se
   // comprueba por EFECTO —se renderiza con un TAG centinela— y no leyendo la
   // cadena `${BACKUP_TAG}` del YAML: una interpolación anidada la haría cierta
@@ -215,7 +215,7 @@ export function verificarBackup(contrato, doc) {
     if (centinela[svc]?.imagen !== imagen)
       fallos.push({
         codigo: CODIGOS.TAG_GLOBAL_ARRASTRA_BACKUP,
-        detalle: `mover el TAG global cambia la imagen de ${svc} (${imagen} → ${centinela[svc]?.imagen}): el bloque de copia tiene que versionarse con ${bk.variable_de_version ?? "su propia variable"}, no con el de los otros once servicios`,
+        detalle: `mover el TAG global cambia la imagen de ${svc} (${imagen} → ${centinela[svc]?.imagen}): el bloque de copia tiene que versionarse con ${bk.variable_de_version ?? "su propia variable"}, no con el de los otros diez servicios`,
       });
 
     // SEGUNDA SONDA, y sin ella la primera tiene un punto ciego que se midió al
@@ -422,7 +422,7 @@ export const CASOS_NEGATIVOS = Object.freeze([
     nombre: "total_esperado deja de cuadrar",
     codigo: CODIGOS.TOTAL_DISTINTO,
     mutar: (c) => {
-      c.bloques.total_esperado = 11;
+      c.bloques.total_esperado = 12;
       return c;
     },
   },

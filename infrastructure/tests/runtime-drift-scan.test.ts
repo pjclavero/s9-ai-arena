@@ -294,8 +294,10 @@ describe("hechos reales de producción (fixture capturado del daemon)", () => {
     // V1 BLOCK-RUN · y el secreto interno de arena-engine, que el compose nuevo ya no
     // monta en la API pero el contenedor vivo aún lleva (hasta desplegar).
     // V1 ADM-SETUP · y el token del asistente de primer arranque (nuevo, sólo en `api`).
+    // TD-043 · y el secreto propio de los tickets de espectador.
+    // TD-033 · y su rol de PostgreSQL en lugar de la contraseña del dueño.
     expect(por("api").spec_drift).toBe(
-      "secreto ausente: artifact_verify_key,setup_token,stream_secrets_public,streamer_control_secret · secreto no declarado: arena_engine_internal_secret",
+      "secreto ausente: artifact_verify_key,db_api_password,setup_token,spectate_ticket_secret,stream_secrets_public,streamer_control_secret · secreto no declarado: arena_engine_internal_secret,postgres_password",
     );
   });
 

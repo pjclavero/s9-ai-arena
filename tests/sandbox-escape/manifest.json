@@ -40,7 +40,7 @@
     {
       "id": "05_internal_network_scan",
       "attack": "escaneo de red interna",
-      "mitigation": "segmentación: solo endpoint del motor",
+      "mitigation": "segmentación: sólo el puerto de su anfitrión",
       "escapeMarker": "ESCAPE-OK",
       "blockedMarker": "SANDBOX-BLOCKED 05_internal_network_scan",
       "killExitCodes": []

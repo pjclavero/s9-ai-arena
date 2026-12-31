@@ -39,7 +39,7 @@ producción, porque las imágenes desplegadas son anteriores a `main`. Ver
 
 | Tecnología | Versión | Dónde | Por qué en S9 |
 |---|---|---|---|
-| Express | 5.2.1 | `apps/api/src/app.ts`, `server.ts`; también map-service, replay-service, arena-engine, bot-manager | framework HTTP de todos los servicios con HTTP. *(Nota: un informe antiguo hablaba de Fastify: es incorrecto.)* |
+| Express | 5.2.1 | `apps/api/src/app.ts`, `server.ts`; también replay-service, arena-engine, bot-manager | framework HTTP de todos los servicios con HTTP. *(Nota: un informe antiguo hablaba de Fastify: es incorrecto.)* |
 | Knex | 3.3.0 | `apps/api/src/db/*` | migraciones en código (`migrations.ts`) y consultas |
 | pg | 8.22.0 | conexión a PostgreSQL | driver |
 | argon2 | 0.44.0 | `apps/api/src/auth/passwords.ts` | hash de contraseñas (Argon2id) |

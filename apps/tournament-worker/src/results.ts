@@ -332,24 +332,38 @@ export async function leagueTable(db: Knex, tournamentId: string, isTeams: boole
 }
 
 /**
- * Orden de la tabla: puntos, enfrentamientos directos, diferencia de puntuación, seed.
+ * Orden de la tabla: puntos, enfrentamientos directos, diferencia de puntuación, seed, id.
  *
- * DEUDA (H6 del revisor de #229, no corregida a propósito): el criterio de directos es POR
- * PAREJAS, así que con un ciclo de victorias entre tres o más empatados a puntos (a>b, b>c,
- * c>a) el comparador no es transitivo y el orden resultante depende del algoritmo de
- * ordenación. El arreglo (mini-tabla de los empatados) cambia una regla de orden visible y
- * queda pendiente de decisión del operador.
+ * Los directos se miran por parejas. Si entre empatados a puntos forman un CÍRCULO (a va por delante de b, b de c y c
+ * de a) ninguna pareja decide: los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él
+ * (victorias menos derrotas), después diferencia, seed e id. Sin círculo, el orden es el de siempre. El resultado no
+ * depende del orden de entrada.
  */
 export function sortTable(rows: Iterable<TableRow>, headToHead: Map<string, number>): TableRow[] {
-  return [...rows].sort(
-    (a, b) =>
-      b.points - a.points ||
-      (headToHead.get(`${b.id}|${a.id}`) ?? 0) - (headToHead.get(`${a.id}|${b.id}`) ?? 0) ||
-      b.scoreDiff - a.scoreDiff ||
-      a.seed - b.seed ||
-      // Sólo decide al agregar torneos (en uno, los seeds son únicos): orden total.
-      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const list = [...rows];
+  const balance = (a: TableRow, b: TableRow) =>
+    (headToHead.get(`${a.id}|${b.id}`) ?? 0) - (headToHead.get(`${b.id}|${a.id}`) ?? 0);
+  const afterDirect = (a: TableRow, b: TableRow) =>
+    b.scoreDiff - a.scoreDiff ||
+    a.seed - b.seed ||
+    // Sólo decide al agregar torneos (en uno, los seeds son únicos): orden total.
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const byPair = (a: TableRow, b: TableRow) => b.points - a.points || balance(b, a) || afterDirect(a, b);
+
+  // A cuántas filas supera cada una. Sin círculos son n-1, n-2, …, 0: el orden por parejas.
+  const beaten = new Map(list.map((r) => [r, list.filter((o) => byPair(r, o) < 0).length]));
+  list.sort((a, b) => beaten.get(b)! - beaten.get(a)!);
+  const out: TableRow[] = [];
+  let sum = 0;
+  for (let k = 1; k <= list.length; k++) {
+    sum += beaten.get(list[k - 1]!)!;
+    // Las k primeras superan a TODAS las demás justo cuando suman esto: ahí termina un grupo (una fila o un círculo).
+    if (sum !== (k * (k - 1)) / 2 + k * (list.length - k)) continue;
+    const circle = list.slice(out.length, k);
+    const inCircle = new Map(circle.map((r) => [r, circle.reduce((n, o) => n + balance(r, o), 0)]));
+    out.push(...circle.sort((a, b) => inCircle.get(b)! - inCircle.get(a)! || afterDirect(a, b)));
+  }
+  return out;
 }
 
 /**

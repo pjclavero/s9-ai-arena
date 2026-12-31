@@ -23,7 +23,7 @@ por digest.
 
 Repositorio: `ghcr.io/pjclavero/s9-ai-arena/<servicio>` (públicas, descarga anónima). Servicios:
 `gateway`, `web`, `api`, `arena-engine`, `tournament-worker`, `bot-manager` (también
-`bot-build-worker`), `map-service`, `replay-service`, `backup`, `streamer`, `bot-runtime-python`
+`bot-build-worker`), `replay-service`, `backup`, `streamer`, `bot-runtime-python`
 (plantilla). Las construye el job `build-images` de `ci.yml` en cada PR (sin publicar) y en cada push
 a `main` (publicando).
 

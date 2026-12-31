@@ -176,7 +176,7 @@ describe("R16 TeamsPage — primitivas", () => {
     expect(btn.getAttribute("type")).toBe("button");
   });
 
-  it("Button: el botón 'Añadir miembro' del capitán tiene type=button explícito", async () => {
+  it("Button: el botón 'Borrar equipo' del capitán tiene type=button explícito", async () => {
     // FC-C (TD-011) · forma nueva de Team: sin captainId/memberIds, con isCaptain/members.
     const teamAlpha = {
       items: [
@@ -197,7 +197,7 @@ describe("R16 TeamsPage — primitivas", () => {
     );
     render(<TeamsPage me={ME} />);
     await screen.findByRole("region", { name: "equipo Equipo Alpha" });
-    const btn = screen.getByRole("button", { name: "Añadir miembro" });
+    const btn = screen.getByRole("button", { name: "Borrar equipo" });
     expect(btn.getAttribute("type")).toBe("button");
   });
 

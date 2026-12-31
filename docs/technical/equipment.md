@@ -4,7 +4,7 @@
 
 El equipamiento de un vehículo es su **loadout**: un chasis y un módulo por ranura, más la munición asociada a cada arma. Los módulos salen del catálogo versionado `mvp@1`, con **31 definiciones** en `packages/module-catalog/data/*.json`. El loadout se valida en servidor, se guarda como revisión del bot y, al empezar una batalla, `resolveVehicle()` lo convierte en la ficha (`VehicleSpec`) que simula el motor.
 
-Este documento dice qué hace **de verdad** cada campo en el motor. Varios campos del catálogo **no tienen efecto** (alcance de armas y de radio, terreno, detectabilidad de minas…).
+Este documento dice qué hace **de verdad** cada campo en el motor. Ningún campo del catálogo queda sin efecto: los que no lo tenían se implementaron o se retiraron (OLA 2).
 
 **Lo decisivo (UX-01, recalibrado):** las batallas las ejecuta el tournament-worker, y su `engine-executor` resuelve el loadout **persistido** de la versión (`bot_loadouts` de su `loadout_revision`, o la congelada en la inscripción de torneo) con `resolveVehicle` y lo simula tal cual, conducido por el código del bot (`containerAgents()`). La partida de humo del build juega también ese loadout (`apps/bot-manager/src/smoke-vehicle.ts`); el arquetipo fijo del chasis queda sólo como **reserva** y se dice en el log de la etapa. El camino antiguo API → arena-engine `/run` (`battle-run-http-launcher.ts`), que sólo enviaba la familia del chasis, ya no ejecuta batallas.
 
@@ -151,7 +151,7 @@ El esquema es condicional por `sensorType` (OLA 2): `fovRad` y `rays` sólo se a
 - con radio de explosión, el daño cae linealmente con la distancia y la explosión no atraviesa muros;
 - sin fuego amigo, el proyectil atraviesa a los aliados.
 
-**Sin efecto**: `rangeM` del arma. El alcance lo da la vida del proyectil: unos 360 m para el cañón y 600 m para la ametralladora, más que la arena de 120×80 m.
+**Alcance**: `rangeM` del arma decide la vida del proyectil: 360 m para el cañón, más que la arena de 120×80 m.
 
 ### Blindaje (`armor_front/left/right/rear`)
 
@@ -266,8 +266,7 @@ Los bloques v2 (`actions`, efectos, deployables, guidance) se validan y resuelve
 ## Estado actual
 
 - **FUNCIONA ACTUALMENTE**: catálogo, validación en cliente y servidor, revisiones, resolución a `VehicleSpec`. La batalla y la partida de humo del build juegan el **loadout real** de la versión. La UI marca el efecto real de cada ranura y propiedad, sin presentar como funcional lo que el motor ignora, y enseña la carga de módulos frente a `maxLoadKg`.
-- **PARCIAL**: radio (sin alcance; sí limitada al propio equipo).
-- **PENDIENTE**: módulos `utility` y efecto de los campos FUTURE de la tabla anterior.
+- **PENDIENTE**: módulos `utility`.
 
 ## Documentación relacionada
 
@@ -293,7 +292,7 @@ Verificado contra `27f70bb`; las filas del loadout real, contra `integration/ux-
 | Daño D6: suelo 10 %, 70/30, sorteo por masa | CODE_VERIFIED | `combat.ts:75-120`; `packages/game-rules/constants.ts:40-42` |
 | Estados de módulo y rendimientos | CODE_VERIFIED | `packages/game-rules/constants.ts:47-66`; `packages/game-rules/index.ts:42-49` |
 | Minas: máximo 3, `detectable` fijo | CODE_VERIFIED | `apps/arena-engine/src/sim/battle.ts:37,536-560`; `combat.ts:209-260` |
-| Radio sin alcance (`radioReaches` sin llamadas) | CODE_VERIFIED | `sensors.ts` (`radioReaches`) |
+| Radio con alcance y sólo al propio equipo | TEST | `radio-range-value.test.ts`, `radio-team-isolation.test.ts` |
 | Radio limitada al propio equipo | CODE_VERIFIED | `sensors.ts` (`radioDeliverableTo`); `apps/arena-engine/tests/radio-team-isolation.test.ts` |
 | Validación en servidor con `mvp-default` | CODE_VERIFIED | `apps/api/src/services/bots.ts:134-160` |
 | `mine_bay` en chasis ligero → 422 `unknown_slot` | RUNTIME_VERIFIED | Auditoría 2026-10-15, B pasada 1 §B4 |
@@ -301,4 +300,4 @@ Verificado contra `27f70bb`; las filas del loadout real, contra `integration/ux-
 | La batalla juega el loadout persistido de la versión (no el arquetipo) | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/tournament-worker/src/engine-executor.ts:193-227`; `apps/tournament-worker/src/ux01-loadout-welcome.test.ts` (rc=0, ronda UX-R) |
 | La partida de humo juega el mismo loadout; el arquetipo es reserva declarada en el log | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/bot-manager/src/smoke-vehicle.ts`; `apps/bot-manager/tests/smoke-vehicle.test.ts` (rc=0, ronda UX-R) |
 | Toda propiedad del catálogo clasificada ACTIVE/PARTIAL/FUTURE | CODE_VERIFIED / RUNTIME_VERIFIED | `packages/module-catalog/effect-status.ts`; `packages/module-catalog/effect-status.test.ts` (rc=0) |
-| La UI muestra el efecto real (chasis y arma ACTIVE, `rangeM` FUTURE) | RUNTIME_VERIFIED | `apps/web/src/pages/LoadoutEditor.tsx` (`EffectBadge`); `tests/browser/specs/golden-path.spec.ts` (Chromium 1.48.2, fase golden de `npm run test:browser`, rc=0) |
+| La UI muestra el efecto real (chasis y arma ACTIVE) | RUNTIME_VERIFIED | `apps/web/src/pages/LoadoutEditor.tsx` (`EffectBadge`); `tests/browser/specs/golden-path.spec.ts` (Chromium 1.48.2, fase golden de `npm run test:browser`, rc=0) |

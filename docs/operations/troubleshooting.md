@@ -22,8 +22,10 @@ procedimiento que corresponde.
 |---|---|---|
 | `docker compose up -d` no arranca nada | sin perfil | `--profile production --profile streaming` o `COMPOSE_PROFILES=production,streaming` |
 | `manifest unknown` / `not found` en `pull` | `TAG` o `BACKUP_TAG` = `latest`, o sha no publicado | [installation.md §4](installation.md#4-elegir-la-versión-de-las-imágenes) |
-| API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `postgres_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
+| API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `db_api_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
+| Un servicio termina con «PostgreSQL rechaza el usuario de este servicio» o «faltan permisos de PostgreSQL en …» | sin ejecutar `db-setup` tras actualizar, restaurar o cambiar un secreto `db_*_password` | `$DC run --rm db-setup` ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
 | API no arranca: «JWT_SECRET…» | falta `jwt_secret` | `init-secrets.sh` |
+| Compose no crea `api` o `tournament-worker`, o no arrancan: «SPECTATE_TICKET_SECRET_FILE…» | falta `spectate_ticket_secret.txt` (nuevo) o el uid 1000 no puede leerlo | `init-secrets.sh`, dueño `1000:1000` y `0400`; después `check-secrets.mjs` ([upgrades.md](upgrades.md#seguridad-previa-a-terceros)) |
 | API no arranca: `TRUST_PROXY_HOPS inválido` | valor fuera de `0..8` | [configuration.md](configuration.md) |
 | `bot-build-worker` no arranca por la clave de firma | falta `artifact_signing_key.pem` (sin `openssl` al generar secretos) | instalar `openssl` y reejecutar `init-secrets.sh` |
 | Gateway no arranca con `nginx.conf` | faltan `tls/fullchain.pem`/`privkey.pem` | generarlos o usar `nginx-behind-proxy.conf` |
@@ -34,11 +36,11 @@ procedimiento que corresponde.
 
 | Síntoma | Causa probable | Remedio |
 |---|---|---|
-| `/api/healthz` responde 200 pero la API está caída | esa ruta la sirve la web | usar `/api/v1/healthz` ([TD-020](../roadmap/technical-debt.md#td-020)) |
-| `smoke.sh` falla en `/replays/healthz` | la ruta no existe | no usar `smoke.sh` como criterio |
-| `/grafana/` → 502 | observabilidad no desplegada | esperado |
+| `/api/healthz` responde 404 | la salud de la API es otra ruta | usar `/api/v1/healthz` |
+| `smoke.sh` sale en rojo | cada línea `FALLO` dice qué no contesta (gateway, API, base de datos o web) | diagnosticar ese servicio |
+| `/grafana/` → 404 | observabilidad no desplegada | esperado |
 | `/version` dice `unknown` o 404 | imagen sin `BUILD_COMMIT` o gateway sin la ruta | [upgrades.md](upgrades.md#alinear-todas-las-imágenes-con-un-mismo-build_commit) |
-| El panel Sistema muestra `commit: unknown` | lee `GIT_COMMIT`/`COMMIT_SHA` | esperado hoy ([TD-020](../roadmap/technical-debt.md#td-020)) |
+| El panel Sistema no muestra el commit | la imagen no lleva `BUILD_COMMIT` | usar una imagen publicada por la CI |
 | `docker compose ls` muestra dos `CONFIG FILES` | contenedores lanzados desde otro árbol | [upgrades.md](upgrades.md#un-solo-compose-canónico) |
 | Un servicio vuelve a una versión antigua tras un `up` | override pasado por CLI, no en `.env` | [upgrades.md](upgrades.md#override-de-versión-por-servicio) |
 | Todos los usuarios bloqueados en el login a la vez / cuota anónima compartida | `TRUST_PROXY_HOPS` menor que los saltos reales | `2` detrás de un proxy ([networking.md](networking.md#trust_proxy_hops)) |
@@ -49,7 +51,7 @@ procedimiento que corresponde.
 |---|---|---|
 | `role "postgres" does not exist` | comando antiguo | usar `-U arena` |
 | `automatic recovery in progress` al arrancar | apagado forzado | [shutdown.md](shutdown.md) |
-| Errores tras actualizar: columna/tabla inexistente | faltan migraciones | `cli.ts migrate` ([upgrades.md](upgrades.md#migraciones)) |
+| Errores tras actualizar: columna/tabla inexistente | faltan migraciones | `$DC run --rm db-setup` ([upgrades.md](upgrades.md#migraciones)) |
 | `tournament-worker` «Redis no disponible: degrada a polling» | Redis reiniciado o caído | autocorrige al volver Redis; la cola no es autoridad |
 | `tournament-worker`/`bot-build-worker` `unhealthy` | latido parado (>120 s) | logs del worker; reinicio del servicio con `$DC restart <svc>` |
 | `bot-build-worker` `unhealthy` con «base de datos no disponible» en el log | PostgreSQL no contesta desde hace más de 2 min | recuperar PostgreSQL; el worker vuelve solo y reiniciarlo no ayuda |

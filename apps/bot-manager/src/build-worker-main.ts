@@ -19,6 +19,7 @@
  */
 import { hostname } from "node:os";
 import { createDb } from "../../api/src/db/connection.js";
+import { requireDatabaseAccess } from "../../api/src/db/service-roles.js";
 import { createBuildExecutor } from "./build-worker-wiring.js";
 import { loadServiceKeypair } from "./signing.js";
 import { logDbTransition, startBuildWorker } from "./build-worker.js";
@@ -76,15 +77,18 @@ if (!sandbox) {
 }
 
 log("worker de builds arrancado", { workerId, sandbox: sandbox ? "container" : "none" });
-startBuildWorker(db, executor, { workerId, signal: stop.signal, guard, onBuilding: beat }).then(
-  () => process.exit(0),
-  (e) => {
-    // Sin el mensaje: el de un error de la BD lleva el SQL y puede llevar la dirección del servidor.
-    const msg = "error fatal: el worker termina";
-    console.error(JSON.stringify({ level: "error", service: "bot-build-worker", msg, ...errorIdentity(e) }));
-    process.exit(1);
-  },
-);
+// TD-033 (capa 2) · sin su rol de PostgreSQL o sin sus permisos lo dice y termina; un corte de la BD lo espera el bucle.
+requireDatabaseAccess(db, "s9_builder", "bot-build-worker")
+  .then(() => startBuildWorker(db, executor, { workerId, signal: stop.signal, guard, onBuilding: beat }))
+  .then(
+    () => process.exit(0),
+    (e) => {
+      // Sin el mensaje: el de un error de la BD lleva el SQL y puede llevar la dirección del servidor.
+      const msg = "error fatal: el worker termina";
+      console.error(JSON.stringify({ level: "error", service: "bot-build-worker", msg, ...errorIdentity(e) }));
+      process.exit(1);
+    },
+  );
 
 function shutdown(sig: string): void {
   if (stop.signal.aborted) return;

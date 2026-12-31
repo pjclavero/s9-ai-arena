@@ -305,6 +305,34 @@ UPDATE backup_executor_state
 SQL
 }
 
+# V-10 · Tamaño de los snapshots que no lo traen: restic < 0.17 no guarda `summary`. Se pide a `restic stats` una sola vez
+# por snapshot (no cambian) y como mucho 5 por publicación: lee sus índices. Sin cerrojo, para no estorbar a la copia
+# programada. Cada consulta puede tardar 30 s y la web da por parado al ejecutor sin latido en 120 s: se publica tras cada
+# una. Si falla, el tamaño sigue sin constar y ese snapshot pasa detrás de los que han fallado menos.
+declare -A SNAP_BYTES=() SNAP_FAILS=()
+fill_sizes() { # $1 lista JSON, de la más reciente a la más antigua. Deja FILLED.
+  local id n asked=0
+  local -a ids=()
+  FILLED="$1"
+  mapfile -t ids < <(jq -r '.[] | select(.sizeBytes == null) | .id' <<<"$1" |
+    while IFS= read -r id; do printf '%s %s\n' "${SNAP_FAILS[$id]:-0}" "$id"; done | sort -s -n -k1,1 | cut -d' ' -f2)
+  for id in "${ids[@]}"; do
+    if [ -z "${SNAP_BYTES[$id]:-}" ]; then
+      [ "$asked" -lt 5 ] || continue
+      asked=$((asked + 1))
+      n="$(timeout 30 restic stats --no-lock --json --mode restore-size "$id" 2>/dev/null </dev/null | jq -r '.total_size // empty' 2>/dev/null)"
+      publish_heartbeat
+      if ! [[ "$n" =~ ^[0-9]+$ ]]; then
+        SNAP_FAILS[$id]=$((${SNAP_FAILS[$id]:-0} + 1))
+        log warn "restic stats falló o venció para el snapshot ${id:0:8}: su tamaño sigue sin constar y se reintentará"
+        continue
+      fi
+      SNAP_BYTES[$id]="$n"
+    fi
+    FILLED="$(jq -c --arg id "$id" --argjson n "${SNAP_BYTES[$id]}" 'map(if .id == $id then .sizeBytes = $n else . end)' <<<"$FILLED")"
+  done
+}
+
 # Lista de snapshots (sin rutas) y salud del repositorio: `restic snapshots --json` + jq.
 publish_snapshots() {
   local raw snaps repo
@@ -313,6 +341,8 @@ publish_snapshots() {
           | {id, shortId: .short_id, time, tags: (.tags // []), host: .hostname,
              sizeBytes: (.summary.total_bytes_processed // null), files: (.summary.total_files_processed // null)} ]
         | sort_by(.time) | reverse | .[:60]' 2>/dev/null)"; then
+    fill_sizes "$snaps"
+    snaps="$FILLED"
     repo="$(jq -cn --arg t "$(date -u +%FT%TZ)" '{ok:true, checkedAt:$t, error:null}')"
   else
     snaps=""
@@ -575,6 +605,34 @@ restore_targets_ok() {
 # mantenimiento y TODA la auditoría posterior al volcado (exportada antes en audit.json y reinsertada con su id y su
 # fecha: el rastro no se puede borrar restaurando: REV359-F7). Si pg_restore falla a mitad, se inyecta un error para
 # que psql revierta en vez de confirmar un SQL incompleto.
+#
+# TD-033 (capa 2): recrear las tablas borra los permisos de los roles de servicio (y `--no-acl` descarta los del volcado,
+# que serían los de otro momento). Se anotan los VIVOS al empezar y se vuelven a conceder antes de confirmar. No depende
+# de la versión de esta imagen: las migraciones del volcado son las vivas. Sin roles de servicio no hay nada que anotar.
+save_grants_sql() {
+  cat <<'SQL'
+CREATE TEMP TABLE s9_service_grants ON COMMIT DROP AS
+SELECT format('GRANT %s ON TABLE public.%I TO %I', a.privilege_type, c.relname, r.rolname) AS stmt
+  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND a.grantee <> c.relowner
+UNION ALL
+SELECT format('GRANT %s (%I) ON TABLE public.%I TO %I', a.privilege_type, t.attname, c.relname, r.rolname)
+  FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid
+ CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND a.grantee <> c.relowner;
+SQL
+}
+restore_grants_sql() {
+  cat <<'SQL'
+DO $grants$
+DECLARE s text;
+BEGIN
+  FOR s IN SELECT stmt FROM pg_temp.s9_service_grants LOOP EXECUTE s; END LOOP;
+END
+$grants$;
+SQL
+}
+
 apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id máximo de auditoría del volcado $6 progreso
   local opj auj post
   opj="$(cat "$EXEC_WORK_DIR/op.json")"
@@ -615,11 +673,13 @@ apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id má
   )"
   {
     printf "SET lock_timeout = '%ss';\n" "$EXEC_DB_LOCK_TIMEOUT"
+    save_grants_sql
     if ! pg_restore --clean --if-exists --no-owner --no-acl -f - "$1"; then
       # Termina un posible COPY a medias y fuerza el error: ON_ERROR_STOP + --single-transaction ⇒ no se confirma nada.
       printf '\n\\.\nSELECT 1 / 0; -- pg_restore falló: la transacción NO se confirma\n'
     fi
     printf '%s\n' "$post"
+    restore_grants_sql
   } | psql -X -q -v ON_ERROR_STOP=1 --single-transaction -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -f - >/dev/null
 }
 

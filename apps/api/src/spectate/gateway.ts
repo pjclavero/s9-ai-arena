@@ -178,6 +178,8 @@ export function heartbeatMessage(delayMs: number): Record<string, unknown> {
 export interface SpectateGatewayOptions {
   wss?: WebSocketServer;
   port?: number;
+  /** TD-033 · interfaz de escucha (nombre o IP). Sin ella, todas: sólo desarrollo y tests. */
+  host?: string;
   /**
    * R13.2 (hardening) · Tope de conexiones simultáneas por batalla, para que un
    * enjambre de espectadores en una sola batalla no agote memoria/handles del
@@ -238,7 +240,11 @@ export class SpectateGateway {
       // R13.2 (hardening): maxPayload acota el frame WS entrante — el canal es
       // de solo lectura para el cliente (no se procesan mensajes suyos), así
       // que cualquier frame grande es ruido/abuso, nunca protocolo legítimo.
-      this.wss = new WebSocketServer({ port: opts.port ?? 0, maxPayload: MAX_INCOMING_PAYLOAD_BYTES });
+      this.wss = new WebSocketServer({
+        port: opts.port ?? 0,
+        host: opts.host,
+        maxPayload: MAX_INCOMING_PAYLOAD_BYTES,
+      });
       this.ownsWss = true;
     }
     this.wss.on("connection", (ws, req) => this.handleConnection(ws, req));

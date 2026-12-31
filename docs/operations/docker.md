@@ -53,10 +53,11 @@ nada.
 
 | Perfil | Servicios | Uso |
 |---|---|---|
-| `production` | 12: gateway, web, api, arena-engine, tournament-worker, bot-manager, bot-build-worker, map-service, replay-service, queue, postgres, backup | **perfil real de producción** |
-| `external-db` | los 12 de `production` **sin** `postgres` (11) | PostgreSQL externo vía `DATABASE_URL` |
-| `development` | los de `production` sin `backup` (11) | desarrollo con Docker |
+| `production` | 11: gateway, web, api, arena-engine, tournament-worker, bot-manager, bot-build-worker, replay-service, queue, postgres, backup | **perfil real de producción** |
+| `external-db` | los 11 de `production` **sin** `postgres` (10) | PostgreSQL externo vía `DATABASE_URL` |
+| `development` | los de `production` sin `backup` (10) | desarrollo con Docker |
 | `nucleo` | 7: gateway, web, api, tournament-worker, replay-service, queue, postgres | perfil reducido histórico; **no** usar sobre un stack desplegado como `production` |
+| `db-setup` | uno puntual del mismo nombre: migraciones, roles y permisos de la base; sólo con `run --rm` ([upgrades.md](upgrades.md#migraciones)) | instalar, actualizar y restaurar |
 | `observability` | prometheus, alertmanager, grafana, loki, promtail, cadvisor, node-exporter, postgres-exporter | no desplegado en producción |
 | `streaming` | streamer | no desplegado |
 | `bots` | bot-runtime-template | plantilla; los bots reales los lanza el proxy, fuera de Compose |
@@ -70,11 +71,10 @@ El compose define 22 servicios en total.
 | `gateway` | `${IMAGE_PREFIX}/gateway:${GATEWAY_TAG:-${TAG}}` (nginx 1.27) | 80, 443 (**publicados** como `HTTP_PORT`/`HTTPS_PORT`) | public, platform | `./gateway/${GATEWAY_CONF}` → `/etc/nginx/nginx.conf`, `./secrets/tls` | web, api |
 | `web` | `…/web` | 3000 | platform | — | — |
 | `api` | `…/api` | 8080 | platform, data | `arena_replays:/data/replays:ro` | queue, postgres |
-| `arena-engine` | `…/arena-engine` | 8081 | platform, arena, bot-control | — | queue |
+| `arena-engine` | `…/arena-engine` | 8081 | platform | — | queue |
 | `tournament-worker` | `…/tournament-worker` | 8081 (espectador WS) | platform, data, arena, bot-control | `arena_replays:/data/replays` | queue, postgres |
 | `bot-manager` | `…/bot-manager` | 8084 | platform, build | `arena_bot_sources`, `arena_build_cache` | queue |
 | `bot-build-worker` | `…/bot-manager` (misma imagen, otro entrypoint) | — | platform, build, data, arena, bot-control | `arena_bot_sources`, `arena_build_cache` | queue, postgres |
-| `map-service` | `…/map-service` | 8082 | platform, data | `arena_maps`, `arena_assets:ro` | postgres |
 | `replay-service` | `…/replay-service` | 8083 | platform, data | `arena_replays` | postgres |
 | `queue` | `redis:7.4.9-alpine@sha256:6ab0…` | 6379 | platform | `queue_data:/data` | — |
 | `postgres` | `postgres:16.14-alpine@sha256:57c7…` | 5432 | data | `postgres_data` | — |
@@ -84,9 +84,6 @@ Todos con `restart: unless-stopped`. **Ningún servicio define `stop_grace_perio
 por defecto antes de matar el proceso, lo que no basta a PostgreSQL ni a Redis en un apagado
 ([shutdown.md](shutdown.md)). `queue` arranca con `--appendonly yes --maxmemory 256mb
 --maxmemory-policy noeviction`; su contenido no es autoridad de nada (la autoridad es PostgreSQL).
-
-`map-service` está desplegado pero la web y la API no lo usan
-([TD-017](../roadmap/technical-debt.md#td-017)).
 
 ## Otros servicios
 
@@ -103,9 +100,9 @@ por defecto antes de matar el proceso, lo que no basta a PostgreSQL ni a Redis e
 |---|---|---|---|
 | `infrastructure_postgres_data` | postgres | base de datos completa | sí (vía `pg_dump`) |
 | `infrastructure_arena_replays` | api (ro), tournament-worker, replay-service, backup (ro) | replays | sí (publicados en `replay_artifacts`: oficiales y protegidos siempre, el resto ≤ `REPLAY_RETENTION_DAYS`; nunca `.partial/`/`.trash/`) |
-| `infrastructure_arena_maps` | map-service, backup (ro) | mapas del map-service | sí |
+| `infrastructure_arena_maps` | backup (ro) | sin uso desde [ADR-034](../adr/ADR-034-map-service-biblioteca.md); se conserva por las copias | sí |
 | `infrastructure_arena_bot_sources` | bot-manager, bot-build-worker, backup (ro) | código fuente de bots | sí |
-| `infrastructure_arena_assets` | map-service (ro), backup (ro) | recursos | sí |
+| `infrastructure_arena_assets` | backup (ro) | sin uso, igual que el anterior | sí |
 | `infrastructure_arena_build_cache` | bot-manager, bot-build-worker | caché de build | no |
 | `infrastructure_queue_data` | queue | AOF de Redis (efímero) | no |
 | `infrastructure_backup_metrics` | backup (`/textfile`), node-exporter | métricas de la última copia | no |
@@ -123,8 +120,8 @@ por defecto antes de matar el proceso, lo que no basta a PostgreSQL ni a Redis e
 | `infrastructure_platform` | sí | casi todos | HTTP interno entre servicios |
 | `infrastructure_data` | sí | postgres y sus clientes | acceso a la base de datos |
 | `infrastructure_build` | sí | bot-manager, bot-build-worker | pipeline de build |
-| `arena` (nombre **explícito**, sin prefijo) | sí | arena-engine, tournament-worker, bot-build-worker y contenedores de bots | partidas y sandbox del build; sin salida a Internet |
-| `s9-bot-control` (nombre **explícito**; bridge `s9-botctl0`; `10.89.250.0/24`, gateway `10.89.250.1`) | sí | arena-engine, tournament-worker, bot-build-worker | **sólo** control del s9-docker-proxy del host ([networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| `arena` (nombre **explícito**, sin prefijo) | sí | tournament-worker, bot-build-worker y contenedores de bots | partidas y sandbox del build; sin salida a Internet |
+| `s9-bot-control` (nombre **explícito**; bridge `s9-botctl0`; `10.89.250.0/24`, gateway `10.89.250.1`) | sí | tournament-worker, bot-build-worker | **sólo** control del s9-docker-proxy del host ([networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)) |
 
 Puede existir además una red `infrastructure_arena` huérfana de una versión anterior; ningún
 servicio la usa.
@@ -137,7 +134,7 @@ servicio la usa.
 | web | `wget :3000/healthz` | 15 s / 20 s |
 | api | `wget :8080/healthz` | 15 s / 20 s |
 | arena-engine | `wget :8081/healthz` | 10 s / 20 s |
-| map-service, replay-service, bot-manager | `wget :<puerto>/healthz` | 15 s / 20 s |
+| replay-service, bot-manager | `wget :<puerto>/healthz` | 15 s / 20 s |
 | tournament-worker, bot-build-worker | latido en `/tmp/heartbeat` de menos de 120 s; el de bot-build-worker se para si la BD no contesta | 30 s / 30 s |
 | queue | `redis-cli ping` | 10 s |
 | postgres | `pg_isready -U arena -d arena` | 10 s / 15 s |
@@ -182,9 +179,7 @@ $DC restart web
 
 - `stop_grace_period` ausente → apagados que matan a PostgreSQL y Redis
   ([TD-007](../roadmap/technical-debt.md#td-007)).
-- 9 de las 12 imágenes desplegadas hoy no llevan identidad de build verificable
-  ([TD-006](../roadmap/technical-debt.md#td-006)).
-- El gateway publica `/grafana/` aunque la observabilidad no esté desplegada (responde 502).
+- El gateway publica `/grafana/` aunque la observabilidad no esté desplegada (responde 404).
 
 ## Documentación relacionada
 
@@ -196,7 +191,7 @@ $DC restart web
 
 | Afirmación | Estado | Evidencia |
 |---|---|---|
-| Servicios por perfil (production 12, nucleo 7, total 22) | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile <p> config --services` |
+| Servicios por perfil (production 11, nucleo 7, total 22) | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile <p> config --services` |
 | `external-db` sin postgres; `development` sin backup | CODE_VERIFIED | `profiles:` de cada servicio en el compose |
 | Nombres reales `infrastructure_*` y red `arena` | RUNTIME_VERIFIED | `docker compose … config` (bloques `name:`) |
 | Red `s9-bot-control` (internal, bridge, subred y gateway fijos) y sus tres miembros | CODE_VERIFIED | `docker compose … config --format json`, comprobado en `infrastructure/tests/bot-control-network.test.ts` |

@@ -101,7 +101,9 @@ log "HEAD $(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo '?') · imagen $PW
 
 # ── secretos efímeros (ficheros 0600, nunca en argv) ─────────────────────────
 head -c 32 /dev/urandom | base64 >"$STATE/secrets/jwt_secret"
-head -c 32 /dev/urandom | base64 >"$STATE/secrets/jwt_secret_ajeno"
+# TD-043 · los tickets de espectador llevan secreto propio: el worker no recibe el de sesión, como en Compose.
+head -c 32 /dev/urandom | base64 >"$STATE/secrets/spectate_ticket_secret"
+head -c 32 /dev/urandom | base64 >"$STATE/secrets/spectate_ticket_secret_ajeno"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=127.0.0.1" \
   -keyout "$STATE/certs/tls.key" -out "$STATE/certs/tls.crt" >"$STATE/logs/openssl.log" 2>&1 || { log "openssl falló"; exit 2; }
 chmod 644 "$STATE/certs/tls.key" "$STATE/certs/tls.crt"
@@ -163,7 +165,8 @@ log "postgres: $PG_MODE · redis: $([ -n "${S9_E2E_REDIS_URL:-}" ] && echo 'sí 
 # MG · el entorno E2E refleja PRODUCCIÓN: espectador público activado (valor inicial de la
 # fila de ajustes de runtime). Los casos con el espectador apagado van en tests de componente.
 PIDS+=("$(start api env "${API_DB[@]}" S9_PUBLIC_SPECTATE_ENABLED=true PORT=$P_API DBURL_FILE="$STATE/db.url" \
-  JWT_SECRET_FILE="$STATE/secrets/jwt_secret" SPECTATE_WS_URL=/ws/spectate \
+  JWT_SECRET_FILE="$STATE/secrets/jwt_secret" SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" \
+  SPECTATE_WS_URL=/ws/spectate \
   "$TSX" tests/browser/env/api-env.ts)")
 for _ in $(seq 1 120); do [ -s "$STATE/db.url" ] && break; sleep 1; done
 [ -s "$STATE/db.url" ] || { log "la API no arrancó (ver logs/api.log)"; exit 1; }
@@ -176,7 +179,7 @@ WORKER_REDIS=()
 # EXPLÍCITAMENTE para que un valor heredado del shell no relaje ni endurezca el
 # gate. functional-e2e-gate.test.ts (G6) exige que coincidan los tres.
 SANDBOX_CLOCKS=(SANDBOX_STARTUP_TIMEOUT_MS=30000 BOT_EXECUTION_TIMEOUT_MS=5000)
-PIDS+=("$(start worker env "${WORKER_REDIS[@]}" "${SANDBOX_CLOCKS[@]}" JWT_SECRET_FILE="$STATE/secrets/jwt_secret" REPLAYS_DIR="$STATE/replays" \
+PIDS+=("$(start worker env "${WORKER_REDIS[@]}" "${SANDBOX_CLOCKS[@]}" SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" REPLAYS_DIR="$STATE/replays" \
   SPECTATE_PORT=$P_WS VERSION_PATH="$STATE/worker-version.json" HEARTBEAT_PATH="$STATE/worker-heartbeat" \
   DOCKER_PROXY_URL="http://127.0.0.1:$P_PROXY" ARENA_ENGINE_HOST="$ADVERTISE" ARENA_NETWORK=arena \
   ARTIFACT_VERIFY_KEY_FILE="$STATE/secrets/artifact_verify_key.pem" \
@@ -287,8 +290,8 @@ DATABASE_URL="$(cat "$STATE/db.url")" "$TSX" tests/browser/env/dump-evidence.ts 
 echo "S9_E2E_REPLAY_ID=$REPLAY_ID" >>"$STATE/pw.env"
 
 # ── sonda TD-028 (ticket → TLS → gateway → worker) ───────────────────────────
-PROBE_OK=$(JWT_SECRET_FILE="$STATE/secrets/jwt_secret" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
-PROBE_BAD=$(JWT_SECRET_FILE="$STATE/secrets/jwt_secret_ajeno" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
+PROBE_OK=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
+PROBE_BAD=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret_ajeno" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
 echo "{\"sharedSecret\":$PROBE_OK,\"foreignSecret\":$PROBE_BAD}" >"$OUT/ticket-probe.json"
 PROBE_RC=1
 if echo "$PROBE_OK" | grep -q '"code":4404' && echo "$PROBE_BAD" | grep -q '"code":4401'; then PROBE_RC=0; fi

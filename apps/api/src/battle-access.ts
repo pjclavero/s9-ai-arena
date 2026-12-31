@@ -12,7 +12,7 @@
  *
  * Quién puede leer la batalla B (cualquiera de estas):
  *  1-3. STAFF (moderator/admin; el ORGANIZER sólo en los torneos que creó, #306), PARTICIPANTE (dueño de un bot de B) o EQUIPO (bot no privado de
- *       B en un equipo del que eres miembro): igual que replay-access.ts, en
+ *       B en un equipo del que eres miembro) o CREADOR de una de práctica (V-03): igual que replay-access.ts, en
  *       cualquier estado (programada, en curso, terminada, fallida).
  *  4.   PÚBLICO con `S9_PUBLIC_REPLAYS_ENABLED`: B `finished` y mostrable en público.
  *  5.   PÚBLICO con `S9_PUBLIC_SPECTATE_ENABLED`: B `running` y mostrable en público.

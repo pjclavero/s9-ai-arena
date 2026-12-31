@@ -53,6 +53,13 @@ import { leagueTable } from "../../../tournament-worker/src/results.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
+import {
+  assertBattlesWithinLimit,
+  assertTournamentCreatable,
+  battlePlanOf,
+  countParticipants,
+  tournamentCreationLimits,
+} from "../services/tournament-size.js";
 import { tournamentSeedFields } from "../seed-disclosure.js";
 import { sharedRateLimit, type RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import {
@@ -97,21 +104,7 @@ async function assertMinimumParticipants(
   entries: Record<string, unknown>[],
 ): Promise<void> {
   const isTeams = t.format === "teams";
-  let count = entries.length;
-  if (isTeams) {
-    const botIds = [...new Set(entries.map((e) => String(e.bot_id)))];
-    const bots = botIds.length
-      ? ((await db("bots").whereIn("id", botIds).select("id", "team_id")) as { id: string; team_id: string | null }[])
-      : [];
-    const teamOfBot = new Map(bots.map((b) => [String(b.id), b.team_id]));
-    // Equipo EFECTIVO como en #290: el de la inscripción (022) o, en altas previas, el del bot.
-    const teams = new Set<string>();
-    for (const e of entries) {
-      const team = (e.team_id as string | null) ?? teamOfBot.get(String(e.bot_id)) ?? null;
-      if (team) teams.add(team);
-    }
-    count = teams.size;
-  }
+  const count = await countParticipants(db, t, entries);
   if (count < 2) {
     throw conflict(
       "not_enough_participants",
@@ -253,6 +246,8 @@ export function tournamentRoutes(
     res.json({
       items: page.map(tournamentToJson),
       nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1], [page[page.length - 1].id]) : undefined,
+      // TD-085 · lo que aplicará `createTournament`: el formulario lo enseña antes de enviar.
+      creationLimits: await tournamentCreationLimits(db),
     });
   });
 
@@ -272,7 +267,8 @@ export function tournamentRoutes(
       broadcast,
       enrollment,
     } = req.body ?? {};
-    if (typeof name !== "string" || !name || name.length > 64) throw badRequest("name obligatorio (máx. 64)");
+    if (typeof name !== "string" || !name || name.length > 64)
+      throw badRequest("Escribe un nombre para el torneo, de hasta 64 caracteres");
     if (!FORMATS.includes(format)) throw badRequest(`format debe ser uno de ${FORMATS.join(", ")}`);
     if (!MODES.includes(mode)) throw badRequest(`mode debe ser uno de ${TOURNAMENT_ALLOWED_MODES.join(", ")}`);
     // B3 (V1, D-OP-9) · CTF y control de zona quedan FUERA de los torneos: 400 estable, antes de
@@ -324,6 +320,9 @@ export function tournamentRoutes(
     await assertCatalogSelectable(db, catalogVersion);
     await assertMapPoolSelectable(db, mapPool);
     const t = await db.transaction(async (trx) => {
+      // TD-085 · antes de escribir nada.
+      const sizeLimits = await tournamentCreationLimits(trx);
+      assertTournamentCreatable(format, roundsPerPairing ?? 1, sizeLimits);
       // W-19 (ADR-031) · un torneo nace con las reglas de plataforma de este momento y las conserva. FOR SHARE: si un
       // administrador las está cambiando, uno de los dos espera, y ninguno se queda con valores mezclados.
       const platform = await trx("rulesets").where({ id: rulesetId }).forShare().first();
@@ -342,13 +341,15 @@ export function tournamentRoutes(
         budgetCredits: budget,
         catalogVersion: catalogVersion ?? null,
       });
-      if (snapshot && forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
+      if (forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
+      // TD-085 · nace con el límite vigente y lo conserva: cambiar el ajuste no toca los torneos ya creados.
+      snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
       const [row] = await trx("tournaments")
         .insert({
           name,
           format,
           mode,
-          rules: snapshot ? JSON.stringify(snapshot) : null,
+          rules: JSON.stringify(snapshot),
           ruleset_id: rulesetId,
           budget_credits: budget,
           catalog_version: catalogVersion ?? null,
@@ -446,6 +447,7 @@ export function tournamentRoutes(
       res.json({
         ...tournamentToJson(t),
         entryCount: Number(entries?.n ?? 0),
+        battlePlan: await battlePlanOf(db, t),
         viewerCanManage: canManageTournament(req.auth, t),
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta
         // (sólo con sesión; nunca de otros): la web ofrece con ellas cambiar la versión sin enlace (TI-02).
@@ -691,6 +693,7 @@ export function tournamentRoutes(
             frozen: false,
           })
           .returning("*");
+        await assertBattlesWithinLimit(db, t, "entry"); // TD-085
         return {
           status: 201,
           body: {
@@ -886,6 +889,7 @@ export function tournamentRoutes(
             })),
           )
           .returning("*")) as Record<string, unknown>[];
+        await assertBattlesWithinLimit(trx, t, "entry"); // TD-085
         // H5 · autorización implícita de los bots del propio solicitante (las ajenas ya existen):
         // al cerrar, cada inscripción de equipo exige la autorización vigente de su dueño.
         const own = roster.filter((m) => byId.get(m.botId)!.owner_id === userId);
@@ -1001,6 +1005,8 @@ export function tournamentRoutes(
       await entryCompetitionGate(db, t, entries);
       // B · mínimo de participantes, tras el gate (cuenta sólo lo que compite) y antes de cualquier efecto.
       await assertMinimumParticipants(db, t, entries);
+      // TD-085 · y el máximo de batallas, con el límite con el que nació el torneo.
+      await assertBattlesWithinLimit(db, t, "close", entries);
       await db("entries").where({ tournament_id: t.id }).update({ frozen: true });
       // Congela las versiones inscritas (published → frozen, cap. 17.1), auditado.
       // FROZEN-REUSE (B3) · IDEMPOTENTE: una versión que ya llegó `frozen` (de un torneo

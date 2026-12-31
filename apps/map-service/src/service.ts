@@ -1,12 +1,10 @@
 /**
  * T4.3 · Servicio de mapas: import / publish / get / list, con VERSIÓN INMUTABLE.
  *
- * En esta entrega es una LIBRERÍA con almacenamiento EN MEMORIA (no hay servidor
- * HTTP ni base de datos: eso es de E7/E10). E7 llamará a estas funciones desde los
- * endpoints /maps de apps/api/openapi.yaml. La elección de "en memoria" (frente a
- * archivos JSON) es deliberada para esta fase: sin dependencias de disco, el servicio
- * es una función pura de su historial de llamadas y es trivial de testear; E10
- * decidirá el almacenamiento real (Postgres + volumen).
+ * Es una LIBRERÍA con almacenamiento EN MEMORIA: no hay servidor HTTP (se retiró, ADR-034).
+ * Los mapas los guarda la API en PostgreSQL (apps/api/src/routes/maps.ts), que usa de este
+ * paquete la validación, la generación, la importación, el checksum y `makeThumbnail`. La
+ * clase `MapService` sólo la usan las pruebas, como función pura de su historial.
  *
  * Reglas duras (cap. 14.2/14.4):
  *  - Validar SIEMPRE antes de publicar: un mapa con `error` NUNCA alcanza "published".

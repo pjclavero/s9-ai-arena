@@ -2,7 +2,7 @@
 
 ## Resumen
 
-Ficha de cada uno de los 12 servicios del perfil `production`, más el proxy Docker del host. Cada
+Ficha de cada uno de los 11 servicios del perfil `production`, más el proxy Docker del host. Cada
 ficha recoge: responsabilidad, entrypoint, entrada, salida, dependencias, persistencia,
 configuración (por **nombre** de variable, nunca valores), healthcheck, errores conocidos y tests.
 Fuente: `infrastructure/docker-compose.yml` y el código de `27f70bb` (octubre de 2026). La vista resumida está en
@@ -10,7 +10,7 @@ Fuente: `infrastructure/docker-compose.yml` y el código de `27f70bb` (octubre d
 
 ## Índice
 
-[gateway](#gateway) · [web](#web) · [api](#api) · [arena-engine](#arena-engine) · [tournament-worker](#tournament-worker) · [bot-manager](#bot-manager) · [bot-build-worker](#bot-build-worker) · [map-service](#map-service) · [replay-service](#replay-service) · [queue](#queue) · [postgres](#postgres) · [backup](#backup) · [s9-docker-proxy (host)](#s9-docker-proxy-host) · [Verificación](#verificación)
+[gateway](#gateway) · [web](#web) · [api](#api) · [arena-engine](#arena-engine) · [tournament-worker](#tournament-worker) · [bot-manager](#bot-manager) · [bot-build-worker](#bot-build-worker) · [replay-service](#replay-service) · [queue](#queue) · [postgres](#postgres) · [backup](#backup) · [s9-docker-proxy (host)](#s9-docker-proxy-host) · [Verificación](#verificación)
 
 Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 
@@ -18,7 +18,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 |---|---|
 | `DATABASE_URL` | vacío ⇒ el DSN se construye a partir de `PG*` |
 | `PGHOST` | `postgres` |
-| `PGUSER` | `arena` |
+| `PGUSER` | el rol del servicio: `s9_api`, `s9_worker`, `s9_builder` o `s9_replay` ([database.md](database.md#roles-de-postgresql)) |
 | `PGDATABASE` | `arena` |
 | `PGPASSWORD_FILE` | fichero con la contraseña |
 | `REDIS_URL` | URL de Redis |
@@ -67,10 +67,10 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Salida | PostgreSQL; HTTP a `ARENA_ENGINE_URL` (`POST /run`) y a `REPLAY_SERVICE_URL` (ingesta); lectura de `/data/replays` (sólo lectura) |
 | Depende de | postgres, queue (en el compose; **el código no usa Redis**) |
 | Persistencia | casi todas las tablas (ver [database.md](database.md)) |
-| Configuración | BD común; `PORT`, `JWT_SECRET_FILE`, `TRUST_PROXY_HOPS`, `CORS_ORIGIN`, `ARENA_ENGINE_URL`, `ARENA_ENGINE_RUN_TIMEOUT_MS`, `S9_ENABLE_REAL_BATTLE_RUNS`, `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_SECRET_FILE`, `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` (sólo siembran la fila `app_runtime_settings`; después manda la base), `S9_RUNTIME_SETTINGS_REFRESH_MS`, `S9_METRICS_ENABLED`, `SPECTATE_TICKET_SECRET_FILE` (opcional; si falta, se deriva de la clave de sesión), `GIT_COMMIT`/`COMMIT_SHA` (leídas por `/system/status`) |
-| Secretos montados | `postgres_password`, `jwt_secret`, `arena_engine_internal_secret`, `replay_ingest_secret` |
+| Configuración | BD común; `PORT`, `JWT_SECRET_FILE`, `TRUST_PROXY_HOPS`, `CORS_ORIGIN`, `ARENA_ENGINE_URL`, `ARENA_ENGINE_RUN_TIMEOUT_MS`, `S9_ENABLE_REAL_BATTLE_RUNS`, `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_SECRET_FILE`, `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` (sólo siembran la fila `app_runtime_settings`; después manda la base), `S9_RUNTIME_SETTINGS_REFRESH_MS`, `S9_METRICS_ENABLED`, `SPECTATE_TICKET_SECRET_FILE` (obligatorio en el compose), `GIT_COMMIT`/`COMMIT_SHA` (leídas por `/system/status`) |
+| Secretos montados | `db_api_password`, `jwt_secret`, `spectate_ticket_secret`, `replay_ingest_secret`, `artifact_verify_key`, `streamer_control_secret`, `stream_secrets_public`, `setup_token` |
 | Healthcheck | `wget http://127.0.0.1:8080/healthz` (envolvente Express; no consulta la BD) |
-| Errores | JSON `{error, message, correlationId}`. 400 en validación, 403 por rol, 404 por ruta, 409 en conflictos de dominio, 503 `real_battle_runs_disabled`. Las violaciones de unicidad por carrera salen como 500 ([TD-013](../roadmap/technical-debt.md#td-013)) |
+| Errores | JSON `{error, message, correlationId}`. 400 en validación, 403 por rol, 404 por ruta, 409 en conflictos de dominio, 503 `real_battle_runs_disabled`. Dos envíos simultáneos con el mismo correo o nombre dan 409, no 500 |
 | Errores conocidos | [TD-003](../roadmap/technical-debt.md#td-003), [TD-005](../roadmap/technical-debt.md#td-005), [TD-011](../roadmap/technical-debt.md#td-011), [TD-012](../roadmap/technical-debt.md#td-012) |
 | Tests | 36 ficheros en `apps/api` (BD embebida); `conformance.test.ts`; `rbac-matrix.test.ts` (generado desde OpenAPI, tautológico) |
 | Detalle | [api.md](api.md), [security.md](security.md) |
@@ -82,10 +82,10 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Responsabilidad | Ejecutar una batalla con **contenedores reales** de bots (`POST /run`). **No** simula las batallas del sistema: eso lo hace el tournament-worker |
 | Entrypoint | `apps/arena-engine/src/service.ts` |
 | Entrada | HTTP :8081: `GET /healthz`; `POST /run` con la cabecera `x-arena-engine-auth` (secreto interno), **APAGADO por defecto**: sin `ARENA_ENGINE_RUN_ENABLED=1`/`true` responde 404 antes de mirar la credencial |
-| Salida | `DOCKER_PROXY_URL` (proxy del host) → contenedores de bots en la red `arena` |
-| Redes | `platform`, `arena`, `bot-control` (consumidor del proxy: instancia `ProxyContainerRunner` si hay URL; [networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| Salida | ninguna: el compose no le da el proxy de Docker |
+| Redes | sólo `platform` ([TD-033](../roadmap/technical-debt.md#td-033), capa 1): ni `arena` ni `bot-control` |
 | Persistencia | ninguna. Devuelve el replay en memoria a quien llama |
-| Configuración | `PORT`, `DOCKER_PROXY_URL` (**vacía por defecto** ⇒ sin runner ⇒ 503), `ARENA_NETWORK`, `ARENA_ENGINE_HOST`, `ARENA_ENGINE_INTERNAL_SECRET_FILE`, `ARENA_ENGINE_RUN_ENABLED` (interruptor de `/run`; el compose **no** lo define: apagado) |
+| Configuración | `PORT`, `ARENA_ENGINE_INTERNAL_SECRET_FILE`, `ARENA_ENGINE_RUN_ENABLED` (interruptor de `/run`; el compose **no** lo define: apagado) |
 | Healthcheck | `wget http://127.0.0.1:8081/healthz` |
 | Errores | 404 con el interruptor apagado (por defecto); con él encendido: 401 sin secreto válido, 503 sin runner |
 | Estado | camino legado sin consumidor: la API ya no construye el lanzador HTTP ([TD-039](../roadmap/technical-debt.md#td-039)); el motor se usa como librería desde el tournament-worker |
@@ -104,8 +104,8 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Redes | `platform`, `data`, `arena` (aloja el ProtocolServer de los bots, [TD-033](../roadmap/technical-debt.md#td-033)), `bot-control` (única ruta al proxy) |
 | Proxy | `DOCKER_PROXY_URL` **vacía por defecto** ⇒ no reclama `run_battle` (interruptor del operador); con valor, `http://docker-proxy.internal:2375` → `10.89.250.1` |
 | Persistencia | PostgreSQL + volumen `arena_replays` (lectura y escritura) |
-| Configuración | BD común; `SPECTATE_PORT`, `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
-| Secretos montados | sólo `postgres_password` (falta el secreto de tickets: [TD-028](../roadmap/technical-debt.md#td-028)) |
+| Configuración | BD común; `SPECTATE_PORT`, `PLATFORM_BIND_HOST` y `ARENA_BIND_HOST` ([dónde escucha](../operations/networking.md#dónde-escucha-cada-anfitrión-de-bots)), `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
+| Secretos montados | `db_worker_password`, `spectate_ticket_secret` (verifica tickets; no monta `jwt_secret`, [TD-043](../roadmap/technical-debt.md#td-043)) y `artifact_verify_key` |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s |
 | Errores | fallo de infraestructura ⇒ reintento con backoff y, agotado, `needs_review` + batalla `failed`/`infrastructure`; fallo deportivo ⇒ trabajo `done` con su código. Preflight: no arranca si `/data/replays` no es escribible |
 | Errores conocidos | [TD-002](../roadmap/technical-debt.md#td-002), [TD-015](../roadmap/technical-debt.md#td-015), [TD-026](../roadmap/technical-debt.md#td-026), [TD-028](../roadmap/technical-debt.md#td-028) |
@@ -139,25 +139,11 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Persistencia | PostgreSQL + volúmenes de fuentes y caché |
 | Redes | `platform`, `build`, `data`, `arena` (sandbox del build), `bot-control` (única ruta al proxy) |
 | Configuración | BD común; `ARTIFACT_SIGNING_KEY_FILE`, `HEARTBEAT_PATH`, `DOCKER_PROXY_URL` (por defecto `http://docker-proxy.internal:2375` → `10.89.250.1`), `BUILD_SANDBOX_HOST` |
-| Secretos montados | `postgres_password`, `artifact_signing_key` (sin clave de firma **no arranca**) |
+| Secretos montados | `db_builder_password`, `artifact_signing_key` (sin clave de firma **no arranca**) |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s; sólo late si la BD contesta ([workers.md](workers.md#señales-de-vida-e-identidad)) |
 | Errores | sin sandbox configurado (`DOCKER_PROXY_URL`, `BUILD_SANDBOX_HOST`) las etapas de ejecución son «no verificables» ⇒ versión `rejected`, build `failed`; con el sandbox, se ejecutan ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
 | Tests | `pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `r25-cola-builds.test.ts`, `db-outage.test.ts`, `build-worker-db-outage.test.ts` |
 | Detalle | [workers.md](workers.md), [bots.md](bots.md) |
-
-## map-service
-
-| Campo | Valor |
-|---|---|
-| Responsabilidad | **Nominal:** importar, validar, generar y versionar mapas. **Real:** sirve `GET /maps` y `GET /maps/:id/:version` desde un `MapService` en memoria **vacío**. Ningún componente lo llama |
-| Entrypoint | `apps/map-service/src/main.ts` |
-| Entrada | HTTP :8082 |
-| Persistencia | ninguna efectiva (volúmenes `arena_maps` y `arena_assets` montados sin uso; secreto de BD montado sin uso) |
-| Configuración | `PORT` |
-| Healthcheck | `wget http://127.0.0.1:8082/healthz` (devuelve `maps: 0`) |
-| Estado | [TD-017](../roadmap/technical-debt.md#td-017). La **librería** de `apps/map-service/src` sí se usa, importada por la API y el worker |
-| Tests | 6 ficheros (validación, generación, import de Tiled, `main.test.ts`) |
-| Detalle | [maps.md](maps.md) |
 
 ## replay-service
 
@@ -168,7 +154,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Entrada | HTTP :8083, ver la tabla siguiente |
 | Persistencia | **sólo disco** (`arena_replays`). No escribe en la BD |
 | Configuración | `PORT`, `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `REPLAY_INGEST_SECRET_FILE` |
-| Secretos montados | `postgres_password` (sin uso en el código), `replay_ingest_secret` |
+| Secretos montados | `db_replay_password` (limpieza de replays), `replay_ingest_secret` |
 | Healthcheck | `wget http://127.0.0.1:8083/healthz` |
 | Errores | 401 en una escritura sin secreto; 404 si el replay no existe |
 | Errores conocidos | [TD-004](../roadmap/technical-debt.md#td-004) |
@@ -231,7 +217,7 @@ Rutas del replay-service (internas: el gateway ya no las enruta desde TD-004; el
 | Responsabilidad | Proxy de la API de Docker con allowlist (crear, arrancar, parar, inspeccionar, estadísticas). Rechaza `privileged`, bind-mounts, red del host y cambios de usuario |
 | Entrypoint | unidad systemd `infrastructure/systemd/s9-docker-proxy.service` → `apps/bot-manager/src/docker-proxy-main.ts` |
 | Configuración | `DOCKER_PROXY_BIND` (por defecto loopback), `DOCKER_PROXY_PORT` (2375), `DOCKER_SOCKET`, `ARENA_NETWORK`, `SANDBOX_USER` |
-| Red (RC2) | escucha en `10.89.250.1:2375`, el gateway de la red Compose `bot-control` (bridge `s9-botctl0`); sólo la comparten sus tres consumidores. La red **no basta**: gateway y backup (red `public`, con ruta por defecto) alcanzan esa IP; lo cierran el firewall del host y el control de cliente del proxy ([networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| Red (RC2) | escucha en `10.89.250.1:2375`, el gateway de la red Compose `bot-control` (bridge `s9-botctl0`); sólo la comparten sus dos consumidores. La red **no basta**: gateway y backup (red `public`, con ruta por defecto) alcanzan esa IP; lo cierran el firewall del host y el control de cliente del proxy ([networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)) |
 | Estado | instalado; ningún flujo activo lo usa hoy |
 | Detalle | [docs/operations/docker-proxy.md](../operations/docker-proxy.md) |
 
@@ -248,9 +234,8 @@ Rutas del replay-service (internas: el gateway ya no las enruta desde TD-004; el
 | Variables leídas por el código | CODE_VERIFIED | `grep -rhoE 'process\.env\.[A-Z0-9_]+' apps/<svc>/src` |
 | La API no usa Redis | CODE_VERIFIED | ausencia de `REDIS_URL` en `apps/api/src` |
 | Rutas del replay-service | CODE_VERIFIED | `apps/replay-service/src/server.ts:105-252` |
-| Rutas de map-service | CODE_VERIFIED | `apps/map-service/src/main.ts:26-42` |
 | bot-manager no arranca sin proxy | CODE_VERIFIED | `apps/bot-manager/src/main.ts:30-35,62-66` |
-| Consumidores del proxy = arena-engine, bot-build-worker, tournament-worker (y sólo ellos en `bot-control`) | CODE_VERIFIED | AST desde cada `SERVICE_ENTRY`: `infrastructure/tests/bot-control-network.test.ts` |
+| Consumidores del proxy = bot-build-worker, tournament-worker (y sólo ellos en `bot-control`) | CODE_VERIFIED | AST desde cada `SERVICE_ENTRY`: `infrastructure/tests/bot-control-network.test.ts` |
 | bot-build-worker sin clave no arranca | CODE_VERIFIED | `apps/bot-manager/src/build-worker-main.ts:29-30` |
 | `/run` apagado por defecto (404 antes de la credencial) y, encendido, con secreto interno | CODE_VERIFIED | `apps/arena-engine/src/service.ts` (`POST /run`, `isRunEnabled`); tests `V1-RUN-*` en `apps/arena-engine/tests/service.test.ts` |
 | La API no monta `arena_engine_internal_secret` | CODE_VERIFIED | `infrastructure/tests/engine-run-blocked.test.ts` |

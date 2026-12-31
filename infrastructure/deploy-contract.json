@@ -14,7 +14,7 @@
   ],
   "perfiles_rechazados": {
     "": "sin COMPOSE_PROFILES el compose renderiza CERO servicios: el peor falso negativo posible",
-    "nucleo": "conjunto incompleto (faltan arena-engine, bot-manager, bot-build-worker, map-service)",
+    "nucleo": "conjunto incompleto (faltan arena-engine, bot-manager, bot-build-worker)",
     "external-db": "excluye postgres: el stack no puede desplegarse asi contra la base de datos gestionada aqui",
     "production": "arrastra backup, que se gestiona APARTE (ventana propia, ver gestionados_aparte)"
   },
@@ -30,7 +30,6 @@
     "bot-build-worker",
     "bot-manager",
     "gateway",
-    "map-service",
     "postgres",
     "queue",
     "replay-service",
@@ -42,11 +41,11 @@
   },
   "bloques": {
     "descripcion": "Dos bloques SEPARADOS a proposito. APP_STACK se despliega por PERFIL; BACKUP_STACK se despliega nombrando el servicio EXPLICITAMENTE, con --no-deps y su propia ventana. El motivo es de seguridad operativa, no de estetica: si el bloque de aplicacion se declarara con un perfil lo bastante ancho como para incluir `backup`, un `up` rutinario del stack recrearia el servicio de copia fuera de su ventana y sin autorizacion. Lo comprueba infrastructure/scripts/backup-stack-gate.mjs.",
-    "total_esperado": 12,
+    "total_esperado": 11,
     "APP_STACK": {
       "modo": "perfil",
       "perfil": "development",
-      "n_esperado": 11,
+      "n_esperado": 10,
       "servicios": "los de `servicios_esperados` de este mismo contrato; NO se duplican aqui para que no puedan divergir"
     },
     "BACKUP_STACK": {
@@ -75,7 +74,6 @@
       "bot-build-worker": "BOT_MANAGER_TAG",
       "bot-manager": "BOT_MANAGER_TAG",
       "gateway": "GATEWAY_TAG",
-      "map-service": "MAP_SERVICE_TAG",
       "replay-service": "REPLAY_SERVICE_TAG",
       "tournament-worker": "TOURNAMENT_WORKER_TAG",
       "web": "WEB_TAG"
@@ -102,7 +100,6 @@
     "bot-build-worker": "s9arena/bot-manager:4d469dc",
     "bot-manager": "s9arena/bot-manager:4d469dc",
     "gateway": "s9arena/gateway:4d469dc",
-    "map-service": "s9arena/map-service:4d469dc",
     "postgres": "postgres:16.14-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777",
     "queue": "redis:7.4.9-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99",
     "replay-service": "s9arena/replay-service:4d469dc",

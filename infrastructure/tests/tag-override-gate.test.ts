@@ -173,7 +173,7 @@ describe("G4 · el override es VISIBLE, nunca estado invisible", () => {
     for (const s of Object.keys(contrato.overrides_de_version.variables_por_servicio)) {
       expect(txt).toMatch(new RegExp(`^ {2}${s}\\s+\\S+$`, "m"));
     }
-    expect(txt).toMatch(/^ {2}map-service\s+4d469dc$/m);
+    expect(txt).toMatch(/^ {2}replay-service\s+4d469dc$/m);
   });
 });
 

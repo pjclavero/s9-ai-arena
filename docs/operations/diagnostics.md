@@ -165,8 +165,8 @@ DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructur
 ### Primer vistazo
 
 ```bash
-docker compose ls                                     # proyecto infrastructure, running(13), CONFIG FILES
-$DC ps --format '{{.Service}}\t{{.Status}}'           # 13 servicios; backup puede estar unhealthy
+docker compose ls                                     # proyecto infrastructure, running(12), CONFIG FILES
+$DC ps --format '{{.Service}}\t{{.Status}}'           # 12 servicios; backup puede estar unhealthy
 docker ps --filter label=com.docker.compose.project=infrastructure --format '{{.Names}}\t{{.Status}}'
 df -h /var/lib/docker; docker system df
 ```
@@ -187,8 +187,8 @@ Si `CONFIG FILES` muestra más de una ruta, hay contenedores lanzados desde otro
 | Redis | `$DC exec queue redis-cli ping` | `PONG` |
 | Backup | `$DC exec backup /usr/local/bin/healthcheck.sh` | `BACKUP OK …` ([backup.md](backup.md#estados-del-healthcheck)) |
 
-Rutas que **no** sirven como diagnóstico: `/api/healthz` (devuelve la web), `/replays/healthz`
-(404), `/api/v1/` (404 JSON), `smoke.sh` ([TD-020](../roadmap/technical-debt.md#td-020)).
+`infrastructure/scripts/smoke.sh <url>` comprueba de una vez el gateway, la API, la base de datos y la web. No ve
+los servicios internos. Rutas que **no** sirven como diagnóstico: `/api/healthz`, `/replays/healthz` y `/api/v1/` (404).
 
 ### Qué versión corre
 
@@ -298,7 +298,7 @@ hechos del host en solo lectura y los compara con el objetivo declarado.
 | Versiones y comprobaciones: lo no comprobable nunca sale correcto | TEST | `admin-web-lote-c.test.ts` (LOTEC_CHECKS_*) |
 | Alerta `ApiDown` con guarda de presencia | TEST (promtool) | `alerts.yml`; `alerts-platform.test.yml` |
 | Healthchecks y puertos | CODE_VERIFIED | compose `healthcheck:`; `apps/*/src` `PORT` |
-| `/api/v1/healthz` JSON, `/api/healthz` HTML, `/replays/healthz` 404 | RUNTIME_VERIFIED | entorno aislado; auditoría 2026-10-15 en producción |
+| `/api/v1/healthz` JSON, `/api/healthz` y `/replays/healthz` 404 | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | `/version` montado por `packages/build-info` en el envolvente de la API | CODE_VERIFIED | `apps/api/src/server.ts:50` |
 | `check-running-image-id.mjs` y `verify-image-provenance.mjs` existen con esas opciones | CODE_VERIFIED | `infrastructure/scripts/*.mjs` (cabeceras de uso) |
 | 9/12 sin identidad en la instalación de referencia | RUNTIME_VERIFIED (auditoría, sólo lectura) | `docker inspect` en producción, 2026-10-15 |

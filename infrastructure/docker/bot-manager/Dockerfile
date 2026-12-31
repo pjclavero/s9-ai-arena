@@ -4,7 +4,7 @@
 #
 # B3 (diagnóstico real de producción): esta imagen es IDÉNTICA a la genérica
 # infrastructure/docker/node-service/Dockerfile MÁS `python3`. No se añade
-# python3 a la genérica porque la usan api, web, map-service, replay-service y
+# python3 a la genérica porque la usan api, web, replay-service y
 # tournament-worker, que NO lo necesitan — meterlo ahí sería ampliar la
 # superficie de ataque de servicios que nunca ejecutan ni analizan Python.
 #
