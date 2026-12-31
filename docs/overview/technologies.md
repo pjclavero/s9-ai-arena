@@ -100,7 +100,7 @@ Ninguno de estos servicios está desplegado hoy.
 | Loki / Promtail | `grafana/loki:3.1.0` / `grafana/promtail:3.1.0` | `observability` |
 | cAdvisor | `gcr.io/cadvisor/cadvisor:v0.49.1` | `observability` |
 | node-exporter / postgres-exporter | `v1.8.1` / `v0.15.0` | `observability` |
-| Chromium + FFmpeg + Xvfb | paquetes de Alpine 3.24 | `streaming` (`infrastructure/docker/streamer/Dockerfile:12`) |
+| Chromium + FFmpeg + Xvfb | paquetes de Alpine 3.22 | `streaming` (`infrastructure/docker/streamer/Dockerfile:12`) |
 
 ## Pruebas y CI
 

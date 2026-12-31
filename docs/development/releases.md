@@ -51,8 +51,8 @@ Comprobación: `node infrastructure/scripts/verify-image-provenance.mjs --image 
 
 `postgres:16.14-alpine` y `redis:7.4.9-alpine` se referencian **por digest** en el compose; las del
 perfil `observability` por etiqueta de versión. Bases de los Dockerfiles principales:
-`node:22.24.0-alpine3.24` (servicios Node), `nginx:1.30.9-alpine3.24` (gateway y web) y `alpine:3.24.4`
-(backup y streamer), **fijadas por digest**. Renovarlas es cambiar etiqueta y digest en `infrastructure/docker/*/Dockerfile`
+`node:22.24.0-alpine3.24` (servicios Node), `nginx:1.30.9-alpine3.24` (gateway y web), `alpine:3.24.4`
+(backup) y `alpine:3.22.8` (streamer, por ffmpeg 6), **fijadas por digest**. Renovarlas es cambiar etiqueta y digest en `infrastructure/docker/*/Dockerfile`
 y en `functional-e2e.yml` (nginx); el digest es el del índice en el registro oficial
 (`docker buildx imagetools inspect <imagen>:<etiqueta>`). `build-images` escanea cada imagen ([ci.md](ci.md)).
 
