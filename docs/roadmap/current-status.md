@@ -116,7 +116,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 
 ## Blocked
 
-1. **Captura de bandera:** deshabilitada desde el 22-nov, cuando cuatro batallas de práctica agotaron sus intentos por un fallo de infraestructura. Volver a habilitarla exige corregirla y validarla en laboratorio.
+1. **Captura de bandera:** deshabilitada desde el 22-nov, cuando cuatro batallas de práctica agotaron sus intentos por un fallo de infraestructura. La causa está corregida; volver a habilitarla exige [validarla en el servidor](../operations/ctf-validation.md).
 2. **Causa de las congelaciones del hipervisor:** sin disparador identificado; la investigación corresponde a infraestructura.
 
 ## Security
