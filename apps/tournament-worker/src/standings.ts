@@ -90,13 +90,10 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
     .whereNull("battles.reverted_at")
     .whereNotNull("battles.match_id")
     .orderBy([{ column: "battles.match_id" }, { column: "battles.game_index" }, { column: "battles.id" }])
-    .select(
-      "battles.id",
-      "battles.match_id",
-      "battles.game_index",
-      "battles.result",
-      "tournaments.format",
-    )) as Record<string, any>[];
+    .select("battles.id", "battles.match_id", "battles.game_index", "battles.result", "tournaments.format")) as Record<
+    string,
+    any
+  >[];
   const reverted = await revertedBattleIds(
     db,
     battles.map((b) => b.id as string),

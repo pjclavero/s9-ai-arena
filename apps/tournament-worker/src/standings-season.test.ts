@@ -12,7 +12,7 @@
  *  9. final técnico ⇒ sin Elo, sin V-D-E y sin standings.
  * Además: orden inverso, idempotencia, concurrencia y desempate final por id.
  */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "../../api/src/db/seeds/dev.js";
 import { clearStandingsCache, getStandings } from "../../api/src/services/standings.js";
@@ -22,6 +22,7 @@ import {
   recomputeSeasonStandings,
   revertOfficialBattle,
   seasonTable,
+  startTeamStandingsBackfill,
 } from "./standings.js";
 import { applyBattleRating } from "./ratings.js";
 import { createBots, type TestBot } from "./testing/fixtures.js";
@@ -607,7 +608,10 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
   const MODE = "team_deathmatch";
 
   async function team(prefix: string, n = 2): Promise<Team> {
-    const [t] = await h.db("teams").insert({ name: `v04-${prefix}`, captain_id: adminId }).returning("id");
+    const [t] = await h
+      .db("teams")
+      .insert({ name: `v04-${prefix}`, captain_id: adminId })
+      .returning("id");
     return { id: t.id as string, bots: await createBots(h.db, n, `v04${prefix}`) };
   }
 
@@ -750,5 +754,27 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
     expect(rows).toHaveLength(4);
     await backfillTeamStandings(h.db);
     expect(await table("V04D", MODE)).toEqual(rows);
+  });
+
+  it("el arranque del worker espera a que acabe el mantenimiento y entonces recalcula una vez", async () => {
+    const [r, b] = [await team("x"), await team("y")];
+    const t = await teamTournament("V04E", [r, b]);
+    await teamMatch(t, r, b, [[2, 0]]);
+    await h.db("maintenance_state").update({ active: true, reason: "manual", started_at: new Date() });
+    const reports: string[][] = [];
+    const stop = startTeamStandingsBackfill(h.db, (done) => reports.push(done), 20);
+    try {
+      await new Promise((ok) => setTimeout(ok, 200));
+      expect(reports).toEqual([]);
+      await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+      await vi.waitFor(() => expect(reports).toHaveLength(1), 10_000);
+      await new Promise((ok) => setTimeout(ok, 200));
+      expect(reports).toHaveLength(1);
+      expect(reports[0]).toContain(`V04E|${MODE}`);
+      expect(await table("V04E", MODE)).toHaveLength(4);
+    } finally {
+      stop();
+      await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+    }
   });
 });

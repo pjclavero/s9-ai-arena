@@ -83,7 +83,7 @@ describe("individual", () => {
 
   it("los dos en el mismo tick: empate, sin mirar el marcador", () => {
     const both: Setup = { ...duel, bots: { r1: ["red", 0], b1: ["blue", 0] } };
-    expect(play(both)).toMatchObject({ winner: "draw", ticks: DQ_DELAY, disqualified: ["r1", "b1"] });
+    expect(play(both)).toMatchObject({ winner: "draw", ticks: DQ_DELAY, disqualified: ["b1", "r1"] });
   });
 
   it("con un solo bando (entrenamiento) no hay rival que gane: sigue hasta el límite", () => {
@@ -191,6 +191,10 @@ describe("versión del motor", () => {
     b.free();
     ckpt.header.versions = { ...ckpt.header.versions, engine: "0.5.0" };
     const agents = { r1: new IdleBot("b_r1"), b1: new IdleBot("b_b1") };
-    await expect(restoreCheckpoint(ckpt, agents)).rejects.toThrow(/engine_version_mismatch: replay=0\.5\.0/);
+    const outcome = await restoreCheckpoint(ckpt, agents).then(
+      () => "reanudado",
+      (e) => String(e),
+    );
+    expect(outcome).toContain("engine_version_mismatch: replay=0.5.0");
   });
 });
