@@ -71,7 +71,7 @@ Si el worker cayó, guarda sus registros (`docker logs`) antes de recrear nada.
 
 - las dos batallas acaban `finished` al primer intento, y **al menos una** con `technical_limit`; si ninguna llega, repite la
   4 contra 4 con otros bots, porque la batalla larga es justo lo que falta por probar;
-- las dos tienen estadísticas y **Verificar** responde que su replay coincide;
+- las dos tienen estadísticas y **Comprobar integridad** confirma su replay;
 - `RestartCount` no cambió y el RSS de `RAM_PEAK` en `battle_closed` queda por debajo de **400 MB**;
 - `(finished_at − started_at) / ticks` no pasa de **40 ms** (lo ideal son 34; el tope de tiempo corta hacia los 42,5);
 - al acabar quedan **0** contenedores de bot: `docker ps -aq --filter label=arena.battle-id | wc -l`.
