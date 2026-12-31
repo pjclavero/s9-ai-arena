@@ -43,7 +43,6 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   migración 036** (#384).
 
 ### Corregido
-- Una batalla larga ya no deja sin atender el resto del servicio de batallas mientras calcula sus estadísticas.
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).

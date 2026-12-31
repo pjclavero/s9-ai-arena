@@ -62,10 +62,9 @@ describe("V1-CTF · captura de bandera 4v4 completa con el heap acotado", () => 
     expect(ctf.replaysMb).toBeLessThan(16);
   });
 
-  it("CTF_PACE simular va muy por delante del ritmo real, y las estadísticas no congelan el proceso", () => {
+  it("CTF_PACE simular va muy por delante del ritmo real", () => {
     // El ritmo real es de 34 ms por tick; el margen es para la CI cargada.
     expect(ctf.battles[0].battleMs / FULL_CTF_TICKS).toBeLessThan(5);
-    expect(ctf.maxGapStatsMs).toBeLessThan(1000);
   });
 
   it("CTF_CAPTURES con tres capturas gana el equipo que las hace, antes del límite", () => {

@@ -12,7 +12,6 @@
  *   vehículo · {"k":"h","t","hash"} hash · {"k":"k","t","hash","components"} checkpoint.
  * Un registro desconocido o mal formado es CORRUPCIÓN (`CorruptReplayError`), nunca se salta.
  */
-import type { CommandSource } from "../../../arena-engine/src/replay.js";
 import { CorruptReplayError } from "./errors.js";
 import { S9rReader, type OpenOptions } from "./reader.js";
 import type { FragmentEntry } from "./format.js";
@@ -152,18 +151,6 @@ export class RecipeCursor {
     await this.reader.close();
   }
 }
-
-/** Cada cuántos ticks se cede el turno. No cambia el resultado: sólo cuándo se da el paso siguiente. */
-export const YIELD_EVERY_TICKS = 30;
-
-/** Volver a simular ocupa el hilo minutos enteros en una batalla larga: se cede para que el proceso siga atendiendo. */
-export const yieldingSource = (cursor: RecipeCursor): CommandSource => ({
-  async ensure(tick) {
-    if (tick % YIELD_EVERY_TICKS === 0) await new Promise<void>((resolve) => setImmediate(resolve));
-    await cursor.ensure(tick);
-  },
-  commandFor: (vehicleId, tick) => cursor.commandFor(vehicleId, tick),
-});
 
 /** Recorre TODOS los comandos de una receta en orden, un fragmento a la vez (segunda pasada de las estadísticas). */
 export async function forEachRecipeCommand(
