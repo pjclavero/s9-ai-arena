@@ -1445,7 +1445,7 @@ Estados posibles:
 - **Impacto:** bajo; solo con ciclos de enfrentamientos directos y misma puntuación.
 - **Solución prevista:** el criterio de minitorneo (calcular los directos solo entre los empatados y ordenar por esa sub-tabla).
 - **Condición de cierre:** una propiedad con ciclos genera el mismo orden con cualquier permutación de entrada.
-- **Cierre (#388):** los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él, después por diferencia, inscripción e id; sin círculo, el orden no cambia. La regla la eligió el equipo como la más corta que respeta lo que dice la ayuda de usuario; el operador puede cambiarla ([detalle](../technical/tournaments.md#empates-en-círculo)). Tests en `cycle-tiebreak.test.ts`. Incluye TD-073, que era la misma.
+- **Cierre (#388):** los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él, después por diferencia, inscripción e id; sin círculo, el orden no cambia. Rige para todos los torneos desde el despliegue; [regla y efecto sobre las clasificaciones existentes](../technical/tournaments.md#empates-en-círculo). Regla aprobada por el operador el 2026-12-31. Tests en `cycle-tiebreak.test.ts`. Incluye TD-073, que era la misma.
 
 <a id="td-070"></a>
 ## TD-070 — CTF en torneos: bandos A/B frente a bases y banderas red/blue
@@ -1483,7 +1483,7 @@ Estados posibles:
 - **Evidencia:** la revisión de integración informó de una carrera en esta spec. En esta auditoría no se ha podido aislar la condición exacta. Sí se ha comprobado que localiza sus bots con `GET /bots?limit=100` y `find` por nombre (`:109`, `:135`), lo que depende de la paginación de `listBots` (TD-068) en una base con muchos bots.
 - **Problema:** una spec de la suite de navegador puede fallar de forma intermitente.
 - **Condición de cierre:** la causa identificada, corregida y la spec estable en N ejecuciones consecutivas.
-- **Cierre (#388):** causa identificada por lectura: tras elegir el bot, el selector sólo ofrece su última versión publicada hasta que llega la petición de sus versiones, y la spec leía las opciones una sola vez. La paginación (TD-068, #316) no era la causa. Ahora espera a la lista y retrasa esa petición a propósito: con la lectura anterior, la spec falla siempre.
+- **Cierre (#388):** causa identificada: tras elegir el bot, el selector sólo ofrece su última versión publicada hasta que llega la petición de sus versiones, y la spec leía las opciones una sola vez. La paginación (TD-068, #316) no era la causa. Ahora espera a la lista y retrasa esa petición a propósito: con la lectura anterior, la spec falla ahí mismo. Medido en la CI el 2026-12-30 (run 52860996780): 5 de 5 ejecuciones correctas, cada una en su runner y con la petición retrasada; con la lectura anterior, la lista llega como `["3"]` y la spec falla.
 
 <a id="td-073"></a>
 ## TD-073 — `sortTable` no es transitivo con ciclos de enfrentamientos directos
@@ -1494,8 +1494,8 @@ Estados posibles:
 - **Detectado:** 2026-11-04, revisión independiente de #229 (hallazgo H6)
 - **Evidencia:** el criterio de enfrentamientos directos se compara por parejas. Con un ciclo a>b, b>c, c>a entre bots empatados a puntos el comparador no es transitivo y el orden resultante depende del algoritmo de ordenación. Está anotado en el comentario de `sortTable`.
 - **Problema:** en un empate a puntos con ciclo, el orden mostrado en la clasificación no está bien definido.
-- **Solución prevista:** calcular una mini-tabla entre los empatados. Cambia una regla de orden visible, así que necesita decisión del operador.
-- **Condición de cierre:** decisión del operador, mini-tabla implementada y un test con un ciclo de tres que da siempre el mismo orden.
+- **Solución prevista:** calcular una mini-tabla entre los empatados. Cambia una regla de orden visible.
+- **Condición de cierre:** mini-tabla implementada y un test con un ciclo de tres que da siempre el mismo orden.
 - **Cierre (#388):** es el mismo defecto que [TD-069](#td-069); su cierre está allí.
 
 <a id="td-074"></a>
@@ -1694,4 +1694,4 @@ Estados posibles:
 - **Mitigación:** las pruebas de `apps/api/src/frozen-reuse.test.ts` siguen en la CI; sólo falta su calibración.
 - **Solución prevista:** actualizar la línea en el script y volver a pasarlo entero.
 - **Condición de cierre:** todos los mutantes del script se aplican y caen por su prueba.
-- **Cierre (#388):** las líneas del script están al día (también las de M6a y M8, que tampoco existían) y `tests/acceptance/frozen-reuse-mutants-anchors.test.ts` falla si vuelven a perderse.
+- **Cierre (#388):** las líneas del script están al día (también las de M6a y M8, que tampoco existían). Medido en la CI el 2026-12-30 (run 52860996780): los 17 mutantes se aplican y los 17 caen por su prueba. Además, `tests/acceptance/frozen-reuse-mutants-anchors.test.ts` falla si vuelven a perderse.

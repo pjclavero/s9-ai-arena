@@ -34,9 +34,9 @@ afterAll(async () => {
 });
 
 const T = "2026-01-01T00:00:00.123456Z";
-const validCursor = Buffer.from(
-  JSON.stringify({ v: 2, t: T, k: ["00000000-0000-0000-0000-000000000000"] }),
-).toString("base64url");
+const validCursor = Buffer.from(JSON.stringify({ v: 2, t: T, k: ["00000000-0000-0000-0000-000000000000"] })).toString(
+  "base64url",
+);
 
 describe("EQ6 · #221 R2 · runCursorQuery no culpa al cursor de un error de filtro", () => {
   // GARANTÍA (V1-B · #305, corregido): `GET /bots?ownerId=no-es-uuid` valida el filtro como uuid y

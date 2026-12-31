@@ -97,7 +97,6 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 |---|---|---|
 | Baja | Las partidas por enfrentamiento de un torneo no tienen límite práctico (decisión del operador) | TD-085 |
 | Baja | Coste de la auditoría y de las comprobaciones si crece el uso | TD-086 |
-| Baja | Confirmar o cambiar la regla de los empates en círculo ([opciones](../technical/tournaments.md#empates-en-círculo)) (decisión del operador) | TD-069 |
 
 Corregidos en #388, sin desplegar: el envío a validación (TD-082), los cortes de la base de datos en el worker de batallas (TD-083), el filtro de replays abortados (TD-071), los errores de cursor (TD-067), los empates en círculo (TD-069), la ayuda de Streaming y las pruebas inestables o con puntos ciegos (TD-072, TD-078, TD-087, #94 y #254).
 

@@ -635,7 +635,7 @@ de recuperación de datos.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
 - **Defectos menores (contrato 0.46.0, #388):** sin migración ni variables nuevas.
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. El streamer sólo cambia en cómo cuenta un proceso que ya ha terminado: puede esperar.
-  - **Empates en círculo:** la tabla de un torneo por equipos ya terminado que tenga un [círculo](../technical/tournaments.md#empates-en-círculo) se recalcula con la regla nueva.
+  - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
   - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
   - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
 
