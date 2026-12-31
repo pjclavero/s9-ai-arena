@@ -94,8 +94,12 @@ En **Ajustes**, la tarjeta **«Límites»** cambia los topes de uso. No hay que 
 | Contraseñas falladas antes de bloquear 15 minutos | 20 | 5–50 |
 | Versiones de bot por hora y usuario (crear y enviar a validación se cuentan aparte) | 60 | 5–600 |
 | Espectadores a la vez por batalla | 100 | 10–200 |
+| Partidas por enfrentamiento en un torneo | 10 | 1–50 |
+| Batallas por torneo, contando todo el calendario | 150 | 10–500 |
 
 Los cuatro primeros valen para la petición siguiente; el de espectadores tarda unos segundos, y bajarlo no echa a quien ya está mirando. Si mucha gente entra desde la misma red (un aula, una oficina), sube los de registro e inicio de sesión.
+
+Los dos de torneos valen para los que se creen después: cada torneo conserva el límite de batallas con el que nació. Los anteriores a este límite admiten hasta 500; si uno pasa de ahí, no se puede cerrar y hay que cancelarlo. El servidor juega una batalla cada vez: 150 son entre 6 y 22 horas, según el modo y lo que dure cada una.
 
 ### Servicio de batallas (en Ajustes del sistema)
 

@@ -11,8 +11,10 @@ import {
   EMPTY_TOURNAMENT_OPTIONS,
   TournamentOptionsFields,
   tournamentOptionsBody,
+  type BattlePlan,
   type TournamentOptionsError,
 } from "./TournamentOptions.js";
+import type { CreationLimits } from "./TournamentSizePreview.js";
 import { TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME, labelOf, modeName } from "../battle-result.js";
 
 export interface Tournament {
@@ -30,6 +32,8 @@ export interface Tournament {
   mapPool?: string[];
   budgetCredits?: number;
   roundsPerPairing?: number;
+  /** TD-085 · tamaño con lo inscrito ahora (sólo en el detalle). */
+  battlePlan?: BattlePlan;
   entriesCloseAt?: string;
   /** V1 · TI-02 · inscripciones de bots PROPIOS de quien pregunta (sólo en el detalle y con sesión). */
   viewerEntries?: { botId: string; version: number; replaceable?: boolean }[];
@@ -54,9 +58,16 @@ const MODES = TOURNAMENT_CREATE_MODES;
  *  «Inscribir equipo» y los equipos no se pueden seleccionar. */
 export const TEAM_TOURNAMENT_MODE = "team_deathmatch";
 
+interface TournamentList {
+  items: Tournament[];
+  creationLimits?: CreationLimits;
+}
+
 /** V1 · TI-01 · `me = null`: listado PÚBLICO de sólo lectura (sin el formulario de alta). */
 export function TournamentsPage(props: { me: Me | null }) {
-  const [list, reload] = useResource(() => api<{ items: Tournament[] }>("GET", "/tournaments"), []);
+  const [list, reload] = useResource(() => api<TournamentList>("GET", "/tournaments"), []);
+  // TD-085 · límites de un torneo nuevo, según la API; sin listado todavía, no se sabe y valida ella.
+  const limits = list.status === "ready" ? list.data.creationLimits : undefined;
   const [name, setName] = useState("");
   const [format, setFormat] = useState("single_elimination");
   const [mode, setMode] = useState("deathmatch");
@@ -101,7 +112,7 @@ export function TournamentsPage(props: { me: Me | null }) {
     e.preventDefault(); // envío también con Enter (ERR-VIS-10 a11y)
     setError("");
     setOptionsError(null);
-    const checked = tournamentOptionsBody(options);
+    const checked = tournamentOptionsBody(options, { format, limits });
     if (checked.error) {
       setOptionsError(checked.error);
       return;
@@ -260,7 +271,14 @@ export function TournamentsPage(props: { me: Me | null }) {
                 abierto.
               </small>
             </p>
-            <TournamentOptionsFields value={options} mode={mode} error={optionsError} onChange={setOptions} />
+            <TournamentOptionsFields
+              value={options}
+              mode={mode}
+              format={format}
+              limits={limits}
+              error={optionsError}
+              onChange={setOptions}
+            />
             {error && (
               <p className="error" role="alert">
                 {error}

@@ -276,6 +276,7 @@ Los contadores se guardan en la tabla `api_usage`, compartidos entre réplicas.
 | Login | 60/min por IP (`limits.logins_per_minute`); bloqueo tras 20 fallos por IP+email (`limits.login_failures`) |
 | Refresh | 60/min |
 | `POST /bots/{id}/versions` y `submit` | 60/hora cada uno (`limits.bot_versions_per_hour`) |
+| Crear un torneo | 10 partidas por enfrentamiento y 150 batallas (`tournaments.max_rounds_per_pairing`, `tournaments.max_battles`; [ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)) |
 | Rutas públicas anónimas | Cuota por ruta (300/hora por defecto), sólo para anónimos |
 | `/battles/{id}/run` | Techo de batallas `running` (1 por defecto) |
 
