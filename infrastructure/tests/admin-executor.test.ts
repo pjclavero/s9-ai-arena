@@ -593,6 +593,18 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     }
   });
 
+  it("[ADM6_EXEC_CERROJO] si flock falla por otro motivo, la orden falla sin decir que otra copia lo ocupa", async () => {
+    await heartbeatFresh();
+    const before = readdirSync(join(root, "repo", "snapshots")).length;
+    const op = await requestBackupOperation(h.db, { actorId: adminId }, "backup.run", {});
+    const r = runExecWith("flock() { echo 'flock: unrecognized option: w' >&2; return 1; }");
+    expect(r.status, r.stderr).toBe(0);
+    const row = await opRow(op.id);
+    expect(row.status).toBe("failed");
+    expect(row.result.error).toBe("no se pudo usar el cerrojo de copias: falló flock");
+    expect(readdirSync(join(root, "repo", "snapshots")).length).toBe(before);
+  });
+
   it("[ADM6_EXEC_LEASE_HUERFANO] si el ejecutor muere (SIGKILL) a mitad de una restauración, el lease CADUCA y la web puede salir", async () => {
     const operation = await liveRestore(S1);
     const child = spawn(BASH, [EXECUTOR], {

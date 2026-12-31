@@ -42,9 +42,14 @@ FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0
 # Antes de dar por buena una versión nueva en producción: reconstruir esta
 # imagen, ejecutar la suite de infrastructure/tests y el simulacro de
 # docs/recuperacion.md contra el repositorio real.
-# V1 ADM-6 · jq (resultados JSON acotados del ejecutor de órdenes de la web) y util-linux-misc (flock: un solo
-# trabajo de copias a la vez entre el cron y la web).
-RUN apk add --no-cache bash restic postgresql16-client coreutils findutils openssh-client jq util-linux-misc
+# V1 ADM-6 · jq (resultados JSON acotados del ejecutor de órdenes de la web) y flock (un solo trabajo de copias a la
+# vez entre el cron y la web). El `flock` tiene que ser el de util-linux: el de BusyBox no admite `-w` ni `-E`, y sin él
+# no se hace ninguna copia. Alpine 3.20 lo instalaba de rebote; por eso se pide por su nombre y se prueba aquí, con el
+# cerrojo ocupado.
+RUN apk add --no-cache bash restic postgresql16-client coreutils findutils openssh-client jq flock \
+ && { rc=0; flock /tmp/.flock flock -E 75 -w 1 /tmp/.flock true || rc=$?; \
+      [ "$rc" = 75 ] || { echo "flock no admite -w y -E (código $rc): ¿es el de BusyBox?"; exit 1; }; } \
+ && rm -f /tmp/.flock
 
 # fix/restore-sftp-bootstrap: setup_ssh vive en lib/ para que backup.sh y
 # restore.sh compartan exactamente el mismo bootstrap SSH (ver ese fichero).

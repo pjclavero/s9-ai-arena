@@ -868,6 +868,8 @@ Estados posibles:
   - El streamer sigue en Alpine 3.22 porque con ffmpeg 8 falla la autoprueba de render. `community` de la 3.22, de donde
     salen ffmpeg y Chromium, ya no tiene soporte regular (`main`, hasta mayo de 2027), y el escaneo sólo ve los avisos
     que Alpine publica. Hay que corregir esa autoprueba con ffmpeg 8 y subir de versión.
+  - `backup` está en Alpine 3.24, donde `restic` y `postgresql16-client` vienen de `community`, que perdió el soporte
+    regular al salir la 3.25. En la 3.25 ya no existe `postgresql16-client`.
 - **Condición de cierre:** el gate nuevo escanea las imágenes de servicio de la CI y da CLEAN, y se pone rojo si se reintroduce una base vulnerable.
 
 <a id="td-032"></a>
