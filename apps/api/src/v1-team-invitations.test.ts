@@ -658,7 +658,14 @@ describe("TD-041 · capitán y administrador", () => {
     expect((await cancel(moderator, team, i)).status).toBe(403);
     expect(await sent(admin, team)).toHaveLength(1);
     expect((await cancel(admin, team, i)).status).toBe(204);
-    expect((await request(app).patch(`/teams/${team}`).set(as(admin)).send({ name: `Otro ${++seq}` })).status).toBe(200);
+    expect(
+      (
+        await request(app)
+          .patch(`/teams/${team}`)
+          .set(as(admin))
+          .send({ name: `Otro ${++seq}` })
+      ).status,
+    ).toBe(200);
     expect((await setCaptain(admin, team, mate.id)).status).toBe(200);
     expect((await del(admin, `/teams/${team}/members/${captain.id}`)).status).toBe(204);
     expect((await del(admin, `/teams/${team}`)).status).toBe(204);
@@ -675,7 +682,10 @@ describe("TD-041 · capitán y administrador", () => {
     const c = await invited(captain, team, guest.email);
     await accept(guest, c);
     await post(guest, `/teams/${team}/leave`);
-    const rows = await h.db("audit_log").where({ target: `team:${team}` }).orderBy("id");
+    const rows = await h
+      .db("audit_log")
+      .where({ target: `team:${team}` })
+      .orderBy("id");
     expect(rows.slice(1).map((r) => [r.action, r.actor_id, r.detail])).toEqual([
       ["team.invitation_created", captain.id, { invitationId: a.id }],
       ["team.invitation_cancelled", captain.id, { invitationId: a.id }],

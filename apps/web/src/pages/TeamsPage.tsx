@@ -275,7 +275,8 @@ export function TeamsPage(props: { me: Me }) {
                           <Button
                             aria-label={`quitar-miembro-${m.displayName}`}
                             onClick={() => {
-                              if (!window.confirm(`¿Quitar a ${m.displayName} de «${t.name}»? ${LEAVE_EFFECTS}`)) return;
+                              if (!window.confirm(`¿Quitar a ${m.displayName} de «${t.name}»? ${LEAVE_EFFECTS}`))
+                                return;
                               void act(`${m.displayName} ya no es miembro.`, () =>
                                 api("DELETE", `/teams/${t.id}/members/${encodeURIComponent(m.userId)}`),
                               );
@@ -350,7 +351,9 @@ export function TeamsPage(props: { me: Me }) {
                     <Button
                       disabled={!botPick[t.id]}
                       onClick={() =>
-                        act("Bot añadido al equipo.", () => api("POST", `/teams/${t.id}/bots`, { botId: botPick[t.id] }))
+                        act("Bot añadido al equipo.", () =>
+                          api("POST", `/teams/${t.id}/bots`, { botId: botPick[t.id] }),
+                        )
                       }
                     >
                       Añadir bot
@@ -362,7 +365,7 @@ export function TeamsPage(props: { me: Me }) {
                   <small>
                     Acciones disponibles:{" "}
                     {canManage
-                      ? "puedes renombrar o borrar el equipo, invitar, quitar miembros, nombrar a otro capitán y quitar cualquier bot."
+                      ? `como ${t.isCaptain ? "capitán" : "administrador"} puedes renombrar o borrar el equipo, invitar, quitar miembros, nombrar a otro capitán y quitar cualquier bot.`
                       : "como miembro puedes añadir tus bots al equipo y quitar los tuyos; el resto lo gestiona el capitán."}{" "}
                     <a href={`#/replays?team=${encodeURIComponent(t.id)}`} data-testid="team-replays-link">
                       Replays del equipo

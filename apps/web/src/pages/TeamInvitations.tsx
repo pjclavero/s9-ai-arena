@@ -125,8 +125,8 @@ export function ReceivedInvitations(props: { onAccepted: (teamId: string) => voi
         <section className="card" aria-labelledby="received-invitations-title">
           <h3 id="received-invitations-title">Te han invitado</h3>
           <p>
-            Para aceptar necesitas el código que te dé quien te ha invitado. Si aceptas, los miembros del equipo verán tu
-            nombre y quien te invitó sabrá que este correo es tuyo. Si rechazas, no se le dice.
+            Para aceptar necesitas el código que te dé quien te ha invitado. Si aceptas, los miembros del equipo verán
+            tu nombre y quien te invitó sabrá que este correo es tuyo. Si rechazas, no se le dice.
           </p>
           <ul>
             {items.map((i) => (
@@ -201,8 +201,8 @@ export function TeamInvitePanel(props: { team: { id: string; name: string } }) {
       <p>
         <small>
           Entra quien acepta. No se envía ningún correo: verás un código para que se lo des tú. La invitación le aparece
-          al entrar en la web con ese correo, o al registrarse. Aquí no se dice si el correo tiene cuenta ni si alguien la
-          ha rechazado.
+          al entrar en la web con ese correo, o al registrarse. Aquí no se dice si el correo tiene cuenta ni si alguien
+          la ha rechazado.
         </small>
       </p>
       <form
@@ -234,8 +234,8 @@ export function TeamInvitePanel(props: { team: { id: string; name: string } }) {
               Código para <strong>{issued.email}</strong>: <code data-testid="invitation-code">{issued.code}</code>
             </p>
             <p>
-              <strong>Sólo se muestra esta vez.</strong> Dáselo por un medio que sólo lea esa persona: nadie ha comprobado
-              que ese correo sea suyo. Si lo pierdes, cancela la invitación y crea otra.
+              <strong>Sólo se muestra esta vez.</strong> Dáselo por un medio que sólo lea esa persona: nadie ha
+              comprobado que ese correo sea suyo. Si lo pierdes, cancela la invitación y crea otra.
             </p>
             <Button onClick={() => setIssued(null)}>Ya lo tengo</Button>
           </div>

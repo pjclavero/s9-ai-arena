@@ -133,7 +133,10 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   pending_accounts: { klass: "PRESERVE", reason: "cuentas pendientes de activación (037, sólo la huella del enlace)" },
   teams: { klass: "PRESERVE", reason: "equipos" },
   team_members: { klass: "PRESERVE", reason: "membresías" },
-  team_invitations: { klass: "PRESERVE", reason: "invitaciones a equipos sin aceptar (038, sólo la huella del código)" },
+  team_invitations: {
+    klass: "PRESERVE",
+    reason: "invitaciones a equipos sin aceptar (038, sólo la huella del código)",
+  },
   catalog_versions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   module_definitions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   rulesets: { klass: "PRESERVE", reason: "rulesets" },

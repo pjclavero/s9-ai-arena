@@ -150,7 +150,9 @@ describe("TD-041 · invitaciones en la web", () => {
     mock((m, p) => {
       if (m === "GET" && p === "/users/me/team-invitations") return { items: [RECEIVED] };
       if (m === "POST" && p.endsWith("/accept") && wrong)
-        return Promise.reject(Object.assign(new Error("no"), { status: 403, body: { error: "invitation_code_invalid" } }));
+        return Promise.reject(
+          Object.assign(new Error("no"), { status: 403, body: { error: "invitation_code_invalid" } }),
+        );
       return undefined;
     });
     render(<TeamsPage me={ME} />);

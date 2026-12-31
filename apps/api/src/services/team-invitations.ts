@@ -60,13 +60,7 @@ function newCode(): string {
 
 /** Tolera minúsculas, espacios y guiones, y las letras que se confunden al dictarlo. */
 const hashCode = (code: string) =>
-  hashToken(
-    code
-      .toUpperCase()
-      .replace(/[\s-]/g, "")
-      .replace(/O/g, "0")
-      .replace(/[IL]/g, "1"),
-  );
+  hashToken(code.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1"));
 
 function codeMatches(code: unknown, stored: string): boolean {
   if (typeof code !== "string" || code.length > 64) return false;

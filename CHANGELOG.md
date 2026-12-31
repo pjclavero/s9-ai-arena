@@ -43,7 +43,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   migración 036** (#384).
 - Equipos: invitar desde la web. La persona ve un aviso al entrar y acepta, con el código que le da quien la invita, o
   rechaza; el capitán puede cancelar. También abandonar un equipo y nombrar a otro capitán, y el administrador gestiona
-  cualquier equipo. **Trae la migración 038** (#PRNUM).
+  cualquier equipo. **Trae la migración 038** (#390).
 
 ### Corregido
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
@@ -75,7 +75,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 
 ### Cambiado
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
-  además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#PRNUM).
+  además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#390).
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 - Contrato de API (OpenAPI) 0.40.0: `enterTournament` responde 404 a un bot inexistente, con id mal formado o que
   quien pide no puede ver (antes 400 o 403) (#377).
@@ -89,7 +89,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
 
 ### Seguridad
-- Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#PRNUM).
+- Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#390).
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
 - La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
   veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
