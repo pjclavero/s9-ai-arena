@@ -11,3 +11,4 @@
 # Binarios: git nunca debe intentar normalizarlos.
 *.docx binary
 *.zip  binary
+*.s9r  binary

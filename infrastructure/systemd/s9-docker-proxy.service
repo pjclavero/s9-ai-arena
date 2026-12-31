@@ -1,8 +1,8 @@
 # R-DEPLOY · R2 / RC2 — proxy de la API de Docker de S9 AI Arena (HOST).
 #
 # ÚNICO proceso autorizado a tocar /var/run/docker.sock. Ningún contenedor del
-# stack monta el socket (R1.7 · ERR-SEC-02): los consumidores (tournament-worker,
-# bot-build-worker y arena-engine, los miembros de la red `bot-control`) lanzan
+# stack monta el socket (R1.7 · ERR-SEC-02): los consumidores (tournament-worker
+# y bot-build-worker, los miembros de la red `bot-control`) lanzan
 # contenedores de bots exclusivamente a través de ESTE proxy, con allowlist estricta.
 # Ver docs/operations/docker-proxy.md.
 #

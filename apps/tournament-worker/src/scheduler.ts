@@ -31,6 +31,8 @@ import {
 } from "./formats.js";
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
 import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
+import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { tournamentBattleLimit, tournamentBattles } from "../../../packages/game-rules/tournament-size.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
   isTournamentModeAllowed,
@@ -288,9 +290,7 @@ export async function handleGenerateSchedule(job: JobRow, ctx: HandlerContext): 
     // (sin catalogVersion) no se congela con un catálogo retirado.
     const latest = await latestActiveCatalogVersion(db);
     if (!latest) throw new Error("generate_schedule: no hay catálogo importado");
-    catalogVersion = latest;
-    await db("tournaments").where({ id: t.id }).update({ catalog_version: catalogVersion });
-    t.catalog_version = catalogVersion;
+    catalogVersion = latest; // se guarda con el calendario, en la misma transacción
   }
   const seeds = asArray<string>(t.seeds_revealed);
   if (seeds.length === 0) throw new Error("generate_schedule: torneo sin semillas reveladas (cierre incompleto)");
@@ -322,6 +322,22 @@ export async function handleGenerateSchedule(job: JobRow, ctx: HandlerContext): 
   });
 }
 
+/**
+ * TD-085 · Última barrera antes de crear nada: el torneo ENTERO (rondas que aún no existen incluidas) cabe en el límite
+ * con el que nació. La API ya lo comprobó al inscribir y al cerrar; aquí sólo falla uno cerrado antes de que existiera
+ * el límite, que queda `closed`, sin un solo enfrentamiento, y se cancela desde Batallas y cola.
+ */
+function assertScheduleWithinLimit(t: TournamentRow, participants: number): void {
+  const { max } = tournamentBattles(t.format, participants, t.rounds_per_pairing ?? 1);
+  const limit = tournamentBattleLimit(rulesOf(t as unknown as Record<string, unknown>)?.tournamentMaxBattles);
+  if (max > limit) {
+    throw new Error(
+      `generate_schedule: tournament_too_many_battles: con ${participants} participantes serían ${max} batallas ` +
+        `y el límite del torneo es ${limit}`,
+    );
+  }
+}
+
 async function persistSchedule(
   db: Knex,
   t: TournamentRow,
@@ -331,6 +347,8 @@ async function persistSchedule(
   const mctx = await buildMaterializeContext(db, tournamentId);
   mctx.tournament.catalog_version = catalogVersion;
   const entries = [...mctx.entriesByBot.values()];
+
+  assertScheduleWithinLimit(t, t.format === "teams" ? mctx.teamsById.size : entries.length);
 
   // --- Emparejamientos con los generadores puros -----------------------------
   let pairings: Pairing[];
@@ -375,7 +393,7 @@ async function persistSchedule(
     if (p.home && p.away) await materializeBattles(mctx, matchId, p);
   }
 
-  await db("tournaments").where({ id: t.id }).update({ state: "running" });
+  await db("tournaments").where({ id: t.id }).update({ state: "running", catalog_version: catalogVersion });
 
   // Los byes ya resueltos pueden desbloquear matches dependientes (brackets).
   const { resolveDependents } = await import("./results.js");

@@ -490,6 +490,21 @@ describe("T7.5 mapas con el código real de E4", () => {
       .send({ params: { ...params, mapId: "gen-a" }, seed: "semilla-43" });
     expect(await geometry(c)).not.toEqual(await geometry(a));
   });
+
+  it("V-05 · el mapa generado declara los modos pedidos; un modo desconocido da 400 y no crea nada", async () => {
+    const generate = (params: object) =>
+      request(app)
+        .post("/maps/generate")
+        .set("Authorization", `Bearer ${organizer}`)
+        .send({ params: { widthM: 40, heightM: 40, ...params }, seed: "v05" });
+    const ok = await generate({ mapId: "gen-v05", modes: ["deathmatch", "team_deathmatch"] });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    expect(ok.body.supportedModes).toEqual(["deathmatch", "team_deathmatch"]);
+    const bad = await generate({ mapId: "gen-v05-malo", modes: ["deathmach"] });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toMatch(/modo desconocido/);
+    expect(await h.db("map_versions").where({ map_id: "gen-v05-malo" })).toHaveLength(0);
+  });
 });
 
 describe("N4/R10 slice 2: borrador del editor de mapas (saveMapDraft)", () => {

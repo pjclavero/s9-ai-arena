@@ -19,11 +19,15 @@ import { Rng } from "../../../arena-engine/src/rng.js";
 import { withChecksum } from "../canonical.js";
 import { validateMap, isPublishable } from "../validate/index.js";
 import type { ChassisSize, GameModeId, InternalMap, Shape } from "../types.js";
+import { MAP_COMPAT_MODES } from "../../../../packages/game-rules/map-compat.js";
 
 export interface GenerateParams {
   widthM?: number;
   heightM?: number;
+  /** Un solo modo. Sin `mode` ni `modes`, captura de bandera. */
   mode?: GameModeId;
+  /** Modos que declara el mapa (lo que envía el formulario de la web). Manda sobre `mode`. */
+  modes?: GameModeId[];
   /** 0..1: fracción del semiancho jugable que se rellena de coberturas. */
   wallDensity?: number;
   supportedChassisSizes?: ChassisSize[];
@@ -48,7 +52,8 @@ const DEFAULTS = {
 
 /** Genera un mapa válido (o el último intento) de forma determinista por semilla. */
 export function generateMap(params: GenerateParams, seed: string): GenerateResult {
-  const p = { ...DEFAULTS, ...params };
+  const p: ResolvedParams = { ...DEFAULTS, ...params };
+  assertModes(p);
   const baseRng = new Rng(`${seed}|${canonicalParams(p)}`);
 
   let lastMap: InternalMap | null = null;
@@ -68,12 +73,24 @@ export function generateMap(params: GenerateParams, seed: string): GenerateResul
 }
 
 /**
- * Parámetros con los DEFAULTS aplicados: todo obligatorio salvo mapId, que no tiene
- * default (si falta se deriva de la semilla). Es exactamente el tipo del spread
+ * Parámetros con los DEFAULTS aplicados: todo obligatorio salvo mapId y modes, que no tienen
+ * default (sin mapId se deriva de la semilla; sin modes vale mode). Es exactamente el tipo del spread
  * `{ ...DEFAULTS, ...params }` — corrige 2 errores de tsc de H7 (issue #11) sin
  * cambiar lógica.
  */
-type ResolvedParams = Required<Omit<GenerateParams, "mapId">> & Pick<GenerateParams, "mapId">;
+type ResolvedParams = Required<Omit<GenerateParams, "mapId" | "modes">> & Pick<GenerateParams, "mapId" | "modes">;
+
+/** Los parámetros llegan de la API sin tipar: un modo desconocido o una lista vacía es un error. */
+function assertModes(p: { mode: unknown; modes?: unknown }): void {
+  if (p.modes !== undefined && (!Array.isArray(p.modes) || p.modes.length === 0)) {
+    throw new Error("modes debe ser una lista con al menos un modo");
+  }
+  for (const mode of (p.modes as unknown[] | undefined) ?? [p.mode]) {
+    if (!(MAP_COMPAT_MODES as readonly unknown[]).includes(mode)) {
+      throw new Error(`modo desconocido: ${JSON.stringify(mode)} (admitidos: ${MAP_COMPAT_MODES.join(", ")})`);
+    }
+  }
+}
 
 function canonicalParams(p: ResolvedParams): string {
   return JSON.stringify(
@@ -183,7 +200,7 @@ function buildSymmetricMap(p: ResolvedParams, rng: Rng, seed: string, attempt: n
       name: `Procedural ${seed}`,
       author: "E4-generator",
       license: "CC-BY-4.0",
-      supportedModes: [p.mode],
+      supportedModes: p.modes ? [...new Set(p.modes)] : [p.mode],
       supportedChassisSizes: p.supportedChassisSizes,
       maxDestructibles: 64,
       destructiblesMayBlockOnlyRoute: false,

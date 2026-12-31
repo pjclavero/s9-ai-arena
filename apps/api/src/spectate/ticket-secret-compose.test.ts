@@ -5,9 +5,12 @@
  * El ticket lo firma la API (`signSpectateTicket`, ruta spectate-ticket) y lo
  * verifica el gateway WebSocket (`verifySpectateTicket`), que vive en OTRO
  * contenedor: el tournament-worker (`new SpectateGateway` en su entrypoint).
- * La clave sale de `SPECTATE_TICKET_SECRET_FILE` o, si no, por HKDF de
- * `JWT_SECRET_FILE` (apps/api/src/auth/tokens.ts). Antes el worker no recibía
- * ninguna de las dos ⇒ todo ticket se cerraba con 4401 invalid_ticket.
+ * La clave sale de `SPECTATE_TICKET_SECRET_FILE` (apps/api/src/auth/tokens.ts).
+ * Antes el worker no recibía ninguna ⇒ todo ticket se cerraba con 4401.
+ *
+ * TD-043 · el verificador recibe un secreto PROPIO de los tickets y no el de
+ * sesión (`jwt_secret`): el worker escucha a los bots, y con el secreto raíz una
+ * intrusión allí podría fabricar sesiones de cualquier usuario.
  *
  * Qué comprueba (y cómo se pone ROJO):
  *  1. Descubre los VERIFICADORES leyendo el entrypoint de cada servicio
@@ -19,21 +22,23 @@
  *  3. EJECUTA las funciones reales: firma con el entorno del emisor y verifica
  *     con el del verificador, con un fichero temporal DISTINTO por secreto. Si
  *     el verificador no tiene secreto, o tiene otro, la verificación da null.
- * Mutación de calibración: quitar `JWT_SECRET_FILE`/`jwt_secret` del bloque
- * tournament-worker ⇒ este test falla (anotado en el informe de DEV-D).
+ *  4. TD-043: ARRANCA los entrypoints reales sin el fichero: no arrancan.
+ * Mutaciones de calibración: quitar `spectate_ticket_secret` del worker, o
+ * devolverle `jwt_secret` ⇒ este test falla.
  *
  * Techo declarado: el descubrimiento del verificador es por texto del
  * entrypoint (sin comentarios), no por grafo de imports: un gateway construido
  * en un módulo importado por el entrypoint no se vería.
  */
 import { afterEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { parse } from "yaml";
-import { signSpectateTicket, verifySpectateTicket } from "../auth/tokens.js";
+import { signAccessToken, signSpectateTicket, verifyAccessToken, verifySpectateTicket } from "../auth/tokens.js";
 
 const REPO = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const compose = parse(readFileSync(join(REPO, "infrastructure/docker-compose.yml"), "utf8")) as {
@@ -114,7 +119,7 @@ describe("TD-028 · el verificador del ticket de espectador recibe el MISMO secr
     for (const n of [emitter!, ...verifiers]) {
       const { env, secrets } = keySource(n);
       const files = ["SPECTATE_TICKET_SECRET_FILE", "JWT_SECRET_FILE"].filter((k) => env[k]);
-      expect(files.length, `${n}: sin fuente de clave para el ticket`).toBeGreaterThan(0);
+      expect(files, `${n}: sin secreto propio para el ticket`).toContain("SPECTATE_TICKET_SECRET_FILE");
       for (const k of files) {
         const m = /^\/run\/secrets\/([A-Za-z0-9_.-]+)$/.exec(env[k]);
         expect(m, `${n}: ${k} no es /run/secrets/<nombre>`).not.toBeNull();
@@ -150,6 +155,70 @@ describe("TD-028 · el verificador del ticket de espectador recibe el MISMO secr
       const v = verifySpectateTicket(ticket);
       expect(v, `${n} no verifica el ticket de ${emitter}`).not.toBeNull();
       expect(v!.battleId).toBe("b-fcd");
+
+      // TD-043 · con lo que tiene el verificador no se puede fabricar una sesión que la API acepte.
+      expect(() => signAccessToken({ sub: "admin", sid: "s1" }), `${n} puede firmar sesiones`).toThrow(/JWT/);
+      const ticketFile = process.env.SPECTATE_TICKET_SECRET_FILE!;
+      delete process.env.SPECTATE_TICKET_SECRET_FILE;
+      process.env.JWT_SECRET_FILE = ticketFile;
+      const forjado = signAccessToken({ sub: "admin", sid: "s1" });
+      expect(verifyAccessToken(forjado), "control: la firma forjada es válida con su propia clave").not.toBeNull();
+      materialize(keySource(emitter!).env);
+      expect(verifyAccessToken(forjado), "la API acepta una sesión firmada con el secreto del ticket").toBeNull();
     }
   });
+
+  it("[TD043-worker-sin-secreto-de-sesion] sólo la API monta jwt_secret; ningún verificador lo recibe", () => {
+    const holders = Object.keys(compose.services).filter((n) => keySource(n).secrets.includes("jwt_secret"));
+    expect(holders).toEqual(["api"]);
+    for (const n of verifiers) {
+      expect(keySource(n).env.JWT_SECRET_FILE, `${n}: JWT_SECRET_FILE`).toBeUndefined();
+      expect(keySource(n).env.SPECTATE_TICKET_SECRET_FILE).toBe("/run/secrets/spectate_ticket_secret");
+    }
+    const ticketHolders = Object.keys(compose.services).filter((n) =>
+      keySource(n).secrets.includes("spectate_ticket_secret"),
+    );
+    expect(ticketHolders.sort()).toEqual([emitter!, ...verifiers].sort());
+  });
+});
+
+describe("TD-043 · sin el fichero del secreto de tickets el servicio no arranca y dice por qué", () => {
+  const start = (entry: string, ticketFile: string) =>
+    spawnSync("npx", ["tsx", entry], {
+      cwd: REPO,
+      encoding: "utf8",
+      timeout: 60_000,
+      env: {
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        HOME: process.env.HOME ?? tmpdir(),
+        PORT: "0",
+        // BD inalcanzable a propósito: el fallo tiene que llegar ANTES de tocarla.
+        DATABASE_URL: "postgres://nadie@127.0.0.1:1/nada",
+        REPLAYS_DIR: "/no-existe/replays",
+        SPECTATE_TICKET_SECRET_FILE: ticketFile,
+        JWT_SECRET: "sesion-de-prueba-no-usable",
+      },
+    });
+
+  for (const entry of ["apps/api/src/server.ts", "apps/tournament-worker/src/main.ts"]) {
+    it(`[TD043-arranque] ${entry}: fichero ausente o vacío ⇒ rc≠0 y nombra la variable`, () => {
+      const dir = mkdtempSync(join(tmpdir(), "td043-"));
+      const vacio = join(dir, "vacio");
+      writeFileSync(vacio, "");
+      for (const f of [join(dir, "no-existe"), vacio]) {
+        const r = start(entry, f);
+        expect(r.status, `debe terminar solo, no por timeout\n${r.stderr}`).toBe(1);
+        expect(r.stderr).toContain("SPECTATE_TICKET_SECRET_FILE");
+      }
+    }, 150_000);
+  }
+
+  it("control positivo: con el fichero presente el worker pasa esa comprobación y falla en la siguiente", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "td043-")), "ticket");
+    writeFileSync(f, randomBytes(32).toString("base64url"));
+    const r = start("apps/tournament-worker/src/main.ts", f);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout + r.stderr).not.toContain("SPECTATE_TICKET_SECRET_FILE");
+    expect(r.stdout + r.stderr).toContain("/no-existe/replays");
+  }, 90_000);
 });

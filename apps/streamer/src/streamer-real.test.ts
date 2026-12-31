@@ -21,7 +21,7 @@ import { createLogger, DEFAULT_CONFIG, redactSecret, SecretRegistry, type Stream
 import { createControlServer } from "./control.js";
 import { realSpawner } from "./main.js";
 import { renderPrometheus } from "./metrics.js";
-import { StreamSupervisor, type SpawnedProcess, type Spawner } from "./supervisor.js";
+import { hasExited, StreamSupervisor, type SpawnedProcess, type Spawner } from "./supervisor.js";
 import { sealSecret } from "../../../packages/stream-secrets/index.js";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -397,15 +397,21 @@ function fakeBrowser(dir: string, ignoreTerm: boolean): { bin: string; pids: () 
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    // Un zombi responde a kill 0: cuenta como vivo sólo si no está en estado Z.
-    const st = readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0];
-    return st !== "Z";
+    // Un proceso terminado responde a kill 0 hasta que init lo recoge, y mientras lo recoge pasa de Z a X. Sin contar X
+    // como terminado, un pid daba «muerto» y, en la lectura siguiente, «vivo».
+    return !hasExited(readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0]);
   } catch {
     return false;
   }
 };
 
 describe("STREAMER · §20/§31 NO_ORPHAN_PROCESS con procesos reales", () => {
+  it("ESTADO_TERMINADO: zombi o en recogida (Z, X, x) no es un proceso vivo; cualquier otro estado, sí", () => {
+    expect([..."ZXx"].filter((s) => !hasExited(s))).toEqual([]);
+    expect([..."RSDTtIKWP"].filter(hasExited)).toEqual([]);
+    expect(alive(process.pid)).toBe(true);
+  });
+
   for (const ignoreTerm of [false, true]) {
     it(`tras STOP no queda NINGÚN proceso del árbol (hijos incluidos)${ignoreTerm ? " aunque ignoren SIGTERM (SIGKILL al árbol)" : ""}`, async () => {
       const dir = mkdtempSync(join(tmpdir(), "s9-orphan-"));

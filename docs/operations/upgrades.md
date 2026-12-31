@@ -23,6 +23,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Un solo compose canónico](#un-solo-compose-canónico)
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
+- [Seguridad previa a terceros](#seguridad-previa-a-terceros)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -95,6 +96,8 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
    **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
    (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
+   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0;
+   sólo necesita Node, no `npm ci`).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -133,13 +136,13 @@ imagen, qué spec, qué runtime».
 
 Desplegar una versión que incluya RC2 añade pasos en el **host**, además de recrear servicios. Van
 en este orden, con la ejecución real todavía apagada (`DOCKER_PROXY_URL` vacío en
-`tournament-worker` y `arena-engine`):
+`tournament-worker`):
 
 1. **Runtimes de los bots por digest** (el proxy no permite `pull`):
    `bash scripts/ops/pull-runtime-images.sh` y después `--check-only`, que debe dar
    `RUNTIME_IMAGES_READY=YES` ([installation.md](installation.md#imágenes-de-runtime-de-los-bots)).
-2. **Red `bot-control`:** la crea Compose al recrear `bot-build-worker`, `tournament-worker` y
-   `arena-engine` (bridge `s9-botctl0`, `10.89.250.0/24`; [networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)).
+2. **Red `bot-control`:** la crea Compose al recrear `bot-build-worker` y `tournament-worker`
+   (bridge `s9-botctl0`, `10.89.250.0/24`; [networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)).
 3. **Firewall:** `sudo bash infrastructure/firewall/s9-firewall.sh install` y `check` (rc 0). Se
    inserta en caliente; nunca recargar ni hacer flush de nftables ([firewall.md](firewall.md)).
 4. **Proxy:** `/etc/s9-ai-arena/docker-proxy.env` con `DOCKER_PROXY_BIND=10.89.250.1` y
@@ -147,7 +150,7 @@ en este orden, con la ejecución real todavía apagada (`DOCKER_PROXY_URL` vací
    `validate` ([docker-proxy.md](docker-proxy.md#instalación)). Con el entorno de RC1 (bind en
    `docker0`) `install` aborta sin cambiar nada.
 5. **Verificación:** `node scripts/ops/network-probe.mjs --project <proyecto> --expect-members
-   arena-engine,bot-build-worker,tournament-worker --expect-default-route-blocked` (rc 0).
+   bot-build-worker,tournament-worker --expect-default-route-blocked` (rc 0).
 
 Encender la ejecución real (fijar `DOCKER_PROXY_URL` en `tournament-worker`) sigue siendo un gate
 aparte del operador.
@@ -317,8 +320,9 @@ Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical
 2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
-4. Desplegar los servicios de aplicación por grupos (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`,
-   `tournament-worker`, `api web`) con `--no-deps`, verificando cada grupo. `gateway`, **el último y solo**: si
+4. Desplegar los servicios de aplicación por grupos y en este orden, salvo que las notas de la versión indiquen otro orden
+   (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`, `tournament-worker`, `api web`), con
+   `--no-deps` y verificando cada grupo. `gateway`, **el último y solo**: si
    en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
 6. `postgres` y `queue` **no** cambian.
@@ -469,6 +473,59 @@ conoce el modo mantenimiento (sal de él antes). Si el problema está en los **d
 restaurar el `pg_dump` previo **con** el código anterior; los `down` de las migraciones no son una vía
 de recuperación de datos.
 
+<a id="seguridad-previa-a-terceros"></a>
+## Seguridad previa a terceros
+
+Se aplica una vez, al pasar a la primera versión que incluye el PR #389
+([TD-043](../roadmap/technical-debt.md#td-043), [TD-060](../roadmap/technical-debt.md#td-060),
+[TD-033](../roadmap/technical-debt.md#td-033) capa 1). Sin migraciones. **Trae un secreto nuevo:** sin él, la API y el
+`tournament-worker` no arrancan.
+
+**Antes de recrear nada**, con el árbol ya en la versión nueva y los servicios anteriores en marcha:
+
+Los pasos 2 a 4 los ejecuta el **dueño de `infrastructure/secrets`** (`stat -c %U infrastructure/secrets`), sin `sudo`:
+como root, `init-secrets.sh` se niega a escribir en una carpeta ajena. Las órdenes con `sudo` y las de Compose van como
+root.
+
+1. Sin batallas ni builds en curso ([shutdown.md](shutdown.md#1-preflight)).
+2. Crear el secreto y cerrar la carpeta. No toca los secretos que ya existen:
+
+   ```bash
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
+   ```
+
+   Esperado: `generado:  spectate_ticket_secret.txt`, `cerrado: … a 0700` y rc 0. Si avisa de que no pudo dar el
+   fichero al uid 1000 (sin privilegios es lo normal), sólo sobre ese fichero:
+
+   ```bash
+   sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt
+   sudo stat -c '%F %h %u:%g %a' infrastructure/secrets/spectate_ticket_secret.txt   # regular, 1 enlace, 1000:1000 400
+   ```
+
+3. `chmod 0640 infrastructure/.env` (o 0600). Si el `.env` es de otro usuario, con `sudo`.
+4. `node infrastructure/scripts/check-secrets.mjs`: **rc 0**. Sólo necesita Node: funciona en un servidor sin
+   `node_modules`. Con rc 1 (falta un fichero) o rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en
+   marcha.
+
+**Recrear**, como root, con `$DC` de [Desplegar](#desplegar) y en este orden:
+
+```bash
+sudo $DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
+sudo $DC up -d --no-build --no-deps bot-build-worker
+sudo $DC up -d --no-build --no-deps arena-engine
+```
+
+El resto de servicios no cambia de configuración: sólo se recrea si cambia su etiqueta. Quien esté viendo una batalla
+en directo tiene que volver a abrirla. Las sesiones no se cierran.
+
+**Verificar:** los cuatro servicios `healthy`; una batalla de práctica se ve en directo y termina; un build pasa;
+`network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` da rc 0; y `readiness` da por
+verificada `security.host_permissions`.
+
+**Vuelta atrás:** volver al árbol y a las etiquetas anteriores y recrear esos mismos cuatro servicios en el mismo orden.
+El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
+La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
+
 ## Vuelta atrás
 
 - **Servicio de aplicación:** volver a la etiqueta anterior en `.env` y repetir el despliegue de ese
@@ -506,6 +563,12 @@ de recuperación de datos.
   - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones. Decidir qué se hace con los replays `formatVersion: 1` de producción (archivar o borrar): el motor 0.5.0 no los lee y dan `format_version_mismatch`, que no es «manipulado».
   - **Tras desplegar:** las batallas nuevas graban `engine: "0.5.0"`. Las copias de reglas que ya existían conservan `engineVersion: "0.4.0"`: es sólo un metadato, y se juegan con 0.5.0 y `rearmPolicy` `self` si no la declaran.
   - **Vuelta atrás:** el motor anterior no re-simula los replays 0.5.0. Antes, vaciar las batallas `scheduled` con copia de reglas (procedimiento de 0.4.0, arriba).
+
+- **Motor 0.6.0 y clasificación por equipos (ADR-036, sin migración ni variables nuevas):**
+  - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones.
+  - **Orden:** `api` y `web` primero y `tournament-worker` después, seguidos. La API anterior no verifica un replay de 0.6.0: da `engine_version_mismatch`, que no es «manipulado».
+  - **Tras desplegar:** `tournament-worker` recalcula solo, una vez por arranque, las clasificaciones con torneos por equipos ya jugados (`team_standings_backfill` en su registro). En mantenimiento espera y lo reintenta cada minuto. No cambia ningún resultado ni rating.
+  - **Vuelta atrás:** el motor 0.5.0 no verifica los replays 0.6.0. Las filas por equipos de la clasificación desaparecen cuando el worker anterior termine una batalla oficial de Deathmatch por equipos de un torneo que no sea `teams`, porque reescribe la tabla sin ellas; se recuperan con la siguiente al volver a la versión nueva. El rating no cambia.
 
 - **Primer arranque web y kit de recuperación (V1 ADM-SETUP, migración 027, 0.5.0):**
   - **Antes de desplegar (OBLIGATORIO):** ejecutar `infrastructure/scripts/init-secrets.sh`
@@ -632,6 +695,39 @@ de recuperación de datos.
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. No cambies las reglas de plataforma hasta que el worker sea el nuevo: con el anterior, una batalla antigua sin copia de reglas jugaría con el presupuesto nuevo, las categorías prohibidas de un torneo no se comprobarían al jugar, y el límite de espectadores no tendría efecto.
   - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
+- **Defectos menores (contrato 0.46.0, #388):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. El streamer sólo cambia en cómo cuenta un proceso que ya ha terminado: puede esperar.
+  - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
+  - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
+- **Tamaño de los torneos (contrato 0.48.0, #391):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. Otro orden tampoco rompe nada: la API ya rechaza los torneos excesivos sin el worker nuevo.
+  - **Antes de desplegar:** mira con esta consulta, de sólo lectura, si hay torneos abiertos o cerrados sin calendario que pasen de 500 batallas con lo inscrito. Uno abierto no se podrá cerrar; en uno cerrado, el calendario fallará y quedará en revisión. En los dos casos se cancela. Los demás torneos ya creados siguen igual.
+
+    ```sql
+    WITH pendientes AS (
+      SELECT t.id, t.name, t.state, t.format,
+             COALESCE(t.rounds_per_pairing, 1)::numeric AS partidas,
+             (SELECT CASE WHEN t.format = 'teams' THEN count(DISTINCT COALESCE(e.team_id, b.team_id)) ELSE count(*) END
+                FROM entries e JOIN bots b ON b.id = e.bot_id WHERE e.tournament_id = t.id) AS n
+        FROM tournaments t
+       WHERE t.state IN ('open', 'closed')
+         AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.tournament_id = t.id)
+    ), total AS (
+      SELECT p.*, p.partidas * CASE
+               WHEN n < 2 THEN 0
+               WHEN format IN ('round_robin', 'teams') THEN n * (n - 1) / 2
+               WHEN format = 'league' THEN n * (n - 1)
+               WHEN format = 'single_elimination' THEN n - 1
+               WHEN format = 'double_elimination' THEN 2 * n - 1
+               WHEN format = 'swiss' THEN (n / 2) * (SELECT min(k) FROM generate_series(1, 30) k WHERE (1::bigint << k) >= n)
+             END AS batallas
+        FROM pendientes p
+    )
+    SELECT id, name, state, format, n AS participantes, partidas, batallas FROM total WHERE batallas > 500 ORDER BY batallas DESC;
+    ```
+
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Deja de haber límite, y lo guardado en Ajustes vuelve a valer con la versión nueva. Los torneos que se creen mientras tanto nacen sin límite propio: al volver a la versión nueva se les aplica el techo de 500, así que repite la consulta antes.
 
 ## Errores / limitaciones
 

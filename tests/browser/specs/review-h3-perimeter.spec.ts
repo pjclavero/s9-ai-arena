@@ -136,12 +136,21 @@ test.describe("@golden [REVIEW] H3 versión antigua + perímetro + diagnóstico 
     const botB = ((await apiB.ok("GET", "/bots?limit=100")).items as any[]).find((b) => b.name === BOT_B);
 
     // --- B crea la batalla eligiendo la v1 explícitamente -----------------------------
+    // TD-072 · las versiones de cada bot llegan en peticiones aparte; hasta entonces el selector sólo ofrece la última
+    // publicada. Se retrasan a propósito: así la espera de abajo se ejerce siempre y no según la carga de la máquina.
+    const versionLists = /\/api\/v1\/bots\/[^/]+\/versions$/;
+    await page.route(versionLists, async (route) => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await route.continue();
+    });
     await go(page, "#/battles/new");
     await pickBot(page, "rojo", BOT_B);
     const verSel = page.getByLabel("versión rojo");
     await expect(verSel).toHaveValue("3"); // por defecto, la más reciente publicada
-    const offered = await verSel.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
-    expect(offered.sort()).toEqual(["1", "3"]); // la v2 rechazada no se ofrece
+    const offered = () =>
+      verSel.locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value).sort());
+    await expect.poll(offered, { timeout: 15_000 }).toEqual(["1", "3"]); // la v2 rechazada no se ofrece
+    await page.unroute(versionLists);
     await verSel.selectOption("1");
     await expect(page.getByTestId("battle-checklist")).toContainText(`${BOT_B} v1`);
     const publicVisibleToB = await page.getByLabel("bot azul").locator("option", { hasText: BOT_A }).count();

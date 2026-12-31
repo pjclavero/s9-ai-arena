@@ -29,7 +29,8 @@
  *      impuestas por el proxy.
  *   R8 flujo (C3/C4): dos builds `passed` → published con artefacto de su build; batalla
  *      `finished`, agents=container, gana red, red dispara y blue tiene 0 intentos; replay
- *      por /api/v1/replays (200) y /replays* del gateway cerrado (404).
+ *      por /api/v1/replays (200) y /replays* del gateway cerrado (404); y un espectador recibió
+ *      la batalla EN DIRECTO por el gateway (init y snapshots).
  *   R10 la sonda de DEV-NET (scripts/ops/network-probe.mjs --expect-members …) da rc 0
  *      sin firewall y con --expect-default-route-blocked con firewall (2 = no medido ≠ PASS).
  *   R11 (TD-062) frontera de privilegio, con el proxy INSTALADO como en producción
@@ -38,6 +39,18 @@
  *      importaciones node:*; un usuario no root (s9cpx-arena) y s9proxy reciben EACCES en
  *      cada intento contra bundle/allowlist/unidad/entorno; cada mutación de root pone el
  *      preflight ROJO por su motivo y VERDE al revertir; el proxy no se reinició.
+ *   R12 (TD-060) la carpeta de secretos está en 0700 con el stack arrancado: el montaje de
+ *      `backup` (root) lee todos los ficheros; otro usuario, ninguno, ni en el host ni en un contenedor.
+ *   R13 (TD-033, capa 1) sockets en escucha de los dos anfitriones de bots, tomados del kernel
+ *      mientras construyen y juegan: espectador (y métricas) sólo en la IP de `platform`,
+ *      anfitrión de bots sólo en la de `arena`, nada en todas las interfaces. Sólo TCP: UDP no se mide.
+ *   R14 (TD-079) desde la posición de un bot en la red `arena` real, con lista CERRADA: sólo
+ *      resuelve a sus dos anfitriones, no abre ninguna conexión en reposo (ni en los 65535
+ *      puertos de cada anfitrión) y en `arena` no hay nadie más. Calibrado en cada ejecución:
+ *      un puerto abierto a propósito, `postgres` y `api` conectados a `arena` tienen que
+ *      ponerlo rojo, y al retirarlos vuelve a verde. La IP que el HOST tiene en ese bridge
+ *      (bot-host-gateway.json) no acepta nada en los puertos de la plataforma, sshd y proxy
+ *      incluidos, con s9-firewall aplicado; sin él, el puerto abierto a propósito se ve.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -49,6 +62,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  ARENA_HOSTS,
   CONSUMERS,
   EXECUTORS,
   GATEWAY,
@@ -112,6 +126,42 @@ function leer(outDir, name, { jsonl = false } = {}) {
   } catch (e) {
     return { error: `JSON inválido en ${name}: ${String(e)}` };
   }
+}
+
+/**
+ * Dirección de /proc/net/tcp{,6} («IP:PUERTO» en hexadecimal, la IP en palabras de 32 bits little-endian) → texto.
+ * «*» = todas las interfaces.
+ */
+export function decodificarEscucha(addr) {
+  const [ip, port] = String(addr).split(":");
+  const p = parseInt(port, 16);
+  if (/^0+$/.test(ip)) return { ip: "*", port: p };
+  const v4 = (w) => [6, 4, 2, 0].map((i) => parseInt(w.slice(i, i + 2), 16)).join(".");
+  if (ip.length === 8) return { ip: v4(ip), port: p };
+  if (/^0{16}FFFF0000/i.test(ip)) return { ip: v4(ip.slice(24)), port: p };
+  return { ip: `ipv6:${ip}`, port: p };
+}
+
+/**
+ * TD-079 · incumplimientos de UNA medida de alcance de un bot frente a la lista cerrada. [] = conforme.
+ * `hosts` = { servicio: IP en arena } de los dos anfitriones; `project` = prefijo de los contenedores.
+ */
+export function alcanceIndebido(run, { project, hosts }) {
+  const malos = [];
+  const permitidos = new Set(ARENA_HOSTS.flatMap((h) => [h, `${h}-arena`]));
+  const resolved = run?.resolved ?? {};
+  // Sin intentos no hay medida: un vacío nunca es un aprobado.
+  if (!(run?.attempts?.names >= 15) || !(run?.attempts?.tcp >= 100)) malos.push("medida vacía o incompleta");
+  for (const n of Object.keys(resolved)) if (!permitidos.has(n)) malos.push(`resuelve ${n}`);
+  for (const h of ARENA_HOSTS)
+    if (!hosts?.[h] || JSON.stringify(resolved[h]) !== JSON.stringify([hosts[h]]))
+      malos.push(`${h} no resuelve sólo a su IP de arena`);
+  for (const c of run?.connected ?? ["sin medir"]) malos.push(`conecta a ${c}`);
+  const esperados = [...ARENA_HOSTS.map((h) => `${project}-${h}-1`), `${project}-bot-equivalent`].sort();
+  const members = run?.members ?? [];
+  for (const m of members) if (!esperados.includes(m)) malos.push(`en arena está ${m}`);
+  for (const m of esperados) if (!members.includes(m)) malos.push(`en arena falta ${m}`);
+  return malos;
 }
 
 /** Clasifica una sonda: ACCESS · DENIED (conectó y el proxy no concedió) · NO_ROUTE · BLOCKED · OTHER. */
@@ -351,6 +401,15 @@ export function evaluar(outDir, { commit } = {}) {
     );
   }
 
+  if (!fl.error) {
+    const sp = fl.value.battle?.spectator ?? {};
+    add(
+      "R8 espectador en directo por el gateway (init y snapshots)",
+      Number(sp.types?.init) >= 1 && Number(sp.types?.snapshot) >= 1,
+      JSON.stringify(sp),
+    );
+  }
+
   // R11 · TD-062: frontera de privilegio del proxy (instalado como en producción)
   const pv = leer(outDir, "privilege.json");
   if (pv.error) add("R11 frontera de privilegio del proxy", false, pv.error);
@@ -430,6 +489,116 @@ export function evaluar(outDir, { commit } = {}) {
         pr.mainPidBefore !== "0" &&
         pr.mainPidBefore === pr.mainPidAfter,
       JSON.stringify(pr),
+    );
+  }
+
+  // R12 · TD-060: carpeta de secretos cerrada, y legible sólo para quien debe
+  const sd = leer(outDir, "secrets-dir.json");
+  if (sd.error) add("R12 carpeta de secretos", false, sd.error);
+  else {
+    const d = sd.value;
+    add("R12 carpeta de secretos de root en 0700", d.dir === "0:0 700", String(d.dir));
+    add(
+      "R12 el montaje de backup (root) lee todos los secretos",
+      Number(d.files) >= 10 && d.readableAsBackup === d.files,
+      `${d.readableAsBackup}/${d.files}`,
+    );
+    add(
+      "R12 otro usuario no la lee, ni en el host ni en un contenedor",
+      d.readableAsOtherUser === 0 && d.hostUserCanList === false,
+      JSON.stringify({ contenedor: d.readableAsOtherUser, host: d.hostUserCanList }),
+    );
+  }
+
+  // R13 · TD-033 (capa 1): cada puerto sólo en la interfaz de su red
+  const ls = leer(outDir, "listen.json");
+  if (ls.error || sv.error) add("R13 escucha por red", false, ls.error ?? sv.error);
+  else {
+    for (const s of ARENA_HOSTS) {
+      const nets = (sv.value ?? []).find((x) => x.service === s)?.networks ?? [];
+      const arena = nets.find((n) => n.name === "arena")?.ip;
+      const platform = nets.find((n) => /(^|_)platform$/.test(n.name))?.ip;
+      const abiertos = (ls.value ?? []).filter((l) => l.service === s).map((l) => decodificarEscucha(l.addr));
+      const vistos = abiertos.map((l) => `${l.ip}:${l.port}`).join(" ");
+      const enPlatform = (l) => s === "tournament-worker" && l.ip === platform && [8081, 8086].includes(l.port);
+      const fuera = abiertos.filter((l) => !(l.ip === arena || enPlatform(l) || l.ip.startsWith("127.")));
+      add(
+        `R13 ${s}: ningún puerto fuera de la interfaz de su red`,
+        Boolean(arena && platform) && abiertos.length > 0 && fuera.length === 0,
+        `fuera=${fuera.map((l) => `${l.ip}:${l.port}`).join(" ") || "ninguno"} · vistos: ${vistos}`,
+      );
+      add(
+        `R13 ${s}: su anfitrión de bots se vio abierto en arena (la medida no está ciega)`,
+        Boolean(arena) && abiertos.some((l) => l.ip === arena),
+        vistos || "ninguno",
+      );
+      if (s === "tournament-worker")
+        for (const [que, port] of [
+          ["el espectador escucha", 8081],
+          ["las métricas escuchan", 8086],
+        ])
+          add(
+            `R13 tournament-worker: ${que} en platform:${port}`,
+            Boolean(platform) && abiertos.some((l) => l.ip === platform && l.port === port),
+            vistos || "ninguno",
+          );
+    }
+  }
+
+  // R14 · TD-079: qué alcanza un bot, con lista cerrada y calibración en la misma ejecución
+  const br = leer(outDir, "bot-reach.json");
+  if (br.error) add("R14 alcance de un bot", false, br.error);
+  else {
+    const { runs = [], hosts = {}, project } = br.value;
+    const run = (label) => runs.find((r) => r.label === label);
+    const malos = (label) => alcanceIndebido(run(label), { project, hosts });
+    for (const label of ["base", "final"]) {
+      const m = malos(label);
+      add(
+        `R14 ${label}: un bot sólo ve a sus dos anfitriones y no conecta a nada en reposo`,
+        m.length === 0,
+        m.join("; ") || "conforme",
+      );
+    }
+    for (const h of ARENA_HOSTS) {
+      const f = run("base")?.fullScan?.[hosts[h]];
+      add(
+        `R14 ${h}: 0 puertos abiertos en arena en reposo, de 65535`,
+        f?.scanned === 65535 && Array.isArray(f.open) && f.open.length === 0,
+        JSON.stringify(f ?? "sin medir"),
+      );
+    }
+    // Cada calibración en rojo POR SU MOTIVO: se ve el servicio en arena y una conexión aceptada a su puerto.
+    for (const [label, quien, puerto] of [
+      ["listener", `${project}-bot-listener`, 8090],
+      ["postgres-en-arena", `${project}-postgres-1`, 5432],
+      ["api-en-arena", `${project}-api-1`, 8080],
+    ]) {
+      const m = malos(label);
+      add(
+        `R14 calibración ${label}: la medida se pone roja`,
+        m.includes(`en arena está ${quien}`) && m.some((x) => x.startsWith("conecta a ") && x.endsWith(`:${puerto}`)),
+        m.join("; ") || "NO se detectó",
+      );
+    }
+  }
+  const bh = leer(outDir, "bot-host-gateway.json");
+  if (bh.error) add("R14 IP del host en arena", false, bh.error);
+  else {
+    const fase = (label) => (bh.value ?? []).find((r) => r.label === label);
+    const cebo = (r) => `${r?.ip}:2375`;
+    const sin = fase("sinCortafuegos");
+    const con = fase("conCortafuegos");
+    add(
+      "R14 calibración host: sin cortafuegos, un bot alcanza el puerto abierto a propósito",
+      sin?.listenerUp === true && (sin.connected ?? []).includes(cebo(sin)),
+      JSON.stringify(sin ?? "sin medir"),
+    );
+    // El cebo sigue abierto y se intentó llegar a él: un vacío sólo vale si había algo que tapar.
+    add(
+      "R14 host: con cortafuegos, un bot no conecta a nada en la IP del host",
+      con?.listenerUp === true && con.attempts?.tcp >= 16 && JSON.stringify(con.connected) === "[]",
+      JSON.stringify(con ?? "sin medir"),
     );
   }
 

@@ -30,10 +30,14 @@ export const PROXY_URL = "http://docker-proxy.internal:2375";
  * Consumidores del s9-docker-proxy: quien instancia ProxyContainerRunner (verificado en
  * código por DEV-NET, N1, docs/operations/networking.md). `bot-manager` NO lo es: sólo exige
  * la URL no vacía y la publica en /healthz; queda FUERA de bot-control (su URL es
- * inalcanzable a propósito). Lista EXPLÍCITA: un servicio nuevo en `bot-control` tiene que
+ * inalcanzable a propósito). Tampoco `arena-engine` (TD-033, capa 1): tiene el código, pero su
+ * `POST /run` está apagado y sin quien lo llame, y no recibe la URL. Lista EXPLÍCITA: un servicio nuevo en `bot-control` tiene que
  * pasar por aquí o el gate se pone ROJO.
  */
-export const CONSUMERS = ["arena-engine", "bot-build-worker", "tournament-worker"];
+export const CONSUMERS = ["bot-build-worker", "tournament-worker"];
+/** TD-033/TD-079 · los únicos servicios que comparten red con los bots: sus dos anfitriones. */
+export const ARENA_NETWORK_KEY = "arena";
+export const ARENA_HOSTS = ["bot-build-worker", "tournament-worker"];
 /** Los que ejecutan contenedores en los flujos reales del E2E (C3/C4). */
 export const EXECUTORS = ["bot-build-worker", "tournament-worker"];
 
@@ -95,6 +99,13 @@ export function evaluateCompose(cfg, defaultsCfg) {
     extra,
     missing,
   });
+
+  const arena = services.filter((s) => serviceNetworks(cfg, s).some((n) => n.key === ARENA_NETWORK_KEY));
+  add(
+    "miembros de arena = los dos anfitriones de bots",
+    cfg.networks?.[ARENA_NETWORK_KEY]?.internal === true && JSON.stringify(arena) === JSON.stringify(ARENA_HOSTS),
+    { arena, expected: ARENA_HOSTS },
+  );
 
   for (const c of CONSUMERS.filter((s) => services.includes(s))) {
     const hosts = extraHosts(cfg.services[c]).filter(([h]) => h === "docker-proxy.internal");

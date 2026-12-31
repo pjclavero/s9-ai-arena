@@ -140,11 +140,12 @@ export function workerMetricsEnabled(env: NodeJS.ProcessEnv = process.env): bool
   return raw === "1" || raw === "true";
 }
 
-/** Sirve `GET /metrics`. Devuelve el servidor (para cerrarlo). */
+/** Sirve `GET /metrics`. Devuelve el servidor (para cerrarlo). Sin `host` (TD-033) escucha en todas las interfaces. */
 export function startMetricsServer(
   port: number,
   metrics: WorkerMetrics = workerMetrics,
   onError: (err: Error) => void = () => undefined,
+  host?: string,
 ): Server {
   const server = createServer((req, res) => {
     if (req.method === "GET" && req.url === "/metrics.json") {
@@ -161,7 +162,7 @@ export function startMetricsServer(
   });
   // EADDRINUSE o similar: se informa y el worker sigue (las métricas son opcionales; R329-09).
   server.on("error", onError);
-  server.listen(port);
+  server.listen({ port, host });
   server.unref();
   return server;
 }

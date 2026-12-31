@@ -43,6 +43,7 @@ fi
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$REPO/tests/container-proxy-e2e"
+SECRETS="$REPO/infrastructure/secrets"
 STATE="${S9_CPX_STATE:?S9_CPX_STATE (directorio de estado) obligatorio}"
 OUT="$STATE/out"
 LOGS="$STATE/logs"
@@ -97,14 +98,17 @@ do_prepare() {
   # Secretos efímeros con el instalador del repo (propietario 1000 = usuario de las imágenes).
   # TD-064: el checkout es del usuario del runner y root no escribe en un
   # directorio ajeno; S9_SECRETS_ADOPT=1 hace que init-secrets se lo apropie
-  # (root:root 0755) antes de escribir.
+  # (root:root, y TD-060: 0700) antes de escribir.
   sudo -n env RUNTIME_UID=1000 RUNTIME_GID=1000 S9_SECRETS_ADOPT=1 bash "$REPO/infrastructure/scripts/init-secrets.sh" >"$LOGS/init-secrets.log" 2>&1 ||
     { log "init-secrets.sh falló"; return 1; }
   # Copia legible SÓLO para buscar fugas en la evidencia (collect-functional-evidence.sh);
   # $STATE/secrets nunca se sube.
-  for f in "$REPO"/infrastructure/secrets/*.txt "$REPO"/infrastructure/secrets/*.pem; do
-    [ -f "$f" ] && sudo -n cat "$f" >"$STATE/secrets/$(basename "$f")"
-  done
+  # La carpeta queda 0700 de root: se lista con sudo (un comodín de este usuario saldría vacío).
+  local f copied=0
+  while read -r f; do
+    sudo -n cat "$SECRETS/$f" >"$STATE/secrets/$f" && copied=$((copied + 1))
+  done < <(sudo -n find "$SECRETS" -maxdepth 1 -type f \( -name '*.txt' -o -name '*.pem' \) -printf '%f\n')
+  [ "$copied" -ge 10 ] || { log "sólo se copiaron $copied secretos para la búsqueda de fugas"; return 1; }
   cat >"$STATE/compose.env" <<EOF
 IMAGE_PREFIX=$IMAGE_PREFIX
 TAG=$TAG
@@ -114,8 +118,10 @@ GATEWAY_CONF=nginx-behind-proxy.conf
 HTTP_PORT=127.0.0.1:$HTTP_PORT
 HTTPS_PORT=127.0.0.1:18443
 DOCKER_PROXY_URL=$PROXY_URL
+S9_METRICS_ENABLED=1
 EOF
-  grep -v '^DOCKER_PROXY_URL=' "$STATE/compose.env" >"$STATE/compose-defaults.env"
+  # Métricas encendidas: su puerto (8086) también tiene que quedarse en `platform` (R13).
+  grep -vE '^(DOCKER_PROXY_URL|S9_METRICS_ENABLED)=' "$STATE/compose.env" >"$STATE/compose-defaults.env"
   "${DC[@]}" config --format json >"$OUT/compose-config.json" 2>"$LOGS/compose-config.log" ||
     { log "docker compose config falló"; return 1; }
   docker compose -p "$PROJECT" -f "$REPO/infrastructure/docker-compose.yml" --env-file "$STATE/compose-defaults.env" \
@@ -343,7 +349,23 @@ do_up() {
   jq -n --argjson tw "${tw:-0}" --argjson bw "${bw:-0}" \
     '{tournamentWorkerContainerExecution: ($tw > 0), buildWorkerContainerSandbox: ($bw > 0)}' >"$OUT/readiness.json"
   services_json
+  secrets_dir_json
   log "stack arriba; proxy pid $(cat "$STATE/proxy.pid"); ejecutores: tw=$tw bw=$bw"
+}
+
+# TD-060 · la carpeta de secretos está en 0700 y el stack ha arrancado con ella: cada servicio leyó sus secretos,
+# montados por fichero. `backup` la monta entera y corre como root: se mide con ese mismo montaje. Dos controles: otro
+# usuario no puede leerla, ni en el host ni en un contenedor. Sólo se cuentan ficheros legibles, nunca su contenido.
+secrets_dir_json() {
+  local count='n=0; for f in /secrets/*; do [ -f "$f" ] && head -c 1 "$f" >/dev/null 2>&1 && n=$((n+1)); done; echo $n'
+  local as_root as_other host_other
+  as_root=$(docker run --rm --network none --user 0 -v "$SECRETS:/secrets:ro" --entrypoint sh "$PROBE_IMG" -c "$count")
+  as_other=$(docker run --rm --network none --user 65534 -v "$SECRETS:/secrets:ro" --entrypoint sh "$PROBE_IMG" -c "$count")
+  if ls "$SECRETS" >/dev/null 2>&1; then host_other=true; else host_other=false; fi
+  jq -n --arg dir "$(sudo -n stat -c '%u:%g %a' "$SECRETS")" --argjson root "${as_root:-0}" \
+    --argjson other "${as_other:--1}" --argjson host "$host_other" \
+    --argjson total "$(sudo -n find "$SECRETS" -maxdepth 1 -type f ! -name '.*' | wc -l)" \
+    '{dir: $dir, files: $total, readableAsBackup: $root, readableAsOtherUser: $other, hostUserCanList: $host}' >"$OUT/secrets-dir.json"
 }
 
 # Identidad y posición de red REAL (docker inspect) de cada servicio. Del entorno sólo se
@@ -442,7 +464,7 @@ netprobe() { # netprobe <fase> [flags…]
     return
   fi
   node "$REPO/scripts/ops/network-probe.mjs" --project "$PROJECT" \
-    --expect-members arena-engine,bot-build-worker,tournament-worker --probe-image "$PROBE_IMG" "$@" --json >"$STATE/netprobe-$phase.json" 2>"$LOGS/netprobe-$phase.err"
+    --expect-members bot-build-worker,tournament-worker --probe-image "$PROBE_IMG" "$@" --json >"$STATE/netprobe-$phase.json" 2>"$LOGS/netprobe-$phase.err"
   rc=$?
   jq -n --argjson rc $rc --slurpfile r "$STATE/netprobe-$phase.json" '{rc: $rc, result: ($r[0] // null)}' \
     >"$OUT/network-probe-$phase.json" 2>/dev/null || jq -n --argjson rc $rc '{rc: $rc, result: null}' >"$OUT/network-probe-$phase.json"
@@ -459,14 +481,82 @@ pg_state() {
   docker inspect "$(cid postgres)" | jq -c '.[0].State | {Running, Status, StartedAt, Pid, RestartCount: (.RestartCount // null)}'
 }
 
+# TD-079 · qué alcanza un bot en la red `arena` REAL. Sin batallas ni builds en marcha no debe poder abrir NINGUNA
+# conexión, y sólo debe resolver a sus dos anfitriones. Cada medida lleva: nombres que resuelven, conexiones a cada IP
+# de cada contenedor del stack en los puertos que usa la plataforma, y quién está en `arena`. La calibración va en cada
+# ejecución: un puerto abierto a propósito, y `postgres` y `api` conectados de verdad a `arena`, tienen que verse.
+PLATFORM_PORTS='[22,80,443,2375,2376,3000,5432,6379,8080,8081,8082,8083,8084,8086,8090,9090]'
+arena_ip() { docker inspect -f '{{with index .NetworkSettings.Networks "arena"}}{{.IPAddress}}{{end}}' "$1"; }
+# bot_reach <etiqueta> [IPs con barrido completo, en JSON]  → una línea en $STATE/bot-reach.jsonl
+bot_reach() {
+  local label=$1 full=${2:-[]} names ips members s
+  names=$(jq -c '[(.services | keys[]), "bot-build-worker-arena", "tournament-worker-arena", "tournament-worker-platform",
+    "docker-proxy.internal", "host.docker.internal", "arena-api", "example.com"]' "$OUT/compose-config.json")
+  ips=$({
+    for s in "${STACK[@]}"; do docker inspect "$(cid "$s")"; done
+    docker inspect "$PROJECT-bot-listener" 2>/dev/null
+  } | jq -c '.[]?.NetworkSettings.Networks[].IPAddress | select(. != "")' | jq -sc 'unique')
+  members=$(docker network inspect arena | jq -c '[.[0].Containers[].Name] | sort')
+  jq -nc --argjson names "$names" --argjson ips "$ips" --argjson ports "$PLATFORM_PORTS" --argjson full "$full" \
+    '{names: $names, ips: $ips, ports: $ports, fullScan: $full}' |
+    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
+      --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges \
+      "$PROBE_IMG" /probe/bot-reach.mjs 2>>"$LOGS/bot-reach.err" |
+    jq -c --arg l "$label" --argjson m "$members" --argjson ips "$ips" '. + {label: $l, members: $m, ips: ($ips | length)}' \
+      >>"$STATE/bot-reach.jsonl"
+  log "alcance de un bot ($label): $(tail -1 "$STATE/bot-reach.jsonl" | jq -c '{members, resolved, connected}')"
+}
+
+# El host también tiene una IP en el bridge de `arena`, y lo que escuche allí no lo decide Compose: lo cierra
+# s9-firewall.sh. Se mide sin él y con él, con un puerto abierto a propósito en esa IP que el cortafuegos tiene que tapar.
+# bot_host_reach <sinCortafuegos|conCortafuegos>  → una línea en $STATE/bot-host.jsonl
+bot_host_reach() {
+  local gw pid up
+  gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' arena)
+  node -e 'require("node:net").createServer((s) => s.end()).listen(Number(process.argv[2]), process.argv[1])' \
+    "$gw" "$PROXY_PORT" 2>>"$LOGS/bot-reach.err" &
+  pid=$!
+  sleep 2
+  up=$(ss -Hltn "src $gw and sport = :$PROXY_PORT" | wc -l)
+  jq -nc --arg ip "$gw" --argjson ports "$PLATFORM_PORTS" '{ips: [$ip], ports: $ports}' |
+    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
+      --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges \
+      "$PROBE_IMG" /probe/bot-reach.mjs 2>>"$LOGS/bot-reach.err" |
+    jq -c --arg l "$1" --arg ip "$gw" --argjson up "$up" '. + {label: $l, ip: $ip, listenerUp: ($up == 1)}' \
+      >>"$STATE/bot-host.jsonl"
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  log "puertos del host desde un bot ($1): $(tail -1 "$STATE/bot-host.jsonl" | jq -c '{listenerUp, connected}')"
+}
+
+do_bot_reach() {
+  local s bw tw
+  : >"$STATE/bot-reach.jsonl"
+  bw=$(arena_ip "$(cid bot-build-worker)")
+  tw=$(arena_ip "$(cid tournament-worker)")
+  bot_reach base "[\"$bw\",\"$tw\"]"
+  # Control positivo: un puerto abierto a propósito en `arena` se tiene que ver.
+  docker run -d --name "$PROJECT-bot-listener" --network arena --entrypoint node --user 65534:65534 --read-only \
+    --cap-drop ALL "$PROBE_IMG" -e 'require("node:net").createServer((s) => s.end()).listen(8090, "0.0.0.0")' >/dev/null
+  sleep 2
+  bot_reach listener
+  docker rm -f "$PROJECT-bot-listener" >/dev/null
+  # Calibración con los servicios reales: conectarlos a `arena` tiene que poner la medida en rojo.
+  for s in postgres api; do
+    docker network connect --alias "$s" arena "$(cid "$s")"
+    bot_reach "$s-en-arena"
+    docker network disconnect arena "$(cid "$s")"
+  done
+  bot_reach final
+  : >"$STATE/bot-host.jsonl"
+  bot_host_reach sinCortafuegos
+  jq -s --arg p "$PROJECT" --arg bw "$bw" --arg tw "$tw" \
+    '{project: $p, hosts: {"bot-build-worker": $bw, "tournament-worker": $tw}, runs: .}' "$STATE/bot-reach.jsonl" >"$OUT/bot-reach.json"
+}
+
 do_probes() {
   make_equivalents
-  # Diagnóstico de C3/C4 desde la posición de un bot (evidencia, no veredicto).
-  docker run --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
-    --user 65534:65534 --read-only --cap-drop ALL "$PROBE_IMG" /probe/bot-view.mjs tournament-worker:8081 \
-    >"$OUT/bot-view.json" 2>"$LOGS/bot-view.err"
-  docker exec "$PROJECT-bot-equivalent" cat /etc/resolv.conf >"$LOGS/bot-view-resolv.txt" 2>&1
-  log "vista de un bot: $(cat "$OUT/bot-view.json" 2>/dev/null)"
+  do_bot_reach
   # Fase A: SIN firewall. Mide la capa (a) red y la capa (c) control de cliente del proxy.
   probe_phase A
   netprobe A
@@ -479,6 +569,8 @@ do_probes() {
   { sudo -n iptables -S INPUT; sudo -n iptables -S S9-HOST-GUARD; } >"$LOGS/iptables-input.txt" 2>&1
   jq -n --argjson a $fa --argjson c $fc --arg s "$FIREWALL" '{script:$s, applyRc:$a, checkRc:$c}' >"$OUT/firewall.json"
   log "firewall: apply rc=$fa check rc=$fc"
+  bot_host_reach conCortafuegos
+  jq -s . "$STATE/bot-host.jsonl" >"$OUT/bot-host-gateway.json"
   probe_phase B
   netprobe B --expect-default-route-blocked
 
@@ -550,9 +642,22 @@ do_flow() {
       done
   ) &
   local follower=$!
+  # TD-033 · qué puertos abren de verdad los dos anfitriones de bots, y en qué interfaz, MIENTRAS construyen y juegan:
+  # los sockets en LISTEN (estado 0A) del espacio de red de cada contenedor, leídos del kernel.
+  (
+    while :; do
+      for s in bot-build-worker tournament-worker; do
+        pid=$(docker inspect -f '{{.State.Pid}}' "$(cid "$s")") &&
+          sudo -n cat "/proc/$pid/net/tcp" "/proc/$pid/net/tcp6" | awk -v s="$s" '$4 == "0A" {print s, $2}'
+      done
+      sleep 1
+    done
+  ) >"$STATE/listen.txt" 2>"$LOGS/listen.err" &
+  local sampler=$!
   node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
   local rc=$?
-  kill "$follower" 2>/dev/null
+  kill "$follower" "$sampler" 2>/dev/null
+  sort -u "$STATE/listen.txt" | jq -R 'split(" ") | {service: .[0], addr: .[1]}' | jq -s . >"$OUT/listen.json"
   pkill -f "docker events --filter type=container --filter event=start" 2>/dev/null
   date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE/flow-end"
   log "FLOW_RC=$rc ($(tail -1 "$LOGS/flow.log"))"
@@ -591,12 +696,11 @@ do_cleanup() {
   "${PX[@]}" rollback >"$LOGS/proxy-rollback.log" 2>&1
   [ -f "$STATE/events.pid" ] && kill "$(cat "$STATE/events.pid")" 2>/dev/null
   firewall remove >"$LOGS/firewall-remove.log" 2>&1
-  docker rm -f "$PROJECT-backup-equivalent" "$PROJECT-bot-equivalent" >/dev/null 2>&1
+  docker rm -f "$PROJECT-backup-equivalent" "$PROJECT-bot-equivalent" "$PROJECT-bot-listener" >/dev/null 2>&1
   docker ps -aq --filter 'label=s9.managed=true' | xargs -r docker rm -f >/dev/null 2>&1
   docker ps -aq --filter 'name=^bot-' | xargs -r docker rm -f >/dev/null 2>&1
   "${DC[@]}" down -v --remove-orphans >/dev/null 2>&1
-  sudo -n rm -rf "$REPO/infrastructure/secrets/"*.txt "$REPO/infrastructure/secrets/"*.pem "$REPO/infrastructure/secrets/tls" \
-    "$REPO/infrastructure/secrets/restic_ssh_key"* "$REPO/infrastructure/secrets/restic_ssh_known_hosts" 2>/dev/null
+  sudo -n find "$SECRETS" -mindepth 1 -maxdepth 1 ! -name README.md ! -name .gitignore -exec rm -rf {} + 2>/dev/null
   rm -rf "$STATE" 2>/dev/null || sudo -n rm -rf "$STATE"
   echo "limpieza: stack $PROJECT retirado, proxy parado, firewall retirado, estado borrado"
 }

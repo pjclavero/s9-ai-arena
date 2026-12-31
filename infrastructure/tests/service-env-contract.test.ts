@@ -130,7 +130,6 @@ const INTERNAS: Record<string, string> = {
   HEARTBEAT_PATH: "defecto /tmp/heartbeat = contrato del healthcheck del compose",
   VERSION_PATH: "defecto /tmp/version.json = contrato ADR-016",
   RUNTIME_DIGESTS_LOCK: "defecto runtimes/DIGESTS.lock copiado en la imagen",
-  BUILD_SANDBOX_BIND: "defecto 0.0.0.0 dentro del contenedor",
   BOT_SOURCES_DIR: "defecto = volumen arena_bot_sources montado en /data/bot-sources",
   ARENA_REPLAYS_DIR: "alias heredado de REPLAYS_DIR (se declara REPLAYS_DIR)",
   REPLAY_INGEST_TIMEOUT_MS: "ajuste opcional del camino legado /run",

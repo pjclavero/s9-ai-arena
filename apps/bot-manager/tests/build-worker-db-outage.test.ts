@@ -4,7 +4,6 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { connect, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Knex } from "knex";
@@ -27,75 +26,14 @@ import { createBuildExecutor, guardedSave } from "../src/build-worker-wiring.js"
 import { DbOutageGuard, StuckQuery, type DbTransition } from "../src/db-outage.js";
 import { BuildPipeline } from "../src/pipeline.js";
 import { generateServiceKeypair } from "../src/signing.js";
+import { TcpGate } from "./tcp-gate.js";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
 const TIMEOUTS = { connectMs: 2000, statementMs: 2000, queryMs: 2500, acquireMs: 5000 };
 const HOUR = 3600_000;
 
-/** `open` deja pasar; `silent` acepta y no contesta nada; `mute` entrega la petición pero se traga la respuesta. */
-type GateMode = "open" | "silent" | "mute";
-
-class Gate {
-  mode: GateMode = "open";
-  /** Se consulta con cada petición ANTES de entregarla. */
-  onRequest: ((sql: string) => void) | undefined;
-  private server: Server | undefined;
-  private port = 0;
-  private readonly sockets = new Set<Socket>();
-
-  constructor(private readonly target: { host: string; port: number }) {}
-
-  get endpoint() {
-    return { host: "127.0.0.1", port: this.port };
-  }
-
-  async listen(): Promise<void> {
-    if (this.server) return;
-    const server = createServer((client) => this.pipe(client));
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(this.port, "127.0.0.1", resolve);
-    });
-    this.server = server;
-    this.port = (server.address() as AddressInfo).port;
-  }
-
-  /** Corte real: se cierran las conexiones y las nuevas se rechazan (ECONNREFUSED). */
-  cut(): void {
-    this.server?.close();
-    this.server = undefined;
-    for (const s of this.sockets) s.destroy();
-  }
-
-  async restore(): Promise<void> {
-    this.onRequest = undefined;
-    this.mode = "open";
-    await this.listen();
-  }
-
-  private pipe(client: Socket): void {
-    const upstream = connect(this.target.port, this.target.host);
-    for (const s of [client, upstream]) {
-      this.sockets.add(s);
-      s.on("error", () => undefined);
-      s.on("close", () => {
-        this.sockets.delete(s);
-        client.destroy();
-        upstream.destroy();
-      });
-    }
-    client.on("data", (data) => {
-      this.onRequest?.(data.toString("latin1"));
-      if (this.mode !== "silent" && !upstream.destroyed) upstream.write(data);
-    });
-    upstream.on("data", (data) => {
-      if (this.mode === "open" && !client.destroyed) client.write(data);
-    });
-  }
-}
-
 let h: TestDbHandle;
-let gate: Gate;
+let gate: TcpGate;
 let db: Db;
 let gateUrl: string;
 let n = 0;
@@ -104,7 +42,7 @@ beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
   const url = new URL(h.url);
-  gate = new Gate({ host: url.hostname, port: Number(url.port) });
+  gate = new TcpGate({ host: url.hostname, port: Number(url.port) });
   await gate.listen();
   url.hostname = gate.endpoint.host;
   url.port = String(gate.endpoint.port);

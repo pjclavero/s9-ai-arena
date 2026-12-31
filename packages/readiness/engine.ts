@@ -175,6 +175,17 @@ export interface ReadinessProbes {
     undeclared: string[];
     reason?: string;
   }>;
+  /**
+   * TD-060 · Permisos en el HOST del `.env` y de la carpeta de secretos. Sólo metadatos: nunca se lee un secreto.
+   * `probed: false` = no se miró (sin ruta, o sin permiso para entrar), que no es «están bien».
+   */
+  hostPermissions(): Promise<{
+    probed: boolean;
+    /** Cuántas entradas se miraron. */
+    checked: number;
+    violations: Array<{ path: string; mode: string; expected: string }>;
+    reason?: string;
+  }>;
   /** Versión realmente desplegada, según el daemon, no según la etiqueta. */
   deployedVersion(): Promise<{
     imageTag: string | null;

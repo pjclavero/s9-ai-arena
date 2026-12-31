@@ -70,7 +70,7 @@ El compose define 22 servicios en total.
 | `gateway` | `${IMAGE_PREFIX}/gateway:${GATEWAY_TAG:-${TAG}}` (nginx 1.27) | 80, 443 (**publicados** como `HTTP_PORT`/`HTTPS_PORT`) | public, platform | `./gateway/${GATEWAY_CONF}` → `/etc/nginx/nginx.conf`, `./secrets/tls` | web, api |
 | `web` | `…/web` | 3000 | platform | — | — |
 | `api` | `…/api` | 8080 | platform, data | `arena_replays:/data/replays:ro` | queue, postgres |
-| `arena-engine` | `…/arena-engine` | 8081 | platform, arena, bot-control | — | queue |
+| `arena-engine` | `…/arena-engine` | 8081 | platform | — | queue |
 | `tournament-worker` | `…/tournament-worker` | 8081 (espectador WS) | platform, data, arena, bot-control | `arena_replays:/data/replays` | queue, postgres |
 | `bot-manager` | `…/bot-manager` | 8084 | platform, build | `arena_bot_sources`, `arena_build_cache` | queue |
 | `bot-build-worker` | `…/bot-manager` (misma imagen, otro entrypoint) | — | platform, build, data, arena, bot-control | `arena_bot_sources`, `arena_build_cache` | queue, postgres |
@@ -123,8 +123,8 @@ por defecto antes de matar el proceso, lo que no basta a PostgreSQL ni a Redis e
 | `infrastructure_platform` | sí | casi todos | HTTP interno entre servicios |
 | `infrastructure_data` | sí | postgres y sus clientes | acceso a la base de datos |
 | `infrastructure_build` | sí | bot-manager, bot-build-worker | pipeline de build |
-| `arena` (nombre **explícito**, sin prefijo) | sí | arena-engine, tournament-worker, bot-build-worker y contenedores de bots | partidas y sandbox del build; sin salida a Internet |
-| `s9-bot-control` (nombre **explícito**; bridge `s9-botctl0`; `10.89.250.0/24`, gateway `10.89.250.1`) | sí | arena-engine, tournament-worker, bot-build-worker | **sólo** control del s9-docker-proxy del host ([networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)) |
+| `arena` (nombre **explícito**, sin prefijo) | sí | tournament-worker, bot-build-worker y contenedores de bots | partidas y sandbox del build; sin salida a Internet |
+| `s9-bot-control` (nombre **explícito**; bridge `s9-botctl0`; `10.89.250.0/24`, gateway `10.89.250.1`) | sí | tournament-worker, bot-build-worker | **sólo** control del s9-docker-proxy del host ([networking.md](networking.md#red-de-control-del-docker-proxy-bot-control)) |
 
 Puede existir además una red `infrastructure_arena` huérfana de una versión anterior; ningún
 servicio la usa.

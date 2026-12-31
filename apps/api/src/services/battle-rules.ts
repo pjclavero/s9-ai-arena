@@ -364,6 +364,22 @@ export interface TournamentRulesInput {
 }
 
 /**
+ * TD-085 · un ruleset que no juega el modo pedido (o que el motor no conoce) no crea torneo: antes nacía sin copia de
+ * reglas, es decir, sin su límite de batallas, y todas sus batallas fallaban al ejecutarse.
+ */
+async function rejectUnplayableRuleset(db: Db, input: TournamentRulesInput): Promise<never> {
+  const { code } = await resolveBattleRuleset(db, input.mode, input.rulesetId);
+  throw new RulesRejected(
+    409,
+    code ?? "ruleset_unresolvable",
+    code === "ruleset_mode_mismatch"
+      ? `El ruleset ${input.rulesetId} no juega el modo ${input.mode}: elige otro ruleset u otro modo`
+      : `El ruleset ${input.rulesetId} no se puede jugar: el motor no lo conoce`,
+    { rulesetId: input.rulesetId, mode: input.mode },
+  );
+}
+
+/**
  * ADR-022 · COPIA INMUTABLE de las reglas de un TORNEO (`tournaments.rules`), hecha al
  * crearlo. El scheduler la copia tal cual en cada batalla del torneo: cambiar después un
  * preset, la tabla `rulesets` o el código del registro no altera el torneo.
@@ -376,7 +392,7 @@ export interface TournamentRulesInput {
  * #310 · un torneo `teams` exige `rules` (400 rules_required): sin ellas nacía sin tamaño de equipo y admitía bots
  * sueltos. Los creados antes siguen como estaban.
  */
-export async function buildTournamentRules(db: Db, input: TournamentRulesInput): Promise<BattleRulesSnapshot | null> {
+export async function buildTournamentRules(db: Db, input: TournamentRulesInput): Promise<BattleRulesSnapshot> {
   const isTeams = input.format === "teams";
   if (input.rules === undefined || input.rules === null) {
     if (isTeams) {
@@ -388,7 +404,7 @@ export async function buildTournamentRules(db: Db, input: TournamentRulesInput):
       );
     }
     const engineRuleset = await classicEngineRuleset(db, input.mode, input.rulesetId);
-    if (!engineRuleset) return null;
+    if (!engineRuleset) await rejectUnplayableRuleset(db, input);
     return {
       schema: BATTLE_RULES_SCHEMA,
       source: "classic",

@@ -30,7 +30,7 @@ import {
   REPLAY_FORMAT_VERSION,
   buildHeaderV2,
   configFromHeader,
-  headerIncompatibility,
+  resumeIncompatibility,
   runningVersions,
   type Replay,
   type ReplayHeader,
@@ -115,9 +115,9 @@ export async function restoreCheckpoint(ckpt: BattleCheckpoint, agents: Record<s
       `restoreCheckpoint: formatVersion desconocida: ${JSON.stringify(ckpt.formatVersion)} (soportada: ${CHECKPOINT_FORMAT_VERSION})`,
     );
   }
-  // Mismo criterio de compatibilidad que verify(): formato, motor, física, runtime,
-  // catálogo y esquemas. Rechazo estricto con motivo explícito, sin modo tolerante.
-  const why = headerIncompatibility(ckpt.header);
+  // Mismo criterio de compatibilidad que verify() (formato, física, runtime, catálogo y
+  // esquemas) y, además, el MISMO motor (ADR-036). Rechazo estricto con motivo explícito.
+  const why = resumeIncompatibility(ckpt.header);
   if (why) throw new Error(`restoreCheckpoint: incompatible: ${why}`);
   agentsCheck(ckpt.header.participants, agents, "restoreCheckpoint");
   for (const c of ckpt.commands) {
@@ -171,7 +171,7 @@ export async function restoreFromReplayCheckpoint(
   tick: number,
   agents: Record<string, BotAgent>,
 ): Promise<Battle> {
-  const why = headerIncompatibility(replay.header);
+  const why = resumeIncompatibility(replay.header);
   if (why) throw new Error(`restoreFromReplayCheckpoint: incompatible: ${why}`);
   const rec = (replay.checkpoints ?? []).find((c) => c.tick === tick);
   if (!rec) throw new Error(`restoreFromReplayCheckpoint: el replay no tiene checkpoint en el tick ${tick}`);

@@ -93,6 +93,7 @@ const HOST_ONLY: [id: string, label: string][] = [
   ["security.deployed_version", "Cada contenedor corre la imagen que dice su etiqueta"],
   ["security.version_overrides", "Servicios con una versión distinta a propósito"],
   ["security.version_overrides_declared", "Esas excepciones están declaradas"],
+  ["security.host_permissions", "La configuración y los secretos están cerrados a otros usuarios del servidor"],
   ["gate.s9_enable_real_battle_runs", "Interruptor de batallas reales, en el entorno y en ejecución"],
   ["gate.s9_public_spectate_enabled", "Interruptor del espectador público, en el entorno y en ejecución"],
   ["diagnostics.bundle_redacted", "El paquete de diagnóstico sale sin secretos"],
