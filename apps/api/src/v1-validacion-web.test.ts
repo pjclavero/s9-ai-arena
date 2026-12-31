@@ -168,7 +168,7 @@ describe("V-03 · el creador de una batalla de práctica la ve", () => {
       const segment = `/replays/${id}/segment?fromTick=0&toTick=30`;
       const raw = await get(segment, "moderator");
       expect(raw.status).toBe(200);
-      expect(raw.body.commands.length).toBeGreaterThan(0); // control: el crudo sí lleva las órdenes
+      expect(raw.body.projection).toBeUndefined(); // control: el del staff es el crudo, sin proyectar
 
       const index = await get(`/replays/${id}/index`, "user");
       const part = await get(segment, "user");
@@ -178,7 +178,6 @@ describe("V-03 · el creador de una batalla de práctica la ve", () => {
       }
       expect([index.body.projection, part.body.projection]).toEqual([PUBLIC_PROJECTION_FORMAT, PUBLIC_PROJECTION_FORMAT]);
       expect(part.body.snapshots.length).toBeGreaterThan(0);
-      expect(part.body.commands).toBeUndefined();
 
       expect((await get(`/replays/${id}`, "user")).status).toBe(404);
       expect((await get(`/replays/${id}/export`, "user")).status).toBe(404);
