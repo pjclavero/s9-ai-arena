@@ -190,20 +190,31 @@ export function decodeCursor(cursor: string | undefined, keyTypes: CursorKeyType
   return { createdAt: p!.t as string, id: String(keys[0]), keys };
 }
 
+const FILTER_INVALID = "Un filtro de la búsqueda no tiene un valor válido";
+
 /** Códigos de PostgreSQL de conversión de datos (texto→uuid/int/fecha, desbordes). */
 const PG_CONVERSION_CODES = new Set(["22P02", "22008", "22007", "22003"]);
 
+/** PostgreSQL cita entre comillas dobles el valor que no pudo convertir: ¿es uno de los del cursor? */
+function blamesCursor(e: unknown, cursor: PageCursor): boolean {
+  const message = String((e as { message?: unknown }).message ?? "");
+  return [cursor.createdAt, ...cursor.keys].some((v) => message.includes(`"${v}"`));
+}
+
 /**
  * Ejecuta la consulta de una página con cursor. Defensa en profundidad: si, pese a la
- * validación de `decodeCursor`, PostgreSQL rechaza CONVERTIR un valor del cursor, es un
+ * validación de `decodeCursor`, PostgreSQL rechaza CONVERTIR un valor, es un
  * 400 del cliente y no un 500. Sólo con cursor y sólo esos códigos: cualquier otro error
- * (o el mismo sin cursor) se propaga intacto.
+ * (o el mismo sin cursor) se propaga intacto. TD-067 · el motivo culpa al cursor sólo si el
+ * valor rechazado es suyo; `decodeCursor` ya validó los suyos, así que lo normal es un filtro.
  */
 export async function runCursorQuery(q: PromiseLike<unknown>, cursor: PageCursor | null): Promise<any[]> {
   try {
     return (await q) as any[];
   } catch (e) {
-    if (cursor && PG_CONVERSION_CODES.has((e as { code?: string }).code ?? "")) throw badRequest(CURSOR_INVALID);
+    if (cursor && PG_CONVERSION_CODES.has((e as { code?: string }).code ?? "")) {
+      throw badRequest(blamesCursor(e, cursor) ? CURSOR_INVALID : FILTER_INVALID);
+    }
     throw e;
   }
 }

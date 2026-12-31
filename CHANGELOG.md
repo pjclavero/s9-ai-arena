@@ -69,6 +69,17 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   de la orden se aplica. Los replays ya grabados se verifican igual (#233).
 - Estadísticas: los disparos y la precisión ya no se alteran cuando el motor rechaza otra parte de la orden (encender
   un módulo, radio o utilidad) sobre la ranura del arma (#380).
+- Bots: enviar una versión a validación es todo o nada. Un corte a mitad ya no la deja «validando» sin nadie que la
+  termine (TD-082, #388).
+- Worker de batallas: un corte de la base de datos se registra una vez, igual que su recuperación, y mientras dura el
+  servicio deja de darse por sano (TD-083, #388).
+- Torneos y ranking: tres o más empatados a puntos que se han ganado en círculo tienen un orden fijo: balance de
+  directos entre ellos, diferencia e inscripción. Vale también para las
+  clasificaciones ya existentes que tengan un círculo; los puntos y los campeones guardados no cambian (TD-069, #388).
+- Replays: «Abortada o con incidencia» incluye las batallas detenidas por el límite técnico o por el tope de grabación
+  (TD-071, #388).
+- Listados: un filtro mal formado ya no se presenta como «cursor inválido» (TD-067, #388).
+- Ayuda de Streaming: explica que el bitrate recomendado se puede cambiar; decía que se ajusta solo (#388).
 
 ### Cambiado
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
@@ -82,6 +93,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   `GET /admin/audit-log`; `builds` y `version.buildWorker` en `GET /admin/overview` (#384).
 - Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
+- Contrato de API (OpenAPI) 0.46.0: `result=aborted` incluye las batallas detenidas sin resultado (#388).
 
 ### Seguridad
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).

@@ -317,8 +317,9 @@ Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical
 2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
-4. Desplegar los servicios de aplicación por grupos (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`,
-   `tournament-worker`, `api web`) con `--no-deps`, verificando cada grupo. `gateway`, **el último y solo**: si
+4. Desplegar los servicios de aplicación por grupos y en este orden, salvo que las notas de la versión indiquen otro orden
+   (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`, `tournament-worker`, `api web`), con
+   `--no-deps` y verificando cada grupo. `gateway`, **el último y solo**: si
    en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
 6. `postgres` y `queue` **no** cambian.
@@ -632,6 +633,11 @@ de recuperación de datos.
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. No cambies las reglas de plataforma hasta que el worker sea el nuevo: con el anterior, una batalla antigua sin copia de reglas jugaría con el presupuesto nuevo, las categorías prohibidas de un torneo no se comprobarían al jugar, y el límite de espectadores no tendría efecto.
   - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
+- **Defectos menores (contrato 0.46.0, #388):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. El streamer sólo cambia en cómo cuenta un proceso que ya ha terminado: puede esperar.
+  - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
+  - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
 
 ## Errores / limitaciones
 

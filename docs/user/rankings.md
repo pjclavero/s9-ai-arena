@@ -31,7 +31,7 @@ Victorias, derrotas y empates, contados por **enfrentamientos de los torneos** (
 
 ### La posición (#)
 
-La posición **no se ordena por el rating**, sino por los resultados de los enfrentamientos: **3 puntos por victoria, 1 por empate y 0 por derrota**, sumados en todos los torneos del modo en la temporada (sólo cuentan los que ya tienen algo disputado: ver arriba). Si dos bots empatan a puntos, desempatan por este orden: el resultado de los enfrentamientos directos entre ellos, la diferencia de puntuación acumulada, el orden de inscripción y, por último, el identificador del bot (para que el orden sea siempre el mismo). Por eso un bot con menos rating puede ir por delante de otro si ha ganado más enfrentamientos.
+La posición **no se ordena por el rating**, sino por los resultados de los enfrentamientos: **3 puntos por victoria, 1 por empate y 0 por derrota**, sumados en todos los torneos del modo en la temporada (sólo cuentan los que ya tienen algo disputado: ver arriba). Si dos bots empatan a puntos, desempatan por este orden: el resultado de los enfrentamientos directos entre ellos, la diferencia de puntuación acumulada, el orden de inscripción y, por último, el identificador del bot (para que el orden sea siempre el mismo). Si varios se han ganado en círculo (A a B, B a C y C a A), entre ellos cuentan las victorias menos las derrotas que tengan entre sí y, si siguen igualados, la diferencia de puntuación y los criterios siguientes. Por eso un bot con menos rating puede ir por delante de otro si ha ganado más enfrentamientos.
 
 ## Cómo leer la página
 

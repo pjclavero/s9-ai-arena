@@ -57,8 +57,7 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 | `smoke-and-promote` | deploy-staging | sólo en `main`; environment `production` con aprobación manual |
 | `semaforo` | todos | `if: always()`; veredicto del run |
 
-Los tests de `tests/gamedays` y `tests/acceptance` no están en ningún job de `ci.yml` (sí en `npm test`
-y en la nightly).
+Los tests de `tests/gamedays` y `tests/acceptance` se ejecutan en el job `unit`.
 
 ## El semáforo
 

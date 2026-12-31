@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -98,27 +98,27 @@ Estados posibles:
 | [TD-064](#td-064) | `init-secrets.sh` seguía enlaces simbólicos al endurecer los secretos | P1 | Seguridad / operación | CERRADA (PR #169) |
 | [TD-065](#td-065) | `status=finished` no garantiza stats materializados | P3 | API / contrato de batallas | CERRADA (PR #178) |
 | [TD-066](#td-066) | Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar | P3 | Streaming / operación | CERRADA (emisión real verificada el 2026-12-07; el bitrate va en #372) |
-| [TD-067](#td-067) | `runCursorQuery` atribuye al cursor errores de conversión que vienen de los filtros | P3 | API | ABIERTA |
+| [TD-067](#td-067) | `runCursorQuery` atribuye al cursor errores de conversión que vienen de los filtros | P3 | API | CERRADA (PR #388) |
 | [TD-068](#td-068) | `listBots` puede devolver páginas más cortas que `limit` | P3 | API | CERRADA (PR #316) |
-| [TD-069](#td-069) | El comparador del desempate por enfrentamientos directos no es transitivo | P3 | Torneos | ABIERTA |
+| [TD-069](#td-069) | El comparador del desempate por enfrentamientos directos no es transitivo | P3 | Torneos | CERRADA (PR #388) |
 | [TD-070](#td-070) | CTF en torneos: bandos A/B frente a bases y banderas red/blue | P3 | Torneos / reglas | ABIERTA (fuera de V1: CTF y zona rechazados al crear torneos con 400 `tournament_mode_not_allowed`; sin soporte real) |
-| [TD-071](#td-071) | El filtro `result=aborted` de replays no incluye `technical_limit` | P3 | API / replays | ABIERTA |
-| [TD-072](#td-072) | Carrera en la spec de navegador `review-h3-perimeter` | P3 | Pruebas | ABIERTA (sin reproducir) |
-| [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | ABIERTA |
+| [TD-071](#td-071) | El filtro `result=aborted` de replays no incluye `technical_limit` | P3 | API / replays | CERRADA (PR #388) |
+| [TD-072](#td-072) | Carrera en la spec de navegador `review-h3-perimeter` | P3 | Pruebas | CERRADA (PR #388) |
+| [TD-073](#td-073) | `sortTable` no transitivo con ciclos de enfrentamientos directos | P3 | Clasificación | CERRADA (DUPLICADA de TD-069) |
 | [TD-074](#td-074) | Retirar el lanzador HTTP legado y `POST /run` de arena-engine | P3 | Motor / API | ABIERTA (bloqueado en V1: `/run` apagado y API sin secreto) |
 | [TD-075](#td-075) | El latido del worker no informa de si el ejecutor de batallas está cableado | P3 | Observabilidad | ABIERTA (mitigada en el panel: «worker activo», no «operativa») |
 | [TD-076](#td-076) | Reencolar una batalla no comprueba si su modo está deshabilitado | P2 | API / cola | CERRADA (PR #376) |
 | [TD-077](#td-077) | Un `bot_build` en `needs_review` no se puede cerrar desde ningún sitio | P2 | API / cola | CERRADA (PR #376) |
-| [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | ABIERTA |
+| [TD-078](#td-078) | `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid | P3 | Pruebas | CERRADA (PR #388) |
 | [TD-079](#td-079) | La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía | P1 | Pruebas / seguridad | ABIERTA |
 | [TD-080](#td-080) | En `main`, las imágenes se publican antes de probarlas | P3 | CI | ABIERTA |
 | [TD-081](#td-081) | `bot-build-worker` termina ante cualquier corte de la base de datos | P2 | Builds | CERRADA |
-| [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | ABIERTA |
-| [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | ABIERTA |
+| [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | CERRADA (PR #388) |
+| [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | CERRADA (PR #388) |
 | [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | CERRADA |
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
-| [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | ABIERTA |
+| [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | CERRADA (PR #388) |
 
 ---
 
@@ -1409,7 +1409,7 @@ Estados posibles:
 <a id="td-067"></a>
 ## TD-067 — `runCursorQuery` atribuye al cursor errores de conversión que vienen de los filtros
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** API (`apps/api/src/serialize.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1418,6 +1418,7 @@ Estados posibles:
 - **Impacto:** bajo; es un 400 en ambos casos, solo cambia el motivo que ve el cliente.
 - **Solución prevista:** validar los filtros antes de la consulta, o distinguir el origen del valor.
 - **Condición de cierre:** un test con un filtro inválido y cursor válido recibe el motivo del filtro.
+- **Cierre (#388):** el caso de esta ficha (`ownerId` en `listBots`) ya lo corrigió #305: todos los listados validan sus filtros antes de la consulta. Lo que quedaba era la red de `runCursorQuery`: sigue siendo 400, pero sólo culpa al cursor si el valor que PostgreSQL rechaza es del cursor. Tests `TD067` en `eq6-cursor-mask-break.test.ts`, con errores reales de PostgreSQL.
 
 <a id="td-068"></a>
 ## TD-068 — `listBots` puede devolver páginas más cortas que `limit`
@@ -1435,7 +1436,7 @@ Estados posibles:
 <a id="td-069"></a>
 ## TD-069 — El comparador del desempate por enfrentamientos directos no es transitivo
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** Torneos (`apps/tournament-worker/src/results.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1444,6 +1445,7 @@ Estados posibles:
 - **Impacto:** bajo; solo con ciclos de enfrentamientos directos y misma puntuación.
 - **Solución prevista:** el criterio de minitorneo (calcular los directos solo entre los empatados y ordenar por esa sub-tabla).
 - **Condición de cierre:** una propiedad con ciclos genera el mismo orden con cualquier permutación de entrada.
+- **Cierre (#388):** los del círculo, y sólo ellos, se ordenan por su balance de directos dentro de él, después por diferencia, inscripción e id; sin círculo, el orden no cambia. Rige para todos los torneos desde el despliegue; [regla y efecto sobre las clasificaciones existentes](../technical/tournaments.md#empates-en-círculo). Regla aprobada por el operador el 2026-12-31. Tests en `cycle-tiebreak.test.ts`. Incluye TD-073, que era la misma.
 
 <a id="td-070"></a>
 ## TD-070 — CTF en torneos: bandos A/B frente a bases y banderas red/blue
@@ -1461,7 +1463,7 @@ Estados posibles:
 <a id="td-071"></a>
 ## TD-071 — El filtro `result=aborted` de replays no incluye `technical_limit`
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** API / replays (`apps/api/src/services/replay-list.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1469,29 +1471,32 @@ Estados posibles:
 - **Problema:** el filtro no encuentra un tipo de batalla detenida.
 - **Solución prevista:** añadir `technical_limit` a la condición, con test.
 - **Condición de cierre:** un test lista una batalla `technical_limit` con `result=aborted`.
+- **Cierre (#388):** `aborted` incluye `technical_limit` y también `recording_limit`, el otro final sin resultado deportivo; la lista sale de `battle-end-reasons.ts`. Contrato 0.46.0. Test `TD071` en `eq4-replays-filters.test.ts`.
 
 <a id="td-072"></a>
 ## TD-072 — Carrera en la spec de navegador `review-h3-perimeter`
 
-- **Estado:** ABIERTA (sin reproducir)
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** Pruebas (`tests/browser/specs/review-h3-perimeter.spec.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
 - **Evidencia:** la revisión de integración informó de una carrera en esta spec. En esta auditoría no se ha podido aislar la condición exacta. Sí se ha comprobado que localiza sus bots con `GET /bots?limit=100` y `find` por nombre (`:109`, `:135`), lo que depende de la paginación de `listBots` (TD-068) en una base con muchos bots.
 - **Problema:** una spec de la suite de navegador puede fallar de forma intermitente.
 - **Condición de cierre:** la causa identificada, corregida y la spec estable en N ejecuciones consecutivas.
+- **Cierre (#388):** causa identificada: tras elegir el bot, el selector sólo ofrece su última versión publicada hasta que llega la petición de sus versiones, y la spec leía las opciones una sola vez. La paginación (TD-068, #316) no era la causa. Ahora espera a la lista y retrasa esa petición a propósito: con la lectura anterior, la spec falla ahí mismo. Medido en la CI el 2026-12-30 (run 52860996780): 5 de 5 ejecuciones correctas, cada una en su runner y con la petición retrasada; con la lectura anterior, la lista llega como `["3"]` y la spec falla.
 
 <a id="td-073"></a>
 ## TD-073 — `sortTable` no es transitivo con ciclos de enfrentamientos directos
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (DUPLICADA de TD-069)
 - **Prioridad:** P3
 - **Área:** Clasificación (`apps/tournament-worker/src/results.ts`, `sortTable`)
 - **Detectado:** 2026-11-04, revisión independiente de #229 (hallazgo H6)
 - **Evidencia:** el criterio de enfrentamientos directos se compara por parejas. Con un ciclo a>b, b>c, c>a entre bots empatados a puntos el comparador no es transitivo y el orden resultante depende del algoritmo de ordenación. Está anotado en el comentario de `sortTable`.
 - **Problema:** en un empate a puntos con ciclo, el orden mostrado en la clasificación no está bien definido.
-- **Solución prevista:** calcular una mini-tabla entre los empatados. Cambia una regla de orden visible, así que necesita decisión del operador.
-- **Condición de cierre:** decisión del operador, mini-tabla implementada y un test con un ciclo de tres que da siempre el mismo orden.
+- **Solución prevista:** calcular una mini-tabla entre los empatados. Cambia una regla de orden visible.
+- **Condición de cierre:** mini-tabla implementada y un test con un ciclo de tres que da siempre el mismo orden.
+- **Cierre (#388):** es el mismo defecto que [TD-069](#td-069); su cierre está allí.
 
 <a id="td-074"></a>
 ## TD-074 — Retirar el lanzador HTTP legado y `POST /run` de arena-engine
@@ -1549,7 +1554,7 @@ Estados posibles:
 <a id="td-078"></a>
 ## TD-078 — `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** Pruebas (`apps/replay-service/tests/r361-leaks.test.ts`)
 - **Detectado:** 2026-12-18, fallo de `acceptance` programado; analizado el 2026-12-23
@@ -1557,6 +1562,7 @@ Estados posibles:
 - **Problema:** rojo esporádico sin defecto real.
 - **Solución prevista:** comprobar que el identificador no depende del pid (misma sal ⇒ mismo valor con otro pid) en lugar de buscar una subcadena.
 - **Condición de cierre:** la prueba pasa con un pid forzado a coincidir con el hash y sigue fallando si el pid se publica.
+- **Cierre (#388):** un dato publicado sale en todos los identificadores y uno que coincide por azar, no: la prueba mira 64. Test `TD078`, con un pid que coincide a propósito.
 
 <a id="td-079"></a>
 ## TD-079 — La prueba de aislamiento de red de los bots se ejecuta sobre una red vacía
@@ -1609,7 +1615,7 @@ Estados posibles:
 <a id="td-082"></a>
 ## TD-082 — Enviar una versión a validación no es transaccional
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** API / builds (`submitBotVersion` en `apps/api/src/routes/bots.ts`)
 - **Detectado:** 2026-12-23, revisión independiente de #376 (lectura de código; no observado)
@@ -1618,11 +1624,12 @@ Estados posibles:
 - **Mitigación:** suspender y reactivar la versión desde Moderación la devuelve a `rejected`.
 - **Solución prevista:** hacer las tres escrituras en una transacción.
 - **Condición de cierre:** un test que falla al encolar deja la versión en su estado anterior y sin build.
+- **Cierre (#388):** las tres escrituras y la auditoría van en una transacción. Test `TD082_TRANSACCION` en `r25-cola-builds.test.ts`: si falla el alta en la cola, la versión sigue en `draft` o `rejected`, sin build, y se puede reenviar.
 
 <a id="td-083"></a>
 ## TD-083 — `tournament-worker` calla los cortes de la base de datos y late aunque esté parado
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** batallas / operación (`apps/tournament-worker/src/worker.ts`, `main.ts`)
 - **Detectado:** 2026-12-24, al cerrar TD-081 (lectura de código; no observado)
@@ -1631,6 +1638,8 @@ Estados posibles:
 - **Mitigación:** la web sí lo delata, porque su latido en la base de datos caduca.
 - **Solución prevista:** reutilizar `apps/bot-manager/src/db-outage.ts` y los plazos de `createDb`.
 - **Condición de cierre:** un test con la base de datos sin respuesta: el worker lo registra una vez, deja de latir y se recupera; un error de esquema es visible.
+- **Cierre (#388):** reclamar trabajo espera los cortes con `DbOutageGuard` (una línea al empezar, otra cada 10 min y otra al volver); un error que no es un corte se registra una vez por tipo; la conexión tiene plazos; y el worker no late, ni en el fichero ni en la base de datos, mientras no pueda reclamar. Tests `TD083_*` en `worker-db-outage.test.ts`, con cortes reales.
+- **Límite:** si la base de datos aplica una reclamación y su respuesta se pierde, ese trabajo queda `running` hasta que vence su bloqueo, como antes.
 
 <a id="td-084"></a>
 ## TD-084 — El cursor de `GET /admin/replays` puede saltarse filas
@@ -1676,7 +1685,7 @@ Estados posibles:
 <a id="td-087"></a>
 ## TD-087 — `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #388), sin desplegar
 - **Prioridad:** P3
 - **Área:** pruebas (`ENTRY_CHECK` en `scripts/frozen-reuse-mutants.mjs`)
 - **Detectado:** 2026-12-29, segunda revisión independiente de #386 (lectura de código)
@@ -1685,3 +1694,4 @@ Estados posibles:
 - **Mitigación:** las pruebas de `apps/api/src/frozen-reuse.test.ts` siguen en la CI; sólo falta su calibración.
 - **Solución prevista:** actualizar la línea en el script y volver a pasarlo entero.
 - **Condición de cierre:** todos los mutantes del script se aplican y caen por su prueba.
+- **Cierre (#388):** las líneas del script están al día (también las de M6a y M8, que tampoco existían). Medido en la CI el 2026-12-30 (run 52860996780): los 17 mutantes se aplican y los 17 caen por su prueba. Además, `tests/acceptance/frozen-reuse-mutants-anchors.test.ts` falla si vuelven a perderse.

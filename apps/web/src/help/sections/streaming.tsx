@@ -50,7 +50,8 @@ export function StreamingHelp() {
         </li>
         <li>
           Elige el <strong>Canal</strong> (YouTube, RTMPS propio o «Sólo grabar») y la <strong>Calidad</strong> (1080p o
-          720p, a 30 o 60 FPS). El bitrate se ajusta solo.
+          720p, a 30 o 60 FPS). Al cambiar la calidad se pone su bitrate recomendado; puedes ajustarlo en «Configuración
+          avanzada».
         </li>
         <li>
           Pulsa <strong>INICIAR EMISIÓN</strong>. Mientras conecta verás «Conectando con YouTube…»: todavía no está en

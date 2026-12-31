@@ -43,7 +43,7 @@ En cualquier otro caso el replay **no existe para ti**: la lista no lo muestra y
 | ID de batalla | Un identificador concreto. |
 | Desde / Hasta | Un intervalo de fechas. |
 | Modo | Uno de los cuatro modos. |
-| Resultado | Victoria, derrota, empate o «Abortada o con incidencia». Se refiere al bot, equipo o usuario filtrado; sin ellos, a tus bots. |
+| Resultado | Victoria, derrota, empate o «Abortada o con incidencia» (también las detenidas sin resultado por el límite técnico o por el tope de grabación). Se refiere al bot, equipo o usuario filtrado; sin ellos, a tus bots. |
 | Bot, Equipo, Usuario | Por nombre o identificador (hasta 48 caracteres). |
 
 «Quitar filtros» vuelve a la lista completa. Los filtros viajan en la dirección de la página, así que puedes guardarla o compartirla. La lista se pagina; si no hay replays, «No hay replays todavía. Se crean al terminar una batalla.», con enlace a «Batallas». Si la plataforma no responde verás «Servicio no disponible» o «El servidor tarda demasiado» con **«Reintentar»**, nunca una lista vacía engañosa.
