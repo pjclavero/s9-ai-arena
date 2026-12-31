@@ -57,6 +57,7 @@ nada.
 | `external-db` | los 12 de `production` **sin** `postgres` (11) | PostgreSQL externo vía `DATABASE_URL` |
 | `development` | los de `production` sin `backup` (11) | desarrollo con Docker |
 | `nucleo` | 7: gateway, web, api, tournament-worker, replay-service, queue, postgres | perfil reducido histórico; **no** usar sobre un stack desplegado como `production` |
+| `db-setup` | uno puntual del mismo nombre: migraciones, roles y permisos de la base; sólo con `run --rm` ([upgrades.md](upgrades.md#migraciones)) | instalar, actualizar y restaurar |
 | `observability` | prometheus, alertmanager, grafana, loki, promtail, cadvisor, node-exporter, postgres-exporter | no desplegado en producción |
 | `streaming` | streamer | no desplegado |
 | `bots` | bot-runtime-template | plantilla; los bots reales los lanza el proxy, fuera de Compose |
@@ -74,7 +75,7 @@ El compose define 22 servicios en total.
 | `tournament-worker` | `…/tournament-worker` | 8081 (espectador WS) | platform, data, arena, bot-control | `arena_replays:/data/replays` | queue, postgres |
 | `bot-manager` | `…/bot-manager` | 8084 | platform, build | `arena_bot_sources`, `arena_build_cache` | queue |
 | `bot-build-worker` | `…/bot-manager` (misma imagen, otro entrypoint) | — | platform, build, data, arena, bot-control | `arena_bot_sources`, `arena_build_cache` | queue, postgres |
-| `map-service` | `…/map-service` | 8082 | platform, data | `arena_maps`, `arena_assets:ro` | postgres |
+| `map-service` | `…/map-service` | 8082 | platform | `arena_maps`, `arena_assets:ro` | — |
 | `replay-service` | `…/replay-service` | 8083 | platform, data | `arena_replays` | postgres |
 | `queue` | `redis:7.4.9-alpine@sha256:6ab0…` | 6379 | platform | `queue_data:/data` | — |
 | `postgres` | `postgres:16.14-alpine@sha256:57c7…` | 5432 | data | `postgres_data` | — |

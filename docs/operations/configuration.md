@@ -65,7 +65,8 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `HTTP_PORT` / `HTTPS_PORT` | `gateway` (puertos publicados) | `80` / `443` | no | único servicio con puertos al host |
 | `GATEWAY_CONF` | `gateway` (fichero montado) | `nginx.conf` | no | `nginx-behind-proxy.conf` detrás de proxy ([networking.md](networking.md)) |
 | `TRUST_PROXY_HOPS` | `api` | `1` | no | entero `0..8`; inválido → la API no arranca; `2` detrás de un proxy inverso |
-| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `map-service`, `replay-service` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo |
+| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `replay-service`, `db-setup` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo. Con sólo esta, todos comparten usuario |
+| `API_DATABASE_URL`, `WORKER_DATABASE_URL`, `BUILD_WORKER_DATABASE_URL`, `REPLAY_DATABASE_URL`, `ADMIN_DATABASE_URL` | el servicio de cada una; la última, `db-setup` | `${DATABASE_URL}` | no | base externa con un usuario por servicio ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
 | `ARENA_ENGINE_URL` | `api` | `http://arena-engine:8081` | no | **legado**: la API ya no cablea el runner HTTP de `/run` (cierre funcional; `server.ts`) |
 | `S9_ENABLE_REAL_BATTLE_RUNS` | `api` | vacío (apagado) | no | **legado**: sólo cambia `realBattleRuns.enabled` en `/system/status`; `POST /battles/{id}/run` ya sólo delega en la cola |
 | `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | límite de `/run` concurrentes |
@@ -105,8 +106,9 @@ No se configuran en `.env`; se documentan para diagnóstico.
 
 | Variable | Servicios | Valor |
 |---|---|---|
-| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, map-service, replay-service, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
-| `REDIS_URL` | los mismos (salvo backup) | `redis://queue:6379` |
+| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, replay-service | `postgres` / `s9_api`, `s9_worker`, `s9_builder`, `s9_replay` / `arena` / `/run/secrets/db_{api,worker,builder,replay}_password` |
+| las mismas | db-setup, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
+| `REDIS_URL` | los cuatro servicios de la primera fila | `redis://queue:6379` |
 | `PORT` | api 8080 · arena-engine 8081 · map-service 8082 · replay-service 8083 · bot-manager 8084 | — |
 | `SPECTATE_PORT` | tournament-worker | `8081` (WebSocket de espectador, enrutado por el gateway en `/ws/`) |
 | `REPLAYS_DIR` / `ARENA_DATA_DIRS` | tournament-worker, replay-service | `/data/replays` |
@@ -136,7 +138,8 @@ Ficheros en `infrastructure/secrets/` (generados por `init-secrets.sh`), montado
 
 | Secreto | Servicios | Variable que lo lee |
 |---|---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
+| `postgres_password` (dueño de la base) | postgres, db-setup, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
+| `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (api, tournament-worker, bot-build-worker, replay-service) y db-setup, que las aplica | `PGPASSWORD_FILE` |
 | `jwt_secret` | api | `JWT_SECRET_FILE` |
 | `spectate_ticket_secret` | api (firma los tickets de espectador), tournament-worker (los verifica) | `SPECTATE_TICKET_SECRET_FILE` |
 | `arena_engine_internal_secret` | arena-engine (la API **ya no lo monta**: V1 BLOCK-RUN) | `ARENA_ENGINE_INTERNAL_SECRET_FILE` (la API ya no recibe `ARENA_ENGINE_SHARED_SECRET_FILE`; el residuo de [TD-074](../roadmap/technical-debt.md#td-074) se retiró del compose y del modelo de readiness) |

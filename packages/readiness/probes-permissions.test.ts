@@ -57,6 +57,7 @@ describe("TD-060 · permisos de .env y de secrets/ en el host", () => {
     ["un secreto 0440", () => chmodSync(join(secrets(), "jwt_secret.txt"), 0o440), "jwt_secret.txt (0440"],
     ["clave TLS 0644", () => chmodSync(join(secrets(), "tls", "privkey.pem"), 0o644), "tls/privkey.pem (0644"],
     ["enlace hacia fuera", () => symlinkSync(join(repo, "otro"), join(secrets(), "x.txt")), "x.txt (enlace"],
+    ["subcarpeta inesperada", () => mkdirSync(join(secrets(), "copia")), "infrastructure/secrets/copia (inesperado"],
   ];
   for (const [nombre, aflojar, evidencia] of casos) {
     it(`[TD060-readiness-rojo] ${nombre} ⇒ FALLIDA y dice cuál`, async () => {

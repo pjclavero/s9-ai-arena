@@ -24,6 +24,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
 - [Seguridad previa a terceros](#seguridad-previa-a-terceros)
+- [Un rol de base de datos por servicio](#un-rol-de-base-de-datos-por-servicio)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -96,7 +97,8 @@ En el host productivo, como usuario de despliegue, desde el clon productivo:
 2. Cambiar en `infrastructure/.env` la etiqueta (`TAG`, o `<SERVICIO>_TAG` si es un override) y
    **validarla** antes de seguir: `node infrastructure/scripts/check-env.mjs --file infrastructure/.env`
    (rc 0; un `TAG`/`BACKUP_TAG` vacío o `latest` es rc 1: Compose resolvería `:latest` en silencio).
-   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0).
+   Y los secretos: `node infrastructure/scripts/check-secrets.mjs`, como el dueño de la carpeta (rc 0;
+   sólo necesita Node, no `npm ci`).
 3. Comprobar qué va a cambiar **antes** de tocar nada:
 
    ```bash
@@ -359,7 +361,7 @@ el `TAG` nuevo ya en `.env` y la imagen ya descargada, paso 3 de [Desplegar](#de
 
 ```bash
 # Copia previa hecha (pg_dump -Fc, backup.md) y sin batallas ni trabajos en vuelo.
-$DC run --rm --no-deps -w /app api npx tsx apps/api/src/db/cli.ts migrate
+$DC run --rm --no-deps db-setup     # también deja al día los roles y permisos de cada servicio
 # rc 0 y «Migraciones aplicadas.»; comprobar después, por NOMBRE:
 #   SELECT name FROM knex_migrations ORDER BY name;
 # Sólo entonces: $DC up -d --no-build --no-deps api …
@@ -481,11 +483,15 @@ Se aplica una vez, al pasar a la primera versión que incluye el PR #389
 
 **Antes de recrear nada**, con el árbol ya en la versión nueva y los servicios anteriores en marcha:
 
+Los pasos 2 a 4 los ejecuta el **dueño de `infrastructure/secrets`** (`stat -c %U infrastructure/secrets`), sin `sudo`:
+como root, `init-secrets.sh` se niega a escribir en una carpeta ajena. Las órdenes con `sudo` y las de Compose van como
+root.
+
 1. Sin batallas ni builds en curso ([shutdown.md](shutdown.md#1-preflight)).
 2. Crear el secreto y cerrar la carpeta. No toca los secretos que ya existen:
 
    ```bash
-   bash infrastructure/scripts/init-secrets.sh; echo rc=$?     # como el dueño de infrastructure/secrets
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
    ```
 
    Esperado: `generado:  spectate_ticket_secret.txt`, `cerrado: … a 0700` y rc 0. Si avisa de que no pudo dar el
@@ -496,16 +502,17 @@ Se aplica una vez, al pasar a la primera versión que incluye el PR #389
    sudo stat -c '%F %h %u:%g %a' infrastructure/secrets/spectate_ticket_secret.txt   # regular, 1 enlace, 1000:1000 400
    ```
 
-3. `chmod 0640 infrastructure/.env` (o 0600).
-4. `node infrastructure/scripts/check-secrets.mjs` como el dueño de la carpeta: **rc 0**. Con rc 1 (falta un fichero) o
-   rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en marcha.
+3. `chmod 0640 infrastructure/.env` (o 0600). Si el `.env` es de otro usuario, con `sudo`.
+4. `node infrastructure/scripts/check-secrets.mjs`: **rc 0**. Sólo necesita Node: funciona en un servidor sin
+   `node_modules`. Con rc 1 (falta un fichero) o rc 2 (no se pudo mirar), **parar aquí**: todavía no ha cambiado nada en
+   marcha.
 
-**Recrear**, con `$DC` de [Desplegar](#desplegar) y en este orden:
+**Recrear**, como root, con `$DC` de [Desplegar](#desplegar) y en este orden:
 
 ```bash
-$DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
-$DC up -d --no-build --no-deps bot-build-worker
-$DC up -d --no-build --no-deps arena-engine
+sudo $DC up -d --no-build --no-deps api tournament-worker     # juntos: comparten el secreto nuevo
+sudo $DC up -d --no-build --no-deps bot-build-worker
+sudo $DC up -d --no-build --no-deps arena-engine
 ```
 
 El resto de servicios no cambia de configuración: sólo se recrea si cambia su etiqueta. Quien esté viendo una batalla
@@ -518,6 +525,52 @@ verificada `security.host_permissions`.
 **Vuelta atrás:** volver al árbol y a las etiquetas anteriores y recrear esos mismos cuatro servicios en el mismo orden.
 El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
 La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
+
+<a id="un-rol-de-base-de-datos-por-servicio"></a>
+## Un rol de base de datos por servicio
+
+Se aplica una vez, al pasar a la primera versión que lo incluye ([TD-033](../roadmap/technical-debt.md#td-033), capa 2,
+[ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). Va **después** de
+[Seguridad previa a terceros](#seguridad-previa-a-terceros), o en la misma ventana. **Trae cuatro secretos nuevos.** Sin
+SQL manual y sin parar nada hasta recrear: los servicios anteriores siguen entrando como `arena`.
+
+1. Copia verificada ([backup.md](backup.md#copia-manual)) y sin batallas ni builds en curso.
+2. Con el árbol ya en la versión nueva, el dueño de `infrastructure/secrets` crea los secretos y comprueba que están todos:
+
+   ```bash
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
+   sudo chown -h 1000:1000 infrastructure/secrets/db_{api,worker,builder,replay}_password.txt   # sólo si avisa de que no pudo
+   node infrastructure/scripts/check-secrets.mjs; echo rc=$?     # tiene que dar 0
+   ```
+
+3. Con `TAG` y `BACKUP_TAG` nuevos y las imágenes descargadas, como root:
+
+   ```bash
+   sudo $DC run --rm --no-deps db-setup; echo rc=$?     # migra, crea los roles y da los permisos; se puede repetir
+   sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts roles:check; echo rc=$?   # «Permisos conformes.»
+   ```
+
+   Con otro rc que no sea 0, **parar aquí**: lo que está en marcha no ha cambiado de usuario.
+4. Recrear, en este orden:
+
+   ```bash
+   sudo $DC up -d --no-build --no-deps api tournament-worker
+   sudo $DC up -d --no-build --no-deps bot-build-worker replay-service map-service
+   sudo $DC up -d --no-build --no-deps backup     # la imagen nueva conserva los permisos al restaurar desde la web
+   ```
+
+**Verificar:** los servicios `healthy`; un build, una batalla vista en directo y su replay; una copia manual; y ninguna
+línea `permission denied` en `$DC logs postgres`. Un servicio recreado sin el paso 3 no arranca a medias: termina y dice
+que hay que ejecutar `db-setup`.
+
+**Vuelta atrás:** árbol y etiquetas anteriores, y recrear los mismos servicios. Vuelven a entrar como `arena`, que no ha
+cambiado; los roles y los secretos nuevos pueden quedarse. Para retirarlos, **antes** de cambiar de árbol y con esos
+servicios parados: `sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts roles:drop`.
+
+**Cambiar la contraseña de un rol:** escribir el fichero nuevo, repetir el paso 3 y recrear ese servicio.
+
+**Con una base externa** (`DATABASE_URL`), los servicios comparten usuario mientras no se dé a cada uno su dirección
+(`API_DATABASE_URL` y las demás de [configuration.md](configuration.md)).
 
 ## Vuelta atrás
 
@@ -591,7 +644,7 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
     `rollback:1` (ver «Orden 017/018» abajo: `rollback:1` revertiría la 018):
 
     ```bash
-    $DC exec -w /app api npx tsx apps/api/src/db/cli.ts rollback:name 017_streaming_admin
+    $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts rollback:name 017_streaming_admin
     ```
 
     La 017 sólo crea sus tres tablas, así que revertirla no toca la 018. Pero la 020 añade una

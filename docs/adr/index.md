@@ -30,6 +30,7 @@ sistema, ver [../technical/index.md](../technical/index.md) y
 | [ADR-029](ADR-029-lo-que-la-web-ensena-de-auditoria-y-versiones.md) | El detalle de la auditoría sale por lista permitida; lo que la plataforma no puede comprobar se dice; latido de `bot-build-worker` (migración 036) | propuesto | #384 |
 | [ADR-030](ADR-030-cuentas-creadas-por-un-administrador.md) | Registro abierto o cerrado; una cuenta sin activar no está en `users` (migración 037); un ajuste ilegible cuenta como cerrado | propuesto | #385 |
 | [ADR-031](ADR-031-reglas-de-plataforma.md) | Presupuesto y categorías prohibidas: un solo par de valores para la plataforma, con vista previa; lo ya creado conserva los suyos | propuesto | #386 |
+| [ADR-032](ADR-032-un-rol-de-postgresql-por-servicio.md) | Un rol de PostgreSQL por servicio con lo mínimo; los crea y mantiene `db-setup`, no una migración | propuesto | TD-033, capa 2 |
 | [ADR-E7-001](ADR-E7-001-migraciones-knex.md) | Migraciones con Knex (programático) | aceptado | vigente: `apps/api/src/db/migrations.ts` |
 | [ADR-E7-002](ADR-E7-002-postgres-embebido-en-tests.md) | PostgreSQL embebido en tests | aceptado | vigente ([../development/testing.md](../development/testing.md)) |
 | [ADR-E7-003](ADR-E7-003-panel-react-vite.md) | Panel web: React + Vite | aceptado | vigente |

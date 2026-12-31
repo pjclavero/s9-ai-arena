@@ -10,32 +10,57 @@
  *
  *   node infrastructure/scripts/check-secrets.mjs [--compose infrastructure/docker-compose.yml]
  *
- * rc 0 = todos presentes · rc 1 = falta alguno (los lista) · rc 2 = NO COMPROBADO (compose ilegible, o carpeta
- * `secrets/` a la que este usuario no puede entrar: está a 0700 y sólo la lee su dueño, TD-060).
+ * No necesita `npm ci`: sólo Node. rc 0 = todos presentes · rc 1 = falta alguno (los lista) · rc 2 = NO COMPROBADO
+ * (compose ilegible, bloque `secrets:` que no se entiende, o carpeta `secrets/` a la que este usuario no puede entrar:
+ * está a 0700 y sólo la lee su dueño, TD-060).
  */
 import { lstatSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// REV352-13 · sin `npm ci` en el clon no hay `yaml`: eso es NO COMPROBADO (rc 2), nunca «falta un
-// secreto» (rc 1) ni una traza.
-let parse = null;
-try {
-  ({ parse } = await import("yaml"));
-} catch {
-  parse = null;
-}
-
 export class NotChecked extends Error {}
 
-/** Ficheros de secreto declarados en el compose, resueltos contra su directorio. */
+const NAME = "[A-Za-z0-9_.-]+";
+const FILE = `file: *(?<q>["']?)(?<file>[A-Za-z0-9_./-]+)\\k<q>`;
+const TAIL = " *(?:#.*)?$";
+const ENTRY = new RegExp(`^ {2}(${NAME}):${TAIL}`);
+const ENTRY_INLINE = new RegExp(`^ {2}(${NAME}): *\\{ *(?:${FILE}|external: *true) *\\}${TAIL}`);
+const VALUE = new RegExp(`^ {4}(?:${FILE}|external: *true)${TAIL}`);
+
+/**
+ * Ficheros de secreto declarados en el compose, resueltos contra su directorio.
+ *
+ * Sin dependencias: el servidor no tiene node_modules (REV352-13). Sólo entiende las formas que usa el compose
+ * (`nombre:` + `file:`, o lo mismo entre llaves) y ante cualquier otra línea NO COMPRUEBA (rc 2), en vez de saltársela.
+ * Que coincide con un analizador de YAML de verdad lo exige infrastructure/tests/check-secrets.test.ts.
+ */
 export function secretFiles(composePath) {
-  if (!parse) throw new NotChecked("falta el módulo yaml (¿npm ci en el clon?)");
-  const doc = parse(readFileSync(composePath, "utf8"));
+  const lines = readFileSync(composePath, "utf8").split(/\r?\n/);
+  const starts = lines.flatMap((l, i) => (/^["']?secrets\b/.test(l) ? [i] : []));
+  if (starts.length !== 1 || !/^secrets: *(?:#.*)?$/.test(lines[starts[0]]))
+    throw new NotChecked("no se reconoce el bloque `secrets:` del compose");
   const base = dirname(resolve(composePath));
-  return Object.entries(doc?.secrets ?? {})
-    .filter(([, v]) => v && typeof v.file === "string")
-    .map(([name, v]) => ({ name, path: resolve(base, v.file) }));
+  const found = [];
+  let open = null; // secreto declarado que aún no ha dicho de dónde sale
+  for (let i = starts[0] + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^ *(?:#.*)?$/.test(line)) continue;
+    if (/^\S/.test(line)) break; // siguiente bloque del compose
+    const inline = ENTRY_INLINE.exec(line);
+    const entry = ENTRY.exec(line);
+    const value = VALUE.exec(line);
+    if (value ? !open : open || !(inline || entry))
+      throw new NotChecked(`no se entiende la línea ${i + 1} del bloque \`secrets:\` del compose`);
+    if (entry) open = entry[1];
+    else {
+      const name = open ?? inline[1];
+      const { file } = (value ?? inline).groups;
+      open = null;
+      if (file) found.push({ name, path: resolve(base, file) });
+    }
+  }
+  if (open || found.length === 0) throw new NotChecked("el bloque `secrets:` del compose está vacío o a medias");
+  return found;
 }
 
 /** @returns {{ok: boolean, missing: {name: string, path: string, why: string}[]}} */

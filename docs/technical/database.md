@@ -54,7 +54,8 @@ Con el CLI `apps/api/src/db/cli.ts`, contra `DATABASE_URL`:
 
 | Comando | Efecto |
 |---|---|
-| `migrate` | aplica las migraciones pendientes |
+| `migrate` | aplica las migraciones pendientes y deja al día los roles y permisos (lo ejecuta `db-setup`) |
+| `roles:apply`, `roles:check`, `roles:drop` | repara los roles y permisos, los compara con lo declarado, los retira |
 | `bootstrap` | `migrate` + contenido base: ruleset `mvp-default`, catálogo y mapa `mvp-arena-01`. Es idempotente |
 | `seed` | **sólo para desarrollo**: crea usuarios con contraseña conocida |
 | `demo-teams <email>` | equipos y bots de demostración para un usuario que ya existe |
@@ -130,16 +131,32 @@ el mismo bot ([TD-013](../roadmap/technical-debt.md#td-013)).
 
 ## Roles de PostgreSQL
 
-El compose crea un único rol, `arena`, propietario y superusuario de la BD `arena`. **No existe el
-rol `postgres`**, así que cualquier comando que use `-U postgres` falla. Las copias usan `-U arena`
-(`infrastructure/backup/backup.sh`).
+Cada servicio entra con el suyo ([ADR-032](../adr/ADR-032-un-rol-de-postgresql-por-servicio.md)). La lista exacta de
+privilegios, tabla a tabla y columna a columna, es `GRANTS` en `apps/api/src/db/service-roles.ts`; una tabla que no esté
+ahí queda cerrada a todos y pone en rojo `service-roles.test.ts`. **Quien añade una tabla, o una columna que escribe un
+worker, la declara ahí.**
+
+| Rol | Servicio | Puede | Por qué |
+|---|---|---|---|
+| `arena` (dueño, superusuario) | postgres, `db-setup`, backup | todo | migrar, dar permisos, `pg_dump` y restaurar |
+| `s9_api` | api | leer y escribir los datos de la aplicación; auditoría y artefactos, sólo leer y añadir | es la única que gestiona cuentas, sesiones, roles y streaming |
+| `s9_worker` | tournament-worker | leer bots, artefactos, mapas, catálogo, reglas y ajustes; crear batallas y emparejamientos; escribir resultado, estadísticas, Elo, clasificación, cola y su latido | juega batallas y lleva el calendario |
+| `s9_builder` | bot-build-worker | leer bots, versiones y equipamiento; escribir el estado del build y de la versión, su trabajo y su latido; añadir artefactos | compila y prueba el código de los bots |
+| `s9_replay` | replay-service | leer batallas y participantes; mover replays a la papelera y purgarlos; su estado | limpieza de replays |
+
+Ningún rol de servicio es superusuario, crea roles, bases, tablas (tampoco temporales) ni es dueño de nada. Los tres
+workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
+`pending_accounts`, `admin_recovery_kits` ni las tablas `streaming_*`, y en `audit_log` sólo añaden. `bot-manager`,
+`arena-engine`, `map-service`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
+comando con `-U postgres` falla.
 
 ## Errores / limitaciones
 
 - No hay tabla de replays. Si se pierde el volumen `arena_replays`, quedan `replay_ref` que apuntan a ficheros inexistentes.
 - `rulesets` sólo contiene lo que siembre `bootstrap` (un ruleset por modo); la web ya no lleva ids propios y usa `GET /rulesets` ([TD-003](../roadmap/technical-debt.md#td-003), cerrada).
 - `achievements` y `security_findings` no tienen escritor.
-- La API y el worker comparten el mismo rol de BD, sin separación de privilegios.
+- `postgres-exporter` (perfil opcional `observability`) sigue entrando como `arena`.
+- Un rol de servicio puede cambiar su propia contraseña, tomar bloqueos consultivos y ocupar conexiones: PostgreSQL no lo separa.
 
 ## Documentación relacionada
 

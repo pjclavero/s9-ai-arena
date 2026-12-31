@@ -18,7 +18,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 |---|---|
 | `DATABASE_URL` | vacío ⇒ el DSN se construye a partir de `PG*` |
 | `PGHOST` | `postgres` |
-| `PGUSER` | `arena` |
+| `PGUSER` | el rol del servicio: `s9_api`, `s9_worker`, `s9_builder` o `s9_replay` ([database.md](database.md#roles-de-postgresql)) |
 | `PGDATABASE` | `arena` |
 | `PGPASSWORD_FILE` | fichero con la contraseña |
 | `REDIS_URL` | URL de Redis |
@@ -68,7 +68,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Depende de | postgres, queue (en el compose; **el código no usa Redis**) |
 | Persistencia | casi todas las tablas (ver [database.md](database.md)) |
 | Configuración | BD común; `PORT`, `JWT_SECRET_FILE`, `TRUST_PROXY_HOPS`, `CORS_ORIGIN`, `ARENA_ENGINE_URL`, `ARENA_ENGINE_RUN_TIMEOUT_MS`, `S9_ENABLE_REAL_BATTLE_RUNS`, `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED`, `REPLAY_INGEST_TIMEOUT_MS`, `REPLAY_INGEST_SECRET_FILE`, `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` (sólo siembran la fila `app_runtime_settings`; después manda la base), `S9_RUNTIME_SETTINGS_REFRESH_MS`, `S9_METRICS_ENABLED`, `SPECTATE_TICKET_SECRET_FILE` (obligatorio en el compose), `GIT_COMMIT`/`COMMIT_SHA` (leídas por `/system/status`) |
-| Secretos montados | `postgres_password`, `jwt_secret`, `spectate_ticket_secret`, `replay_ingest_secret`, `artifact_verify_key`, `streamer_control_secret`, `stream_secrets_public`, `setup_token` |
+| Secretos montados | `db_api_password`, `jwt_secret`, `spectate_ticket_secret`, `replay_ingest_secret`, `artifact_verify_key`, `streamer_control_secret`, `stream_secrets_public`, `setup_token` |
 | Healthcheck | `wget http://127.0.0.1:8080/healthz` (envolvente Express; no consulta la BD) |
 | Errores | JSON `{error, message, correlationId}`. 400 en validación, 403 por rol, 404 por ruta, 409 en conflictos de dominio, 503 `real_battle_runs_disabled`. Las violaciones de unicidad por carrera salen como 500 ([TD-013](../roadmap/technical-debt.md#td-013)) |
 | Errores conocidos | [TD-003](../roadmap/technical-debt.md#td-003), [TD-005](../roadmap/technical-debt.md#td-005), [TD-011](../roadmap/technical-debt.md#td-011), [TD-012](../roadmap/technical-debt.md#td-012) |
@@ -105,7 +105,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Proxy | `DOCKER_PROXY_URL` **vacía por defecto** ⇒ no reclama `run_battle` (interruptor del operador); con valor, `http://docker-proxy.internal:2375` → `10.89.250.1` |
 | Persistencia | PostgreSQL + volumen `arena_replays` (lectura y escritura) |
 | Configuración | BD común; `SPECTATE_PORT`, `PLATFORM_BIND_HOST` y `ARENA_BIND_HOST` ([dónde escucha](../operations/networking.md#dónde-escucha-cada-anfitrión-de-bots)), `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `HEARTBEAT_PATH`, `VERSION_PATH` |
-| Secretos montados | `postgres_password`, `spectate_ticket_secret` (verifica tickets; no monta `jwt_secret`, [TD-043](../roadmap/technical-debt.md#td-043)) y `artifact_verify_key` |
+| Secretos montados | `db_worker_password`, `spectate_ticket_secret` (verifica tickets; no monta `jwt_secret`, [TD-043](../roadmap/technical-debt.md#td-043)) y `artifact_verify_key` |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s |
 | Errores | fallo de infraestructura ⇒ reintento con backoff y, agotado, `needs_review` + batalla `failed`/`infrastructure`; fallo deportivo ⇒ trabajo `done` con su código. Preflight: no arranca si `/data/replays` no es escribible |
 | Errores conocidos | [TD-002](../roadmap/technical-debt.md#td-002), [TD-015](../roadmap/technical-debt.md#td-015), [TD-026](../roadmap/technical-debt.md#td-026), [TD-028](../roadmap/technical-debt.md#td-028) |
@@ -139,7 +139,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Persistencia | PostgreSQL + volúmenes de fuentes y caché |
 | Redes | `platform`, `build`, `data`, `arena` (sandbox del build), `bot-control` (única ruta al proxy) |
 | Configuración | BD común; `ARTIFACT_SIGNING_KEY_FILE`, `HEARTBEAT_PATH`, `DOCKER_PROXY_URL` (por defecto `http://docker-proxy.internal:2375` → `10.89.250.1`), `BUILD_SANDBOX_HOST` |
-| Secretos montados | `postgres_password`, `artifact_signing_key` (sin clave de firma **no arranca**) |
+| Secretos montados | `db_builder_password`, `artifact_signing_key` (sin clave de firma **no arranca**) |
 | Healthcheck | latido `/tmp/heartbeat` con menos de 120 s; sólo late si la BD contesta ([workers.md](workers.md#señales-de-vida-e-identidad)) |
 | Errores | sin sandbox configurado (`DOCKER_PROXY_URL`, `BUILD_SANDBOX_HOST`) las etapas de ejecución son «no verificables» ⇒ versión `rejected`, build `failed`; con el sandbox, se ejecutan ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
 | Tests | `pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `r25-cola-builds.test.ts`, `db-outage.test.ts`, `build-worker-db-outage.test.ts` |
@@ -152,7 +152,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Responsabilidad | **Nominal:** importar, validar, generar y versionar mapas. **Real:** sirve `GET /maps` y `GET /maps/:id/:version` desde un `MapService` en memoria **vacío**. Ningún componente lo llama |
 | Entrypoint | `apps/map-service/src/main.ts` |
 | Entrada | HTTP :8082 |
-| Persistencia | ninguna efectiva (volúmenes `arena_maps` y `arena_assets` montados sin uso; secreto de BD montado sin uso) |
+| Persistencia | ninguna efectiva (volúmenes `arena_maps` y `arena_assets` montados sin uso; sin credenciales ni red de la BD) |
 | Configuración | `PORT` |
 | Healthcheck | `wget http://127.0.0.1:8082/healthz` (devuelve `maps: 0`) |
 | Estado | [TD-017](../roadmap/technical-debt.md#td-017). La **librería** de `apps/map-service/src` sí se usa, importada por la API y el worker |
@@ -168,7 +168,7 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Entrada | HTTP :8083, ver la tabla siguiente |
 | Persistencia | **sólo disco** (`arena_replays`). No escribe en la BD |
 | Configuración | `PORT`, `REPLAYS_DIR`, `ARENA_DATA_DIRS`, `REPLAY_INGEST_SECRET_FILE` |
-| Secretos montados | `postgres_password` (sin uso en el código), `replay_ingest_secret` |
+| Secretos montados | `db_replay_password` (limpieza de replays), `replay_ingest_secret` |
 | Healthcheck | `wget http://127.0.0.1:8083/healthz` |
 | Errores | 401 en una escritura sin secreto; 404 si el replay no existe |
 | Errores conocidos | [TD-004](../roadmap/technical-debt.md#td-004) |

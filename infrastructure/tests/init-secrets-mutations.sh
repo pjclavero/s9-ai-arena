@@ -185,7 +185,7 @@ mutate M33 '      owner_ok "$t"
 check M33 "owner_ok ausente en el destino del enlace" "cuyo destino es un regular de otro uid"
 
 # ---- TD-060
-# M34 · la carpeta existente no se cierra a 0700
+# M20a · la carpeta existente no se cierra a 0700
 check M20a "(TD-060) carpeta existente sin cerrar" "[TD060-carpeta-0700]"
 # M35 · la carpeta nueva nace en 0755 y sin cierre posterior
 SRC=$W/M20a.sh mutate M35 'mkdir -m 0700 -- "$DIR"' 'mkdir -m 0755 -- "$DIR"' || exit 2

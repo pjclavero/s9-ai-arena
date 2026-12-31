@@ -3,7 +3,7 @@
  * cae a «todas las interfaces». Se mide con conexiones reales: 127.0.0.1 y 127.0.0.2 son dos direcciones locales
  * distintas en Linux, así que un puerto abierto en todas las interfaces responde por las dos.
  *
- * Que main.ts pase esos nombres lo mide el stack real (container-proxy-e2e, regla R13).
+ * Que main.ts pase esos nombres lo mide el stack real, con las métricas encendidas (container-proxy-e2e, regla R13).
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { once } from "node:events";

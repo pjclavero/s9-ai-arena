@@ -76,7 +76,7 @@ Cola: [queue.md](queue.md).
 
 | Productor → consumidor | Contrato | Autoridad | Errores | Seguridad | Estado |
 |---|---|---|---|---|---|
-| `tournament-worker` / `bot-build-worker` (ProxyContainerRunner) → `s9-docker-proxy` → `docker.sock` | crear, arrancar, parar, inspeccionar, estadísticas (`apps/bot-manager/src/docker-proxy.ts`) | el proxy aplica la política: red `arena`, usuario de sandbox | rechaza `privileged`, bind-mounts, red del host y cambio de usuario | sólo el proxy del host toca el socket; ningún contenedor lo monta | sin uso activo: `DOCKER_PROXY_URL` vacío en arena-engine |
+| `tournament-worker` / `bot-build-worker` (ProxyContainerRunner) → `s9-docker-proxy` → `docker.sock` | crear, arrancar, parar, inspeccionar, estadísticas (`apps/bot-manager/src/docker-proxy.ts`) | el proxy aplica la política: red `arena`, usuario de sandbox | rechaza `privileged`, bind-mounts, red del host y cambio de usuario | sólo el proxy del host toca el socket; ningún contenedor lo monta | en uso por los dos anfitriones de bots; `arena-engine` no está en `bot-control` ni recibe su URL |
 
 Operación: [docs/operations/docker-proxy.md](../operations/docker-proxy.md).
 

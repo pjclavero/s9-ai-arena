@@ -111,7 +111,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-012 (IP real), TD-041, TD-033 (capas 2 y 3), TD-031 y TD-008. Hechos en #389, sin desplegar: TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-012 (IP real), TD-041, TD-033 (capa 3), TD-031 y TD-008. Hechos en #389, sin desplegar: TD-043, TD-060, TD-079 y las capas 1 y 2 de TD-033 (la 2, en PRNUM).
 
 ### 6. Optimización y simplificación
 

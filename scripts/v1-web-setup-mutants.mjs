@@ -299,11 +299,11 @@ export const MUTANTES = [
     nombre: "[INFRA-generador-sin-fuente-de-entorno]",
   },
   {
-    // REV352-13 · sin yaml, el script volvería a fallar con rc 1 (como «falta un secreto»).
+    // REV352-13 · con una dependencia de npm, el script no arranca en un servidor sin node_modules.
     id: "M-SETUP-check-secrets-sin-yaml-rc1",
     fichero: "infrastructure/scripts/check-secrets.mjs",
-    de: "process.exit(2);",
-    a: "process.exit(1);",
+    de: 'import { fileURLToPath } from "node:url";',
+    a: 'import { fileURLToPath } from "node:url";\nimport "yaml";',
     test: T_CHK,
     nombre: "[INFRA-check-secrets-sin-yaml]",
   },

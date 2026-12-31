@@ -7,6 +7,7 @@
  * Regla: el `.env` puede ser 0600 o 0640 (nada para otros, sin escritura de grupo); la
  * carpeta, 0700; cada secreto, sin ningún bit para grupo ni otros. Quedan fuera las
  * claves públicas SSH (`*.pub`), los ficheros versionados y, en `tls/`, el certificado.
+ * Cualquier otra subcarpeta es una infracción: no se mira por dentro y se dice cuál es.
  */
 import { lstatSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -58,6 +59,10 @@ export function hostPermissionsProbe(repoRoot: string): ReadinessProbes["hostPer
         } else if (name === "tls" && st.isDirectory()) {
           const key = lstatSync(join(dir, "tls", "privkey.pem"), { throwIfNoEntry: false });
           if (key) check(`${rel}/privkey.pem`, key.mode, 0o077, "0600");
+        } else {
+          // Aquí no se entra: una copia de secretos olvidada en una subcarpeta no se puede dar por mirada.
+          checked++;
+          violations.push({ path: rel, mode: "inesperado", expected: "sólo ficheros y la carpeta tls" });
         }
       }
       if (secrets === 0) return notProbed(`${DIR_REL} no contiene ningún secreto: no parece la instalación`);

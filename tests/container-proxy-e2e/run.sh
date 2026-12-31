@@ -118,8 +118,10 @@ GATEWAY_CONF=nginx-behind-proxy.conf
 HTTP_PORT=127.0.0.1:$HTTP_PORT
 HTTPS_PORT=127.0.0.1:18443
 DOCKER_PROXY_URL=$PROXY_URL
+S9_METRICS_ENABLED=1
 EOF
-  grep -v '^DOCKER_PROXY_URL=' "$STATE/compose.env" >"$STATE/compose-defaults.env"
+  # Métricas encendidas: su puerto (8086) también tiene que quedarse en `platform` (R13).
+  grep -vE '^(DOCKER_PROXY_URL|S9_METRICS_ENABLED)=' "$STATE/compose.env" >"$STATE/compose-defaults.env"
   "${DC[@]}" config --format json >"$OUT/compose-config.json" 2>"$LOGS/compose-config.log" ||
     { log "docker compose config falló"; return 1; }
   docker compose -p "$PROJECT" -f "$REPO/infrastructure/docker-compose.yml" --env-file "$STATE/compose-defaults.env" \
@@ -505,8 +507,30 @@ bot_reach() {
   log "alcance de un bot ($label): $(tail -1 "$STATE/bot-reach.jsonl" | jq -c '{members, resolved, connected}')"
 }
 
+# El host también tiene una IP en el bridge de `arena`, y lo que escuche allí no lo decide Compose: lo cierra
+# s9-firewall.sh. Se mide sin él y con él, con un puerto abierto a propósito en esa IP que el cortafuegos tiene que tapar.
+# bot_host_reach <sinCortafuegos|conCortafuegos>  → una línea en $STATE/bot-host.jsonl
+bot_host_reach() {
+  local gw pid up
+  gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' arena)
+  node -e 'require("node:net").createServer((s) => s.end()).listen(Number(process.argv[2]), process.argv[1])' \
+    "$gw" "$PROXY_PORT" 2>>"$LOGS/bot-reach.err" &
+  pid=$!
+  sleep 2
+  up=$(ss -Hltn "src $gw and sport = :$PROXY_PORT" | wc -l)
+  jq -nc --arg ip "$gw" --argjson ports "$PLATFORM_PORTS" '{ips: [$ip], ports: $ports}' |
+    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
+      --user 65534:65534 --read-only --cap-drop ALL --security-opt no-new-privileges \
+      "$PROBE_IMG" /probe/bot-reach.mjs 2>>"$LOGS/bot-reach.err" |
+    jq -c --arg l "$1" --arg ip "$gw" --argjson up "$up" '. + {label: $l, ip: $ip, listenerUp: ($up == 1)}' \
+      >>"$STATE/bot-host.jsonl"
+  kill "$pid" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  log "puertos del host desde un bot ($1): $(tail -1 "$STATE/bot-host.jsonl" | jq -c '{listenerUp, connected}')"
+}
+
 do_bot_reach() {
-  local s bw tw gw
+  local s bw tw
   : >"$STATE/bot-reach.jsonl"
   bw=$(arena_ip "$(cid bot-build-worker)")
   tw=$(arena_ip "$(cid tournament-worker)")
@@ -524,12 +548,8 @@ do_bot_reach() {
     docker network disconnect arena "$(cid "$s")"
   done
   bot_reach final
-  # Evidencia, NO veredicto: el host tiene una IP en el bridge de `arena` y lo que escuche allí no lo decide Compose.
-  gw=$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' arena)
-  jq -nc --arg ip "$gw" --argjson ports "$PLATFORM_PORTS" '{ips: [$ip], ports: $ports}' |
-    docker run -i --rm --network "container:$PROJECT-bot-equivalent" -v "$HERE:/probe:ro" --entrypoint node \
-      --user 65534:65534 --read-only --cap-drop ALL "$PROBE_IMG" /probe/bot-reach.mjs >"$OUT/bot-host-gateway.json" 2>>"$LOGS/bot-reach.err"
-  log "puertos del host en la IP de arena (evidencia): $(jq -c .connected "$OUT/bot-host-gateway.json")"
+  : >"$STATE/bot-host.jsonl"
+  bot_host_reach sinCortafuegos
   jq -s --arg p "$PROJECT" --arg bw "$bw" --arg tw "$tw" \
     '{project: $p, hosts: {"bot-build-worker": $bw, "tournament-worker": $tw}, runs: .}' "$STATE/bot-reach.jsonl" >"$OUT/bot-reach.json"
 }
@@ -549,6 +569,8 @@ do_probes() {
   { sudo -n iptables -S INPUT; sudo -n iptables -S S9-HOST-GUARD; } >"$LOGS/iptables-input.txt" 2>&1
   jq -n --argjson a $fa --argjson c $fc --arg s "$FIREWALL" '{script:$s, applyRc:$a, checkRc:$c}' >"$OUT/firewall.json"
   log "firewall: apply rc=$fa check rc=$fc"
+  bot_host_reach conCortafuegos
+  jq -s . "$STATE/bot-host.jsonl" >"$OUT/bot-host-gateway.json"
   probe_phase B
   netprobe B --expect-default-route-blocked
 

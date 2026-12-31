@@ -112,7 +112,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | [TD-016](technical-debt.md#td-016) | P1 | PARCIAL | piezas del catálogo sin efecto en el motor |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
-| [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | credenciales de BD en el proceso que habla con los bots (capas 2 y 3) |
+| [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
 
 ## Blocked
 
@@ -123,7 +123,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 
 | Problema | Estado | Deuda |
 |---|---|---|
-| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389, sin desplegar) | [TD-033](technical-debt.md#td-033) |
+| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (PRNUM), sin desplegar. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
 | Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
