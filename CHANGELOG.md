@@ -41,7 +41,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Con los replays públicos activados, un visitante sin cuenta ve la lista en **Replays** (#386).
 - Torneos: máximo de partidas por enfrentamiento (10) y de batallas por torneo (150), configurables en Administración →
   **Ajustes**. El formulario enseña cuántas batallas saldrían y una duración estimada, y la ficha, las que salen con lo
-  inscrito. Un torneo que llega a su máximo no admite más inscripciones. Los ya creados no cambian (#PRNUM).
+  inscrito. Un torneo que llega a su máximo no admite más inscripciones. Los ya creados no cambian (#391).
 - Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
   migración 036** (#384).
 
@@ -97,7 +97,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
 - Contrato de API (OpenAPI) 0.46.0: `result=aborted` incluye las batallas detenidas sin resultado (#388).
-- Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#PRNUM).
+- Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#391).
 
 ### Seguridad
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).

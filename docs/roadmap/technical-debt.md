@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El 2026-12-31, cierre de TD-085 (#PRNUM). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El 2026-12-31, cierre de TD-085 (#391). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -1658,7 +1658,7 @@ Estados posibles:
 <a id="td-085"></a>
 ## TD-085 — `roundsPerPairing` no tiene límite práctico
 
-- **Estado:** CERRADA (PR #PRNUM), sin desplegar
+- **Estado:** CERRADA (PR #391), sin desplegar
 - **Prioridad:** P3
 - **Área:** torneos (`createTournament` en `apps/api/src/routes/tournaments.ts`, `materializeBattles` en `apps/tournament-worker/src/scheduler.ts`)
 - **Detectado:** 2026-12-24, revisión independiente de #382 (lectura de código; no observado)
@@ -1667,7 +1667,7 @@ Estados posibles:
 - **Mitigación:** sólo un organizador o un administrador crea torneos.
 - **Solución prevista:** la que decida el operador.
 - **Condición de cierre:** hay una decisión registrada y, si fija un límite, la API lo aplica con su prueba.
-- **Cierre (#PRNUM):** el operador fijó 10 partidas por enfrentamiento y un máximo de batallas por torneo (150), configurables en Ajustes. Lo aplican la web, la API y el worker con la misma fórmula, y cada torneo conserva el límite con el que nació ([ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)). Tests `TD085_*` en `apps/tournament-worker/src/tournament-size.test.ts`, `tournament-size-worker.test.ts`, `apps/api/src/tournament-size.test.ts` y `apps/web/tests/tournament-size.test.tsx`.
+- **Cierre (#391):** el operador fijó 10 partidas por enfrentamiento y un máximo de batallas por torneo (150), configurables en Ajustes. Lo aplican la web, la API y el worker con la misma fórmula, y cada torneo conserva el límite con el que nació ([ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)). Tests `TD085_*` en `apps/tournament-worker/src/tournament-size.test.ts`, `tournament-size-worker.test.ts`, `apps/api/src/tournament-size.test.ts` y `apps/web/tests/tournament-size.test.tsx`.
 
 <a id="td-086"></a>
 ## TD-086 — Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso
