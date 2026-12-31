@@ -6,7 +6,9 @@
 # opcional si el host tiene GPU con passthrough — ver docs/streaming-runbook.md).
 # La clave de emisión llega SELLADA desde la web (EQ5b) o, heredado, por
 # /run/secrets/stream_key; nunca va al argv de ffmpeg (relé RTMP en el propio Node).
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+# TD-031 · Alpine 3.22 a propósito: trae ffmpeg 6.1 y Node 22. Con ffmpeg 8 (Alpine 3.23 y 3.24) la grabación acaba en
+# un fotograma negro y la autoprueba de render de abajo falla. La 3.22 tiene soporte hasta mayo de 2027.
+FROM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
 # tsx ejecuta el supervisor TypeScript sin paso de build (mismo criterio que
 # node-service). El streamer solo usa builtins de Node: no necesita npm ci,
