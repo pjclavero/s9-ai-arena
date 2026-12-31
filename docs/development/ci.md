@@ -46,7 +46,7 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 | `unit` | — | habilita userns sin privilegios en el runner y ejecuta `vitest run apps packages infrastructure` con cobertura V8 (excluye los dos E2E SFTP) |
 | `contracts` | — | `vitest run sdks` + `pytest` del SDK Python |
 | `regression-battles` | — | goldens, determinismo (100) y bots de ejemplo: `vitest run apps/arena-engine/tests example-bots` |
-| `build-images` | lint, unit, contracts, regression | matriz de 10 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>` |
+| `build-images` | lint, unit, contracts, regression | matriz de 10 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>`. Trivy escanea cada una y bloquea si hay una CRITICAL con arreglo (`scan-service-image.sh`); la base antigua, como control, tiene que salir en rojo |
 | `e2e-backup-sftp` | unit, build-images | E2E de backup contra SFTP con chroot y PostgreSQL reales (Docker) |
 | `e2e-restore-sftp-bootstrap` | unit, build-images | E2E de restauración desde un contenedor nuevo |
 | `image-provenance` | — | ADR-016: control positivo y negativo de procedencia de imagen, deriva de image ID, compose canónico, contrato de despliegue, backup-stack, override de versión, release-gate (con sus mutantes) |

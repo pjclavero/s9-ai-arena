@@ -158,7 +158,9 @@ describe("G3 · functional-e2e.yml ejecuta el E2E completo y activa el opt-in", 
     // BROADCAST-PUBLIC-ACCESS · gate INTERNAL_BROADCAST_API_PROXY: nginx real de web,
     // opt-in, en la imagen base de `web` fijada por digest.
     expect(env.S9_RUN_WEB_PROXY_E2E).toBe("1");
-    expect(env.S9_WEB_PROXY_E2E_NGINX_IMAGE).toMatch(/^nginx:1\.27-alpine@sha256:[0-9a-f]{64}$/);
+    expect(env.S9_WEB_PROXY_E2E_NGINX_IMAGE).toMatch(/^nginx:[\w.-]+@sha256:[0-9a-f]{64}$/);
+    const webDockerfile = readFileSync(join(REPO, "infrastructure/docker/web/Dockerfile"), "utf8");
+    expect(webDockerfile.split("\n")).toContain(`FROM ${env.S9_WEB_PROXY_E2E_NGINX_IMAGE}`);
     const files = [
       "apps/bot-manager/tests/build-sandbox-docker.test.ts",
       // PRC REVIEW · TD-034: dos relojes con contenedores reales (SAN-5/6/7/9/10).

@@ -48,15 +48,18 @@ actualizado fuera del árbol productivo (sólo lee el daemon y la BD).
 
 ## 2. Parar el stack ordenadamente
 
-Como el compose no define `stop_grace_period`, **no confíes en que el apagado del sistema pare bien
-los contenedores**: para el stack antes, con un plazo amplio, en este orden:
+Como el compose sólo define `stop_grace_period` en `tournament-worker`, **no confíes en que el apagado
+del sistema pare bien los contenedores**: para el stack antes, con un plazo amplio, en este orden:
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-$DC stop -t 30 streamer gateway web api arena-engine tournament-worker bot-manager bot-build-worker replay-service backup
+$DC stop -t 45 streamer gateway web api arena-engine tournament-worker bot-manager bot-build-worker replay-service backup
 $DC stop -t 120 queue postgres
-$DC ps -a --format '{{.Service}} {{.Status}}'      # todos "Exited (0)"
+$DC ps -a --format '{{.Service}} {{.Status}}'      # "Exited (0)" o "Exited (143)"
 ```
+
+`api`, `arena-engine` y `replay-service` terminan con 143 (SIGTERM) en una parada normal. Un 137 es un SIGKILL: ese
+servicio agotó el plazo. Los 45 s son el plazo que necesita `tournament-worker` (`stop_grace_period`).
 
 `stop` **no** elimina contenedores ni volúmenes (a diferencia de `down`). Comprueba en los logs que
 PostgreSQL registró un cierre normal:

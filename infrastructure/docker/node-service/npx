@@ -1,0 +1,9 @@
+#!/bin/sh
+# TD-031 · Las imágenes de servicio no llevan npm. Este atajo sólo mantiene las órdenes documentadas del tipo
+# `docker compose exec -w /app api npx tsx <fichero>`: no descarga ni busca nada más.
+if [ "${1:-}" != tsx ] || [ "$#" -lt 2 ]; then
+  echo "npx: esta imagen no lleva npm; sólo admite «npx tsx <fichero>»" >&2
+  exit 127
+fi
+shift
+exec node --import tsx "$@"

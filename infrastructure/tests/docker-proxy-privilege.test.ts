@@ -510,6 +510,20 @@ describe("P · install en un árbol de pruebas con propietarios reales", () => {
     expect(r.out).toContain("PREFLIGHT VERDE");
   });
 
+  it("lista de transición: S9PX_LOCK_SRC instala los dos digests del mismo runtime ⇒ VERDE (upgrades.md)", () => {
+    const linea = `node b@sha256:${"a".repeat(64)} ghcr.io/x/node@sha256:${"b".repeat(64)}`;
+    const r = priv(`${BASE}
+L="$F/root/DIGESTS.transicion.lock"; cp "$LOCK" "$L"; printf '\\n%s\\n' '${linea}' >>"$L"
+S9PX_LOCK_SRC="$L" px install; echo "IN_RC=$?"
+cmp "$F${LOCK_DST}" "$L" && echo LISTA_INSTALADA
+pfi preflight; echo "PF_RC=$?"
+chown 1000:1000 "$L"; S9PX_LOCK_SRC="$L" px install; echo "AJENO_RC=$?"`);
+    expect(r.out).toContain("IN_RC=0");
+    expect(r.out).toContain("LISTA_INSTALADA");
+    expect(r.out).toContain("PF_RC=0");
+    expect(r.out).toContain("AJENO_RC=2");
+  });
+
   // Cada mutación: un único motivo esperado (el resto del árbol sigue conforme).
   const mutations: [string, string, RegExp][] = [
     [

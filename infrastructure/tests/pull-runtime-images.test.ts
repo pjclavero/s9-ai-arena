@@ -130,6 +130,15 @@ describe("pull-runtime-images.sh · lock real", () => {
     expect(full.calls.some((c) => c.startsWith("pull"))).toBe(false);
   });
 
+  it("lista de transición: dos digests del mismo runtime ⇒ descarga y verifica los dos (upgrades.md)", () => {
+    const lock = lockFile(`${readFileSync(REAL_LOCK, "utf8")}\nnode b@sha256:${HEX} ghcr.io/x/node@sha256:${HEX}\n`);
+    const r = run(["--lock", lock]);
+    expect(r.rc).toBe(0);
+    expect(r.calls.filter((c) => c.startsWith("pull "))).toHaveLength(entries.length + 1);
+    expect(r.out).toMatch(/^OK node ghcr\.io\/x\/node@/m);
+    expect(run(["--lock", lock, "--check-only"], { PRESTORE: entries.map((e) => e.ref).join("\n") + "\n" }).rc).toBe(1);
+  });
+
   it("una sola imagen ausente basta para rc=1", () => {
     const r = run(["--check-only"], { PRESTORE: entries[0].ref + "\n" });
     expect(r.rc).toBe(1);

@@ -17,6 +17,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Desplegar](#desplegar)
 - [RC2: proxy de Docker, red dedicada y firewall](#rc2-proxy-de-docker-red-dedicada-y-firewall)
 - [TD-062: migrar el proxy al artefacto instalado](#td-062)
+- [Cambiar una imagen de runtime de los bots](#runtime-digest)
 - [Override de versión por servicio](#override-de-versión-por-servicio)
 - [Alinear todas las imágenes con un mismo `BUILD_COMMIT`](#alinear-todas-las-imágenes-con-un-mismo-build_commit)
 - [PostgreSQL y Redis](#postgresql-y-redis)
@@ -275,7 +276,8 @@ de confianza.
 
 **Actualizar la allowlist o el código del proxy** en versiones posteriores: repite los pasos 1, 2,
 4 (sin `S9PX_MIGRATE_ENV`) y 5 con el SHA nuevo. Un cambio en `runtimes/DIGESTS.lock` **no** llega
-al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la del árbol difieren.
+al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la del árbol difieren. Si cambia
+`DIGESTS.lock`, sigue [Cambiar una imagen de runtime](#runtime-digest).
 
 **Vuelta atrás.**
 
@@ -293,6 +295,65 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
   migrar en cuanto se corrija la causa.
 - El bundle, la allowlist y el preflight instalados se quedan. No molestan a la unidad antigua, y
   el preflight seguirá diciendo ROJO hasta que se migre.
+
+<a id="runtime-digest"></a>
+## Cambiar una imagen de runtime de los bots
+
+Cuando una versión cambia `runtimes/DIGESTS.lock`, los servicios nuevos lanzan los bots con el digest nuevo y el proxy
+sólo admite los de su copia de la lista. Con las dos cosas desparejadas, ninguna batalla ni validación de ese lenguaje
+arranca. Se evita con una **lista de transición** que admite el digest anterior y el nuevo: el proxy vale para los
+servicios viejos y los nuevos, y la vuelta atrás no lo toca.
+
+Los bots ya compilados no se recompilan: el artefacto es su código y la imagen se elige al lanzarlo.
+
+**El host necesita Node y npm** para construir el bundle del proxy en el clon de root (paso 3). Es npm del host: no
+influye que las imágenes de servicio ya no lo lleven, y el proxy instalado se ejecuta sólo con `/usr/bin/node`.
+
+`SHA` es el commit que se despliega, `ANTERIOR` el que está en uso, y `S=/root/s9-td062/$SHA` el clon de root. Todo como
+root con `umask 022`.
+
+1. **Clon y lista de transición.** Haz el paso 1 de [TD-062](#td-062) y después:
+
+   ```bash
+   L=/root/s9-td062/DIGESTS.transicion.lock
+   { git -C "$S" show "$SHA:runtimes/DIGESTS.lock"; git -C "$S" show "$ANTERIOR:runtimes/DIGESTS.lock"; } \
+     | grep -E '^(python|node) ' | sort -u >"$L"
+   cat "$L"   # una línea por imagen: la que cambia sale dos veces, con dos digests
+   ```
+
+2. **Descargar las imágenes** (el proxy no permite `pull`). Las dos órdenes deben acabar en
+   `RUNTIME_IMAGES_READY=YES`:
+
+   ```bash
+   bash "$S/scripts/ops/pull-runtime-images.sh" --lock "$L"
+   bash "$S/scripts/ops/pull-runtime-images.sh" --lock "$L" --check-only
+   ```
+
+3. **Reinstalar el proxy con la lista de transición.** Se reinicia y corta lo que esté lanzando, así que antes no debe
+   haber batallas ni validaciones en marcha ([shutdown.md](shutdown.md#1-preflight)) y los dos workers deben estar
+   parados. Construye el bundle y compáralo con la CI (paso 2 de [TD-062](#td-062)) **antes** de pararlos. `$DC` es la
+   orden de [Desplegar](#desplegar).
+
+   ```bash
+   $DC stop tournament-worker bot-build-worker
+   S9PX_LOCK_SRC="$L" S9PX_EXPECT_SHA256="$EXPECTED" bash "$S/infrastructure/scripts/install-docker-proxy.sh" install
+   /usr/local/sbin/s9-docker-proxy-preflight validate
+   ```
+
+   `validate` avisa de que la lista instalada no es la del árbol: es lo esperado durante la transición.
+
+4. **Recrear los servicios** ([Desplegar](#desplegar)), incluidos los dos workers, y
+   **probar** con un bot del lenguaje que cambia: una validación y una batalla.
+
+5. **Terminar la transición** cuando ya no se vaya a volver atrás: repite el paso 3 sin `S9PX_LOCK_SRC` y vuelve a
+   arrancar los dos workers. Hasta entonces no borres la imagen de runtime anterior.
+
+**Vuelta atrás durante la transición:** vuelve a las imágenes de servicio anteriores. El proxy no se toca, porque sigue
+admitiendo el digest anterior.
+
+**Vuelta atrás sin lista de transición** (o ya terminada): **antes** de volver a las imágenes viejas, para los dos
+workers y reinstala bundle y lista desde un clon de root en `ANTERIOR`, con el `EXPECTED` de ese commit. `restore` no
+sirve para esto: repone la unidad y el `.env`, no el bundle ni la lista.
 
 ## Override de versión por servicio
 
@@ -480,7 +541,7 @@ de recuperación de datos.
 ## Cierre de V1: procedimiento único
 
 Lleva una instalación en `94852bb9` (migraciones hasta la 037, motor 0.5.0) a la versión que cierra V1: #388, #389, #391,
-#392, #393, #394, #395, #396, #398 y #399. **Llegan juntos en el mismo árbol y se despliegan de una vez, en este orden.**
+#392, #393, #394, #395, #396, #397, #398 y #399. **Llegan juntos en el mismo árbol y se despliegan de una vez, en este orden.**
 Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, manda éste. `$DC` es el de [Desplegar](#desplegar).
 
 1. **Consulta previa.** Con la versión anterior en marcha, la consulta de sólo lectura de «Tamaño de los torneos», en
@@ -526,8 +587,10 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
    ```
 
    Con otro rc, **parar aquí**: los servicios anteriores siguen en marcha, entran como `arena` y toleran la 038.
-8. **Runtimes de bots y proxy de Docker.** _Hueco reservado para #397, que escribirá aquí sus pasos._ Sin ese PR en el
-   árbol no hay nada que hacer: ni los runtimes ni el proxy cambian.
+8. **Runtime de Node y proxy de Docker** (#397): pasos 1 a 3 de [Cambiar una imagen de runtime](#runtime-digest), con la
+   **lista de transición**. Dejan parados `tournament-worker` y `bot-build-worker` hasta los pasos 9 y 10. Si algo falla
+   antes de reinstalar el proxy, vuelve a arrancarlos (`sudo $DC start tournament-worker bot-build-worker`): siguen
+   siendo los anteriores. El paso 5 de esa sección, terminar la transición, se hace otro día.
 9. **API, web y worker, en una sola orden.** La API y el worker comparten el secreto nuevo; la API anterior no verifica
    replays de 0.6.0; y la web anterior no sabe invitar a un equipo:
 
@@ -587,7 +650,8 @@ Todos vuelven a entrar como `arena`, que no ha cambiado. **No hace falta deshace
 secretos nuevos, la carpeta en 0700 y el `.env` en 0640 valen con la versión anterior. Lo que se pierde está en las notas de
 cada PR: los replays de 0.6.0 no se verifican, las invitaciones quedan sin efecto, no hay límite de torneos y el reset
 previo a V1 se niega mientras siga la 038. Si lo dañado son los **datos**, restaura la copia del paso 3 con la versión
-anterior ([restore.md](restore.md)). Cuando #397 entre, añadirá aquí su propia vuelta atrás.
+anterior ([restore.md](restore.md)). El proxy
+**no se toca** mientras tenga la lista de transición: admite el runtime anterior y el nuevo.
 
 <a id="seguridad-previa-a-terceros"></a>
 ## Seguridad previa a terceros

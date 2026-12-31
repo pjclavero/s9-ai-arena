@@ -7,7 +7,7 @@
 | Paquete | Versión | Origen | Motivo |
 |---------|---------|--------|--------|
 | `@arena/sdk` | 0.1.0 | **repo (`sdks/javascript`)** | SDK oficial de bots (E5). Obligatorio. |
-| `ws` | 8.18.0 | npmjs, con `integrity` real | Cliente WebSocket para el protocolo `arena/1`. |
+| `ws` | 8.23.4 | npmjs, con `integrity` real | Cliente WebSocket para el protocolo `arena/1`. |
 
 ## Lo que R6.1 corrigió aquí
 

@@ -6,7 +6,7 @@
  *   M2 ningún código que se ejecute le habla: ni su dirección, ni su nombre como servicio, ni sus variables.
  *   M3 la biblioteca no abre puertos, y sigue siendo la que usa la API (que no se haya «retirado» de más).
  *
- * Que los mapas y los torneos funcionan de verdad sin el contenedor lo prueba container-proxy-e2e (R15), con el stack
+ * Que los mapas y los torneos funcionan de verdad sin el contenedor lo prueba container-proxy-e2e (R16), con el stack
  * real, y el recorrido de navegador.
  */
 import { describe, expect, it } from "vitest";

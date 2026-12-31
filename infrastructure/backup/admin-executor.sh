@@ -905,8 +905,16 @@ run_one() { # reclama y ejecuta una orden; 0 si había
   log info "orden $id ($kind) tomada"
   mkdir -p "$EXEC_WORK_DIR"
   exec 8>"$BACKUP_LOCK_FILE"
-  if ! flock -w "$EXEC_LOCK_TIMEOUT" 8; then
-    finish_op "$id" failed '{"error":"el cerrojo de copias no se liberó a tiempo"}'
+  # 75 = cerrojo ocupado (-E). Cualquier otro código es un fallo del propio flock, no otra copia en marcha.
+  local lock_rc=0
+  flock -E 75 -w "$EXEC_LOCK_TIMEOUT" 8 || lock_rc=$?
+  if [ "$lock_rc" != 0 ]; then
+    if [ "$lock_rc" = 75 ]; then
+      finish_op "$id" failed '{"error":"el cerrojo de copias no se liberó a tiempo"}'
+    else
+      log error "'flock' falló (código $lock_rc): la orden $id no se ejecuta"
+      finish_op "$id" failed '{"error":"no se pudo usar el cerrojo de copias: falló flock"}'
+    fi
     [ "$kind" = "restore.live" ] && release_maintenance "$id" "$(jq -r 'if .exitMaintenance == false then "false" else "true" end' <<<"$params")"
   else
     case "$kind" in

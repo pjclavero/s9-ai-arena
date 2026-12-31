@@ -598,8 +598,15 @@ if [ "${S9_BACKUP_LOCK_HELD:-0}" != 1 ]; then
   fi
   mkdir -p "$(dirname "$BACKUP_LOCK_FILE")" 2>/dev/null || true
   exec 9>"$BACKUP_LOCK_FILE"
-  if ! flock -w "${BACKUP_LOCK_WAIT:-7200}" 9; then
-    log error "otra copia o restauración sigue en marcha tras ${BACKUP_LOCK_WAIT:-7200}s: esta ejecución se descarta"
+  # 75 = cerrojo ocupado (-E). Cualquier otro código es un fallo del propio flock, no otra copia.
+  lock_rc=0
+  flock -E 75 -w "${BACKUP_LOCK_WAIT:-7200}" 9 || lock_rc=$?
+  if [ "$lock_rc" != 0 ]; then
+    if [ "$lock_rc" = 75 ]; then
+      log error "otra copia o restauración sigue en marcha tras ${BACKUP_LOCK_WAIT:-7200}s: esta ejecución se descarta"
+    else
+      log error "'flock' falló (código $lock_rc): no se puede garantizar una sola copia a la vez; no se copia nada"
+    fi
     write_metrics 1 0 0
     exit 1
   fi

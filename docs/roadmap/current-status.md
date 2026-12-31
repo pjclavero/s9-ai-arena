@@ -13,7 +13,7 @@ CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verd
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
 MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038), defectos menores y configuración del gateway. `map-service` deja de ser un servicio (#394) y cada servicio entra en la base con su rol (#392). La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.6.0 en main y 0.5.0 en producción · contrato OpenAPI 0.49.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
-P0 / P1 / P2:    3 P0, 3 P1 y 6 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    3 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    18 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -99,7 +99,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 6 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 7 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
