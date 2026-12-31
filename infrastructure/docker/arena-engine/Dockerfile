@@ -46,8 +46,8 @@ COPY maps ./maps
 
 USER node
 
-ENV APP_PATH=apps/arena-engine \
-    SERVICE_ENTRY=apps/arena-engine/src/cli.ts
+ENV APP_PATH=apps/arena-engine
+ENV SERVICE_ENTRY=apps/arena-engine/src/cli.ts
 # TD-081 · El shell es el PID 1 y hace de init mínimo: pasa la señal de `docker stop` al servicio (antes no llegaba y
 # cada parada acababa en SIGKILL a los 10 s), recoge en `wait` los procesos huérfanos, cosa que node no hace, y sale
 # con el código del servicio. Así no depende de `init: true` en el Compose del servidor.
