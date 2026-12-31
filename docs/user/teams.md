@@ -1,6 +1,6 @@
 # Equipos
 
-En **«Equipos»** gestionas tu equipo desde la web: crearlo (pasas a ser capitán), renombrarlo, borrarlo, añadir y quitar miembros **por email** y asignar o quitar bots. Un **equipo** es un grupo permanente de personas y bots; no es lo mismo que el **bando** (rojo o azul) que ocupa un bot en una batalla concreta. Para practicar no necesitas equipo.
+En **«Equipos»** gestionas tu equipo desde la web: crearlo (pasas a ser capitán), renombrarlo, borrarlo, invitar a otras personas y asignar o quitar bots. Un **equipo** es un grupo permanente de personas y bots; no es lo mismo que el **bando** (rojo o azul) que ocupa un bot en una batalla concreta. Para practicar no necesitas equipo.
 
 Para qué sirve un equipo:
 
@@ -18,11 +18,36 @@ Escribe el nombre en «nombre del equipo» (hasta 48 caracteres, único) y pulsa
 - **Renombrar**: escribe el nuevo nombre y pulsa «Renombrar».
 - **Borrar**: «Borrar equipo» pide confirmación. Los bots del equipo **no se borran**: quedan sin equipo.
 
-## Miembros (sólo el capitán)
+## Invitar a alguien (sólo el capitán)
 
-- **Añadir**: escribe el **email** de la persona y pulsa «Añadir miembro».
-- **Quitar**: «Quitar» junto a su nombre. Sus bots dejan de pertenecer al equipo.
+Nadie entra en un equipo sin aceptar.
+
+1. En «Invitar a alguien», escribe el correo de la persona y pulsa **«Invitar»**.
+2. Aparece un **código**, y sólo esa vez. Dáselo por un medio que sólo lea esa persona: no se envía ningún correo, y nadie ha comprobado que ese correo sea suyo.
+3. La invitación queda en la lista de pendientes. **«Cancelar»** la anula en el acto. Si pierdes el código, cancélala y crea otra.
+
+Caduca a los 14 días, y cada equipo puede tener 20 pendientes. La web no te dice si ese correo tiene cuenta ni si la persona ha rechazado: en los dos casos verás la invitación pendiente.
+
+## Si te invitan
+
+Verás un aviso en cualquier pantalla. Si todavía no tienes cuenta, te aparecerá al registrarte con el correo al que te invitaron. En **«Equipos» → «Te han invitado»**:
+
+- **Aceptar**: escribe el código que te ha dado quien te invita. Los miembros verán tu nombre, y quien te invitó sabrá que ese correo es tuyo.
+- **Rechazar**: no hace falta el código. A quien te invitó no se le dice.
+
+## Miembros
+
 - La tarjeta lista a los miembros por su nombre visible, con su papel (capitán o miembro).
+- **Quitar** (capitán): junto a su nombre, con confirmación.
+- **Hacer capitán** (capitán): cede la capitanía a otro miembro. Tú sigues en el equipo como miembro.
+- **Abandonar equipo** (cualquier miembro). Si eres el capitán, nombra antes a otro; si estás solo, borra el equipo.
+
+Cuando alguien sale, porque quiere o porque lo quitan:
+
+- Sus bots dejan el equipo y siguen siendo suyos.
+- **Torneos con inscripciones abiertas:** si el equipo está inscrito con algún bot suyo, se retira la inscripción **del equipo entero**. Puedes volver a inscribirlo con otros bots mientras siga abierto.
+- **Torneos ya cerrados o en juego:** no cambia nada. Sus bots los terminan con el equipo.
+- Las inscripciones individuales de sus bots no se tocan.
 
 ## Bots del equipo
 
@@ -49,14 +74,16 @@ En «Nueva batalla», el tipo **batalla por equipos** te deja elegir dos equipos
 
 ## Otros equipos
 
-En «Otros equipos» ves sólo el nombre y cuántos miembros y bots tiene cada uno.
+En «Otros equipos» ves sólo el nombre y cuántos miembros y bots tiene cada uno. Un administrador tiene además **«Gestionar»**, con las mismas opciones que el capitán.
 
 ## Quién puede hacer qué
 
 | Acción | Quién |
 |---|---|
 | Crear equipo | Cualquier usuario |
-| Renombrar, borrar, añadir o quitar miembros | Sólo el capitán (o un administrador) |
+| Renombrar, borrar, invitar, cancelar invitaciones, quitar miembros y nombrar capitán | Sólo el capitán (o un administrador) |
+| Aceptar o rechazar una invitación | Sólo la persona invitada |
+| Abandonar el equipo | Cualquier miembro menos el capitán |
 | Añadir un bot | Su dueño, si es miembro del equipo |
 | Quitar un bot | Su dueño o el capitán |
 | Hacer públicos los bots del equipo | Cualquier miembro, pero cada bot sólo si es suyo |
@@ -67,11 +94,14 @@ En «Otros equipos» ves sólo el nombre y cuántos miembros y bots tiene cada u
 
 | Situación | Lo que ves |
 |---|---|
-| Email que no existe | «Usuario no encontrado (email o userId)» |
+| Volver a invitar a un correo con una invitación pendiente | «Ese correo ya tiene una invitación pendiente de este equipo» |
+| Código que no es el de la invitación | «Ese código no es el de esta invitación» |
+| El capitán intenta salir | «El capitán no puede salir de su propio equipo» |
+| Un bot suyo juega con el equipo un torneo antiguo sin terminar | «…que aún no ha terminado»: podrá salir cuando termine |
 | Nombre repetido | «Ya existe un equipo con ese nombre» |
 | Acción de capitán sin serlo | «Solo el capitán del equipo puede hacer esto» |
 | Fallo al cargar | Mensaje de error con «Reintentar» |
 
-El capitán no puede salir de su propio equipo ni ceder la capitanía. Los torneos de formato «Por equipos» se alimentan inscribiendo el equipo completo desde el detalle del torneo ([Torneos](tournaments.md)).
+Los torneos de formato «Por equipos» se alimentan inscribiendo el equipo completo desde el detalle del torneo ([Torneos](tournaments.md)).
 
 Siguiente: [Batallas](battles.md) · [Torneos](tournaments.md).

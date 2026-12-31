@@ -132,7 +132,9 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 |---|---|
 | `GET /teams` | anón. (expone `captainId` y `memberIds`, [TD-011](../roadmap/technical-debt.md#td-011)) |
 | `POST /teams` | user |
-| `POST /teams/{teamId}/members`, `DELETE /teams/{teamId}/members/{userId}` | team_captain (y ser el capitán, o admin) |
+| `GET/POST /teams/{teamId}/invitations`, `DELETE /teams/{teamId}/invitations/{invitationId}`, `PUT /teams/{teamId}/captain`, `DELETE /teams/{teamId}/members/{userId}` | team_captain (y ser el capitán, o admin) |
+| `POST /teams/{teamId}/leave` | user (y ser miembro; el capitán, 409 `captain_required`) |
+| `GET /users/me/team-invitations`, `POST /users/me/team-invitations/{invitationId}/accept` y `/decline` | user (sólo las dirigidas a su correo; aceptar exige el código, [ADR-032](../adr/ADR-032-invitaciones-a-equipos.md)) |
 
 **Bots** ([bots.md](bots.md)):
 

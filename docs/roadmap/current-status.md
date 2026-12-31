@@ -11,9 +11,9 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    sin diferencias funcionales. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.45.0 (180 operaciones) · migraciones hasta la 037, en main y en producción
-P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
+MAIN VS PROD:    faltan por desplegar las invitaciones a equipos (#PRNUM): migración 038, `api` y `web`. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.47.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
+P0 / P1 / P2:    3 P0, 8 P1 y 12 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -126,7 +126,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 |---|---|---|
 | Anfitrión de bots con credenciales de BD en la red `arena` | ABIERTO (aceptado) | [TD-033](technical-debt.md#td-033) |
 | Worker con el secreto de sesión raíz | ABIERTO | [TD-043](technical-debt.md#td-043) |
-| Altas de equipo por correo: revelan si una cuenta existe | ABIERTO (sin re-comprobar) | [TD-041](technical-debt.md#td-041) |
+| Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#PRNUM), sin desplegar | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
 | Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | falta la IP real del cliente | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
@@ -151,5 +151,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, con
 | Producción: 13 de 13 `healthy`, imágenes y `BUILD_COMMIT` por servicio, 36 migraciones hasta la 037, cuatro trabajos en `needs_review`, copia posterior correcta | RUNTIME_VERIFIED (2026-12-30) | `docker inspect`, `/version`, consultas `SELECT` y registro del servicio de copias |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 180 operaciones, contrato 0.45.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 187 operaciones, contrato 0.47.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

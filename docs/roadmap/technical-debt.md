@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-31, cierre de TD-041 y parte de TD-042 (#PRNUM). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -73,8 +73,8 @@ Estados posibles:
 | [TD-038](#td-038) | Una batalla en vivo no se reproduce por semilla | P3 | Motor | ABIERTA |
 | [TD-039](#td-039) | Camino legado `/run` sin consumidor | P3 | Código muerto | ABIERTA |
 | [TD-040](#td-040) | Contenedores de bots parados sin borrar | P3 | Operación | CERRADA |
-| [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | ABIERTA |
-| [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | ABIERTA |
+| [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | CERRADA (PR #PRNUM) |
+| [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | PARCIAL (la cesión, hecha en #PRNUM) |
 | [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | ABIERTA |
 | [TD-044](#td-044) | `SPECTATE_WS_URL` inservible para el navegador | P1 | Configuración / espectador | CERRADA |
 | [TD-045](#td-045) | E2E de navegador y E2E con Docker fuera de CI | P1 | CI | CERRADA (2026-10-19): `functional-e2e` obligatorio por protección de rama en `main` |
@@ -987,7 +987,7 @@ Estados posibles:
 <a id="td-041"></a>
 ## TD-041 — Altas de miembros por email: oráculo de cuentas y sin consentimiento
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #PRNUM, 2026-12-31; integrada, sin desplegar)
 - **Prioridad:** P2
 - **Área:** Seguridad / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -995,11 +995,13 @@ Estados posibles:
 - **Problema:** Enumeración de emails registrados creando un equipo propio; incorporar a terceros sin su consentimiento.
 - **Solución prevista:** Invitaciones que el invitado acepta; respuesta indistinguible exista o no la cuenta.
 - **Condición de cierre:** Test: misma respuesta para email existente e inexistente; sin acceso hasta aceptar.
+- **Cierre:** el alta directa desaparece y se entra aceptando una invitación ([ADR-032](../adr/ADR-032-invitaciones-a-equipos.md)). Pruebas en `apps/api/src/v1-team-invitations.test.ts`: `TD041_NO_ORACLE` compara respuestas, listado y consultas con y sin cuenta, y `TD041_CONSENT`, que nadie entra sin aceptar.
+- **Queda fuera:** el registro público sigue diciendo si un correo está en uso, y crear un bot dentro de un equipo (`createBot`) comprueba la membresía sin bloquearla: si coincide con la salida de su dueño, el bot podría quedarse en el equipo.
 
 <a id="td-042"></a>
 ## TD-042 — Sin borrado de mapas ni versiones, ni cesión de capitanía
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: la capitanía ya se cede desde la web (#PRNUM); falta el borrado
 - **Prioridad:** P3
 - **Área:** Mapas / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)

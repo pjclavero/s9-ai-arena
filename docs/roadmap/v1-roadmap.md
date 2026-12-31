@@ -111,7 +111,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-TD-012 (IP real), TD-041, TD-043, TD-033, TD-079 (prueba de aislamiento de red), TD-031, TD-008 y TD-060.
+TD-012 (IP real), TD-043, TD-033, TD-079 (prueba de aislamiento de red), TD-031, TD-008 y TD-060.
 
 ### 6. Optimización y simplificación
 
@@ -136,7 +136,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Doble eliminación y liga: ciclo completo con el motor | sólo `apps/tournament-worker/src/formats.test.ts` (generador) | TD-015 |
 | Torneos con 13 participantes y byes de punta a punta | sólo unitarios | #317 |
 | Carga y concurrencia del worker, pruebas dependientes del reloj | `apps/tournament-worker/src/load-config.ts` | #297 |
-| Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033, TD-041, TD-043 |
+| Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033, TD-043 |
 | Reproducir una batalla en vivo por semilla | — | TD-038 |
 | Filtración por inferencia en la proyección pública del motor (identidad de entidades, torreta, blindaje) | `packages/projection` | #261, #262, #263 |
 | Rendimiento de memoria | — | #185 |
@@ -215,4 +215,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar una batalla CTF se rechaza mientras el modo esté deshabilitado (#376) | CODE_VERIFIED | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.45.0 con 180 operaciones, motor 0.5.0, migraciones hasta la 037 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.47.0 con 187 operaciones, motor 0.5.0, migraciones hasta la 038 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
