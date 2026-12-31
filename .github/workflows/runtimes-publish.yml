@@ -40,6 +40,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     strategy:
+      # Cada runtime se publica por su cuenta: que falle uno no cancela el otro.
+      fail-fast: false
       matrix:
         runtime: [python, node]
     steps:
