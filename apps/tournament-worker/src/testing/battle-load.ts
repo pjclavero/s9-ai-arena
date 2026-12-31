@@ -10,7 +10,7 @@
  * Escribe UNA línea `RESULT {json}` y sale con 0; si V8 agota el heap, el proceso muere sin escribirla. Los bots
  * son agentes en proceso (sin Docker ni protocolo): la memoria de la conexión con los contenedores no está aquí.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,7 +19,13 @@ import { startTestDb } from "../../../api/src/testing/test-db.js";
 import { seedDev } from "../../../api/src/db/seeds/dev.js";
 import type { BotAgent } from "../../../arena-engine/src/sim/battle.js";
 import { HunterBot, IdleBot, SeekBot } from "../../../arena-engine/src/stubs.js";
-import { inProcessAgents, makeDefaultHandlers, type AgentDriver, type EngineExecutorOptions } from "../engine-executor.js";
+import { verifyRecipePath } from "../../../replay-service/src/recipe-verify.js";
+import {
+  inProcessAgents,
+  makeDefaultHandlers,
+  type AgentDriver,
+  type EngineExecutorOptions,
+} from "../engine-executor.js";
 import { createPublishedBot } from "./fixtures.js";
 
 export interface LoadOptions {
@@ -28,8 +34,8 @@ export interface LoadOptions {
   teamSize?: number;
   /** Batallas SIMULTÁNEAS en el mismo proceso. */
   battles?: number;
-  /** `hunter` deambula y dispara (no captura); `runner` captura con el primer bot rojo y el resto quieto. */
-  bots?: "hunter" | "runner";
+  /** `fighter` deambula disparando sin parar; `runner` captura con el primer bot rojo y el resto quieto. */
+  bots?: "fighter" | "runner";
   /** Límite de tiempo reglamentario; por defecto, 5 minutos (el preset de CTF). */
   timeLimitTicks?: number;
 }
@@ -46,7 +52,9 @@ export interface LoadBattleResult {
   statsMs: number;
   statsRows: number;
   flagCaptures: number;
-  recipePath: string;
+  shotsFired: number;
+  /** La grabación publicada, vuelta a simular, da el mismo resultado y los mismos hashes. */
+  replayVerified: boolean;
 }
 
 export interface LoadResult {
@@ -57,7 +65,28 @@ export interface LoadResult {
   /** Mayor hueco (ms) sin atender el bucle de eventos, antes y después de cerrarse la primera batalla. */
   maxGapBattleMs: number;
   maxGapStatsMs: number;
+  /** Lo que ocupan en disco las grabaciones de TODAS las batallas. */
+  replaysMb: number;
   battles: LoadBattleResult[];
+}
+
+/** Deambula como HunterBot y dispara SIEMPRE, con la torreta girando: cada tick lleva una orden distinta. */
+class Fighter implements BotAgent {
+  private readonly hunter: HunterBot;
+
+  constructor(readonly botId: string) {
+    this.hunter = new HunterBot(botId);
+  }
+
+  decide(obs: any): any {
+    const { x, y } = obs.self.position;
+    const angle = obs.tick * 0.02;
+    return {
+      ...this.hunter.decide(obs),
+      turret: { targetPoint: { x: x + 20 * Math.cos(angle), y: y + 20 * Math.sin(angle) } },
+      fire: ["turret_main"],
+    };
+  }
 }
 
 /** Lleva la bandera azul a la base roja rodeando el muro central de `mvp-arena-02` por el lado norte. */
@@ -81,7 +110,8 @@ class CtfRunner implements BotAgent {
     const carrying = Boolean(obs.self.carryingFlag);
     if (carrying !== this.carrying) {
       this.carrying = carrying;
-      this.route = carrying ? [...CtfRunner.ROUTE.slice(0, -1)].reverse().concat({ x: 8, y: 40 }) : [...CtfRunner.ROUTE];
+      const out = CtfRunner.ROUTE;
+      this.route = carrying ? [...out.slice(0, -1).reverse(), { x: 8, y: 40 }] : [...out];
     }
     const next = this.route[0];
     if (this.route.length > 1 && Math.hypot(next.x - obs.self.position.x, next.y - obs.self.position.y) < 3) {
@@ -105,7 +135,8 @@ export async function runLoad(
   const preset = RULES_PRESETS.find((p) => p.id === presetId);
   if (!preset) throw new Error(`preset ${presetId} inexistente`);
   // Las MISMAS reglas que crea la plataforma (la prórroga de CTF incluida), no las del catálogo del motor.
-  const ruleset = engineRulesetFor({ ...preset.params, teamSize } as never, o.mode === "ctf" ? "ctf_mvp@1" : "tdm_mvp@1");
+  const rulesetId = o.mode === "ctf" ? "ctf_mvp@1" : "tdm_mvp@1";
+  const ruleset = engineRulesetFor({ ...preset.params, teamSize } as never, rulesetId);
   const h = await startTestDb();
   const replaysDir = mkdtempSync(join(tmpdir(), "battle-load-"));
   try {
@@ -136,7 +167,7 @@ export async function runLoad(
       }
     }
     const agentFor = (botId: string): BotAgent =>
-      o.bots === "runner" ? (botId === runner ? new CtfRunner(botId) : new IdleBot(botId)) : new HunterBot(botId);
+      o.bots === "runner" ? (botId === runner ? new CtfRunner(botId) : new IdleBot(botId)) : new Fighter(botId);
     const wired = await makeDefaultHandlers({
       db: h.db,
       agents: agents ?? inProcessAgents((botId) => agentFor(botId)),
@@ -187,9 +218,12 @@ export async function runLoad(
         statsMs: ends[i] - closed,
         statsRows: rows.length,
         flagCaptures: rows.reduce((a: number, r: any) => a + Number(r.stats.flagCaptures ?? 0), 0),
-        recipePath: String(b.replay_ref ?? ""),
+        shotsFired: rows.reduce((a: number, r: any) => a + Number(r.stats.shotsFired ?? 0), 0),
+        replayVerified: (await verifyRecipePath(b.replay_ref)).verification.matches,
       });
     }
+    const files = readdirSync(replaysDir, { withFileTypes: true }).filter((f) => f.isFile());
+    const replayBytes = files.reduce((a, f) => a + statSync(join(replaysDir, f.name)).size, 0);
     // `finished_at` es la hora de INICIO de la transacción de cierre: un hueco posterior es de las estadísticas.
     const maxGap = (f: (g: { at: number }) => boolean) => Math.max(0, ...gaps.filter(f).map((g) => g.ms));
     return {
@@ -199,6 +233,7 @@ export async function runLoad(
       rssPeakMb: mb(rssPeak),
       maxGapBattleMs: maxGap((g) => g.at <= firstClose),
       maxGapStatsMs: maxGap((g) => g.at > firstClose),
+      replaysMb: Math.round(replayBytes / 10485.76) / 100,
       battles,
     };
   } finally {
