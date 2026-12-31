@@ -108,6 +108,13 @@ async function teamToJson(db: Db, team: Record<string, unknown>, auth: Auth): Pr
 
 const NAME_INVALID = "Escribe un nombre para el equipo, de hasta 48 caracteres";
 
+const nameTaken = () => conflict("team_name_taken", "Ya existe un equipo con ese nombre");
+
+/** TD-013 · dos envíos a la vez con el mismo nombre: el que pierde recibe el mismo 409 que sin carrera, no un 500. */
+function rethrowNameTaken(e: unknown): never {
+  throw (e as { code?: string }).code === "23505" ? nameTaken() : e;
+}
+
 function validName(name: unknown): string {
   if (typeof name !== "string") throw badRequest(NAME_INVALID);
   const n = name.trim();
@@ -163,12 +170,11 @@ export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
 
   defineOperation(router, "createTeam", async (req, res) => {
     const name = validName(req.body?.name);
-    if (await db("teams").where({ name }).first())
-      throw conflict("team_name_taken", "Ya existe un equipo con ese nombre");
+    if (await db("teams").where({ name }).first()) throw nameTaken();
 
     const userId = req.auth!.userId;
     const team = await db.transaction(async (trx) => {
-      const [t] = await trx("teams").insert({ name, captain_id: userId }).returning("*");
+      const [t] = await trx("teams").insert({ name, captain_id: userId }).returning("*").catch(rethrowNameTaken);
       await trx("team_members").insert({ team_id: t.id, user_id: userId, role: "captain" });
       // Jerarquía acumulativa del cap. 16: crear un equipo te hace team_captain.
       await trx("user_roles")
@@ -191,8 +197,8 @@ export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
       const team = await lockManagedTeam(trx, actorOf(req), pathParam(req, "teamId"));
       const name = validName(req.body?.name);
       const clash = await trx("teams").where({ name }).whereNot({ id: team.id }).first();
-      if (clash) throw conflict("team_name_taken", "Ya existe un equipo con ese nombre");
-      const [row] = await trx("teams").where({ id: team.id }).update({ name }).returning("*");
+      if (clash) throw nameTaken();
+      const [row] = await trx("teams").where({ id: team.id }).update({ name }).returning("*").catch(rethrowNameTaken);
       await audit(trx, {
         actorId: req.auth!.userId,
         action: "team.renamed",

@@ -11,9 +11,9 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038) y defectos menores. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
+MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038), defectos menores y configuración del gateway. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.6.0 en main y 0.5.0 en producción · contrato OpenAPI 0.49.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
-P0 / P1 / P2:    3 P0, 7 P1 y 10 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    3 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    18 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -51,7 +51,7 @@ El despliegue del 2026-12-30 quitó las etiquetas propias de `api`, `web` y `str
 
 ## Diferencia entre main y producción
 
-El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. Desde entonces, `main` sólo añade los defectos menores de #388, sin migración: se despliegan con `tournament-worker`, `api` y `web` ([orden](../operations/upgrades.md)).
+El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. Sin desplegar: #390 (dependencias) y los lotes de cierre de V1, con la migración 038 y el secreto de los tickets ([procedimiento](../operations/upgrades.md)).
 
 - **Comprobado al desplegar:** 13 servicios `healthy`, la versión de cada servicio, las migraciones por nombre, los mismos datos que antes (mismo número de cuentas, bots, versiones, batallas, torneos, inscripciones y trabajos), el latido de los dos workers y una copia nueva completa.
 - **Falta comprobar en uso:** una batalla de práctica con la versión nueva, las pantallas nuevas de administración y un ensayo de restauración con la copia nueva. Las copias anteriores tienen otro esquema y la web no las restaura.
@@ -66,7 +66,7 @@ El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las
 | Recorrido del jugador (cuenta, bot, build en sandbox, publicación, batalla, visor, replay) | sí | CI (`golden`, `docker-e2e`) | sí | sí: batalla 1v1 y su replay |
 | Batallas por equipos hasta 4v4 | sí | CI (`team-battle-4v4.spec.ts`) | sí | sí |
 | Torneos individuales y por equipos (Team Deathmatch) | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` | sí | sí: uno individual y uno 4v4 |
-| Doble eliminación y liga | sí | sólo el generador ([TD-015](technical-debt.md#td-015)) | sí | no verificado |
+| Doble eliminación y liga | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` (#393) | sí | no verificado |
 | Captura de bandera en práctica | sí | — | sí, **deshabilitada** | falló el 22-nov; ver [Blocked](#blocked) |
 | CTF y control de zona en torneos | se rechazan (400) | sí | sí | fuera de V1 ([TD-070](technical-debt.md#td-070)) |
 | Replays S9R/1, retención, papelera y exportación | sí | sí | sí | sí: grabación y verificación |
@@ -99,17 +99,13 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 7 P1, 10 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 7 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
-| [TD-006](technical-debt.md#td-006) | P0 | MEJORADA | un único commit en producción (falta sólo `map-service`) |
+| [TD-006](technical-debt.md#td-006) | P0 | PARCIAL | retirar `map-service` (#394) y pasar el escáner de deriva en producción |
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
-| [TD-012](technical-debt.md#td-012) | P1 | PARCIAL | IP real del cliente |
-| [TD-013](technical-debt.md#td-013) | P1 | PARCIAL | carreras de doble envío |
-| [TD-015](technical-debt.md#td-015) | P1 | PARCIAL | ciclo completo de doble eliminación y liga |
-| [TD-016](technical-debt.md#td-016) | P1 | PARCIAL | piezas del catálogo sin efecto en el motor |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
 | [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | credenciales de BD en el proceso que habla con los bots (capas 2 y 3) |
@@ -127,7 +123,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#395), sin desplegar | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
-| Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | falta la IP real del cliente | [TD-012](technical-debt.md#td-012) |
+| Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | la IP real del cliente se registra desde el 2026-12-30 | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
 | Nombres internos en código, tests, CI y configuración | ABIERTO | [TD-008](technical-debt.md#td-008) |
 | Permisos de `.env` y `secrets/` en el host | CERRADO en código (#389); en el host, al aplicar el paso previo | [TD-060](technical-debt.md#td-060) |

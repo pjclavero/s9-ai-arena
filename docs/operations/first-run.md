@@ -263,8 +263,8 @@ la instalación. El diseño original está archivado en
   SQL), `--init-repo`. Recomendado antes de publicar: activar la 2FA del administrador (Mi cuenta →
   «Verificación en dos pasos») y generar y guardar fuera del servidor su kit de recuperación.
 - **PARCIAL:** readiness (CLI, sin `READY` posible).
-- **PENDIENTE:** readiness desplegado; IP real de los clientes tras un proxy
-  ([TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).
+- **PENDIENTE:** readiness desplegado ([TD-024](../roadmap/technical-debt.md#td-024)). Detrás de un proxy, fija
+  `TRUST_PROXY_HOPS=2` para registrar la IP real de los clientes ([networking.md](networking.md)).
 
 ## Documentación relacionada
 

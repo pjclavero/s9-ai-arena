@@ -107,7 +107,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-012 (IP real), TD-033 (capas 2 y 3), TD-031 y TD-008. Hechos, sin desplegar: TD-041 (#395) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-033 (capas 2 y 3), TD-031 y TD-008. Hechos, sin desplegar: TD-041 (#395) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
 
 ### 6. Optimización y simplificación
 
@@ -127,8 +127,6 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Funcionalidad | Código y pruebas | Referencias |
 |---|---|---|
 | Residuos de la OLA 2 del motor: autodaño del tirador con fuego amigo ON pegado a un muro, muros finos | `docs/technical/engine.md` (G1.5) | P3-5, P3-6 |
-| Campos del catálogo sin efecto en el motor | `packages/module-catalog/effect-status.ts` | TD-016 |
-| Doble eliminación y liga: ciclo completo con el motor | sólo `apps/tournament-worker/src/formats.test.ts` (generador) | TD-015 |
 | Torneos con 13 participantes y byes de punta a punta | sólo unitarios | #317 |
 | Carga y concurrencia del worker, pruebas dependientes del reloj | `apps/tournament-worker/src/load-config.ts` | #297 |
 | Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033 |

@@ -733,6 +733,10 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
   - **Orden:** la 038 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 038, fallan las invitaciones y nada más. Con la API nueva y la web anterior, «Añadir miembro» responde 404. Los demás servicios no cambian.
   - **Después, una copia nueva**, por lo mismo que con la 036.
   - **Vuelta atrás:** el código anterior funciona con la 038 aplicada: **no hace falta deshacerla**. Las invitaciones quedan guardadas sin efecto y **vuelve el alta directa por correo**. Mientras siga aplicada, **el reset previo a V1 del código anterior se niega**, porque no conoce esa tabla: para usarlo, deshaz antes la 038. Quien ya aceptó sigue en su equipo, y las inscripciones retiradas al salir alguien no vuelven solas. `rollback:name 038_team_invitations` borra las pendientes.
+- **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
+  - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.
+  - **Después:** `bash infrastructure/scripts/smoke.sh <url>` debe salir con 0. Con el `smoke.sh` anterior sale siempre en rojo.
+  - **Vuelta atrás:** la imagen anterior de `api` y el fichero anterior del gateway, recreándolo. No hay datos que deshacer.
 
 ## Errores / limitaciones
 

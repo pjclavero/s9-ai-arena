@@ -346,12 +346,8 @@ $DC ps --format '{{.Service}} {{.Status}}'                 # 13 servicios (12 de
 Con `GATEWAY_CONF=nginx.conf` el puerto 80 redirige a HTTPS salvo `/healthz` y `/version`: usa
 `curl -k https://127.0.0.1:${HTTPS_PORT:-443}/api/v1/healthz`.
 
-**No uses** como prueba:
-
-- `/api/healthz`: el gateway no lo enruta a la API; responde la web con un `200 text/html`
-  (falso verde).
-- `infrastructure/scripts/smoke.sh`: comprueba `/api/healthz` y `/replays/healthz` (este último no
-  existe → 404), así que nunca sale verde con sentido ([TD-020](../roadmap/technical-debt.md#td-020)).
+`bash infrastructure/scripts/smoke.sh <url>` comprueba a la vez el gateway, la API, la base de datos y la web, y sale
+con 1 si alguno no contesta. No ve los servicios internos: para esos, `docker compose ps`.
 
 Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readiness.md).
 
@@ -380,7 +376,6 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 - **FUNCIONA ACTUALMENTE (V1 0.5.0):** primer administrador desde el navegador (asistente `#/setup`
   con `setup_token.txt`, paso 9) y `create-admin` sin SQL como último recurso; `.env.example` con
   `TAG`/`BACKUP_TAG` vacías a propósito y `check-env.mjs` que impide seguir sin una etiqueta publicada.
-- **PENDIENTE:** humo fiable ([TD-020](../roadmap/technical-debt.md#td-020)).
 
 ## Documentación relacionada
 
@@ -400,8 +395,8 @@ Más comprobaciones en [diagnostics.md](diagnostics.md) y [readiness.md](readine
 | `.env.example` trae `TAG=` y `BACKUP_TAG=` vacías y `check-env.mjs` las rechaza (rc 1) | CODE_VERIFIED + TEST | `infrastructure/tests/check-env.test.ts` |
 | La API no migra al arrancar; `bootstrap` = migrate + seedContent sin usuarios | CODE_VERIFIED | `apps/api/src/server.ts:15-58`; `apps/api/src/db/cli.ts:56-59` |
 | Sin perfil no arranca ningún servicio | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml config --services` → 0 |
-| `/api/healthz` cae en la web; `/api/v1/healthz` es la API | CODE_VERIFIED + RUNTIME_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-107`; entorno aislado |
-| `smoke.sh` comprueba `/api/healthz` y `/replays/healthz` | CODE_VERIFIED | `infrastructure/scripts/smoke.sh:21-24` |
+| `/api/v1/healthz` es la API; `/api/healthz` responde 404 | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
+| `smoke.sh` sale en rojo si falta el gateway, la API, la base de datos o la web | TEST | `infrastructure/tests/smoke.test.ts` |
 | Contenedores Node bajan a uid 1000 | CODE_VERIFIED | `infrastructure/docker/node-service/Dockerfile:13-15,46`; `entrypoint.sh` |
 | `pull-runtime-images.sh` descarga sólo la 3ª columna del lock, por digest, y falla si `image inspect` no muestra el digest | CODE_VERIFIED + RUNTIME_VERIFIED | `infrastructure/tests/pull-runtime-images.test.ts`; Docker rootless aislado: rc=0 con el lock real, rc=1 con un digest inexistente |
 | En un host sin las imágenes de runtime, `--check-only` da `ABSENT` y rc=1 | RUNTIME_VERIFIED (2026-10-21, sólo lectura) | `--check-only` contra un host real sin las imágenes |

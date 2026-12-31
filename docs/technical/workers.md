@@ -43,7 +43,7 @@ Detalle paso a paso en [battles.md](battles.md#flujo-de-datos-paso-a-paso). Resu
 5. **Cierre** `finishBattle` en una transacción condicionada al titular: resultado (`battle-result/v1`), replay, `participants.outcome`/`cpu_ms`, `process_result`. Después `runStatsJob`.
 6. **Fallos**: `SportingFailure` → derrota del culpable, sin reintento. `InfrastructureFailure` → la batalla vuelve a `scheduled` (si sigue siendo nuestra) y la cola reintenta; agotado, `failed (infrastructure)`. Error no clasificado tras reservar → se libera la reserva y el trabajo va a `needs_review`.
 
-Una batalla `failed` sigue impidiendo que el match o el torneo se cierren ([TD-015](../roadmap/technical-debt.md#td-015)).
+Una batalla `failed` ya no impide que el match o el torneo se cierren (#299).
 
 ### Arranque de los bots: dos relojes (TD-034)
 
@@ -144,7 +144,6 @@ demuestra que puede trabajar, **no** que la batalla avance. Para ver el avance h
 ## Errores / limitaciones
 
 - [TD-001](../roadmap/technical-debt.md#td-001) y [TD-002](../roadmap/technical-debt.md#td-002): cerradas (PR #152); ya no hay límite de «ningún build aprobado» ni stub.
-- [TD-015](../roadmap/technical-debt.md#td-015): guardas no cableadas; `failed` bloquea los torneos.
 - [TD-026](../roadmap/technical-debt.md#td-026): el aviso Redis no tiene productor.
 - [TD-028](../roadmap/technical-debt.md#td-028): espectador sin secreto.
 
