@@ -8,7 +8,7 @@ Todos los servicios entraban en PostgreSQL como `arena`, dueño y superusuario. 
 
 ## Decisión
 
-1. **Cuatro roles**, uno por servicio que usa la base: `s9_api`, `s9_worker`, `s9_builder` y `s9_replay`. Sin superusuario, sin crear roles, bases ni tablas, y sin heredar de nadie. `arena` queda para PostgreSQL, las migraciones y las copias. `map-service` no usa la base y deja de recibir credenciales.
+1. **Cuatro roles**, uno por servicio que usa la base: `s9_api`, `s9_worker`, `s9_builder` y `s9_replay`. Sin superusuario, sin crear roles, bases ni tablas en `arena`, y sin heredar de nadie. `arena` queda para PostgreSQL, las migraciones y las copias. `map-service` no usa la base y deja de recibir credenciales.
 2. **Los permisos se declaran en un solo sitio** (`GRANTS`), por tabla y, donde un worker actualiza, por columna. Aplicarlos deja la base exactamente así: retira lo que sobre y repone lo que falte.
 3. **No es una migración.** Los roles son del servidor y no viajan en la copia, y recrear una tabla borra sus permisos. Se aplican al terminar cada `migrate` o `bootstrap`, que ahora ejecuta `db-setup`, un servicio puntual con la contraseña del dueño. El número 039 queda sin usar.
 4. **Una tabla nueva sin declarar queda cerrada y falla en las pruebas**, no en el servidor.

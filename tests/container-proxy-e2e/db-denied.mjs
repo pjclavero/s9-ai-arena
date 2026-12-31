@@ -31,6 +31,7 @@ const ATTEMPTS = {
   "read-totp": "SELECT totp_secret FROM users LIMIT 1",
   "read-sessions": "SELECT 1 FROM sessions LIMIT 1",
   "read-streaming": "SELECT 1 FROM streaming_credentials LIMIT 1",
+  "backdate-audit": "INSERT INTO audit_log (action, target, at) SELECT 'x', 'x', now() WHERE false",
   "grant-admin": "INSERT INTO user_roles (user_id, role) SELECT id, 'admin' FROM users WHERE false",
 };
 

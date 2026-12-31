@@ -543,12 +543,12 @@ describe("janitor PR-6 · revisión #355", () => {
         symlinkSync(outside, join(dir, ".trash"));
       }
     };
-    h.db.on("query", onQuery);
+    janitorDb.on("query", onQuery); // la conexión del janitor, no la del dueño
     let r;
     try {
       r = await janitor().runPass();
     } finally {
-      h.db.removeListener("query", onQuery);
+      janitorDb.removeListener("query", onQuery);
     }
     expect(swapped).toBe(true);
     expect(r.outcome).toBe("error");
@@ -595,7 +595,7 @@ describe("janitor PR-6 · revisión #355", () => {
       old(fx.viewPath, ageMs);
       // Sonda S2: el COMMIT de finishBattle llega justo después de que el janitor lea `replay_artifacts`.
       let fired = false;
-      const hooked = new Proxy(h.db, {
+      const hooked = new Proxy(janitorDb, {
         apply(t, _this, args: unknown[]) {
           const qb = (t as unknown as (...a: unknown[]) => any)(...args);
           if (args[0] === "replay_artifacts" && !fired) {

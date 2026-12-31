@@ -554,9 +554,9 @@ SQL manual y sin parar nada hasta recrear: los servicios anteriores siguen entra
 4. Recrear, en este orden:
 
    ```bash
+   sudo $DC up -d --no-build --no-deps backup     # el primero: con la imagen anterior, restaurar desde la web borraría los permisos
    sudo $DC up -d --no-build --no-deps api tournament-worker
    sudo $DC up -d --no-build --no-deps bot-build-worker replay-service map-service
-   sudo $DC up -d --no-build --no-deps backup     # la imagen nueva conserva los permisos al restaurar desde la web
    ```
 
 **Verificar:** los servicios `healthy`; un build, una batalla vista en directo y su replay; una copia manual; y ninguna
@@ -570,7 +570,8 @@ servicios parados: `sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db
 **Cambiar la contraseña de un rol:** escribir el fichero nuevo, repetir el paso 3 y recrear ese servicio.
 
 **Con una base externa** (`DATABASE_URL`), los servicios comparten usuario mientras no se dé a cada uno su dirección
-(`API_DATABASE_URL` y las demás de [configuration.md](configuration.md)).
+(`API_DATABASE_URL` y las demás de [configuration.md](configuration.md)). Crear los roles con `db-setup` exige que
+`ADMIN_DATABASE_URL` sea un **superusuario**: lee y bloquea `pg_authid`. Si el proveedor no lo da, no hay separación.
 
 ## Vuelta atrás
 

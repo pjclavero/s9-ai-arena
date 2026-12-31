@@ -11,10 +11,11 @@ export interface AuditEvent {
 
 export async function audit(db: Db, e: AuditEvent): Promise<void> {
   await db("audit_log").insert({
-    actor_id: e.actorId ?? null,
+    // Sin valor, la columna no se nombra: el rol de bot-build-worker no puede escribirlas (TD-033, capa 2).
+    ...(e.actorId ? { actor_id: e.actorId } : {}),
     action: e.action,
     target: e.target,
     detail: JSON.stringify(e.detail ?? {}),
-    correlation_id: e.correlationId ?? null,
+    ...(e.correlationId ? { correlation_id: e.correlationId } : {}),
   });
 }

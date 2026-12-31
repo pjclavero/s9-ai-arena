@@ -127,6 +127,7 @@ describe("[ROLES-APLICAR] lo concedido es lo declarado", () => {
     ["un permiso de menos", "REVOKE SELECT ON bots FROM s9_builder", "falta · s9_builder: SELECT en bots"],
     ["superusuario", "ALTER ROLE s9_worker SUPERUSER", "s9_worker: tiene atributos de administración"],
     ["CREATEROLE", "ALTER ROLE s9_api CREATEROLE", "s9_api: tiene atributos de administración"],
+    ["un ajuste guardado", "ALTER ROLE s9_worker SET search_path = x", "s9_worker: tiene ajustes de sesión guardados"],
     ["miembro de otro rol", "GRANT s9_api TO s9_worker", "s9_worker: es miembro de otro rol"],
     ["crear en el esquema", "GRANT CREATE ON SCHEMA public TO PUBLIC", "s9_worker: puede crear objetos en public"],
     ["una tabla nueva sin decidir", "CREATE TABLE td033_nueva (x int)", "td033_nueva: tabla sin permisos declarados"],
@@ -144,8 +145,11 @@ describe("[ROLES-APLICAR] lo concedido es lo declarado", () => {
     await h.db.raw("GRANT SELECT ON users TO s9_worker");
     await h.db.raw("GRANT s9_api TO s9_worker");
     await h.db.raw("ALTER ROLE s9_builder CREATEDB");
+    await h.db.raw("ALTER ROLE s9_replay SET statement_timeout = 1");
+    const { d } = (await h.db.raw("SELECT current_database() AS d")).rows[0];
+    await h.db.raw(`ALTER ROLE s9_api IN DATABASE "${d}" SET search_path = otro`);
     await h.db.raw("REVOKE SELECT ON bots FROM s9_builder");
-    expect(await serviceRoleProblems(h.db)).toHaveLength(4);
+    expect(await serviceRoleProblems(h.db)).toHaveLength(6);
     await ensureServiceRoles(h.db, TEST_ROLE_PASSWORDS);
     await applyServiceGrants(h.db);
     expect(await serviceRoleProblems(h.db)).toEqual([]);
@@ -209,6 +213,8 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     ["s9_worker", "UPDATE system_settings SET value = value WHERE false"],
     ["s9_worker", "UPDATE ratings SET bot_id = bot_id WHERE false"],
     ["s9_worker", "DELETE FROM battles WHERE false"],
+    ["s9_worker", "INSERT INTO audit_log (action, target, actor_id) SELECT 'x', 'x', NULL WHERE false"],
+    ["s9_builder", "INSERT INTO audit_log (action, target, actor_id) SELECT 'x', 'x', NULL WHERE false"],
     ["s9_builder", "UPDATE bot_versions SET source = source WHERE false"],
     ["s9_builder", "SELECT bytes FROM artifacts LIMIT 1"],
     ["s9_builder", "SELECT 1 FROM battles LIMIT 1"],
@@ -218,6 +224,14 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     ["s9_replay", "SELECT 1 FROM jobs LIMIT 1"],
   ])("%s: %s", async (role, sql) => {
     expect(await attempt(role, sql)).toBe("42501");
+  });
+
+  it.each(EXPOSED)("[ROLES-AUDITORIA] %s: anota en la auditoría, pero ni elige el número de la entrada ni la fecha", async (role) => {
+    expect(await attempt(role, "INSERT INTO audit_log (action, target, detail) VALUES ('x', 'x', '{}')")).toBe("OK");
+    const id = "INSERT INTO audit_log (id, action, target) OVERRIDING SYSTEM VALUE VALUES (9000000000, 'x', 'x')";
+    expect(await attempt(role, id)).toBe("42501");
+    const at = "INSERT INTO audit_log (action, target, at) VALUES ('x', 'x', '2020-01-01')";
+    expect(await attempt(role, at)).toBe("42501");
   });
 
   it("control: la API sí hace lo suyo con las mismas sentencias, y el intento no está ciego", async () => {

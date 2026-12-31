@@ -236,7 +236,7 @@ function fixture(mut: (d: string) => void = () => {}): string {
   w("db-roles.json", {
     connections: Object.entries(DB_ROLES).map(([service, user]) => ({ ip: dbIps[service], user })),
     deniedDuringFlow: 0,
-    deniedAfterProbes: 35,
+    deniedAfterProbes: DB_DENIED_ALL.length * 4 + DB_API_ONLY.length * 3,
     rolesCheckRc: 0,
     rerunRc: 0,
     recheckRc: 0,

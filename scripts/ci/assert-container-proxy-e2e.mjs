@@ -118,7 +118,14 @@ export const DB_ROLES = {
 };
 // Intentos de tests/container-proxy-e2e/db-denied.mjs: los de nadie, y los que sólo puede la API.
 export const DB_DENIED_ALL = ["create-role", "create-table", "copy-program", "read-verifiers", "rewrite-audit"];
-export const DB_API_ONLY = ["read-passwords", "read-totp", "read-sessions", "read-streaming", "grant-admin"];
+export const DB_API_ONLY = [
+  "read-passwords",
+  "read-totp",
+  "read-sessions",
+  "read-streaming",
+  "backdate-audit",
+  "grant-admin",
+];
 export const EQUIVALENTS = ["backup-equivalent", "bot-equivalent"];
 export const PROBE_TARGETS = [...STACK, ...EQUIVALENTS];
 const NO_ROUTE = new Set(["ENETUNREACH", "EHOSTUNREACH"]);

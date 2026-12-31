@@ -144,9 +144,11 @@ worker, la declara ahí.**
 | `s9_builder` | bot-build-worker | leer bots, versiones y equipamiento; escribir el estado del build y de la versión, su trabajo y su latido; añadir artefactos | compila y prueba el código de los bots |
 | `s9_replay` | replay-service | leer batallas y participantes; mover replays a la papelera y purgarlos; su estado | limpieza de replays |
 
-Ningún rol de servicio es superusuario, crea roles, bases, tablas (tampoco temporales) ni es dueño de nada. Los tres
+Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de nada; en la base `arena` tampoco crea tablas, ni
+temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
 workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
-`pending_accounts`, `admin_recovery_kits` ni las tablas `streaming_*`, y en `audit_log` sólo añaden. `bot-manager`,
+`pending_accounts`, `admin_recovery_kits` ni las tablas `streaming_*`, y en `audit_log` sólo añaden, sin elegir
+número ni fecha. `bot-manager`,
 `arena-engine`, `map-service`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
 comando con `-U postgres` falla.
 
@@ -156,7 +158,8 @@ comando con `-U postgres` falla.
 - `rulesets` sólo contiene lo que siembre `bootstrap` (un ruleset por modo); la web ya no lleva ids propios y usa `GET /rulesets` ([TD-003](../roadmap/technical-debt.md#td-003), cerrada).
 - `achievements` y `security_findings` no tienen escritor.
 - `postgres-exporter` (perfil opcional `observability`) sigue entrando como `arena`.
-- Un rol de servicio puede cambiar su propia contraseña, tomar bloqueos consultivos y ocupar conexiones: PostgreSQL no lo separa.
+- `s9_replay` escribe `audit_log.actor_id` (quién pidió limpiar o recuperar un replay), así que quien tomara ese servicio podría anotar una acción a nombre de otra persona. No puede antedatarla ni borrar nada.
+- Un rol de servicio puede cambiar su propia contraseña y sus ajustes de sesión (`roles:check` detecta los ajustes), tomar bloqueos consultivos y ocupar conexiones: PostgreSQL no lo separa.
 
 ## Documentación relacionada
 

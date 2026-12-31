@@ -118,8 +118,14 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   backup_executor_state: { s9_api: R },
   service_heartbeats: { s9_api: R, s9_worker: "SELECT, INSERT, UPDATE", s9_builder: "SELECT, INSERT, UPDATE" },
   security_findings: { s9_api: R },
-  // Sólo inserción. Los workers ni siquiera la leen: guarda correos y acciones de administración.
-  audit_log: { s9_api: "SELECT, INSERT", s9_worker: "INSERT", s9_builder: "INSERT", s9_replay: "INSERT" },
+  // Sólo inserción. Los workers ni siquiera la leen: guarda correos y acciones de administración. Y sin `id` ni `at`: no
+  // pueden antedatar una entrada ni romper la numeración. Sólo el janitor anota a nombre de quien pidió la limpieza.
+  audit_log: {
+    s9_api: "SELECT, INSERT",
+    s9_worker: "INSERT (action, target, detail)",
+    s9_builder: "INSERT (action, target, detail)",
+    s9_replay: "INSERT (actor_id, action, target, detail, correlation_id)",
+  },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });
@@ -201,6 +207,14 @@ export async function ensureServiceRoles(db: Knex, passwords: Record<ServiceRole
         : ` PASSWORD '${scramVerifier(passwords[role])}'`;
       await trx.raw(`ALTER ROLE ${role} ${ATTRIBUTES}${password}`);
     }
+    // Ajustes de sesión guardados en el rol (`ALTER ROLE … SET`), generales o de una base: ninguno.
+    const saved = (await trx.raw(
+      `SELECT r.rolname, d.datname FROM pg_db_role_setting s
+         JOIN pg_roles r ON r.oid = s.setrole LEFT JOIN pg_database d ON d.oid = s.setdatabase WHERE r.rolname = ANY(?)`,
+      [[...SERVICE_ROLES]],
+    )) as { rows: { rolname: string; datname: string | null }[] };
+    for (const s of saved.rows)
+      await trx.raw(`ALTER ROLE ${s.rolname} ${s.datname ? `IN DATABASE ${ident(s.datname)} ` : ""}RESET ALL`);
     // Un rol de servicio no hereda ni puede asumir ningún otro.
     const member = (await trx.raw(
       `SELECT g.rolname AS granted, m.rolname AS member FROM pg_auth_members a
@@ -267,6 +281,7 @@ export async function serviceRoleProblems(db: Knex): Promise<string[]> {
             r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls AS elevated,
             EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) AS member,
             EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner = r.oid) AS owner,
+            EXISTS (SELECT 1 FROM pg_db_role_setting s WHERE s.setrole = r.oid) AS settings,
             has_schema_privilege(r.oid, 'public', 'CREATE') AS can_create,
             has_database_privilege(r.oid, current_database(), 'CREATE, TEMPORARY') AS can_db
        FROM pg_roles r WHERE r.rolname = ANY(?)`,
@@ -281,6 +296,7 @@ export async function serviceRoleProblems(db: Knex): Promise<string[]> {
     if (!a.rolcanlogin) problems.push(`${role}: no puede iniciar sesión`);
     if (a.elevated) problems.push(`${role}: tiene atributos de administración`);
     if (a.member) problems.push(`${role}: es miembro de otro rol`);
+    if (a.settings) problems.push(`${role}: tiene ajustes de sesión guardados`);
     if (a.owner) problems.push(`${role}: es dueño de tablas`);
     if (a.can_create) problems.push(`${role}: puede crear objetos en public`);
     if (a.can_db) problems.push(`${role}: puede crear esquemas o tablas temporales`);
