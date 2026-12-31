@@ -300,6 +300,18 @@ json_top_level_field() {
   '
 }
 
+# restic_json ORDEN… — deja en `json` (de quien llama) sólo la salida estándar. ssh y restic escriben avisos por stderr
+# también cuando todo va bien: mezclados con el JSON podrían falsear su lectura. Si la orden falla, añade el motivo.
+restic_json() {
+  local err rc=0
+  json=""
+  err="$(mktemp)" || return 1
+  json="$("$@" 2>"$err")" || rc=$?
+  if [ "$rc" -eq 0 ]; then cat "$err" >&2; else json="$json$(cat "$err")"; fi
+  rm -f "$err"
+  return "$rc"
+}
+
 # resolve_snapshot — fix/restore-snapshot-selection: resuelve "$2" (tag
 # restic, p.ej. s9-arena-data) + "$3" (ID solicitado, o el literal "latest")
 # al ID de snapshot que se va a restaurar de verdad, dejando constancia en el
@@ -348,12 +360,12 @@ resolve_snapshot() {
     if [ -n "${RESTIC_HOSTNAME:-}" ]; then
       host_args=(--host "$RESTIC_HOSTNAME")
     fi
-    if ! json="$(restic snapshots --tag "$tag" "${host_args[@]}" --latest 1 --json 2>&1)"; then
+    if ! restic_json restic snapshots --tag "$tag" "${host_args[@]}" --latest 1 --json; then
       log error "no se pudo listar snapshots para tag=$tag: $(printf '%s' "$json" | tr '\n' ' ')"
       return 1
     fi
   else
-    if ! json="$(restic snapshots "$requested" --json 2>&1)"; then
+    if ! restic_json restic snapshots "$requested" --json; then
       log error "el snapshot '$requested' no existe en el repositorio (restic: $(printf '%s' "$json" | tr '\n' ' '))"
       return 1
     fi
@@ -513,9 +525,9 @@ case "${1:---dry-run}" in
     log info "DRY-RUN: plan de restauración"
     echo "PLAN 1 · restic snapshots --tag s9-arena-data (elegir snapshot)"
     echo "PLAN 2 · restic restore <snapshot resuelto: --snapshot <id> o latest> --target <destino>"
-    echo "PLAN 3 · pg_restore -c -h \$PGHOST -U \$PGUSER -d \$PGDATABASE <destino>/…/pgdump-*.dump"
+    echo "PLAN 3 · pg_restore -c --if-exists --no-owner --no-acl -h \$PGHOST -U \$PGUSER -d \$PGDATABASE <destino>/…/pgdump-*.dump"
     echo "PLAN 4 · copiar mapas/fuentes/replays a los volúmenes y restic restore --tag s9-arena-secrets"
-    echo "PLAN 5 · restore.sh --verify <destino> (manifest.sha256) + migraciones al día"
+    echo "PLAN 5 · restore.sh --verify <destino> (manifest.sha256) + migraciones, roles y permisos: docker compose run --rm db-setup"
     echo "CONFIG $( [ -n "${RESTIC_REPOSITORY:-}" ] && echo OK || echo "INCOMPLETA: falta RESTIC_REPOSITORY" )"
     if [[ "${RESTIC_REPOSITORY:-}" == sftp:* ]]; then
       echo "SFTP · ssh $(command -v ssh >/dev/null 2>&1 && echo presente || echo AUSENTE), known_hosts verificado (StrictHostKeyChecking yes, nunca 'no')"

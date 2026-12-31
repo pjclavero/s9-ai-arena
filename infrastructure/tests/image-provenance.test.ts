@@ -19,7 +19,6 @@ import { comprobarCoherencia, LABEL_REVISION, LABEL_TITULO } from "../scripts/ve
 import { mountVersionEndpoint, readBuildInfo, versionPayload } from "../../packages/build-info/index.js";
 // @ts-expect-error — script .mjs sin tipos.
 import { clasificarDrift, IMAGE_MISSING, RUNTIME_MATCH } from "../scripts/lib/image-drift.mjs";
-import { createMapServiceApp } from "../../apps/map-service/src/main.js";
 import { createBotManagerApp } from "../../apps/bot-manager/src/main.js";
 import { createArenaEngineService } from "../../apps/arena-engine/src/service.js";
 
@@ -63,7 +62,7 @@ describe("ADR-016 · /version sirve el commit EMBEBIDO en la imagen", () => {
   });
 
   it("una imagen construida SIN identidad reporta 'unknown' en vez de mentir", () => {
-    expect(readBuildInfo({}, "map-service")).toEqual({ service: "map-service", commit: "unknown" });
+    expect(readBuildInfo({}, "web")).toEqual({ service: "web", commit: "unknown" });
   });
 
   it("incluye builtAt solo si se embebió", () => {
@@ -149,7 +148,6 @@ describe("ADR-016 · los Dockerfile embeben la identidad", () => {
 
 describe("ADR-016 · los servicios reales del monorepo sirven /version", () => {
   const apps: [string, () => express.Express][] = [
-    ["map-service", () => createMapServiceApp()],
     ["bot-manager", () => createBotManagerApp("http://docker-proxy.internal:2375")],
     ["arena-engine", () => createArenaEngineService()],
   ];

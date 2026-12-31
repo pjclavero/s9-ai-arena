@@ -23,7 +23,7 @@ por digest.
 
 Repositorio: `ghcr.io/pjclavero/s9-ai-arena/<servicio>` (públicas, descarga anónima). Servicios:
 `gateway`, `web`, `api`, `arena-engine`, `tournament-worker`, `bot-manager` (también
-`bot-build-worker`), `map-service`, `replay-service`, `backup`, `streamer`, `bot-runtime-python`
+`bot-build-worker`), `replay-service`, `backup`, `streamer`, `bot-runtime-python`
 (plantilla). Las construye el job `build-images` de `ci.yml` en cada PR (sin publicar) y en cada push
 a `main` (publicando).
 
@@ -51,7 +51,10 @@ Comprobación: `node infrastructure/scripts/verify-image-provenance.mjs --image 
 
 `postgres:16.14-alpine` y `redis:7.4.9-alpine` se referencian **por digest** en el compose; las del
 perfil `observability` por etiqueta de versión. Bases de los Dockerfiles principales:
-`node:22.15-alpine` (servicios Node), `nginx:1.27-alpine` (gateway), `alpine:3.20` (backup).
+`node:22.24.0-alpine3.24` (servicios Node), `nginx:1.30.9-alpine3.24` (gateway y web), `alpine:3.24.4`
+(backup) y `alpine:3.22.8` (streamer, por ffmpeg 6), **fijadas por digest**. Renovarlas es cambiar etiqueta y digest en `infrastructure/docker/*/Dockerfile`
+y en `functional-e2e.yml` (nginx); el digest es el del índice en el registro oficial
+(`docker buildx imagetools inspect <imagen>:<etiqueta>`). `build-images` escanea cada imagen ([ci.md](ci.md)).
 
 ## Runtimes de bots
 

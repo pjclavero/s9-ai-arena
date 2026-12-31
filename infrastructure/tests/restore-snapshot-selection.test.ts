@@ -175,6 +175,19 @@ describe("restore.sh --restore --snapshot <id> (selección explícita)", () => {
     expect(out).toContain("snapshot=aaaa1111");
   });
 
+  it.each([
+    ["--latest", "aaaa1111"],
+    ["--snapshot", "goodid"],
+  ])("%s: un aviso de ssh por stderr, con comillas y llaves, no altera la selección", (selector, esperado) => {
+    writeFakeRestic(fakebin, resticLog, { goodid: ["s9-arena-data"] }, "aaaa1111", "s9-arena-data");
+    const fake = join(fakebin, "restic");
+    const aviso = `echo 'subprocess ssh: ** WARNING: {"clave [' >&2`;
+    writeFileSync(fake, readFileSync(fake, "utf8").replace("\n", `\n${aviso}\n`), { mode: 0o755 });
+    const { code, out } = runRestore(["--restore", dest, selector, ...(selector === "--snapshot" ? [esperado] : [])]);
+    expect(code, out).toBe(0);
+    expect(restoredId()).toBe(esperado);
+  });
+
   it("ID inexistente → FALLA con la causa concreta y NO restaura nada", () => {
     writeFakeRestic(fakebin, resticLog, { goodid: ["s9-arena-data"] }, "aaaa1111", "s9-arena-data");
     const { code, out } = runRestore(["--restore", dest, "--snapshot", "doesnotexist"]);

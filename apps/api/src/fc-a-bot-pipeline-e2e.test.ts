@@ -39,6 +39,7 @@ const GOOD_LOADOUT = JSON.parse(
 );
 
 let h: TestDbHandle;
+let builderDb: TestDbHandle["db"];
 let app: Express;
 let env: DockerSandboxEnv;
 let dev: string;
@@ -68,7 +69,8 @@ describe.skipIf(!DOCKER_E2E)("A5 · E2E real: código de usuario → published (
     await initPhysics();
     h = await startTestDb();
     await seedDev(h.db);
-    app = createApp({ db: h.db }); // botManager por defecto: QueueBotManager (cola real)
+    builderDb = await h.as("s9_builder"); // TD-033 · cada servicio con su rol de PostgreSQL
+    app = createApp({ db: await h.as("s9_api") }); // botManager por defecto: QueueBotManager (cola real)
     dev = await tokenFor(h.db, DEV_USERS.developer);
     env = await startDockerSandboxEnv();
   }, 120_000);
@@ -85,9 +87,9 @@ describe.skipIf(!DOCKER_E2E)("A5 · E2E real: código de usuario → published (
     expect(submit.body.status).toBe("queued");
     const buildId = submit.body.id as string;
 
-    const { executor, sandbox } = createBuildExecutor(h.db, signer, workerEnv(env.proxyUrl));
+    const { executor, sandbox } = createBuildExecutor(builderDb, signer, workerEnv(env.proxyUrl));
     expect(sandbox).not.toBeNull();
-    const tick = await runBuildWorkerOnce(h.db, executor, { workerId: "fc-a-e2e" });
+    const tick = await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-a-e2e" });
     expect(tick.outcome).toBe("done");
 
     const build = await request(app).get(`/builds/${buildId}`).set(hdr());
@@ -124,8 +126,8 @@ describe.skipIf(!DOCKER_E2E)("A5 · E2E real: código de usuario → published (
   it("NEGATIVO · bot que revienta: build failed, versión rejected con la traza del bot, sin publicar", async () => {
     const { botId, version } = await createBotWithCode("fc-a-e2e-crash", PY_CRASH);
     await request(app).post(`/bots/${botId}/versions/${version}/actions/submit`).set(hdr());
-    const { executor } = createBuildExecutor(h.db, signer, workerEnv(env.proxyUrl));
-    expect((await runBuildWorkerOnce(h.db, executor, { workerId: "fc-a-e2e" })).outcome).toBe("done");
+    const { executor } = createBuildExecutor(builderDb, signer, workerEnv(env.proxyUrl));
+    expect((await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-a-e2e" })).outcome).toBe("done");
     const v = await h.db("bot_versions").where({ bot_id: botId, version }).first();
     expect(v.state).toBe("rejected");
     expect(v.rejection_reason).toMatch(/fallo deliberado del bot/);
@@ -136,11 +138,11 @@ describe.skipIf(!DOCKER_E2E)("A5 · E2E real: código de usuario → published (
   it("NEGATIVO · fallo del sandbox (proxy caído): reintentos y cierre fail-closed «no verificable», nunca validated", async () => {
     const { botId, version } = await createBotWithCode("fc-a-e2e-infra", PY_GOOD);
     await request(app).post(`/bots/${botId}/versions/${version}/actions/submit`).set(hdr());
-    const { executor } = createBuildExecutor(h.db, signer, workerEnv("http://127.0.0.1:9"));
+    const { executor } = createBuildExecutor(builderDb, signer, workerEnv("http://127.0.0.1:9"));
     const outcomes: string[] = [];
     for (let i = 0; i < 3; i++) {
       await h.db("jobs").where({ kind: "bot_build", status: "queued" }).update({ run_after: h.db.fn.now() });
-      outcomes.push((await runBuildWorkerOnce(h.db, executor, { workerId: "fc-a-e2e" })).outcome);
+      outcomes.push((await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-a-e2e" })).outcome);
     }
     expect(outcomes).toEqual(["retry", "retry", "needs_review"]);
     const v = await h.db("bot_versions").where({ bot_id: botId, version }).first();
@@ -151,9 +153,9 @@ describe.skipIf(!DOCKER_E2E)("A5 · E2E real: código de usuario → published (
   it("SIN sandbox configurado el worker sigue fallando cerrado (rejected «sandbox no verificado»)", async () => {
     const { botId, version } = await createBotWithCode("fc-a-e2e-nosb", PY_GOOD);
     await request(app).post(`/bots/${botId}/versions/${version}/actions/submit`).set(hdr());
-    const { executor, sandbox } = createBuildExecutor(h.db, signer, {});
+    const { executor, sandbox } = createBuildExecutor(builderDb, signer, {});
     expect(sandbox).toBeNull();
-    await runBuildWorkerOnce(h.db, executor, { workerId: "fc-a-e2e" });
+    await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-a-e2e" });
     const v = await h.db("bot_versions").where({ bot_id: botId, version }).first();
     expect(v.state).toBe("rejected");
     expect(v.rejection_reason).toMatch(/sandbox no verificado/);

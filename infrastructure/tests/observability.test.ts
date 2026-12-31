@@ -28,17 +28,7 @@ describe("prometheus", () => {
 
   it("scrapea todos los servicios instrumentables + cadvisor/node/postgres-exporter", () => {
     const jobs = prometheus.scrape_configs.map((j: any) => j.job_name);
-    for (const j of [
-      "arena-engine",
-      "api",
-      "web",
-      "map-service",
-      "replay-service",
-      "bot-manager",
-      "postgres",
-      "cadvisor",
-      "node",
-    ]) {
+    for (const j of ["arena-engine", "api", "web", "replay-service", "bot-manager", "postgres", "cadvisor", "node"]) {
       expect(jobs, `job ${j}`).toContain(j);
     }
   });

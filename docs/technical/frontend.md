@@ -115,7 +115,7 @@ const scene = await waitForViewerScene(game); // READY del juego + CREATE de la 
 | Login | (sin sesión) | `POST /auth/register`, `POST /auth/login`, `GET /users/me` |
 | Arranque | — | `POST /auth/refresh`, `GET /users/me`, `GET /catalog/versions`, `GET /catalog/{v}/modules` |
 | Mis bots + Loadout | `#/bots` | `GET /bots?ownerId=`, `POST /bots`, versiones, loadouts, builds, publish (A) |
-| Equipos | `#/teams` | `GET /teams`, `POST /teams`, `POST /teams/{id}/members` (C) |
+| Equipos | `#/teams` | `GET /teams`, `POST /teams`, invitaciones, capitán, abandonar y miembros (C) |
 | Torneos | `#/tournaments` | `GET /tournaments`, `POST /tournaments` |
 | Detalle de torneo | `#/tournaments/<id>` | `GET /tournaments/{id}`, `GET /tournaments/{id}/battles` (cada 5 s), entradas, cierre |
 | Cuadro | `#/tournaments/<id>/bracket` | `GET /tournaments/{id}/matches` |

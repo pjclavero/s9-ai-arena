@@ -57,7 +57,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | Variable | Usada por | Por defecto (compose) | Obligatoria | Notas |
 |---|---|---|---|---|
 | `TAG` | todas las imágenes propias | `latest` | **sí** | fija `sha-<commit>`; `latest` no se publica |
-| `<SERVICIO>_TAG` (`API_TAG`, `WEB_TAG`, `GATEWAY_TAG`, `ARENA_ENGINE_TAG`, `MAP_SERVICE_TAG`, `REPLAY_SERVICE_TAG`, `BOT_MANAGER_TAG`, `BOT_RUNTIME_TAG`, `STREAMER_TAG`, `TOURNAMENT_WORKER_TAG`) | ese servicio | `${TAG}` | no | override por servicio; sólo reproducible si vive en `.env` ([upgrades.md](upgrades.md#override-de-versión-por-servicio)) |
+| `<SERVICIO>_TAG` (`API_TAG`, `WEB_TAG`, `GATEWAY_TAG`, `ARENA_ENGINE_TAG`, `REPLAY_SERVICE_TAG`, `BOT_MANAGER_TAG`, `BOT_RUNTIME_TAG`, `STREAMER_TAG`, `TOURNAMENT_WORKER_TAG`) | ese servicio | `${TAG}` | no | override por servicio; sólo reproducible si vive en `.env` ([upgrades.md](upgrades.md#override-de-versión-por-servicio)) |
 | `BACKUP_TAG` | `backup` | `latest` | **sí** | no sigue a `TAG` a propósito |
 | `IMAGE_PREFIX` | todas las imágenes propias | `ghcr.io/pjclavero/s9-ai-arena` | no | registro alternativo o imágenes locales |
 | `COMPOSE_PROFILES` | Compose | — | no | `production,streaming`; se ignora si se pasa cualquier `--profile` en la línea de órdenes |
@@ -65,7 +65,8 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `HTTP_PORT` / `HTTPS_PORT` | `gateway` (puertos publicados) | `80` / `443` | no | único servicio con puertos al host |
 | `GATEWAY_CONF` | `gateway` (fichero montado) | `nginx.conf` | no | `nginx-behind-proxy.conf` detrás de proxy ([networking.md](networking.md)) |
 | `TRUST_PROXY_HOPS` | `api` | `1` | no | entero `0..8`; inválido → la API no arranca; `2` detrás de un proxy inverso |
-| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `map-service`, `replay-service` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo |
+| `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `replay-service`, `db-setup` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo. Con sólo esta, todos comparten usuario |
+| `API_DATABASE_URL`, `WORKER_DATABASE_URL`, `BUILD_WORKER_DATABASE_URL`, `REPLAY_DATABASE_URL`, `ADMIN_DATABASE_URL` | el servicio de cada una; la última, `db-setup` | `${DATABASE_URL}` | no | base externa con un usuario por servicio ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
 | `ARENA_ENGINE_URL` | `api` | `http://arena-engine:8081` | no | **legado**: la API ya no cablea el runner HTTP de `/run` (cierre funcional; `server.ts`) |
 | `S9_ENABLE_REAL_BATTLE_RUNS` | `api` | vacío (apagado) | no | **legado**: sólo cambia `realBattleRuns.enabled` en `/system/status`; `POST /battles/{id}/run` ya sólo delega en la cola |
 | `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | límite de `/run` concurrentes |
@@ -85,7 +86,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `S9_PUBLIC_REPLAYS_ENABLED` | `api` | vacío (apagado) | no | **sólo valor inicial**, igual que el anterior: replays públicos (anónimos) sólo de batallas `finished` mostrables en público (todos los bots `public` o torneo con retransmisión). Para cerrarlos, apágalos en Administración (o `PATCH` con `publicReplaysEnabled: false`), no quites la variable; el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) |
 | `S9_RUNTIME_SETTINGS_REFRESH_MS` | `api`, `tournament-worker` | `5000` | no | cada cuánto relee cada proceso la fila `app_runtime_settings`: es la **latencia máxima** con que un cambio hecho en otro proceso llega a éste (el proceso que lo guarda lo aplica en el acto). Entero `500..60000`; otro valor ⇒ `5000`. Si la BD no responde, el último valor se conserva `3 ×` este tiempo y después ambos ajustes valen apagado |
 | `S9_METRICS_ENABLED` | `api` | vacío (apagado) | no | `/metrics` |
-| `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `MAP_SERVICE_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
+| `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
 | `RESTIC_REPOSITORY` | `backup` | vacío | **sí** para tener copias | `sftp:usuario@host:/ruta` (ruta dentro del chroot) o ruta montada |
 | `RESTIC_HOSTNAME` | `backup` | un nombre lógico fijo | **sí** (vacío aborta el arranque) | agrupa la retención; no cambiarlo en producción |
 | `BACKUP_CRON` | `backup` | `15 4 * * *` | no | hora del contenedor (UTC); **valor por defecto**: manda la hora guardada en Administración → Backups ([backup.md](backup.md#horario-y-retención)) |
@@ -105,9 +106,10 @@ No se configuran en `.env`; se documentan para diagnóstico.
 
 | Variable | Servicios | Valor |
 |---|---|---|
-| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, map-service, replay-service, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
-| `REDIS_URL` | los mismos (salvo backup) | `redis://queue:6379` |
-| `PORT` | api 8080 · arena-engine 8081 · map-service 8082 · replay-service 8083 · bot-manager 8084 | — |
+| `PGHOST` / `PGUSER` / `PGDATABASE` / `PGPASSWORD_FILE` | api, tournament-worker, bot-build-worker, replay-service | `postgres` / `s9_api`, `s9_worker`, `s9_builder`, `s9_replay` / `arena` / `/run/secrets/db_{api,worker,builder,replay}_password` |
+| las mismas | db-setup, backup | `postgres` / `arena` / `arena` / `/run/secrets/postgres_password` |
+| `REDIS_URL` | los cuatro servicios de la primera fila | `redis://queue:6379` |
+| `PORT` | api 8080 · arena-engine 8081 · replay-service 8083 · bot-manager 8084 | — |
 | `SPECTATE_PORT` | tournament-worker | `8081` (WebSocket de espectador, enrutado por el gateway en `/ws/`) |
 | `REPLAYS_DIR` / `ARENA_DATA_DIRS` | tournament-worker, replay-service | `/data/replays` |
 | `LOG_FORMAT` | servicios propios | `json` |
@@ -136,7 +138,8 @@ Ficheros en `infrastructure/secrets/` (generados por `init-secrets.sh`), montado
 
 | Secreto | Servicios | Variable que lo lee |
 |---|---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
+| `postgres_password` (dueño de la base) | postgres, db-setup, backup (y postgres-exporter en `observability`) | `POSTGRES_PASSWORD_FILE` / `PGPASSWORD_FILE` |
+| `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (api, tournament-worker, bot-build-worker, replay-service) y db-setup, que las aplica | `PGPASSWORD_FILE` |
 | `jwt_secret` | api | `JWT_SECRET_FILE` |
 | `spectate_ticket_secret` | api (firma los tickets de espectador), tournament-worker (los verifica) | `SPECTATE_TICKET_SECRET_FILE` |
 | `arena_engine_internal_secret` | arena-engine (la API **ya no lo monta**: V1 BLOCK-RUN) | `ARENA_ENGINE_INTERNAL_SECRET_FILE` (la API ya no recibe `ARENA_ENGINE_SHARED_SECRET_FILE`; el residuo de [TD-074](../roadmap/technical-debt.md#td-074) se retiró del compose y del modelo de readiness) |

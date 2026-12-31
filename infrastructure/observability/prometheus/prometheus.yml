@@ -35,10 +35,6 @@ scrape_configs:
     static_configs:
       - targets: ["web:3000"]
 
-  - job_name: map-service
-    static_configs:
-      - targets: ["map-service:8082"]
-
   - job_name: replay-service
     static_configs:
       - targets: ["replay-service:8083"]

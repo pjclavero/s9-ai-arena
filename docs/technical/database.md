@@ -47,6 +47,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `026_tournament_invitations` | `tournaments.enrollment` (`open` por defecto) y `tournament_invitations` (sólo el sha256 del token; una activa por torneo). Va detrás de la 025 (ADM-3, #347). Ver [tournament-invitations.md](tournament-invitations.md) |
 | `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
+| `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 
 ## Cómo se aplican
 
@@ -54,7 +55,8 @@ Con el CLI `apps/api/src/db/cli.ts`, contra `DATABASE_URL`:
 
 | Comando | Efecto |
 |---|---|
-| `migrate` | aplica las migraciones pendientes |
+| `migrate` | aplica las migraciones pendientes y deja al día los roles y permisos (lo ejecuta `db-setup`) |
+| `roles:apply`, `roles:check`, `roles:drop` | repara los roles y permisos, los compara con lo declarado, los retira |
 | `bootstrap` | `migrate` + contenido base: ruleset `mvp-default`, catálogo y mapa `mvp-arena-01`. Es idempotente |
 | `seed` | **sólo para desarrollo**: crea usuarios con contraseña conocida |
 | `demo-teams <email>` | equipos y bots de demostración para un usuario que ya existe |
@@ -70,7 +72,7 @@ Los procedimientos de operación, con sus advertencias, están en
 | Área | Tablas |
 |---|---|
 | Identidad | `users`, `roles`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`, `pending_accounts` |
-| Equipos | `teams`, `team_members` |
+| Equipos | `teams`, `team_members`, `team_invitations` |
 | Contenido | `catalog_versions`, `module_definitions`, `rulesets`, `maps`, `map_versions` |
 | Bots | `bots`, `bot_loadouts`, `loadout_modules`, `bot_versions`, `builds`, `artifacts` |
 | Competición | `tournaments`, `entries`, `matches`, `battles`, `participants` |
@@ -87,7 +89,7 @@ Se indica el **proceso** que ejecuta el código. Por ejemplo, `battle_stats` lo 
 |---|---|---|
 | `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`, `pending_accounts` | api | api |
 | `roles` | sólo la migración (valores fijos) | api |
-| `teams`, `team_members` | api; CLI `demo-teams` | api |
+| `teams`, `team_members`, `team_invitations` | api; CLI `demo-teams` | api |
 | `catalog_versions`, `module_definitions` | api; `bootstrap` | api, tournament-worker |
 | `rulesets` | `bootstrap`/`seed` crean las filas; la **api** cambia presupuesto, categorías prohibidas y `config.legacyBudgetCredits` (`PUT /admin/platform-rules`), y ninguna ruta crea ni borra | api, tournament-worker |
 | `maps`, `map_versions` | **api** (import, borrador, generación, publicación); `bootstrap` | api, tournament-worker |
@@ -125,21 +127,40 @@ Se indica el **proceso** que ejecuta el código. Por ejemplo, `battle_stats` lo 
 | `matches` (`tournament_id`, `slot`) único | `:540` |
 | `participants.cpu_ms` finito y ≥ 0 | `:664` |
 
-La unicidad `bots (owner_id, name)` es la que produce un 500 cuando se crea dos veces seguidas
-el mismo bot ([TD-013](../roadmap/technical-debt.md#td-013)).
+Crear dos veces a la vez el mismo bot, cuenta o equipo choca con su unicidad, y la API responde 409.
 
 ## Roles de PostgreSQL
 
-El compose crea un único rol, `arena`, propietario y superusuario de la BD `arena`. **No existe el
-rol `postgres`**, así que cualquier comando que use `-U postgres` falla. Las copias usan `-U arena`
-(`infrastructure/backup/backup.sh`).
+Cada servicio entra con el suyo ([ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). La lista exacta de
+privilegios, tabla a tabla y columna a columna, es `GRANTS` en `apps/api/src/db/service-roles.ts`; una tabla que no esté
+ahí queda cerrada a todos y pone en rojo `service-roles.test.ts`. **Quien añade una tabla, o una columna que escribe un
+worker, la declara ahí.**
+
+| Rol | Servicio | Puede | Por qué |
+|---|---|---|---|
+| `arena` (dueño, superusuario) | postgres, `db-setup`, backup | todo | migrar, dar permisos, `pg_dump` y restaurar |
+| `s9_api` | api | leer los datos de la aplicación y, en cada tabla, sólo las altas, cambios o borrados que su código hace (en resultados, Elo y estadísticas, sólo el borrado del reset previo a V1); auditoría y artefactos, sólo leer y añadir | es la única que gestiona cuentas, sesiones, roles y streaming |
+| `s9_worker` | tournament-worker | leer bots, artefactos, mapas, catálogo, reglas y ajustes; crear batallas y emparejamientos; escribir resultado, estadísticas, Elo, clasificación, cola y su latido | juega batallas y lleva el calendario |
+| `s9_builder` | bot-build-worker | leer bots, versiones y equipamiento; escribir el estado del build y de la versión, su trabajo y su latido; añadir artefactos | compila y prueba el código de los bots |
+| `s9_replay` | replay-service | leer batallas y participantes; mover replays a la papelera y purgarlos; su estado | limpieza de replays |
+
+Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de nada; en la base `arena` tampoco crea tablas, ni
+temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
+workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
+`pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
+sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. `revertOfficialBattle` exige el rol dueño: hoy no la
+llama ningún servicio. `bot-manager`,
+`arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
+comando con `-U postgres` falla.
 
 ## Errores / limitaciones
 
 - No hay tabla de replays. Si se pierde el volumen `arena_replays`, quedan `replay_ref` que apuntan a ficheros inexistentes.
 - `rulesets` sólo contiene lo que siembre `bootstrap` (un ruleset por modo); la web ya no lleva ids propios y usa `GET /rulesets` ([TD-003](../roadmap/technical-debt.md#td-003), cerrada).
 - `achievements` y `security_findings` no tienen escritor.
-- La API y el worker comparten el mismo rol de BD, sin separación de privilegios.
+- `postgres-exporter` (perfil opcional `observability`) sigue entrando como `arena`.
+- `s9_replay` escribe `audit_log.actor_id` (quién pidió limpiar o recuperar un replay), así que quien tomara ese servicio podría anotar una acción a nombre de otra persona. No puede antedatarla ni borrar nada.
+- Un rol de servicio puede cambiar su propia contraseña y sus ajustes de sesión (`roles:check` detecta los ajustes), tomar bloqueos consultivos y ocupar conexiones: PostgreSQL no lo separa.
 
 ## Documentación relacionada
 

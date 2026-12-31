@@ -8,6 +8,7 @@
 #                el servicio postgres NO pertenece a este perfil y no arranca.
 #   bots         plantilla de runtime de bots (contenedores efímeros, E6)
 #   streaming    streamer Chromium+FFmpeg (E11)
+#   db-setup     servicio puntual de migraciones, roles y permisos (`run --rm`)
 #   observability  Prometheus+Grafana+Loki y exporters (cap. 24, opcional)
 #
 # Redes (6.4): public (solo gateway con acceso exterior), platform, arena,
@@ -51,13 +52,12 @@ x-logging: &default-logging
 # service, msg y battle_id/bot_id/user_id/correlation_id cuando apliquen.
 
 x-node-env: &node-db-env
-  # Si DATABASE_URL está vacío, el servicio construye el DSN interno con
+  # Si su DATABASE_URL está vacío, el servicio construye el DSN interno con
   # PGPASSWORD_FILE (nunca la contraseña en claro en el entorno).
-  DATABASE_URL: ${DATABASE_URL:-}
+  # TD-033 (capa 2) · PGUSER, PGPASSWORD_FILE y DATABASE_URL los pone CADA servicio: cada uno entra en PostgreSQL con su
+  # propio rol (apps/api/src/db/service-roles.ts). `arena`, el dueño, sólo lo usan postgres, db-setup y backup.
   PGHOST: postgres
-  PGUSER: arena
   PGDATABASE: arena
-  PGPASSWORD_FILE: /run/secrets/postgres_password
   REDIS_URL: redis://queue:6379
   LOG_FORMAT: json
 
@@ -69,9 +69,9 @@ x-node-env: &node-db-env
 #
 #   1) SERVICIOS DE APLICACIÓN  → `${<SERVICIO>_TAG:-${TAG:-latest}}`
 #      SIGUEN A `TAG` POR DEFECTO. `TAG` es la línea base del stack: mover TAG
-#      mueve los once a la vez, que es lo que se quiere en una alineación.
+#      mueve los diez a la vez, que es lo que se quiere en una alineación.
 #      La variable por servicio es una EXCEPCIÓN TEMPORAL, no un régimen: sirve
-#      para adelantar UN servicio sin arrastrar a los otros diez. El destino
+#      para adelantar UN servicio sin arrastrar a los otros nueve. El destino
 #      declarado es volver a un único TAG común; mientras haya un override
 #      activo, el stack está en transición y así lo declara el contrato
 #      (`overrides_de_version.activos` en deploy-contract.json) y lo imprime
@@ -81,7 +81,7 @@ x-node-env: &node-db-env
 #      NO sigue a `TAG`, y es deliberado (#139). Es un BLOQUE APARTE con su
 #      propia ventana y su propio ciclo. Anidarlo como los de aplicación
 #      reintroduciría justo el defecto que aquel carril cerró: una alineación
-#      del bloque de copia movería de rebote los once servicios de aplicación.
+#      del bloque de copia movería de rebote los diez servicios de aplicación.
 #      Lo verifica POR EFECTO `backup-stack-gate.mjs` (G6), renderizando con un
 #      TAG centinela: si alguien anida `${BACKUP_TAG:-${TAG:-latest}}`, ese gate
 #      se pone ROJO. La comprobación no lee el texto del YAML — leerlo sería
@@ -184,6 +184,9 @@ services:
     networks: [platform, data]
     environment:
       <<: *node-db-env
+      PGUSER: s9_api
+      PGPASSWORD_FILE: /run/secrets/db_api_password
+      DATABASE_URL: ${API_DATABASE_URL:-${DATABASE_URL:-}}
       PORT: "8080"
       SERVICE_ENTRY: ${API_ENTRY:-apps/api/src/server.ts}
       JWT_SECRET_FILE: /run/secrets/jwt_secret
@@ -266,7 +269,7 @@ services:
       SPECTATE_TICKET_SECRET_FILE: /run/secrets/spectate_ticket_secret
     # V1 · SIN arena_engine_internal_secret: la API ya no llama a POST /run de
     # arena-engine (launcher HTTP retirado de server.ts) y no debe poder hacerlo.
-    secrets: [postgres_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token, spectate_ticket_secret]
+    secrets: [db_api_password, jwt_secret, replay_ingest_secret, artifact_verify_key, streamer_control_secret, stream_secrets_public, setup_token, spectate_ticket_secret]
     volumes:
       # B7 · SOLO LECTURA, y justificado por el código: getReplay y
       # verifyReplay (apps/api/src/routes/battles.ts) hacen
@@ -381,6 +384,9 @@ services:
       bot-control: {}
     environment:
       <<: *node-db-env
+      PGUSER: s9_worker
+      PGPASSWORD_FILE: /run/secrets/db_worker_password
+      DATABASE_URL: ${WORKER_DATABASE_URL:-${DATABASE_URL:-}}
       SERVICE_ENTRY: ${WORKER_ENTRY:-apps/tournament-worker/src/main.ts}
       # REVIEW (cierre funcional) · autoridad única de ejecución (DEV-B) con el
       # artefacto firmado de cada versión (DEV-A). SIN valor por defecto a propósito:
@@ -439,7 +445,7 @@ services:
       # fichero, no arranca. Lo exige
       # apps/api/src/spectate/ticket-secret-compose.test.ts.
       SPECTATE_TICKET_SECRET_FILE: /run/secrets/spectate_ticket_secret
-    secrets: [postgres_password, spectate_ticket_secret, artifact_verify_key]
+    secrets: [db_worker_password, spectate_ticket_secret, artifact_verify_key]
     # RC2 · IP FIJA del gateway de `bot-control`, NUNCA host-gateway: desde una
     # red interna host-gateway (docker0) es ENETUNREACH (bloqueo de la RC1).
     extra_hosts:
@@ -582,6 +588,9 @@ services:
       bot-control: {}
     environment:
       <<: *node-db-env
+      PGUSER: s9_builder
+      PGPASSWORD_FILE: /run/secrets/db_builder_password
+      DATABASE_URL: ${BUILD_WORKER_DATABASE_URL:-${DATABASE_URL:-}}
       SERVICE_ENTRY: ${BOT_BUILD_WORKER_ENTRY:-apps/bot-manager/src/build-worker-main.ts}
       # Fallar cerrado en el arranque: sin clave de firma no hay pipeline que firmar.
       ARTIFACT_SIGNING_KEY_FILE: /run/secrets/artifact_signing_key
@@ -594,7 +603,7 @@ services:
       # TD-034 · mismos relojes que el tournament-worker (protocol_test del build).
       SANDBOX_STARTUP_TIMEOUT_MS: ${SANDBOX_STARTUP_TIMEOUT_MS:-30000}
       BOT_EXECUTION_TIMEOUT_MS: ${BOT_EXECUTION_TIMEOUT_MS:-5000}
-    secrets: [postgres_password, artifact_signing_key]
+    secrets: [db_builder_password, artifact_signing_key]
     extra_hosts:
       - "docker-proxy.internal:10.89.250.1"
     volumes:
@@ -620,48 +629,6 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # ── map-service · importa, valida, genera y versiona mapas (E4) ─────────────
-  map-service:
-    build:
-      context: ..
-      dockerfile: infrastructure/docker/node-service/Dockerfile
-      args:
-        <<: *build-identity
-        SERVICE_NAME: map-service
-        APP_PATH: apps/map-service
-    image: ${IMAGE_PREFIX:-ghcr.io/pjclavero/s9-ai-arena}/map-service:${MAP_SERVICE_TAG:-${TAG:-latest}}
-    # REVIEW (cierre funcional) · TD-017 SIGUE PARCIAL: la API persiste y valida
-    # los mapas importando apps/map-service/src como LIBRERÍA y el servicio HTTP no
-    # lo consume nadie del stack, pero sacarlo de `production` cambia el conjunto
-    # desplegado que fija deploy-contract.json (12 servicios medidos). Se decide en
-    # el próximo despliegue (ADR), no en el cierre funcional.
-    profiles: [development, production, external-db]
-    networks: [platform, data]
-    environment:
-      <<: *node-db-env
-      PORT: "8082"
-      SERVICE_ENTRY: ${MAP_SERVICE_ENTRY:-apps/map-service/src/main.ts}
-    secrets: [postgres_password]
-    volumes:
-      - arena_maps:/data/maps
-      - arena_assets:/data/assets:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-        required: false
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    deploy:
-      resources:
-        limits: { cpus: "1.0", memory: 512M }
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-    logging: *default-logging
-
   # ── replay-service · guarda y sirve repeticiones (E2/E9) ────────────────────
   replay-service:
     build:
@@ -676,6 +643,9 @@ services:
     networks: [platform, data]
     environment:
       <<: *node-db-env
+      PGUSER: s9_replay
+      PGPASSWORD_FILE: /run/secrets/db_replay_password
+      DATABASE_URL: ${REPLAY_DATABASE_URL:-${DATABASE_URL:-}}
       PORT: "8083"
       SERVICE_ENTRY: ${REPLAY_SERVICE_ENTRY:-apps/replay-service/src/main.ts}
       REPLAYS_DIR: /data/replays
@@ -688,7 +658,7 @@ services:
       # gateway responde 404 en /replays* (TD-004) y sólo las alcanza la red
       # platform. Sin este fichero, el servicio rechaza toda escritura con 401.
       REPLAY_INGEST_SECRET_FILE: /run/secrets/replay_ingest_secret
-    secrets: [postgres_password, replay_ingest_secret]
+    secrets: [db_replay_password, replay_ingest_secret]
     volumes:
       - arena_replays:/data/replays
     depends_on:
@@ -796,6 +766,37 @@ services:
         limits: { cpus: "2.0", memory: 2G }
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
+    logging: *default-logging
+
+  # ── db-setup · migraciones, roles y permisos de la BD (TD-033, capa 2) ───────
+  # Puntual: no pertenece a ningún perfil de arranque y nunca se queda en marcha.
+  #   docker compose run --rm db-setup                                    (migra y deja roles y permisos al día)
+  #   docker compose run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap   (instalación nueva)
+  # Es el único, con postgres y backup, que recibe la contraseña del rol dueño.
+  db-setup:
+    image: ${IMAGE_PREFIX:-ghcr.io/pjclavero/s9-ai-arena}/api:${API_TAG:-${TAG:-latest}}
+    profiles: [db-setup]
+    networks: [data]
+    command: ["npx", "tsx", "apps/api/src/db/cli.ts", "migrate"]
+    environment:
+      <<: *node-db-env
+      PGUSER: arena
+      PGPASSWORD_FILE: /run/secrets/postgres_password
+      DATABASE_URL: ${ADMIN_DATABASE_URL:-${DATABASE_URL:-}}
+      S9_DB_ROLES_DIR: /run/secrets
+    secrets: [postgres_password, db_api_password, db_worker_password, db_builder_password, db_replay_password]
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      # Termina solo: lo que cuenta es su código de salida.
+      test: ["CMD", "true"]
+    deploy:
+      resources:
+        limits: { cpus: "1.0", memory: 512M }
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
     logging: *default-logging
 
   # ── streamer · Chromium + FFmpeg, opcional (E11) ─────────────────────────────
@@ -956,10 +957,10 @@ services:
     # clave `bloques`), con su propia ventana y su propio ciclo de versión. Con
     # `${TAG}` la única forma de desplegar una versión distinta de la copia era
     # pasar TAG en la línea de comandos, lo que mueve la referencia de los OTROS
-    # ONCE servicios a la vez: una alineación del backup podía recrear el stack
+    # DIEZ servicios a la vez: una alineación del backup podía recrear el stack
     # entero por un descuido de argv. Con una variable propia, el bloque de
     # aplicación y el de copia se versionan por separado y un solo render es
-    # coherente para los doce.
+    # coherente para los once.
     #
     # El defecto `latest` es DELIBERADO y falla en cerrado: sin BACKUP_TAG el
     # compose pide una imagen que no existe en el daemon y `up --no-build` se
@@ -1323,6 +1324,8 @@ networks:
 
 volumes:
   # Los seis volúmenes persistentes del 6.3.
+  # ADR-034 · arena_maps y arena_assets sólo los monta `backup`: se conservan porque las copias ya hechas los
+  # llevan y la restauración los espera. Los mapas viven en PostgreSQL.
   arena_maps:
   arena_replays:
   arena_bot_sources:
@@ -1355,6 +1358,16 @@ secrets:
   # .gitignore y NUNCA se versiona.
   postgres_password:
     file: ./secrets/postgres_password.txt
+  # TD-033 (capa 2) · contraseña del rol de PostgreSQL de cada servicio. Las genera init-secrets.sh y las aplica
+  # db-setup; en una instalación existente, ANTES de actualizar.
+  db_api_password:
+    file: ./secrets/db_api_password.txt
+  db_worker_password:
+    file: ./secrets/db_worker_password.txt
+  db_builder_password:
+    file: ./secrets/db_builder_password.txt
+  db_replay_password:
+    file: ./secrets/db_replay_password.txt
   jwt_secret:
     file: ./secrets/jwt_secret.txt
   # TD-043 · firma y verificación de los tickets de espectador (api y tournament-worker). Independiente de jwt_secret.

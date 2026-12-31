@@ -30,7 +30,6 @@ una dirección de una instalación concreta).
 | 3000 | web | no |
 | 8080 | api | no |
 | 8081 | arena-engine (HTTP interno y WebSocket de bots) · tournament-worker (WebSocket de espectador) | no |
-| 8082 | map-service | no |
 | 8083 | replay-service | no |
 | 8084 | bot-manager | no |
 | 5432 / 6379 | postgres / queue | no |
@@ -47,8 +46,8 @@ Iguales en `nginx.conf` (servidor `:443`) y `nginx-behind-proxy.conf` (servidor 
 | `/api/v1/` | `api:8080` (quita el prefijo) | `/api/v1/healthz` = salud de la API |
 | `/ws/` | `tournament-worker:8081` (quita el prefijo) | WebSocket de espectador, `proxy_read_timeout 3600s` |
 | `/replays/` | `replay-service:8083` (sin quitar prefijo) | **anónimo** ([TD-004](../roadmap/technical-debt.md#td-004)); `/replays` sin barra redirige a `http://` ([TD-014](../roadmap/technical-debt.md#td-014)) |
-| `/grafana/` | `grafana:3000` | sin observabilidad desplegada → 502 |
-| `/` | `web:3000` | SPA: cualquier ruta desconocida (p. ej. `/api/healthz`) devuelve la web con 200 |
+| `/grafana/` | `grafana:3000` | sin Grafana levantado → 404 JSON |
+| `/` | `web:3000` | SPA: cualquier ruta desconocida devuelve la web con 200, salvo `/api/healthz` (404) |
 
 `client_max_body_size 20m`. El gateway añade `X-Correlation-Id`, `X-Forwarded-For` y HSTS.
 
@@ -100,9 +99,8 @@ la IP de cliente usada por la cuota anónima y el bloqueo de fuerza bruta del lo
 | `2` | proxy inverso + gateway (modo b) |
 
 Nunca un valor mayor que los saltos reales: un cliente podría inventarse su IP con
-`X-Forwarded-For`. Con un proxy delante y `1`, todos los clientes comparten la IP del proxy: esa es
-la situación documentada en la auditoría para la instalación de referencia
-([TD-012](../roadmap/technical-debt.md#td-012)).
+`X-Forwarded-For`. Con un proxy delante y `1`, todos los clientes comparten la IP del proxy
+([TD-012](../roadmap/technical-debt.md#td-012), cerrada).
 
 ## Exposición y superficie anónima
 
@@ -146,7 +144,7 @@ Sólo los procesos que, **por código**, instancian `ProxyContainerRunner` desde
 | `bot-build-worker` | sí | `apps/bot-manager/src/build-worker-wiring.ts` | sí | `http://docker-proxy.internal:2375` |
 | `arena-engine` | **no** (legado): tiene el código, pero `/run` está apagado y nadie lo llama | `apps/arena-engine/src/service.ts` | **no** ([TD-033](../roadmap/technical-debt.md#td-033), capa 1) | no la recibe |
 | `bot-manager` | **no**: sólo exige la URL no vacía y la publica en `/healthz` | `apps/bot-manager/src/main.ts` | **no** | `http://docker-proxy.internal:2375` (inalcanzable desde aquí, a propósito) |
-| api, web, gateway, map-service, replay-service, queue, postgres, backup | no | — | no | — |
+| api, web, gateway, replay-service, queue, postgres, backup | no | — | no | — |
 | contenedores de bots | no | red `arena` únicamente | no | — |
 
 Un servicio que pase a consumir el proxy sin entrar en la red, o uno que entre sin consumirlo, pone
@@ -212,8 +210,8 @@ topología sin levantar la aplicación.
 
 | Síntoma | Causa | Remedio |
 |---|---|---|
-| 502 en `/grafana/` | perfil `observability` no desplegado | ignorar o no publicar la ruta en el proxy |
-| `/api/healthz` da 200 HTML | no es una ruta de la API | usar `/api/v1/healthz` |
+| 404 en `/grafana/` | perfil `observability` no desplegado | ignorar o no publicar la ruta en el proxy |
+| `/api/healthz` da 404 | no es una ruta de la API | usar `/api/v1/healthz` |
 | Login bloqueado para todos tras unos fallos | `TRUST_PROXY_HOPS` menor que los saltos reales | ajustar a `2` en modo (b) |
 | Bucle de redirecciones | `nginx.conf` detrás de un proxy que ya termina TLS | usar `nginx-behind-proxy.conf` |
 | El espectador en directo no conecta | `SPECTATE_WS_URL` no configurable por el compose y secreto ausente en el worker | [TD-028](../roadmap/technical-debt.md#td-028) |
@@ -235,7 +233,7 @@ topología sin levantar la aplicación.
 | Sólo el gateway publica puertos | CODE_VERIFIED | `ports:` en el compose (sólo `gateway`) |
 | Tabla de rutas | CODE_VERIFIED | `infrastructure/gateway/nginx.conf:46-136`; `nginx-behind-proxy.conf:47-108` |
 | `:80` de `nginx.conf` redirige a HTTPS salvo `/healthz` y `/version` | CODE_VERIFIED | `nginx.conf:52-67` |
-| `/api/v1/healthz` JSON; `/api/healthz` HTML 200; `/grafana/` 502 | RUNTIME_VERIFIED | entorno aislado (gateway `nginx-behind-proxy.conf`) |
+| `/api/v1/healthz` JSON; `/api/healthz` 404; `/grafana/` 404 sin Grafana | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | `TRUST_PROXY_HOPS` 0 (código) / 1 (compose) / 2 (proxy) | CODE_VERIFIED | `apps/api/src/middleware/proxy-trust.ts:15-27`; compose `TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}` |
 | Red `arena` `internal` con nombre explícito | CODE_VERIFIED | bloque `networks:` del compose |
 | `bot-control`: nombre, bridge, subred, gateway, `internal`; sin solape con pools de Docker | CODE_VERIFIED | `infrastructure/tests/bot-control-network.test.ts` sobre `docker compose config --format json` |

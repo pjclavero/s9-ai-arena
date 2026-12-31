@@ -87,7 +87,7 @@ describe("Ficha del torneo · excluir inscripciones que no compiten", () => {
       return {};
     });
     let closedOnce = false;
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     show();
     const live = await screen.findByTestId("blocked-entries-announce");
     expect(live.textContent).toBe("");
@@ -102,6 +102,7 @@ describe("Ficha del torneo · excluir inscripciones que no compiten", () => {
     expect(live.getAttribute("aria-live")).toBe("polite");
     await waitFor(() => expect(live.textContent).toContain("«Inscripciones que no compiten»"));
 
+    confirm.mockReturnValue(false);
     const btn = screen.getByRole("button", { name: "Excluir a Bot-e1" });
     await userEvent.click(btn);
     expect(confirm).toHaveBeenCalledWith(excludeConfirmText(entry("e1"), null));

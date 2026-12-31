@@ -16,7 +16,6 @@ SUSPECTS = [
     "web",
     "arena-engine",
     "bot-manager",
-    "map-service",
     "replay-service",
     "backup",
     "streamer",

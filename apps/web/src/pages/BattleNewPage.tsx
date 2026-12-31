@@ -118,6 +118,10 @@ export function versionStateLabel(state: string): string {
       return "publicada";
     case "frozen":
       return "publicada (congelada)";
+    case "suspended":
+      return "suspendida";
+    case "retired":
+      return "retirada";
     default:
       return state;
   }

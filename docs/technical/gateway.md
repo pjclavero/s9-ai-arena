@@ -35,7 +35,7 @@ Las rutas son idénticas en los dos ficheros; en `nginx.conf` están en el bloqu
 | `/api/v1/` | `http://api:8080` | `^/api/v1/(.*)$ → /$1` | la hace la API (JWT + RBAC) |
 | `/ws/` | `http://tournament-worker:8081` | `^/ws/(.*)$ → /$1` (así, `/ws/spectate/<id>` llega como `/spectate/<id>`) | ticket verificado por el worker |
 | `/replays/` | `http://replay-service:8083` | **sin** reescritura: el servicio registra sus rutas con el prefijo `/replays` | **ninguna** ([TD-004](../roadmap/technical-debt.md#td-004)) |
-| `/grafana/` | `http://grafana:3000` | — | la de Grafana. Si el perfil `observability` no está activo, da 502 |
+| `/grafana/` | `http://grafana:3000` | — | la de Grafana. Si no responde (p. ej. con el perfil `observability` apagado), 404 |
 | `/` | `http://web:3000` | — | no (SPA) |
 
 Los upstreams usan variables (`set $api_up …`) y `resolver 127.0.0.11` (el DNS interno de Docker).
@@ -53,8 +53,7 @@ Así se resuelven en caliente y el gateway arranca aunque un upstream no exista.
 | `client_max_body_size` | 20 MB | — |
 
 Con un proxy externo delante hay **dos** saltos (proxy externo + gateway). Si `TRUST_PROXY_HOPS`
-vale 1 (el valor por defecto), la API toma como IP del cliente la del proxy externo
-([TD-012](../roadmap/technical-debt.md#td-012)).
+vale 1 (el valor por defecto), la API toma como IP del cliente la del proxy externo: hay que poner 2.
 
 ## WebSocket
 
@@ -90,7 +89,7 @@ Se corrigió con `absolute_redirect off` y `location = /replays`; ver [TD-014](.
 
 ## Lo que no hay
 
-- **`/api/healthz` no existe:** cae en `location /` y devuelve la SPA con 200. Una sonda contra esa ruta siempre «pasa». Para sondear la API hay que usar `/api/v1/...` o el healthcheck interno del contenedor ([TD-020](../roadmap/technical-debt.md#td-020)).
+- **`/api/healthz` no existe:** responde 404 en JSON. La salud de la API es `/api/v1/healthz`. `/grafana/` sin Grafana levantado también responde 404.
 - **`/replays/*` no llega al replay-service** (TD-004): 404 del propio gateway.
 - **No hay limitación de tasa** en nginx (`limit_req`): los límites están en la API.
 - **No hay página 404:** cualquier ruta desconocida la sirve la SPA.
@@ -125,5 +124,5 @@ standalone. La configuración de red del despliegue está en
 | Sin `limit_req` | CODE_VERIFIED | `grep limit_req infrastructure/gateway/*.conf` (vacío) |
 | `/replays*` ⇒ 404 en el gateway (TD-004) | CODE_VERIFIED / RUNTIME_VERIFIED (entorno aislado) | `infrastructure/gateway/nginx.conf:124-132`; `nginx-behind-proxy.conf:103-111`; `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | 301 a http bloqueado en producción | BROWSER (auditoría, interna) | auditoría del 2026-10-15, pasada 2 ([resumen](../audits/2026-10-15/README.md)) |
-| `/api/healthz` devuelve la SPA | RUNTIME_VERIFIED (en la auditoría) | GET al gateway |
+| `/api/healthz` y `/grafana/` sin Grafana ⇒ 404 | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | Escrituras de replay con secreto | CODE_VERIFIED | `apps/replay-service/src/server.ts:111,252` (`requireWriteAuth`) |

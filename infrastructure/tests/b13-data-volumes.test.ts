@@ -12,10 +12,10 @@
  *      tenía ni preflight ni ARENA_DATA_DIRS: mismo fallo silencioso, pero con
  *      vídeo. Ahora comparte el MISMO entrypoint que la imagen genérica
  *      (parametrizado por ARENA_SERVICE_USER) y hace preflight al arrancar.
- *   2. `map-service` monta arena_maps en rw pero su almacén es EN MEMORIA
- *      (apps/map-service/src/service.ts): no escribe un solo byte en /data. No
- *      se le pone protección — se le pone un CENTINELA: si algún día escribe,
- *      este test se pone rojo y obliga a protegerlo.
+ *   2. `map-service` montaba arena_maps en rw y su almacén era EN MEMORIA: no
+ *      escribía un solo byte. El servicio se retiró (ADR-034); queda la librería,
+ *      que ejecuta la API, y el CENTINELA sigue: si algún día escribe en /data,
+ *      este test se pone rojo.
  *   3. `arena-engine` montaba tres volúmenes y no abre /data en ningún archivo.
  *      Montajes retirados; centinela equivalente aquí.
  *
@@ -234,15 +234,11 @@ describe("B13/BL-2 · ARENA_DATA_DIRS nunca declara rutas profundas", () => {
   });
 });
 
-// ─────────── 2 · map-service y arena-engine: centinelas de escritura ───────────
+// ─────────── 2 · librería de mapas y arena-engine: centinelas de escritura ───────────
 
 describe("B13 · centinelas: si un servicio empieza a escribir en /data, hay que protegerlo", () => {
-  it("map-service NO escribe en /data (almacén en memoria) y por eso no lleva preflight", () => {
+  it("la librería de mapas NO escribe en /data (los mapas los guarda la API en PostgreSQL)", () => {
     expect(fuentesQueTocanData("apps/map-service")).toEqual([]);
-    expect(
-      services["map-service"].environment.ARENA_DATA_DIRS,
-      "si map-service empieza a escribir en /data/maps, declara ARENA_DATA_DIRS y añade el preflight",
-    ).toBeUndefined();
   });
 
   it("arena-engine NO toca /data en ningún archivo (por eso se le retiraron los montajes)", () => {

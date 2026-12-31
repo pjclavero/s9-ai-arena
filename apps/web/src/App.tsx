@@ -50,6 +50,7 @@ import { ChecksPage } from "./pages/admin/ChecksPage.js"; // W-17 · Administrac
 import { EligibilityPage } from "./pages/admin/EligibilityPage.js"; // W-03 · Administración → Versiones no elegibles
 import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
+import { TeamInvitationsNotice } from "./pages/TeamInvitations.js"; // TD-041 · aviso de invitaciones a equipos
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
@@ -344,6 +345,7 @@ export function App() {
         onLogout={doLogout}
       />
       <MaintenanceBanner />
+      {me && getToken() && <TeamInvitationsNotice key={me.id} />}
       <main>
         <ErrorBoundary label={label}>{content}</ErrorBoundary>
       </main>
@@ -445,7 +447,7 @@ export function App() {
       return shell(
         <>
           {publicTournamentId ? (
-            <TournamentDetailPage id={publicTournamentId} me={null} />
+            <TournamentDetailPage key={publicTournamentId} id={publicTournamentId} me={null} />
           ) : (
             <TournamentsPage me={null} />
           )}
@@ -581,11 +583,12 @@ export function App() {
     }
   }
 
+  // V-08/V-13 · la ficha de torneo lleva `key`: al cambiar de torneo no arrastra avisos ni permisos del anterior.
   return shell(
     panelRoute?.kind === "tournamentBracket" ? (
       <BracketPage id={panelRoute.id} />
     ) : panelRoute?.kind === "tournament" ? (
-      <TournamentDetailPage id={panelRoute.id} me={me} />
+      <TournamentDetailPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "battle-new" ? ( // R9
       <BattleNewPage me={me} />
     ) : panelRoute?.kind === "battle" ? (

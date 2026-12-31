@@ -32,7 +32,7 @@ import { freePort, startOrExit } from "../../../packages/test-process/start-serv
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = join(__dirname, "..", "..", "..");
-// tsx es el mismo cargador que usa la imagen (`npx tsx "$SERVICE_ENTRY"`). Se
+// tsx es el mismo cargador que usa la imagen (`node --import tsx "$SERVICE_ENTRY"`). Se
 // localiza con la resolución de módulos de Node en vez de con una ruta fija a
 // `node_modules/` del repo: en un worktree el árbol de dependencias real está
 // en un ancestro, y `node_modules/.bin/tsx` puede no existir aunque el paquete

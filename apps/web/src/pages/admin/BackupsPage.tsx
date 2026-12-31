@@ -90,6 +90,13 @@ export const KIND_LABEL: Record<BackupOperation["kind"], string> = {
   "restore.rehearsal": "Ensayo de restauración",
   "restore.live": "Restauración viva",
 };
+/** V-12 · cómo terminó una copia, en palabras. */
+const OUTCOME_LABEL = new Map<unknown, string>([
+  ["success", "correcta"],
+  ["partial", "incompleta"],
+  ["failure", "fallida"],
+]);
+const outcomeText = (o: unknown) => OUTCOME_LABEL.get(o) ?? String(o ?? "—");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 /** Fecha y hora UTC legibles: `2026-11-30 04:15`. */
 const utcText = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");
@@ -125,7 +132,7 @@ export function resultSummary(op: BackupOperation): string {
   const err = typeof r.error === "string" ? r.error : null;
   if (op.kind === "backup.run")
     return op.status === "done"
-      ? `Snapshot ${String(r.shortId ?? "")} (${String(r.outcome ?? "")})`
+      ? `Snapshot ${String(r.shortId ?? "")} (${outcomeText(r.outcome)})`
       : `Fallida: ${err ?? "—"}`;
   if (op.kind === "backup.verify")
     return `restic check ${String(r.check ?? "—")} (lectura ${String(r.readDataPercent ?? "—")} %), manifest ${String(r.manifest ?? "—")}${err ? `: ${err}` : ""}`;
@@ -512,7 +519,7 @@ export function BackupsPage(props: { me: Me }) {
             — {when(data.repository.checkedAt)}
           </li>
           <li data-testid="last-backup">
-            Última copia: {data.lastBackup.outcome ?? "—"} el {when(data.lastBackup.finishedAt)}
+            Última copia: {outcomeText(data.lastBackup.outcome)} el {when(data.lastBackup.finishedAt)}
             {data.lastBackup.durationSeconds !== null ? ` en ${data.lastBackup.durationSeconds} s` : ""}; último éxito{" "}
             {when(data.lastBackup.lastSuccessAt)}
           </li>

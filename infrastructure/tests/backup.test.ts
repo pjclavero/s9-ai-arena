@@ -16,7 +16,7 @@
 //   absolutas como el real) → restore.sh --restore → restore.sh --verify.
 // Ver el describe "cadena E2E real" más abajo.
 import { describe, expect, it, beforeAll, afterAll } from "vitest";
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -638,6 +638,38 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     expect(calls).toContain("backup --tag s9-arena-secrets");
     const manifest = readManifest();
     expect(manifest.maps.status).toBe("empty");
+  });
+
+  it("cerrojo ocupado: se descarta y dice que hay otra copia en marcha", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const lock = join(root, "ocupado.lock");
+    const holder = spawn("flock", [lock, "sleep", "30"], { stdio: "ignore", detached: true });
+    try {
+      // Espera a que el otro proceso tenga el cerrojo (`-n` falla mientras está ocupado).
+      execSync(`for i in $(seq 100); do flock -n "${lock}" true || exit 0; sleep 0.1; done; exit 1`);
+      const { code, out } = runReal({ BACKUP_LOCK_FILE: lock, BACKUP_LOCK_WAIT: "1" });
+      expect(code).toBe(1);
+      expect(out).toContain("otra copia o restauración sigue en marcha");
+      expect(existsSync(resticLog)).toBe(false);
+    } finally {
+      process.kill(-holder.pid!, "SIGKILL");
+    }
+  });
+
+  it("flock que falla por otro motivo (el de BusyBox): no copia, y NO dice que haya otra copia en marcha", () => {
+    makeDirs();
+    writeFakePgDumpOk(fakebin);
+    writeFakeResticFaithful(fakebin, store, resticLog);
+    const mudo = "#!/bin/sh\necho 'flock: unrecognized option: w' >&2\nexit 1\n";
+    writeFileSync(join(fakebin, "flock"), mudo, { mode: 0o755 });
+    const { code, out } = runReal({});
+    expect(code).toBe(1);
+    expect(out).toContain("'flock' falló (código 1)");
+    expect(out).not.toContain("sigue en marcha");
+    expect(existsSync(resticLog)).toBe(false);
+    expect(metricValue(readMetrics(), "s9_backup_last_exit_code")).not.toBe("0");
   });
 
   it("fuente inexistente (directorio nunca creado): empty, no aborta", () => {

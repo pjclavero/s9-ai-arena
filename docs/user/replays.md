@@ -7,6 +7,7 @@ Cada batalla terminada deja un **replay** que puedes volver a ver. **«Replays»
 Puedes ver el replay de una batalla (lista y reproductor) si:
 
 - **uno de tus bots participó** en ella;
+- **la creaste tú** con «Nueva batalla», aunque ninguno de sus bots sea tuyo;
 - eres **miembro del equipo** de un bot participante y ese bot no es privado (visibilidad «equipo» o «pública»);
 - tienes rol de **moderador o administrador** (ven todos los replays);
 - tienes rol de **organizador** y la batalla es de un **torneo que creaste tú**: de los torneos de otros organizadores y de las batallas de práctica no ves nada que no veas ya como usuario normal;

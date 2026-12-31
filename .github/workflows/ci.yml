@@ -337,9 +337,6 @@ jobs:
           - service: bot-manager
             dockerfile: infrastructure/docker/bot-manager/Dockerfile
             build_args: APP_PATH=apps/bot-manager
-          - service: map-service
-            dockerfile: infrastructure/docker/node-service/Dockerfile
-            build_args: APP_PATH=apps/map-service
           - service: replay-service
             dockerfile: infrastructure/docker/node-service/Dockerfile
             build_args: APP_PATH=apps/replay-service
@@ -370,7 +367,7 @@ jobs:
       # y reintroduciría el mismo coste que se quería evitar. Acotado a
       # `matrix.service == 'backup'`: cada variante de la matriz corre en su
       # propio runner aislado, así que esto NO toca el driver de las otras
-      # diez — nada que perder ahí.
+      # nueve — nada que perder ahí.
       - name: Configurar buildx con driver docker-container (sólo backup; necesario para exportar a tar)
         if: matrix.service == 'backup'
         uses: docker/setup-buildx-action@v3
@@ -463,6 +460,35 @@ jobs:
           name: backup-image-tar
           path: /tmp/backup-image.tar
           retention-days: 1
+      # TD-031 · Arranque sin npx: sano, un solo node, sin zombis y parada dentro del plazo, en la imagen real.
+      - name: Arranque y parada del servicio dentro de su imagen
+        if: contains(fromJSON('["api", "tournament-worker", "replay-service", "arena-engine"]'), matrix.service)
+        timeout-minutes: 6
+        run: >-
+          bash infrastructure/scripts/image-start-stop.sh ${{ matrix.service }}
+          "${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:sha-${{ github.sha }}"
+      # TD-031 · Escaneo de la imagen recién construida: bloquea con una CRITICAL que ya tenga arreglo.
+      # Se arregla renovando la base (docs/development/releases.md), no saltando el paso.
+      - name: Instalar Trivy
+        uses: aquasecurity/setup-trivy@v0.3.1
+        with:
+          version: v0.72.0
+      - name: CONTROL POSITIVO · la base antigua (node:22.15-alpine) pone el escaneo en rojo
+        if: matrix.service == 'gateway'
+        shell: bash # con pipefail: sin él, `rc` sería el de `tee`, siempre 0
+        run: |
+          rc=0
+          bash infrastructure/scripts/scan-service-image.sh \
+            node@sha256:152270cd4bd094d216a84cbc3c5eb1791afb05af00b811e2f0f04bdc6c473602 | tee /tmp/control.txt || rc=$?
+          if [ "$rc" -eq 0 ] || ! grep -q '^trivy → FINDINGS' /tmp/control.txt; then
+            echo "::error::el escaneo no detecta la base antigua (rc=$rc): su verde no significaría nada"
+            exit 1
+          fi
+      - name: Escaneo de la imagen (Trivy, bloquea CRITICAL con arreglo)
+        run: >-
+          bash infrastructure/scripts/scan-service-image.sh ${{ matrix.service == 'backup'
+          && '--input /tmp/backup-image.tar'
+          || format('{0}/{1}:sha-{2}', env.IMAGE_PREFIX, matrix.service, github.sha) }}
 
   # ── Etapa 5b: procedencia de imagen (ADR-016) ──────────────────────────────
   # El gate de despliegue anterior comparaba "imagen declarada == imagen
@@ -513,7 +539,7 @@ jobs:
             --commit ${{ github.sha }} --service web --port 3000
 
       # replay-service: camino Node real (mismo Dockerfile genérico que api,
-      # map-service y tournament-worker). Su /version lo sirve el proceso.
+      # y tournament-worker). Su /version lo sirve el proceso.
       - name: Construir replay-service con el commit de este run
         run: |
           docker build -f infrastructure/docker/node-service/Dockerfile \
@@ -666,16 +692,16 @@ jobs:
 
       # ── CONTRATO DE LOS DOS BLOQUES (APP_STACK / BACKUP_STACK) ──────────────
       # `backup` lleva `profiles: [production, external-db]`: medido sobre el
-      # compose real, `development` renderiza 11 servicios y `production` 12.
+      # compose real, `development` renderiza 10 servicios y `production` 11.
       # Es decir que elegir un perfil un poco más ancho ARRANCA la copia de
       # seguridad fuera de su ventana. El contrato declara los dos bloques por
-      # separado (11 + 1 = 12) y este gate lo verifica, incluida la mitad que
+      # separado (10 + 1 = 11) y este gate lo verifica, incluida la mitad que
       # mira al futuro: cualquier perfil del compose que renderice `backup`
       # tiene que estar declarado como rechazado.
       - name: CONTROL · las garantías de los dos bloques saben ponerse rojas
         run: node infrastructure/scripts/backup-stack-gate.mjs --self-test
 
-      - name: CONTROL · el contrato real renderiza 11 + 1 = 12
+      - name: CONTROL · el contrato real renderiza 10 + 1 = 11
         run: node infrastructure/scripts/backup-stack-gate.mjs
 
       # CONTROL NEGATIVO: un contrato ausente es rc=2 (no comprobado), jamás un
@@ -809,7 +835,7 @@ jobs:
             echo "::error::el gate necesitó algo del entorno: no es puramente offline (rc=$rc)"
             exit 1
           fi
-          grep -q "TOTAL         12" /tmp/gate-sin-fuentes.txt
+          grep -q "TOTAL         11" /tmp/gate-sin-fuentes.txt
 
           # MITAD NEGATIVA, sin la cual esto no probaría nada: la MISMA sonda
           # sobre un gate que SÍ consulta el registro tiene que ponerse roja. Si

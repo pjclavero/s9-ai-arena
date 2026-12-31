@@ -5,6 +5,7 @@
 import { mapModeCompatibility, type MapCompatInput } from "../../../../packages/game-rules/map-compat.js";
 import { Router } from "express";
 import multer from "multer";
+import { asUploadError } from "../middleware/upload-error.js";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { audit } from "../audit.js";
@@ -139,6 +140,21 @@ async function lockMapForWrite(trx: Db, mapId: string, auth: Auth): Promise<Reco
 }
 
 /**
+ * Bloquea el mapa o lo crea; devuelve la fila si YA existía. TD-013 · si otra petición lo crea a la vez, espera a que
+ * termine y sigue como con cualquier mapa existente: su dueño añade una versión y los demás reciben el 403 de siempre.
+ */
+async function lockOrCreateMap(trx: Db, mapId: string, name: string, auth: Auth) {
+  const existing = await lockMapForWrite(trx, mapId, auth);
+  if (existing) return existing;
+  const [created] = await trx("maps")
+    .insert({ id: mapId, name, created_by: auth.userId })
+    .onConflict("id")
+    .ignore()
+    .returning("id");
+  return created ? undefined : lockMapForWrite(trx, mapId, auth);
+}
+
+/**
  * Normaliza el documento a la fila que lo indexa: `mapId`/`version` del propio
  * documento = los de la fila, y `checksum` = checksum CANÓNICO (map-service/canonical).
  * Es exactamente lo que `resolveBattleMap` exige para jugar el mapa: sin esto, un
@@ -164,10 +180,7 @@ function versionColumns(content: InternalMap) {
 async function insertMapVersion(db: Db, map: InternalMap, auth: Auth, extra: Record<string, unknown> = {}) {
   return db.transaction(async (trx) => {
     const name = typeof map.meta?.name === "string" && map.meta.name ? map.meta.name.slice(0, 120) : map.mapId;
-    const existing = await lockMapForWrite(trx, map.mapId, auth);
-    if (!existing) {
-      await trx("maps").insert({ id: map.mapId, name, created_by: auth.userId });
-    }
+    const existing = await lockOrCreateMap(trx, map.mapId, name, auth);
     const max = await trx("map_versions").where({ map_id: map.mapId }).max("version as m").first();
     const version = Number(max?.m ?? 0) + 1;
     const content = normalizeContent(map, version);
@@ -187,12 +200,8 @@ async function insertMapVersion(db: Db, map: InternalMap, auth: Auth, extra: Rec
 async function upsertDraft(db: Db, map: InternalMap, auth: Auth) {
   return db.transaction(async (trx) => {
     const name = typeof map.meta?.name === "string" && map.meta.name ? map.meta.name.slice(0, 120) : map.mapId;
-    const existing = await lockMapForWrite(trx, map.mapId, auth);
-    if (!existing) {
-      await trx("maps").insert({ id: map.mapId, name, created_by: auth.userId });
-    } else {
-      await trx("maps").where({ id: map.mapId }).update({ name });
-    }
+    const existing = await lockOrCreateMap(trx, map.mapId, name, auth);
+    if (existing) await trx("maps").where({ id: map.mapId }).update({ name });
     const latest = await trx("map_versions").where({ map_id: map.mapId }).orderBy("version", "desc").first();
     const owner = existing ? existing.created_by : auth.userId;
     if (latest && latest.state === "draft") {
@@ -339,7 +348,7 @@ export function mapRoutes(db: Db): Router {
       const row = await insertMapVersion(db, map, req.auth!);
       res.status(201).json(mapVersionToJson(row, req.auth));
     },
-    (req, res, next) => upload.single("file")(req, res, next),
+    (req, res, next) => upload.single("file")(req, res, (err: unknown) => next(err && asUploadError(err))),
   );
 
   // N4/R10 slice 2 + FC-C: el editor visual guarda progreso a medias (WIP). NO gatea

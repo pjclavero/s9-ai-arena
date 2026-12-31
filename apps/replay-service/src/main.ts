@@ -15,6 +15,7 @@ import express from "express";
 import { requireWritableDataDir } from "./data-dir.js";
 import { mountVersionEndpoint } from "../../../packages/build-info/index.js";
 import { createDb } from "../../api/src/db/connection.js";
+import { requireDatabaseAccess } from "../../api/src/db/service-roles.js";
 import { ReplayJanitor } from "./janitor.js";
 import { renderJanitorMetrics } from "./janitor-metrics.js";
 
@@ -29,7 +30,10 @@ requireWritableDataDir("replay-service", dir);
 // PR-6 · janitor. Sin BD configurada el servicio sigue sirviendo /healthz, pero lo dice (no se finge un janitor).
 let janitor: ReplayJanitor | null = null;
 try {
-  janitor = new ReplayJanitor({ db: createDb(), dir });
+  const db = createDb();
+  // TD-033 (capa 2) · sin su rol de PostgreSQL o sin sus permisos lo dice y termina; una BD caída no lo dispara.
+  await requireDatabaseAccess(db, "s9_replay", "replay-service");
+  janitor = new ReplayJanitor({ db, dir });
 } catch (e) {
   console.error(
     JSON.stringify({

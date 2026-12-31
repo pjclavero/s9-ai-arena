@@ -10,8 +10,8 @@
  * paso de sitio.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -310,6 +310,110 @@ describe("scan-gate · modo --exigir (para scripts sin semáforo)", () => {
     const r = exigir(JSON.stringify({ SchemaVersion: 2, Results: [] }));
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(/SCAN_ERROR/);
+  });
+});
+
+describe("TD-031 · escaneo de las imágenes de servicio en build-images", () => {
+  const SCRIPT = join(RAIZ, "infrastructure", "scripts", "scan-service-image.sh");
+  const informe = (...sev: string[]) =>
+    JSON.stringify({
+      SchemaVersion: 2,
+      Results: [{ Target: "x", Vulnerabilities: sev.map((Severity) => ({ Severity })) }],
+    });
+
+  /** Ejecuta el script REAL con un `trivy` falso que deja `contenido` como informe (null = falla sin informe). */
+  function escanear(contenido: string | null) {
+    const dir = mkdtempSync(join(tmpdir(), "scan-imagen-"));
+    writeFileSync(join(dir, "informe.json"), contenido ?? "");
+    writeFileSync(
+      join(dir, "trivy"),
+      `#!/usr/bin/env bash
+echo "$*" >>"${dir}/llamadas"
+[ "$1" = image ] || exit 0
+${contenido === null ? "exit 1" : ""}
+while [ "$1" != --output ]; do shift; done
+cp "${dir}/informe.json" "$2"
+`,
+    );
+    chmodSync(join(dir, "trivy"), 0o755);
+    let code = 0;
+    let stdout = "";
+    try {
+      stdout = execFileSync("bash", [SCRIPT, "imagen:prueba"], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, S9_SCAN_ESPERA_S: "0" },
+      });
+    } catch (e: any) {
+      code = e.status;
+      stdout = String(e.stdout ?? "");
+    }
+    const llamadas = readFileSync(join(dir, "llamadas"), "utf8").trim().split("\n");
+    return { code, stdout, escaneos: llamadas.filter((l) => l.startsWith("image ")) };
+  }
+
+  it("una CRITICAL con arreglo bloquea y no se reintenta", () => {
+    const r = escanear(informe("HIGH", "CRITICAL"));
+    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^trivy → FINDINGS/m);
+    expect(r.escaneos).toHaveLength(1);
+    expect(r.escaneos[0]).toMatch(/--ignore-unfixed .*imagen:prueba$/);
+  });
+
+  it("sólo HIGH, o nada, no bloquea", () => {
+    expect(escanear(informe("HIGH")).code).toBe(0);
+    expect(escanear(informe()).code).toBe(0);
+  });
+
+  it("si trivy no puede escanear, reintenta y acaba en rojo como NO COMPROBADO", () => {
+    const r = escanear(null);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toMatch(/^trivy → SOURCE_UNAVAILABLE/m);
+    expect(r.escaneos).toHaveLength(3);
+  });
+
+  it("una severidad mal escrita es un error de uso, no un informe limpio", () => {
+    const f = join(mkdtempSync(join(tmpdir(), "sev-")), "i.json");
+    writeFileSync(f, informe("CRITICAL"));
+    const r = spawnSync(process.execPath, [GATE, "clasificar", "trivy", f, "--exigir", "--severidades=CRITICO"]);
+    expect(r.status).toBe(2);
+  });
+
+  it("ci.yml escanea TODAS las imágenes de la matriz, sin condición, y tiene control positivo", () => {
+    const wf = parse(readFileSync(join(RAIZ, ".github", "workflows", "ci.yml"), "utf8"));
+    const pasos: any[] = wf.jobs["build-images"].steps;
+    const escaneos = pasos.filter((p) => String(p.run ?? "").includes("scan-service-image.sh"));
+    const real = escaneos.filter((p) => String(p.run).includes("matrix.service"));
+    expect(real).toHaveLength(1);
+    expect(real[0].if).toBeUndefined();
+    const control = escaneos.filter((p) => String(p.run).includes("node@sha256:"));
+    expect(control).toHaveLength(1);
+    for (const p of escaneos) expect(p["continue-on-error"]).toBeUndefined();
+    // Sin `shell: bash` GitHub usa `bash -e`, sin pipefail: `… | tee … || rc=$?` guardaría el código de `tee`.
+    const tuberias = pasos.filter((p) => /[^|]\|[^|]/.test(String(p.run ?? "")));
+    expect(tuberias).toContain(control[0]);
+    for (const p of tuberias) expect(p.shell, p.name).toBe("bash");
+  });
+
+  it("las tres imágenes Node arrancan con el MISMO CMD que bot-manager (TD-081) y sin npm", () => {
+    const partes = ["bot-manager", "node-service", "arena-engine"].map((d) => {
+      const df = readFileSync(join(RAIZ, "infrastructure", "docker", d, "Dockerfile"), "utf8");
+      return { cmd: /^CMD (?:.*\\\n)*.*$/m.exec(df)?.[0], df };
+    });
+    expect(partes[0].cmd).toContain('node --import tsx "$SERVICE_ENTRY" &');
+    for (const { cmd, df } of partes) {
+      expect(cmd).toBe(partes[0].cmd);
+      expect(df).toMatch(/^RUN npm ci [^\n]*\\\n && rm -rf [^\n]*\/usr\/local\/lib\/node_modules/m);
+    }
+  });
+
+  it("las bases node, nginx y alpine de los servicios están fijadas por digest", () => {
+    const docker = join(RAIZ, "infrastructure", "docker");
+    const bases = readdirSync(docker).flatMap((d) =>
+      [...readFileSync(join(docker, d, "Dockerfile"), "utf8").matchAll(/^FROM\s+(\S+)/gm)].map((m) => `${d}: ${m[1]}`),
+    );
+    const propias = bases.filter((b) => /: (node|nginx|alpine)[:@]/.test(b));
+    expect(propias.length).toBeGreaterThanOrEqual(8);
+    expect(propias.filter((b) => !/:[\w.-]+@sha256:[0-9a-f]{64}$/.test(b))).toEqual([]);
   });
 });
 

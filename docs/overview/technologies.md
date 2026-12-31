@@ -30,8 +30,8 @@ producción, porque las imágenes desplegadas son anteriores a `main`. Ver
 | Tecnología | Versión | Dónde | Por qué en S9 |
 |---|---|---|---|
 | TypeScript | 7.0.2 (instalada; `^7.0.2`) | `package.json`, `tsconfig.json` | el monorepo entero (servicios, motor, web) comparte tipos y contratos |
-| Node.js | `node:22.15-alpine` en las imágenes; `engines: >=22.15`; CI `22.15` | `infrastructure/docker/*/Dockerfile`; `package.json`; `ci.yml` (`NODE_VERSION`) | runtime único de todos los servicios. **Node 20 no está soportado** (`scripts/check-node.mjs`) |
-| tsx | 4.23.1 | `package.json` | los servicios arrancan con `npx tsx <SERVICE_ENTRY>`, sin un paso de compilación (`node-service/Dockerfile:123`) |
+| Node.js | `node:22.24.0-alpine3.24` (por digest) en las imágenes; `engines: >=22.15`; CI `22.15` | `infrastructure/docker/*/Dockerfile`; `package.json`; `ci.yml` (`NODE_VERSION`) | runtime único de todos los servicios. **Node 20 no está soportado** (`scripts/check-node.mjs`) |
+| tsx | 4.23.1 | `package.json` | los servicios arrancan con `node --import tsx <SERVICE_ENTRY>`, sin un paso de compilación (CMD de `node-service/Dockerfile`) |
 | Python | `python:3.12-alpine` (plantilla de runtime de bot); SDK `requires-python >=3.10` | `infrastructure/docker/bot-runtime/Dockerfile`; `sdks/python/pyproject.toml` | lenguaje de bots soportado |
 | npm workspaces | — | `package.json` (`workspaces`) | gestión del monorepo. Hay además un `pnpm-workspace.yaml`, pero la instalación de CI y de las imágenes usa `npm ci` |
 
@@ -39,7 +39,7 @@ producción, porque las imágenes desplegadas son anteriores a `main`. Ver
 
 | Tecnología | Versión | Dónde | Por qué en S9 |
 |---|---|---|---|
-| Express | 5.2.1 | `apps/api/src/app.ts`, `server.ts`; también map-service, replay-service, arena-engine, bot-manager | framework HTTP de todos los servicios con HTTP. *(Nota: un informe antiguo hablaba de Fastify: es incorrecto.)* |
+| Express | 5.2.1 | `apps/api/src/app.ts`, `server.ts`; también replay-service, arena-engine, bot-manager | framework HTTP de todos los servicios con HTTP. *(Nota: un informe antiguo hablaba de Fastify: es incorrecto.)* |
 | Knex | 3.3.0 | `apps/api/src/db/*` | migraciones en código (`migrations.ts`) y consultas |
 | pg | 8.22.0 | conexión a PostgreSQL | driver |
 | argon2 | 0.44.0 | `apps/api/src/auth/passwords.ts` | hash de contraseñas (Argon2id) |
@@ -58,7 +58,7 @@ producción, porque las imágenes desplegadas son anteriores a `main`. Ver
 | React / react-dom | 19.2.7 | `apps/web/src` | SPA del panel (rutas hash `#/…`) |
 | Vite | 8.1.4 (+ `@vitejs/plugin-react` 6.0.3) | `apps/web/vite.config.ts`; `infrastructure/docker/web/Dockerfile` | build del SPA |
 | Phaser | 4.2.1 | `apps/web/src/viewer`, `ReplayPage`, `ViewerPage`, `BroadcastPage` | render del visor y del replay (golden path de navegador en CI; [TD-009](../roadmap/technical-debt.md#td-009), cerrada) |
-| nginx | `nginx:1.27-alpine` | `infrastructure/docker/web/Dockerfile` | sirve el SPA estático en el contenedor `web` |
+| nginx | `nginx:1.30.9-alpine3.24` (por digest) | `infrastructure/docker/web/Dockerfile` | sirve el SPA estático en el contenedor `web` |
 
 ## Motor
 
@@ -73,10 +73,10 @@ producción, porque las imágenes desplegadas son anteriores a `main`. Ver
 |---|---|---|---|
 | PostgreSQL | 16.14, fijado por digest (`postgres:16.14-alpine@sha256:57c72fd2…`) | `infrastructure/docker-compose.yml` | BD de negocio y **cola de trabajos** (tabla `jobs`) |
 | Redis | 7.4.9, fijado por digest (`redis:7.4.9-alpine@sha256:6ab0b6e7…`), AOF, 256 MB, `noeviction` | compose | canal de aviso opcional del worker ([TD-026](../roadmap/technical-debt.md#td-026)) |
-| nginx (gateway) | `nginx:1.27-alpine` | `infrastructure/docker/gateway/Dockerfile`; config `infrastructure/gateway/*.conf` | punto de entrada único |
+| nginx (gateway) | `nginx:1.30.9-alpine3.24` (por digest) | `infrastructure/docker/gateway/Dockerfile`; config `infrastructure/gateway/*.conf` | punto de entrada único |
 | Docker Compose | — | `infrastructure/docker-compose.yml` (perfiles `development`, `production`, `external-db`, `bots`, `streaming`, `observability`) | despliegue en un solo host |
-| restic | paquete `restic` de Alpine 3.20 (sin fijar a propósito) | `infrastructure/docker/backup/Dockerfile:44` | copias cifradas e incrementales |
-| OpenSSH client / postgresql16-client | Alpine 3.20 | misma línea | transporte SFTP de restic; `pg_dump` |
+| restic | paquete `restic` de Alpine 3.24 (sin fijar a propósito) | `infrastructure/docker/backup/Dockerfile:44` | copias cifradas e incrementales |
+| OpenSSH client / postgresql16-client | Alpine 3.24 | misma línea | transporte SFTP de restic; `pg_dump` |
 | embedded-postgres | 18.4.0-beta.17 | `devDependencies` | PostgreSQL real en tests sin Docker (ADR-E7-002) |
 
 ## Ejecución de bots
@@ -100,7 +100,7 @@ Ninguno de estos servicios está desplegado hoy.
 | Loki / Promtail | `grafana/loki:3.1.0` / `grafana/promtail:3.1.0` | `observability` |
 | cAdvisor | `gcr.io/cadvisor/cadvisor:v0.49.1` | `observability` |
 | node-exporter / postgres-exporter | `v1.8.1` / `v0.15.0` | `observability` |
-| Chromium + FFmpeg + Xvfb | paquetes de Alpine 3.20 | `streaming` (`infrastructure/docker/streamer/Dockerfile:12`) |
+| Chromium + FFmpeg + Xvfb | paquetes de Alpine 3.22 | `streaming` (`infrastructure/docker/streamer/Dockerfile:12`) |
 
 ## Pruebas y CI
 

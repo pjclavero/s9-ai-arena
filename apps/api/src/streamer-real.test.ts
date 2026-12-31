@@ -442,6 +442,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "036_build_worker_heartbeat",
       // Lote D · pending_accounts: tabla propia (migration-037.test.ts).
       "037_pending_accounts",
+      // TD-041 · team_invitations: tabla propia (migration-038.test.ts).
+      "038_team_invitations",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

@@ -98,7 +98,7 @@ export const CRITERIA = [
     id: "docker",
     nombre: "Docker: instalación limpia por variables y compose up (T10.2)",
     comando: ["npx", "vitest", "run", "infrastructure/tests/compose.test.ts", "--maxWorkers=2"],
-    evidencia: "12 servicios, 5 redes, perfiles, healthchecks, secretos por archivo y .env.example completos",
+    evidencia: "11 servicios, 5 redes, perfiles, healthchecks, secretos por archivo y .env.example completos",
     cobertura:
       "parcial: el `docker compose up` real con healthchecks verdes requiere un host con Docker (checklist en docs/despliegue.md)",
   },

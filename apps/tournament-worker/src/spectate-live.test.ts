@@ -50,8 +50,10 @@ beforeAll(async () => {
   // (inyectada, nunca del entorno real). Es el control POSITIVO de la puerta; el
   // negativo — con la puerta apagada no hay canal — está en
   // apps/api/src/spectate/j-fail-closed.test.ts.
+  // TD-033 · la API y el worker, cada uno con su rol de PostgreSQL.
+  const workerDb = await h.as("s9_worker");
   app = createApp({
-    db: h.db,
+    db: await h.as("s9_api"),
     botManager: new FakeBotManager(h.db),
     anonQuota: { max: 10_000, windowMs: 3600_000 },
     publicSpectateEnabled: true,
@@ -61,7 +63,7 @@ beforeAll(async () => {
 
   gateway = new SpectateGateway({ publicSpectateEnabled: true }); // WS real en puerto efímero
   const wired = await makeDefaultHandlers({
-    db: h.db,
+    db: workerDb,
     // TD-002 · sin agente por defecto: los stubs se piden EXPLÍCITAMENTE (sólo tests).
     agents: testStubAgents(),
     // Sin muerte súbita: la batalla dura timeLimitTicks para que el espectador
@@ -78,7 +80,7 @@ beforeAll(async () => {
     spectateDetachDelayMs: 60_000, // el test lee el feed tras el final; el timer va unref()
   });
   worker = new TournamentWorker({
-    db: h.db,
+    db: workerDb,
     workerId: "h2-worker",
     handlers: wired.handlers,
     onExhausted: (job, ctx) => wired.onExhausted(ctx.db, job),

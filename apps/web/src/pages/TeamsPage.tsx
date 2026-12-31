@@ -1,6 +1,7 @@
 /**
  * T7.4 + FC-C (TD-011) · Gestión COMPLETA de equipos desde la web:
- * crear, renombrar, borrar; añadir miembro (por email, sin teclear UUID) y quitarlo;
+ * crear, renombrar, borrar; invitar (TD-041: entra quien acepta), quitar miembros, abandonar y
+ * nombrar capitán; el administrador, también en los equipos ajenos;
  * asignar un bot propio al equipo y quitarlo. Todo persiste en la API; la
  * autorización la hace el servidor (capitán / dueño del bot): la UI solo oculta.
  *
@@ -17,6 +18,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, type Me } from "../api.js";
 import { Panel, Button, ErrorState, FormError } from "../ui/primitives.js";
 import { TeamBulkPublic } from "./TeamBulkPublic.js";
+import { ReceivedInvitations, TeamInvitePanel } from "./TeamInvitations.js";
 
 interface TeamMember {
   userId: string;
@@ -44,6 +46,26 @@ interface MyBot {
   teamId?: string | null;
 }
 
+/** Todos los equipos, página a página: el propio puede no estar entre los 100 primeros. */
+async function fetchTeams(): Promise<Team[]> {
+  const all: Team[] = [];
+  let cursor: string | undefined;
+  do {
+    const path = `/teams?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await api<{ items: Team[]; nextCursor?: string }>("GET", path);
+    all.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return all;
+}
+
+/** Lo mismo que hace la API al salir, sea por decisión propia o porque lo quitan. */
+const LEAVE_EFFECTS =
+  "Sus bots dejan el equipo. Si alguno está inscrito con el equipo en un torneo abierto, se retira la inscripción del " +
+  "equipo entero. En los torneos ya cerrados no cambia nada.";
+
+const CAPTAIN_EFFECTS = "Se cancelan las invitaciones pendientes que creó el capitán actual.";
+
 export function TeamsPage(props: { me: Me }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
   const [myBots, setMyBots] = useState<MyBot[]>([]);
@@ -53,7 +75,6 @@ export function TeamsPage(props: { me: Me }) {
   const [name, setName] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
-  const [invite, setInvite] = useState<Record<string, string>>({});
   const [rename, setRename] = useState<Record<string, string>>({});
   const [botPick, setBotPick] = useState<Record<string, string>>({});
   // EQ4 · maestro-detalle: equipo seleccionado (id) o el que se acaba de crear (nombre).
@@ -61,15 +82,17 @@ export function TeamsPage(props: { me: Me }) {
   const [selectName, setSelectName] = useState<string | null>(null);
   // Nº de clics del usuario sobre la lista: un efecto aplazado NO puede pisar una elección posterior.
   const picks = useRef(0);
+  const detail = useRef<HTMLElement | null>(null);
+  const isAdmin = props.me.roles?.includes("admin") === true;
 
   async function refresh() {
     setLoadError(null);
     try {
-      const [page, bots] = await Promise.all([
-        api<{ items: Team[] }>("GET", "/teams?limit=100"),
+      const [all, bots] = await Promise.all([
+        fetchTeams(),
         api<{ items: MyBot[] }>("GET", `/bots?limit=100&ownerId=${encodeURIComponent(props.me.id)}`),
       ]);
-      setTeams(page.items);
+      setTeams(all);
       setMyBots(bots.items ?? []);
     } catch (e) {
       setTeams(null);
@@ -98,7 +121,14 @@ export function TeamsPage(props: { me: Me }) {
   // El recién creado se elige por NOMBRE en cuanto llega en la recarga; hasta
   // entonces no se toca la selección (si no, el efecto la pisaría antes de tiempo).
   const named = selectName ? mine.find((t) => t.name === selectName) : undefined;
-  const current = named ?? mine.find((t) => t.id === selectedId) ?? mine[0];
+  // Un administrador puede elegir también un equipo ajeno («Gestionar»); por defecto, el primero de los suyos.
+  const selectable = isAdmin ? (teams ?? []) : mine;
+  const current = named ?? selectable.find((t) => t.id === selectedId) ?? mine[0];
+  function pick(id: string) {
+    picks.current += 1;
+    setSelectName(null);
+    setSelectedId(id);
+  }
   const picksAtRender = picks.current;
   useEffect(() => {
     if (named) {
@@ -113,7 +143,7 @@ export function TeamsPage(props: { me: Me }) {
       // elección con el valor de la renderización anterior; así sólo corrige una selección
       // inexistente (null o un equipo que ya no está).
       const fallback = current.id;
-      setSelectedId((prev) => (prev !== null && mine.some((t) => t.id === prev) ? prev : fallback));
+      setSelectedId((prev) => (prev !== null && selectable.some((t) => t.id === prev) ? prev : fallback));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [named, current, selectedId, selectName]);
@@ -157,47 +187,62 @@ export function TeamsPage(props: { me: Me }) {
           <ErrorState label="los equipos" error={loadError} onRetry={() => void refresh()} />
         </div>
       )}
+      {/* Primero se recarga: elegir un equipo que aún no está en la lista no serviría. */}
+      <ReceivedInvitations onAccepted={(teamId) => void refresh().then(() => pick(teamId))} />
       {teams === null && loadError === null && <p>Cargando equipos…</p>}
       {teams !== null && mine.length === 0 && (
         <p data-testid="teams-empty">
           Todavía no perteneces a ningún equipo. Crea uno con el campo de arriba: serás su capitán.
         </p>
       )}
-      {mine.length > 0 && (
+      {current && (
         <div className="master-detail" data-testid="teams-master-detail">
-          <div className="card master-list">
-            <h3 id="teams-mine-title">Tus equipos ({mine.length})</h3>
-            <ul aria-labelledby="teams-mine-title" data-testid="teams-list">
-              {mine.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    className="link master-item"
-                    aria-current={current?.id === t.id ? "true" : undefined}
-                    data-testid={`team-item-${t.name}`}
-                    onClick={() => {
-                      picks.current += 1;
-                      setSelectName(null);
-                      setSelectedId(t.id);
-                    }}
-                  >
-                    {t.name}
-                  </button>
-                  <small>
-                    {" "}
-                    {t.isCaptain ? "capitán" : "miembro"} · {t.memberCount} pers. · {t.botCount} bots
-                  </small>
-                </li>
-              ))}
-            </ul>
-          </div>
-          {current &&
-            [current].map((t) => (
-              <section key={t.id} className="card" data-testid={`team-${t.name}`} aria-label={`equipo ${t.name}`}>
+          {mine.length > 0 && (
+            <div className="card master-list">
+              <h3 id="teams-mine-title">Tus equipos ({mine.length})</h3>
+              <ul aria-labelledby="teams-mine-title" data-testid="teams-list">
+                {mine.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      className="link master-item"
+                      aria-current={current?.id === t.id ? "true" : undefined}
+                      data-testid={`team-item-${t.name}`}
+                      onClick={() => pick(t.id)}
+                    >
+                      {t.name}
+                    </button>
+                    <small>
+                      {" "}
+                      {t.isCaptain ? "capitán" : "miembro"} · {t.memberCount} pers. · {t.botCount} bots
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {[current].map((t) => {
+            const canManage = t.isCaptain || isAdmin;
+            return (
+              <section
+                key={t.id}
+                ref={detail}
+                tabIndex={-1}
+                className="card"
+                data-testid={`team-${t.name}`}
+                aria-label={`equipo ${t.name}`}
+              >
                 <h3>
-                  Equipo «{t.name}» <small>{t.isCaptain ? "· eres capitán" : "· eres miembro"}</small>
+                  Equipo «{t.name}»{" "}
+                  <small>
+                    {t.isCaptain
+                      ? "· eres capitán"
+                      : t.isMember
+                        ? "· eres miembro"
+                        : "· lo gestionas como administrador"}
+                  </small>
                 </h3>
-                {t.isCaptain && (
+                {canManage && (
                   <p>
                     <input
                       aria-label={`renombrar-${t.name}`}
@@ -228,16 +273,29 @@ export function TeamsPage(props: { me: Me }) {
                   {(t.members ?? []).map((m) => (
                     <li key={m.userId}>
                       {m.displayName} <small>({m.role === "captain" ? "capitán" : "miembro"})</small>
-                      {t.isCaptain && m.role !== "captain" && (
+                      {canManage && m.role !== "captain" && (
                         <>
                           {" "}
                           <Button
+                            aria-label={`hacer-capitán-${m.displayName}`}
+                            onClick={() => {
+                              if (!window.confirm(`¿Nombrar capitán a ${m.displayName}? ${CAPTAIN_EFFECTS}`)) return;
+                              void act(`${m.displayName} es ahora capitán de «${t.name}».`, () =>
+                                api("PUT", `/teams/${t.id}/captain`, { userId: m.userId }),
+                              );
+                            }}
+                          >
+                            Hacer capitán
+                          </Button>{" "}
+                          <Button
                             aria-label={`quitar-miembro-${m.displayName}`}
-                            onClick={() =>
-                              act(`${m.displayName} ya no es miembro.`, () =>
+                            onClick={() => {
+                              if (!window.confirm(`¿Quitar a ${m.displayName} de «${t.name}»? ${LEAVE_EFFECTS}`))
+                                return;
+                              void act(`${m.displayName} ya no es miembro.`, () =>
                                 api("DELETE", `/teams/${t.id}/members/${encodeURIComponent(m.userId)}`),
-                              )
-                            }
+                              );
+                            }}
                           >
                             Quitar
                           </Button>
@@ -246,34 +304,35 @@ export function TeamsPage(props: { me: Me }) {
                     </li>
                   ))}
                 </ul>
-                {t.isCaptain && (
+                {t.isMember && !t.isCaptain && (
                   <p>
-                    <input
-                      aria-label={`invitar-${t.name}`}
-                      placeholder="email del usuario"
-                      type="email"
-                      value={invite[t.id] ?? ""}
-                      onChange={(e) => setInvite((s) => ({ ...s, [t.id]: e.target.value }))}
-                    />{" "}
                     <Button
-                      onClick={() =>
-                        act("Miembro añadido.", async () => {
-                          await api("POST", `/teams/${t.id}/members`, { email: invite[t.id] ?? "" });
-                          setInvite((s) => ({ ...s, [t.id]: "" }));
-                        })
-                      }
+                      onClick={() => {
+                        if (!window.confirm(`¿Abandonar «${t.name}»? ${LEAVE_EFFECTS}`)) return;
+                        void act(`Has abandonado «${t.name}».`, () => api("POST", `/teams/${t.id}/leave`));
+                      }}
                     >
-                      Añadir miembro
+                      Abandonar equipo
                     </Button>
                   </p>
                 )}
+                {t.isCaptain && (
+                  <p>
+                    <small>
+                      Para abandonar el equipo, nombra antes a otro capitán con «Hacer capitán». Si estás tú solo,
+                      bórralo; si ya ha jugado algún torneo por equipos, no se puede borrar y tendrás que invitar a
+                      alguien que lo reciba.
+                    </small>
+                  </p>
+                )}
+                {canManage && <TeamInvitePanel key={t.id} team={t} />}
 
                 <h4>Bots del equipo ({t.botCount})</h4>
                 <ul>
                   {(t.bots ?? []).map((b) => (
                     <li key={b.id}>
                       {b.name}
-                      {(b.mine || t.isCaptain) && (
+                      {(b.mine || canManage) && (
                         <>
                           {" "}
                           <Button
@@ -289,36 +348,40 @@ export function TeamsPage(props: { me: Me }) {
                     </li>
                   ))}
                 </ul>
-                <p>
-                  <select
-                    aria-label={`añadir-bot-${t.name}`}
-                    value={botPick[t.id] ?? ""}
-                    onChange={(e) => setBotPick((s) => ({ ...s, [t.id]: e.target.value }))}
-                  >
-                    <option value="">— uno de mis bots —</option>
-                    {myBots
-                      .filter((b) => b.teamId !== t.id)
-                      .map((b) => (
-                        <option key={b.id} value={b.id}>
-                          {b.name}
-                        </option>
-                      ))}
-                  </select>{" "}
-                  <Button
-                    disabled={!botPick[t.id]}
-                    onClick={() =>
-                      act("Bot añadido al equipo.", () => api("POST", `/teams/${t.id}/bots`, { botId: botPick[t.id] }))
-                    }
-                  >
-                    Añadir bot
-                  </Button>
-                </p>
+                {t.isMember && (
+                  <p>
+                    <select
+                      aria-label={`añadir-bot-${t.name}`}
+                      value={botPick[t.id] ?? ""}
+                      onChange={(e) => setBotPick((s) => ({ ...s, [t.id]: e.target.value }))}
+                    >
+                      <option value="">— uno de mis bots —</option>
+                      {myBots
+                        .filter((b) => b.teamId !== t.id)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                    </select>{" "}
+                    <Button
+                      disabled={!botPick[t.id]}
+                      onClick={() =>
+                        act("Bot añadido al equipo.", () =>
+                          api("POST", `/teams/${t.id}/bots`, { botId: botPick[t.id] }),
+                        )
+                      }
+                    >
+                      Añadir bot
+                    </Button>
+                  </p>
+                )}
                 {(t.bots ?? []).length > 0 && <TeamBulkPublic team={t} onChanged={() => void refresh()} />}
                 <p>
                   <small>
                     Acciones disponibles:{" "}
-                    {t.isCaptain
-                      ? "como capitán puedes renombrar o borrar el equipo, añadir y quitar miembros y quitar cualquier bot."
+                    {canManage
+                      ? `como ${t.isCaptain ? "capitán" : "administrador"} puedes renombrar o borrar el equipo, invitar, quitar miembros, nombrar a otro capitán y quitar cualquier bot.`
                       : "como miembro puedes añadir tus bots al equipo y quitar los tuyos; el resto lo gestiona el capitán."}{" "}
                     <a href={`#/replays?team=${encodeURIComponent(t.id)}`} data-testid="team-replays-link">
                       Replays del equipo
@@ -326,7 +389,8 @@ export function TeamsPage(props: { me: Me }) {
                   </small>
                 </p>
               </section>
-            ))}
+            );
+          })}
         </div>
       )}
       {others.length > 0 && (
@@ -340,6 +404,19 @@ export function TeamsPage(props: { me: Me }) {
                   <td>
                     {t.memberCount} miembros · {t.botCount} bots
                   </td>
+                  {isAdmin && (
+                    <td>
+                      <Button
+                        aria-label={`gestionar-${t.name}`}
+                        onClick={() => {
+                          pick(t.id);
+                          requestAnimationFrame(() => detail.current?.focus());
+                        }}
+                      >
+                        Gestionar
+                      </Button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

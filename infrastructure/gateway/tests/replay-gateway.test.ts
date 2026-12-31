@@ -2,7 +2,7 @@
  * PRC (TD-004) · Autorización de replays a través del GATEWAY REAL.
  *
  * Ejecuta nginx de verdad (contenedor, misma versión mayor que la imagen del
- * gateway: nginx 1.27) con las confs REALES del repo —
+ * gateway: nginx 1.30) con las confs REALES del repo —
  * infrastructure/gateway/nginx.conf (TLS en el gateway) y
  * nginx-behind-proxy.conf (TLS fuera)— a las que SÓLO se les sustituyen los
  * nombres de servicio Docker por 127.0.0.1:<puerto>, los `listen` y el
@@ -33,7 +33,7 @@
  * prefijo `prcsec-gw-`; sólo se borran los propios.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -55,7 +55,7 @@ import { emptyArena, gunnerLoadout, scoutLoadout } from "../../../apps/arena-eng
 import { HunterBot } from "../../../apps/arena-engine/src/stubs.js";
 
 const RUN = process.env.S9_RUN_GATEWAY_SECURITY_E2E === "1";
-const NGINX_IMAGE = process.env.S9_GATEWAY_TEST_NGINX_IMAGE ?? "nginxinc/nginx-unprivileged:1.27-alpine";
+const NGINX_IMAGE = process.env.S9_GATEWAY_TEST_NGINX_IMAGE ?? "nginxinc/nginx-unprivileged:1.30-alpine";
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const TAG = `prcsec-gw-${process.pid}`;
 
@@ -123,13 +123,17 @@ function must(src: string, from: string, to: string): string {
  * Conf REAL → conf ejecutable en 127.0.0.1. Sólo hostnames, listen, resolver y
  * pid. `replay-service:8083` se conecta SI aparece (sólo en la conf mutada).
  */
-function localConf(file: string, p: { http: number; https?: number; api: number; replay: number }): string {
+function localConf(
+  file: string,
+  p: { http: number; https?: number; api: number; replay: number; web?: number },
+): string {
   let g = readFileSync(join(REPO, "infrastructure/gateway", file), "utf8");
   g = must(g, "listen 80;", `listen 127.0.0.1:${p.http};`);
   if (p.https) g = must(g, "listen 443 ssl;", `listen 127.0.0.1:${p.https} ssl;`);
   g = must(g, "resolver 127.0.0.11 valid=10s ipv6=off;", "# resolver: upstreams por IP");
   g = must(g, "http://api:8080", `http://127.0.0.1:${p.api}`);
   g = g.split("replay-service:8083").join(`127.0.0.1:${p.replay}`);
+  if (p.web) g = must(g, "http://web:3000", `http://127.0.0.1:${p.web}`);
   // Resto de servicios: no participan; puerto muerto (502 si alguien los pidiera).
   g = g.replace(/\b(web|api|arena-engine|tournament-worker|grafana):(\d+)/g, "127.0.0.1:9");
   return g.replace("events {", "pid /tmp/nginx.pid;\nevents {");
@@ -144,6 +148,8 @@ let BEHIND = ""; // nginx-behind-proxy.conf → API (capability apagada)
 let TLS = ""; // nginx.conf (server 443) → API (capability apagada)
 let TLS_HTTP = ""; // nginx.conf (server 80)
 let PUBLIC_ON = ""; // nginx-behind-proxy.conf → API (capability ENCENDIDA)
+let SMOKE = ""; // nginx-behind-proxy.conf → API y web PROPIAS (la prueba de humo para la API)
+let smokeApi: Server | undefined;
 let owner = "";
 let stranger = "";
 let privBattle = "";
@@ -263,6 +269,7 @@ beforeAll(async () => {
   const apiApp = (publicReplaysEnabled: boolean) => {
     const root = express();
     root.set("trust proxy", 2);
+    root.get("/healthz", (_req, res) => res.json({ status: "ok", service: "api" })); // como server.ts
     root.use(
       createApp({ db: h.db, trustProxyHops: 2, publicReplaysEnabled, anonQuota: { max: 100_000, windowMs: 3600_000 } }),
     );
@@ -308,10 +315,24 @@ beforeAll(async () => {
   chmodSync(join(certs, "privkey.pem"), 0o644);
   chmodSync(join(certs, "fullchain.pem"), 0o644);
 
+  // TD-020 · la web de verdad: su index.html para cualquier ruta (fallback de SPA).
+  const spa = express();
+  spa.use((_req, res) => void res.type("html").send(readFileSync(join(REPO, "apps/web/index.html"), "utf8")));
+  const web = await listen(spa);
+  const apiSmoke = await listen(apiApp(false));
+  smokeApi = apiSmoke.server;
+  servers.push(web.server);
+
   const [p1, p2, p3, p4] = [await freePort(), await freePort(), await freePort(), await freePort()];
+  const p5 = await freePort();
   startNginx("behind", localConf("nginx-behind-proxy.conf", { http: p1, api: apiOff.port, replay: replay.port }));
   startNginx("tls", localConf("nginx.conf", { http: p2, https: p3, api: apiOff.port, replay: replay.port }), certs);
   startNginx("public", localConf("nginx-behind-proxy.conf", { http: p4, api: apiOn.port, replay: replay.port }));
+  startNginx(
+    "smoke",
+    localConf("nginx-behind-proxy.conf", { http: p5, api: apiSmoke.port, replay: replay.port, web: web.port }),
+  );
+  SMOKE = `http://127.0.0.1:${p5}`;
   BEHIND = `http://127.0.0.1:${p1}`;
   TLS_HTTP = `http://127.0.0.1:${p2}`;
   TLS = `https://127.0.0.1:${p3}`;
@@ -319,6 +340,7 @@ beforeAll(async () => {
   await waitUp(`${BEHIND}/healthz`);
   await waitUp(`${TLS}/healthz`);
   await waitUp(`${PUBLIC_ON}/healthz`);
+  await waitUp(`${SMOKE}/healthz`);
 }, 240_000);
 
 afterAll(async () => {
@@ -329,6 +351,7 @@ afterAll(async () => {
       /* ya no existe */
     }
   }
+  if (smokeApi?.listening) servers.push(smokeApi);
   for (const s of servers) await new Promise<void>((r) => s.close(() => r()));
   await h?.stop();
   for (const d of [dir, work]) if (d) rmSync(d, { recursive: true, force: true });
@@ -450,5 +473,46 @@ describe.skipIf(!RUN)("TD-004 · gateway REAL: el bypass /replays/* está cerrad
     if (r80.headers.location) expect(String(r80.headers.location)).toMatch(/^https:\/\//);
     const behind = await req(`${BEHIND}/replays`);
     expect(behind.headers.location).toBeUndefined();
+  });
+});
+
+/** Sin bloquear el proceso: la API y la web que consulta el script viven en él. */
+function runSmoke(base: string): Promise<{ rc: number; out: string }> {
+  return new Promise((resolve) => {
+    execFile("bash", [join(REPO, "infrastructure/scripts/smoke.sh"), base], (err, stdout, stderr) =>
+      resolve({ rc: err ? Number(err.code) : 0, out: stdout + stderr }),
+    );
+  });
+}
+
+describe.skipIf(!RUN)("TD-020 · el gateway REAL no da por sano lo que no contesta", () => {
+  for (const [label, base] of [
+    ["nginx-behind-proxy.conf", () => SMOKE],
+    ["nginx.conf (TLS)", () => TLS],
+  ] as const) {
+    it(`${label}: /api/healthz y /grafana/ sin Grafana ⇒ 404 en JSON, ni la web ni un 502`, async () => {
+      for (const path of ["/api/healthz", "/grafana/", "/grafana/login"]) {
+        const r = await req(`${base()}${path}`);
+        expect(r.status, path).toBe(404);
+        expect(r.headers["content-type"], path).toContain("application/json");
+        expect(JSON.parse(r.body).error, path).toBe("not_found");
+      }
+      // La salud del propio gateway, la que miran los healthchecks del compose, no cambia.
+      expect(await req(`${base()}/healthz`)).toMatchObject({ status: 200, body: "ok\n" });
+    });
+  }
+
+  it("smoke.sh: verde con la API y la web en marcha, y ROJO al parar la API", async () => {
+    const up = await runSmoke(SMOKE);
+    expect(up.rc, up.out).toBe(0);
+    await new Promise<void>((r) => {
+      smokeApi!.close(() => r());
+      smokeApi!.closeAllConnections();
+    });
+    const down = await runSmoke(SMOKE);
+    expect(down.rc, down.out).toBe(1);
+    expect(down.out).toMatch(/^FALLO la API:.*502/m);
+    expect(down.out).toMatch(/^FALLO la base de datos:/m);
+    expect(down.out).toMatch(/^OK +la web:/m);
   });
 });

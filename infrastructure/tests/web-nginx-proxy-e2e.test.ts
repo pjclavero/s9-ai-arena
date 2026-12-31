@@ -2,7 +2,7 @@
  * BROADCAST-PUBLIC-ACCESS · gate INTERNAL_BROADCAST_API_PROXY con NGINX REAL.
  *
  * Ejecuta la conf REAL del servidor web (infrastructure/docker/web/nginx.conf) en
- * la MISMA imagen base que la imagen `web` (nginx:1.27-alpine, Dockerfile) y le
+ * la MISMA imagen base que la imagen `web` (nginx 1.30, Dockerfile) y le
  * pone delante stubs que hacen de `api` (HTTP JSON), de `tournament-worker`
  * (WebSocket real, paquete `ws`) y de `replay-service` (cuenta si alguien llega).
  * De la conf SÓLO se sustituyen `listen`, el resolver de Docker y los nombres de
@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket, WebSocketServer } from "ws";
 
 const RUN = process.env.S9_RUN_WEB_PROXY_E2E === "1";
-const IMAGE = process.env.S9_WEB_PROXY_E2E_NGINX_IMAGE ?? "nginx:1.27-alpine";
+const IMAGE = process.env.S9_WEB_PROXY_E2E_NGINX_IMAGE ?? "nginx:1.30-alpine";
 const here = dirname(fileURLToPath(import.meta.url));
 const CONF = process.env.S9_WEB_PROXY_E2E_CONF ?? join(here, "..", "docker", "web", "nginx.conf");
 const TAG = `bcpa-web-${process.pid}`;

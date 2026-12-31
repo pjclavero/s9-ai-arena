@@ -80,7 +80,7 @@ describe("ADM-6 · pantalla Backups", () => {
     render(<BackupsPage me={ME} />);
     expect((await screen.findByTestId("executor-status")).textContent).toContain("en marcha");
     expect(screen.getByTestId("repo-status").textContent).toContain("accesible");
-    expect(screen.getByTestId("last-backup").textContent).toContain("success");
+    expect(screen.getByTestId("last-backup").textContent).toContain("Última copia: correcta");
     expect(screen.getByTestId("next-backup").textContent).toContain("15 4 * * *");
     expect(screen.getByTestId(`snapshot-${SID.slice(0, 8)}`)).toBeTruthy();
   });

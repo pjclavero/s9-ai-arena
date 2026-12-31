@@ -10,15 +10,19 @@
  * nuevas; sus inscripciones pendientes no compiten (el organizador puede excluirlas o su dueño cambiar de versión);
  * una batalla ya agendada la descalifica antes de lanzarse; una batalla EN CURSO no se toca.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
 import { Button, EmptyState, ErrorState, FormError, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
+import { botVisibilityLabel } from "../../visibility.js";
+import { versionStateLabel } from "../BattleNewPage.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
 
 interface BotRow {
   id: string;
   name: string;
   visibility: string;
+  ownerId?: string;
+  ownerName?: string;
 }
 interface VersionRow {
   botId: string;
@@ -32,6 +36,9 @@ type ModAction = { kind: "suspend" | "reinstate"; bot: BotRow; v: VersionRow };
 export function moderationPhrase(a: ModAction): string {
   return `${a.kind === "suspend" ? "SUSPENDER" : "REACTIVAR"} ${a.bot.name} v${a.v.version}`;
 }
+
+/** V-11 · el dueño, con el principio de su identificador: el nombre visible se puede repetir. */
+const ownerText = (b: BotRow) => `${b.ownerName ?? "—"} (${(b.ownerId ?? "").slice(0, 8)})`;
 
 /** Estados desde los que se suspende (TRANSITIONS.suspend de la API). */
 const SUSPENDABLE = new Set(["draft", "validating", "rejected", "validated", "published", "frozen"]);
@@ -48,21 +55,51 @@ export function ModerationPage(props: { me: Me }) {
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
 
-  const loadPage = useCallback(async (cursor?: string) => {
+  const [text, setText] = useState("");
+  /** Lo buscado de verdad (no lo que se está escribiendo): «Cargar más» sigue con ello. */
+  const [search, setSearch] = useState("");
+  const [listError, setListError] = useState<unknown>(null);
+  const lastRead = useRef(0);
+
+  /** Lee una página. Sólo la última lectura pedida toca la lista: una búsqueda anterior que llega tarde se descarta. */
+  const loadPage = useCallback(async (q: string, cursor?: string) => {
+    const read = ++lastRead.current;
     const qs = new URLSearchParams({ limit: "50" });
+    if (q) qs.set("q", q);
     if (cursor) qs.set("cursor", cursor);
-    return api<{ items: BotRow[]; nextCursor?: string }>("GET", `/bots?${qs.toString()}`);
+    const p = await api<{ items: BotRow[]; nextCursor?: string }>("GET", `/bots?${qs.toString()}`);
+    if (read !== lastRead.current) return;
+    setBots((cur) => (cursor ? [...cur, ...p.items] : p.items));
+    setNext(p.nextCursor);
+    setSearch(q);
   }, []);
 
   useEffect(() => {
-    loadPage()
-      .then((p) => {
-        setBots(p.items);
-        setNext(p.nextCursor);
-      })
-      .catch((e) => setLoadError(e))
-      .finally(() => setLoading(false));
+    void (async () => {
+      try {
+        await loadPage("");
+      } catch (e) {
+        setLoadError(e);
+      } finally {
+        setLoading(false);
+      }
+    })();
   }, [loadPage]);
+
+  async function read(q: string, cursor?: string) {
+    setListError(null);
+    const pending = loadPage(q, cursor);
+    const mine = lastRead.current;
+    try {
+      await pending;
+    } catch (e) {
+      if (mine === lastRead.current) setListError(e);
+    }
+  }
+  function onSearch(e: FormEvent) {
+    e.preventDefault();
+    void read(text.trim());
+  }
 
   async function openBot(b: BotRow) {
     setError(null);
@@ -86,7 +123,7 @@ export function ModerationPage(props: { me: Me }) {
       setNotice(
         a.kind === "suspend"
           ? `${a.bot.name} v${a.v.version} suspendida.`
-          : `${a.bot.name} v${a.v.version} reactivada (estado: ${updated.state}).`,
+          : `${a.bot.name} v${a.v.version} reactivada (estado: ${versionStateLabel(updated.state)}).`,
       );
       setAction(null);
       setReason("");
@@ -152,7 +189,7 @@ export function ModerationPage(props: { me: Me }) {
       {open && (
         <div className="card" data-testid="moderation-versions">
           <h3>
-            Versiones de {open.bot.name}{" "}
+            Versiones de {open.bot.name}, de {ownerText(open.bot)}{" "}
             <Button variant="link" onClick={() => setOpen(null)}>
               cerrar
             </Button>
@@ -169,7 +206,7 @@ export function ModerationPage(props: { me: Me }) {
                       {v.state === "suspended" ? (
                         <StatusBadge variant="error">suspendida</StatusBadge>
                       ) : (
-                        <StatusBadge variant="ok">{v.state}</StatusBadge>
+                        <StatusBadge variant="ok">{versionStateLabel(v.state)}</StatusBadge>
                       )}
                     </td>
                     <td data-label="Acción">
@@ -199,15 +236,36 @@ export function ModerationPage(props: { me: Me }) {
         </div>
       )}
 
+      <form onSubmit={onSearch} role="search">
+        <label>
+          Buscar por bot o dueño{" "}
+          <input
+            type="search"
+            data-testid="moderation-search"
+            value={text}
+            maxLength={100}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>{" "}
+        <Button type="submit">Buscar</Button>
+      </form>
+      <FormError error={listError} data-testid="moderation-list-error" />
+
       {bots.length === 0 ? (
-        <EmptyState data-testid="moderation-empty" message="No hay bots." />
+        <EmptyState
+          data-testid="moderation-empty"
+          message={search ? `Ningún bot ni dueño contiene «${search}».` : "No hay bots."}
+        />
       ) : (
         <table className="stack-table" data-testid="moderation-bots">
           <tbody>
             {bots.map((b) => (
               <tr key={b.id}>
                 <td data-label="Bot">{b.name}</td>
-                <td data-label="Visibilidad">{b.visibility}</td>
+                <td data-label="Dueño" title={b.ownerId}>
+                  {ownerText(b)}
+                </td>
+                <td data-label="Visibilidad">{botVisibilityLabel(b.visibility)}</td>
                 <td data-label="Acción">
                   <Button data-testid={`mod-open-${b.id}`} onClick={() => void openBot(b)}>
                     Versiones
@@ -220,16 +278,7 @@ export function ModerationPage(props: { me: Me }) {
       )}
       {next && (
         <p>
-          <Button
-            onClick={() =>
-              void loadPage(next).then((p) => {
-                setBots((cur) => [...cur, ...p.items]);
-                setNext(p.nextCursor);
-              })
-            }
-          >
-            Cargar más
-          </Button>
+          <Button onClick={() => void read(search, next)}>Cargar más</Button>
         </p>
       )}
     </Panel>

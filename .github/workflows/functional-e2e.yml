@@ -49,7 +49,7 @@ env:
   # Exacto (no "22.15" flotante): determinismo del entorno del gate (CI-6).
   NODE_VERSION: "22.15.0"
   PW_IMAGE: mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479be9a603227fafc7126bd7d5e8152ae3e63749f377b2c49a4314b28ae1
-  S9_E2E_NGINX_IMAGE: nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+  S9_E2E_NGINX_IMAGE: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 
 jobs:
   golden:
@@ -138,11 +138,11 @@ jobs:
       S9_RUN_GATEWAY_SECURITY_E2E: "1"
       # Misma imagen fijada por digest que S9_E2E_NGINX_IMAGE (el contexto `env` no
       # existe en jobs.<id>.env; functional-e2e-gate.test.ts exige que coincidan).
-      S9_GATEWAY_TEST_NGINX_IMAGE: nginxinc/nginx-unprivileged:1.27-alpine@sha256:65e3e85dbaed8ba248841d9d58a899b6197106c23cb0ff1a132b7bfe0547e4c0
+      S9_GATEWAY_TEST_NGINX_IMAGE: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
       # BROADCAST-PUBLIC-ACCESS · gate INTERNAL_BROADCAST_API_PROXY: conf REAL de web en su
-      # imagen base (nginx:1.27-alpine, infrastructure/docker/web/Dockerfile), fijada por digest.
+      # imagen base (la del FROM final de infrastructure/docker/web/Dockerfile, mismo digest).
       S9_RUN_WEB_PROXY_E2E: "1"
-      S9_WEB_PROXY_E2E_NGINX_IMAGE: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+      S9_WEB_PROXY_E2E_NGINX_IMAGE: nginx:1.30.9-alpine3.24@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
       DOCKER_SOCKET: /var/run/docker.sock
     steps:
       - uses: actions/checkout@v4

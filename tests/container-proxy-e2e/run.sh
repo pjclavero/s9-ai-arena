@@ -80,12 +80,14 @@ PREFLIGHT_BIN="/usr/local/sbin/s9-docker-proxy-preflight"
 PX=(sudo -n env "S9PX_TREE=$REPO" bash "$TRUSTED/infrastructure/scripts/install-docker-proxy.sh")
 PF=(sudo -n env "S9PX_TREE=$REPO" "$PREFLIGHT_BIN")
 
-BUILD_SERVICES=(gateway web api arena-engine tournament-worker bot-manager map-service replay-service)
+BUILD_SERVICES=(gateway web api arena-engine tournament-worker bot-manager replay-service)
 INFRA_SERVICES=(postgres queue)
-APP_SERVICES=(api web gateway arena-engine tournament-worker bot-manager bot-build-worker map-service replay-service)
+APP_SERVICES=(api web gateway arena-engine tournament-worker bot-manager bot-build-worker replay-service)
 STACK=("${INFRA_SERVICES[@]}" "${APP_SERVICES[@]}")
 DC=(docker compose -p "$PROJECT" -f "$REPO/infrastructure/docker-compose.yml" --env-file "$STATE/compose.env" --profile production)
 PROBE_IMG="$IMAGE_PREFIX/api:$TAG"
+ADMIN_EMAIL="cpx-admin@example.internal"
+ADMIN_PASSWORD_FILE="$STATE/secrets/cpx_admin_password.txt" # bajo secrets/: nunca se sube y se busca en la evidencia
 
 umask 077
 mkdir -p "$OUT" "$LOGS/containers" "$STATE/secrets" "$STATE/bodies"
@@ -329,11 +331,15 @@ do_up() {
   # 3) Eventos de Docker desde ANTES del primer contenedor que pueda crear el proxy.
   docker events --filter type=container --format '{{json .}}' >"$LOGS/docker-events.jsonl" 2>&1 &
   echo $! >"$STATE/events.pid"
-  # 4) Infra → contenido base (cli.ts bootstrap, nunca seed) → aplicación, por healthchecks.
+  # 4) Infra → esquema, roles por servicio (TD-033) y contenido base (cli.ts bootstrap, nunca seed) → aplicación, por healthchecks.
   "${DC[@]}" up -d --no-build --wait --wait-timeout 240 "${INFRA_SERVICES[@]}" >"$LOGS/up-infra.log" 2>&1 ||
     { log "postgres/queue no llegan a healthy"; return 1; }
-  "${DC[@]}" run --rm --no-deps -T api npx tsx apps/api/src/db/cli.ts bootstrap >"$LOGS/bootstrap.log" 2>&1 ||
+  "${DC[@]}" run --rm --no-deps -T db-setup npx tsx apps/api/src/db/cli.ts bootstrap >"$LOGS/bootstrap.log" 2>&1 ||
     { log "bootstrap de la BD falló"; return 1; }
+  # C5 · administrador para generar mapas y crear el torneo. La contraseña, efímera, va por stdin y por fichero 0600.
+  (umask 077; openssl rand -hex 24 >"$ADMIN_PASSWORD_FILE")
+  "${DC[@]}" run --rm --no-deps -T api npx tsx apps/api/src/db/cli.ts create-admin "$ADMIN_EMAIL" "CPX Admin" \
+    --password-stdin <"$ADMIN_PASSWORD_FILE" >"$LOGS/create-admin.log" 2>&1 || { log "create-admin falló"; return 1; }
   "${DC[@]}" up -d --no-build --wait --wait-timeout 300 "${APP_SERVICES[@]}" >"$LOGS/up-app.log" 2>&1
   local rc=$?
   "${DC[@]}" ps -a --format json >"$OUT/compose-ps.json" 2>/dev/null
@@ -654,14 +660,54 @@ do_flow() {
     done
   ) >"$STATE/listen.txt" 2>"$LOGS/listen.err" &
   local sampler=$!
-  node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
+  # TD-033 (capa 2) · con qué rol entra cada contenedor en PostgreSQL MIENTRAS construye, juega y sirve el replay.
+  (
+    while :; do
+      pg_admin "SELECT DISTINCT host(client_addr), usename FROM pg_stat_activity WHERE client_addr IS NOT NULL"
+      sleep 1
+    done
+  ) >"$STATE/db-users.txt" 2>"$LOGS/db-users.err" &
+  local db_sampler=$!
+  S9_CPX_ADMIN_EMAIL="$ADMIN_EMAIL" S9_CPX_ADMIN_PASSWORD_FILE="$ADMIN_PASSWORD_FILE" \
+    node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
   local rc=$?
-  kill "$follower" "$sampler" 2>/dev/null
+  kill "$follower" "$sampler" "$db_sampler" 2>/dev/null
   sort -u "$STATE/listen.txt" | jq -R 'split(" ") | {service: .[0], addr: .[1]}' | jq -s . >"$OUT/listen.json"
+  db_roles_json
   pkill -f "docker events --filter type=container --filter event=start" 2>/dev/null
   date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE/flow-end"
   log "FLOW_RC=$rc ($(tail -1 "$LOGS/flow.log"))"
   return 0 # el veredicto lo da assert-container-proxy-e2e.mjs con flow.json
+}
+
+# TD-033 (capa 2) · consulta como dueño dentro del contenedor de PostgreSQL (socket local, sin contraseña).
+pg_admin() { docker exec "$(cid postgres)" psql -X -At -F ' ' -U arena -d arena -c "$1"; }
+pg_denied() { docker logs "$(cid postgres)" 2>&1 | grep -c 'ERROR:  permission denied'; }
+
+# Tras el flujo: (1) PostgreSQL no ha negado NADA a los servicios; (2) lo concedido es lo declarado; (3) cada servicio
+# intenta desde su contenedor lo que no debe poder hacer; (4) esos intentos SÍ salen en el registro (el recuento de (1)
+# no está ciego); (5) repetir db-setup con todo en marcha no cambia nada.
+db_roles_json() {
+  local before after check rerun recheck s probes=()
+  before=$(pg_denied)
+  "${DC[@]}" run --rm --no-deps -T db-setup npx tsx apps/api/src/db/cli.ts roles:check >"$LOGS/roles-check.log" 2>&1
+  check=$?
+  for s in api tournament-worker bot-build-worker replay-service; do
+    probes+=("$(docker exec -i -u node "$(cid "$s")" node --input-type=module - <"$HERE/db-denied.mjs" 2>>"$LOGS/db-denied.err" |
+      jq -c --arg s "$s" '{service: $s, attempts: .}')")
+  done
+  sleep 1
+  after=$(pg_denied)
+  "${DC[@]}" run --rm --no-deps -T db-setup >"$LOGS/db-setup-rerun.log" 2>&1
+  rerun=$?
+  "${DC[@]}" run --rm --no-deps -T db-setup npx tsx apps/api/src/db/cli.ts roles:check >>"$LOGS/roles-check.log" 2>&1
+  recheck=$?
+  jq -n --argjson before "${before:--1}" --argjson after "${after:--1}" --argjson check "$check" --argjson rerun "$rerun" \
+    --argjson recheck "$recheck" --slurpfile probes <(printf '%s\n' "${probes[@]}") \
+    --argjson users "$(sort -u "$STATE/db-users.txt" | jq -R 'split(" ") | {ip: .[0], user: .[1]}' | jq -s .)" \
+    '{connections: $users, deniedDuringFlow: $before, deniedAfterProbes: $after, rolesCheckRc: $check,
+      rerunRc: $rerun, recheckRc: $recheck, probes: $probes}' >"$OUT/db-roles.json"
+  log "roles de BD: negados en el flujo=$before, tras los intentos=$after, roles:check=$check, repetición=$rerun/$recheck"
 }
 
 # ── evidence ────────────────────────────────────────────────────────────────

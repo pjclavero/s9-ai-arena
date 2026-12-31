@@ -6,14 +6,19 @@
 # (apps/arena-engine/src/service.ts, B1) es el que fija el Compose por
 # defecto (SERVICE_ENTRY); la CLI (cli.ts, una batalla y termina) sigue
 # disponible como valor por defecto de esta imagen para uso auditable manual.
-FROM node:22.15-alpine
+FROM node:22.24.0-alpine3.24@sha256:c61d3350ca158f233d0089b94230c2225bbad04cf25d7c7b9f7dd1a113ff8a75
 
 WORKDIR /app
 
 COPY package.json package-lock.json tsconfig.json vitest.config.ts ./
 COPY packages ./packages
 COPY sdks/javascript ./sdks/javascript
-RUN npm ci --ignore-scripts
+# TD-031 · Sin npm, corepack ni yarn en la imagen: el servicio no los usa y arrastran vulnerabilidades propias. En el
+# mismo RUN, para que su caché no quede en la capa. `npx` es un atajo que sólo entiende `npx tsx <fichero>`.
+RUN npm ci --ignore-scripts \
+ && rm -rf /root/.npm /opt/yarn-* /usr/local/lib/node_modules \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+COPY infrastructure/docker/node-service/npx /usr/local/bin/npx
 
 COPY apps/arena-engine ./apps/arena-engine
 # service.ts (B1) importa por ruta relativa
@@ -41,8 +46,15 @@ COPY maps ./maps
 
 USER node
 
+ENV APP_PATH=apps/arena-engine
 ENV SERVICE_ENTRY=apps/arena-engine/src/cli.ts
-CMD npx tsx "$SERVICE_ENTRY"
+# TD-081 · El shell es el PID 1 y hace de init mínimo: pasa la señal de `docker stop` al servicio (antes no llegaba y
+# cada parada acababa en SIGKILL a los 10 s), recoge en `wait` los procesos huérfanos, cosa que node no hace, y sale
+# con el código del servicio. Así no depende de `init: true` en el Compose del servidor.
+CMD if [ -f "$SERVICE_ENTRY" ]; then \
+      node --import tsx "$SERVICE_ENTRY" & p=$!; s=0; trap 's=1; kill -TERM "$p"' TERM INT; \
+      wait "$p"; rc=$?; while [ "$s" = 1 ]; do s=0; wait "$p"; rc=$?; done; exit "$rc"; \
+    else echo "{\"level\":\"error\",\"service\":\"$APP_PATH\",\"msg\":\"SERVICE_ENTRY $SERVICE_ENTRY no existe: revisa el entrypoint del servicio en el Compose\"}" && exit 1; fi
 
 # -- ADR-016 - IDENTIDAD DE BUILD (procedencia de imagen) ---------------------
 # Va AL FINAL a proposito: un ARG invalida la cache de todas las capas que le

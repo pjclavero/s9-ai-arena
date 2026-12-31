@@ -4,7 +4,7 @@
  * apps/api/src/v1-mod-sessions.test.ts). Cada caso WEB_* lleva su mutante en scripts/mod-sessions-mutants.py.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("../src/api.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../src/api.js")>()),
@@ -146,6 +146,71 @@ describe("Moderación de bots", () => {
     expect(body).toMatchObject({ reason: "trampa", password: "pw", confirmPhrase: "SUSPENDER Tanque v1" });
     expect(opts).toMatchObject({ reauth: true });
     expect(await screen.findByTestId("mod-reinstate-1")).toBeTruthy();
+  });
+});
+
+describe("Moderación de bots · dueño y búsqueda (V-11)", () => {
+  const A = { id: "b1", name: "Tanque", visibility: "public", ownerId: "aaaaaaaa-1111", ownerName: "Ana" };
+  const B = { id: "b2", name: "Muro", visibility: "private", ownerId: "bbbbbbbb-2222", ownerName: "Berta" };
+  const query = (i: number) => new URLSearchParams(String(calls("GET", "/bots?")[i][1]).split("?")[1]);
+  const search = (q: string) => {
+    fireEvent.change(screen.getByTestId("moderation-search"), { target: { value: q } });
+    fireEvent.submit(screen.getByRole("search"));
+  };
+
+  it("WEB_MOD_DUENO: enseña el dueño de cada bot, y la visibilidad y los estados en palabras", async () => {
+    route({
+      "GET /bots": () => ({ items: [A, B] }),
+      "GET /bots/b2/versions": () => [{ botId: "b2", version: 1, state: "frozen", runtime: "python" }],
+    });
+    render(<ModerationPage me={ME} />);
+    const table = await screen.findByTestId("moderation-bots");
+    expect(table.textContent).toContain("Ana (aaaaaaaa)");
+    expect(table.textContent).toContain("Berta (bbbbbbbb)");
+    expect(table.textContent).not.toMatch(/public|private/);
+    fireEvent.click(screen.getByTestId("mod-open-b2"));
+    const versions = await screen.findByTestId("moderation-versions");
+    expect(versions.textContent).toContain("Berta (bbbbbbbb)");
+    expect(versions.textContent).toContain("publicada (congelada)");
+    expect(versions.textContent).not.toContain("frozen");
+  });
+
+  it("WEB_MOD_BUSCAR: la búsqueda va al servidor, «Cargar más» la conserva y sin resultados se dice", async () => {
+    let page: unknown = { items: [A, B] };
+    route({ "GET /bots": () => page });
+    render(<ModerationPage me={ME} />);
+    await screen.findByTestId("moderation-bots");
+    expect(query(0).get("q")).toBeNull();
+    page = { items: [B], nextCursor: "c1" };
+    search("berta");
+    await waitFor(() => expect(screen.getByTestId("moderation-bots").textContent).not.toContain("Tanque"));
+    expect(query(1).get("q")).toBe("berta");
+    page = { items: [A] };
+    // Lo escrito sin buscar no cambia lo que se está recorriendo.
+    fireEvent.change(screen.getByTestId("moderation-search"), { target: { value: "otra" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cargar más" }));
+    await waitFor(() => expect(screen.getByTestId("moderation-bots").textContent).toContain("Tanque"));
+    expect([query(2).get("q"), query(2).get("cursor")]).toEqual(["berta", "c1"]);
+    page = { items: [] };
+    search("zzz");
+    expect((await screen.findByTestId("moderation-empty")).textContent).toContain("«zzz»");
+  });
+
+  it("WEB_MOD_BUSCAR_ORDEN: una búsqueda anterior que llega tarde no pisa a la última", async () => {
+    let late: (v: unknown) => void = () => {};
+    apiMock.mockImplementation(async (_m: string, path: string) => {
+      const q = new URLSearchParams(path.split("?")[1]).get("q");
+      if (q === "lenta") return new Promise((r) => (late = r));
+      return { items: q ? [B] : [A, B] };
+    });
+    render(<ModerationPage me={ME} />);
+    await screen.findByTestId("moderation-bots");
+    search("lenta");
+    search("muro");
+    await waitFor(() => expect(screen.getByTestId("moderation-bots").textContent).not.toContain("Tanque"));
+    await act(async () => late({ items: [A] }));
+    expect(screen.getByTestId("moderation-bots").textContent).toContain("Muro");
+    expect(screen.getByTestId("moderation-bots").textContent).not.toContain("Tanque");
   });
 });
 

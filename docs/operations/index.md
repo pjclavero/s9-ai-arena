@@ -37,7 +37,7 @@ Lo que no es de este manual: cómo jugar ([../user/index.md](../user/index.md)),
 ## Qué es
 
 S9 AI Arena se despliega como un proyecto Docker Compose (`infrastructure/docker-compose.yml`)
-con **perfiles**. El perfil de producción real es `production` (12 servicios; 13 con el perfil
+con **perfiles**. El perfil de producción real es `production` (11 servicios; 12 con el perfil
 opcional `streaming`). Desde V1 0.5.0 un único administrador gestiona la plataforma **desde la web**
 (usuarios, sesiones, ajustes, cola y batallas, replays, copias y restauración, mantenimiento, estado
 del sistema, moderación; [../user/administration.md](../user/administration.md)). La línea de
@@ -66,6 +66,7 @@ nuevo ([TD-023](../roadmap/technical-debt.md#td-023)).
 | Borrar el historial competitivo anterior a V1 (reset previo a V1, irreversible, en modo mantenimiento) | [v1-reset.md](v1-reset.md) | web (Administración → Mantenimiento); CLI sólo como último recurso |
 | Llevar bots y equipos a una instalación nueva (export/import portable) | [portable-export.md](portable-export.md) | cualquier host con Node y acceso a las dos APIs |
 | Saber si la instalación está lista | [readiness.md](readiness.md) | host |
+| Validar la captura de bandera antes de habilitarla | [ctf-validation.md](ctf-validation.md) | web + host |
 | Diagnosticar | [diagnostics.md](diagnostics.md) · [troubleshooting.md](troubleshooting.md) | host |
 | Actualizar o cambiar la versión de un servicio | [upgrades.md](upgrades.md) | host de build + host productivo |
 | Detectar deriva entre lo declarado y lo que corre | [runtime-drift-scanner.md](runtime-drift-scanner.md) | host |
@@ -100,8 +101,7 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 5. **Nunca `down` sobre el stack productivo** salvo que se quiera eliminar contenedores, y nunca
    `down -v` (borra volúmenes con los datos).
 6. **Comprobar con lo que de verdad responde**: `/healthz` del gateway y `/api/v1/healthz` de la API.
-   `/api/healthz` y `infrastructure/scripts/smoke.sh` dan resultados engañosos
-   ([TD-020](../roadmap/technical-debt.md#td-020)).
+   `infrastructure/scripts/smoke.sh` mira las dos, más la base de datos y la web.
 
 ## Convenciones de este manual
 
@@ -161,7 +161,7 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 
 | Afirmación | Estado | Evidencia |
 |---|---|---|
-| El perfil `production` tiene 12 servicios; `nucleo` 7; sin perfil, 0 | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile production config --services` (máquina de desarrollo, sin daemon productivo) |
+| El perfil `production` tiene 11 servicios; `nucleo` 7; sin perfil, 0 | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile production config --services` (en la CI, sin daemon productivo) |
 | El nombre de proyecto es `infrastructure` | RUNTIME_VERIFIED | `docker compose … config` → `name: infrastructure`; el compose no declara `name:` |
 | La CI no publica `latest` | RUNTIME_VERIFIED | GHCR anónimo: `api:latest` → 404; `api:sha-27f70bb…` → 200 (2026-10-15) |
 | `seed` crea usuarios de desarrollo; `bootstrap` no crea usuarios | CODE_VERIFIED | `apps/api/src/db/cli.ts:11-13,52-59` |

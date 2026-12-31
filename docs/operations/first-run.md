@@ -42,10 +42,10 @@ DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructur
 ## 1. Contenido base (`bootstrap`)
 
 ```bash
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts bootstrap
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap     # con postgres en marcha y antes que la API
 ```
 
-- Aplica todas las migraciones pendientes y siembra el contenido base: el ruleset `mvp-default`,
+- Aplica todas las migraciones pendientes, crea el rol de PostgreSQL de cada servicio y siembra el contenido base: el ruleset `mvp-default`,
   el catálogo de módulos y el mapa base. **No crea usuarios.**
 - Es idempotente: repetirlo no duplica nada.
 - La lista de roles (`visitor`, `user`, `developer`, `team_captain`, `organizer`, `moderator`,
@@ -263,8 +263,8 @@ la instalación. El diseño original está archivado en
   SQL), `--init-repo`. Recomendado antes de publicar: activar la 2FA del administrador (Mi cuenta →
   «Verificación en dos pasos») y generar y guardar fuera del servidor su kit de recuperación.
 - **PARCIAL:** readiness (CLI, sin `READY` posible).
-- **PENDIENTE:** readiness desplegado; IP real de los clientes tras un proxy
-  ([TD-012](../roadmap/technical-debt.md#td-012), [TD-024](../roadmap/technical-debt.md#td-024)).
+- **PENDIENTE:** readiness desplegado ([TD-024](../roadmap/technical-debt.md#td-024)). Detrás de un proxy, fija
+  `TRUST_PROXY_HOPS=2` para registrar la IP real de los clientes ([networking.md](networking.md)).
 
 ## Documentación relacionada
 
