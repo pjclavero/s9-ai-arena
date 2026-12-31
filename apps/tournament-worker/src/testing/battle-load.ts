@@ -20,12 +20,7 @@ import { seedDev } from "../../../api/src/db/seeds/dev.js";
 import type { BotAgent } from "../../../arena-engine/src/sim/battle.js";
 import { HunterBot, IdleBot, SeekBot } from "../../../arena-engine/src/stubs.js";
 import { verifyRecipePath } from "../../../replay-service/src/recipe-verify.js";
-import {
-  inProcessAgents,
-  makeDefaultHandlers,
-  type AgentDriver,
-  type EngineExecutorOptions,
-} from "../engine-executor.js";
+import { inProcessAgents, makeDefaultHandlers } from "../engine-executor.js";
 import { createPublishedBot } from "./fixtures.js";
 
 export interface LoadOptions {
@@ -35,8 +30,8 @@ export interface LoadOptions {
   /** Batallas SIMULTÁNEAS en el mismo proceso. */
   battles?: number;
   /**
-   * `fighter` deambula disparando sin parar y se detiene si coge la bandera (nunca captura); `runner` captura con
-   * el primer bot rojo y el resto quieto.
+   * `fighter` deambula, dispara hasta agotar la munición y se detiene si coge la bandera (nunca captura); `runner`
+   * captura con el primer bot rojo y el resto quieto.
    */
   bots?: "fighter" | "runner";
   /** Límite de tiempo reglamentario; por defecto, el del conjunto oficial del modo. */
@@ -65,15 +60,15 @@ export interface LoadResult {
   heapPeakMb: number;
   rssStartMb: number;
   rssPeakMb: number;
-  /** Mayor hueco (ms) sin atender el bucle de eventos, antes y después de cerrarse la primera batalla. */
-  maxGapBattleMs: number;
-  maxGapStatsMs: number;
   /** Lo que ocupan en disco las grabaciones de TODAS las batallas. */
   replaysMb: number;
   battles: LoadBattleResult[];
 }
 
-/** Deambula como HunterBot y dispara SIEMPRE, con la torreta girando. Con la bandera encima se para: no captura. */
+/**
+ * Deambula como HunterBot con la torreta girando y pide disparar en cada tick; sólo salen los disparos que da la
+ * munición (320 en una 4v4 entera). Con la bandera encima se para: no captura.
+ */
 class Fighter implements BotAgent {
   private readonly hunter: HunterBot;
 
@@ -128,12 +123,7 @@ class CtfRunner implements BotAgent {
 
 const mb = (b: number) => Math.round(b / 104857.6) / 10;
 
-/** `extra` y `agents` permiten medir lo mismo con otro transporte o con el espectador enganchado. */
-export async function runLoad(
-  o: LoadOptions,
-  extra: Partial<EngineExecutorOptions> = {},
-  agents?: AgentDriver,
-): Promise<LoadResult> {
+async function runLoad(o: LoadOptions): Promise<LoadResult> {
   const teamSize = o.teamSize ?? 4;
   const presetId = o.mode === "ctf" ? "ctf" : "team_deathmatch";
   const preset = RULES_PRESETS.find((p) => p.id === presetId);
@@ -174,21 +164,15 @@ export async function runLoad(
       o.bots === "runner" ? (botId === runner ? new CtfRunner(botId) : new IdleBot(botId)) : new Fighter(botId);
     const wired = await makeDefaultHandlers({
       db: h.db,
-      agents: agents ?? inProcessAgents((botId) => agentFor(botId)),
+      agents: inProcessAgents((botId) => agentFor(botId)),
       rulesetOverrides: { ...ruleset, ...(o.timeLimitTicks ? { timeLimitTicks: o.timeLimitTicks } : {}) },
       replaysDir,
-      ...extra,
     });
 
     const start = process.memoryUsage();
     let heapPeak = start.heapUsed;
     let rssPeak = start.rss;
-    const gaps: { at: number; ms: number }[] = [];
-    let last = Date.now();
     const sampler = setInterval(() => {
-      const now = Date.now();
-      if (now - last > 40) gaps.push({ at: now, ms: now - last - 20 });
-      last = now;
       const m = process.memoryUsage();
       heapPeak = Math.max(heapPeak, m.heapUsed);
       rssPeak = Math.max(rssPeak, m.rss);
@@ -205,12 +189,10 @@ export async function runLoad(
     clearInterval(sampler);
 
     const battles: LoadBattleResult[] = [];
-    let firstClose = Infinity;
     for (const [i, id] of ids.entries()) {
       const b = await h.db("battles").where({ id }).first();
       const rows = await h.db("battle_stats").where({ battle_id: id });
       const closed = new Date(b.finished_at).getTime();
-      firstClose = Math.min(firstClose, closed);
       battles.push({
         status: b.status,
         failureKind: b.failure_kind,
@@ -228,15 +210,11 @@ export async function runLoad(
     }
     const files = readdirSync(replaysDir, { withFileTypes: true }).filter((f) => f.isFile());
     const replayBytes = files.reduce((a, f) => a + statSync(join(replaysDir, f.name)).size, 0);
-    // `finished_at` es la hora de INICIO de la transacción de cierre: un hueco posterior es de las estadísticas.
-    const maxGap = (f: (g: { at: number }) => boolean) => Math.max(0, ...gaps.filter(f).map((g) => g.ms));
     return {
       heapStartMb: mb(start.heapUsed),
       heapPeakMb: mb(heapPeak),
       rssStartMb: mb(start.rss),
       rssPeakMb: mb(rssPeak),
-      maxGapBattleMs: maxGap((g) => g.at <= firstClose),
-      maxGapStatsMs: maxGap((g) => g.at > firstClose),
       replaysMb: Math.round(replayBytes / 10485.76) / 100,
       battles,
     };
