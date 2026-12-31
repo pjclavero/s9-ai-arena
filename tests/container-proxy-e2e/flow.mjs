@@ -12,11 +12,16 @@
  *               por el job) reclama run_battle → proxy → contenedores de los bots →
  *               motor → finished → ganador → stats → replay por la API autorizada.
  *
+ *   C5 mapas y torneo (ADR-034, sin contenedor map-service): un administrador genera un mapa, lo edita, lo publica y
+ *               crea con él un torneo; se inscriben los dos bots, se cierra y el tournament-worker lo juega hasta el
+ *               final. La API hace todo lo de mapas con `apps/map-service` como librería.
+ *
  * Los bots son distinguibles (los mismos del golden y de container-battle-e2e.test.ts):
  * el Artillero dispara a todo contacto de radar, el Pacifista nunca dispara. Que gane red
  * con disparos > 0 y blue tenga 0 intentos prueba que corrió SU código.
  *
  * Uso: node flow.mjs <base-url-del-gateway> <fichero-salida.json>
+ *   S9_CPX_ADMIN_EMAIL y S9_CPX_ADMIN_PASSWORD_FILE: la cuenta de administrador que crea run.sh.
  * Escribe SIEMPRE el JSON de salida (también en fallo, con `error` y la fase); rc 0 sólo
  * si el recorrido entero se cumplió.
  */
@@ -93,9 +98,9 @@ const out = { base, startedAt: new Date().toISOString(), phase: "init", bots: {}
 const save = () => writeFileSync(outFile, JSON.stringify(out, null, 2));
 let token = "";
 
-async function call(method, path, { json, form, expect = [200], timeoutMs = 30_000 } = {}) {
+async function call(method, path, { json, form, expect = [200], timeoutMs = 30_000, as = token } = {}) {
   const headers = {};
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (as) headers.Authorization = `Bearer ${as}`;
   let body;
   if (json !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -200,6 +205,74 @@ async function spectate(battleId, done) {
   return rec;
 }
 
+/** C5 · generar → editar → publicar un mapa, y jugar un torneo sobre él. */
+async function mapsAndTournament(stamp, bots) {
+  out.phase = "maps:generate";
+  const password = readFileSync(process.env.S9_CPX_ADMIN_PASSWORD_FILE, "utf8").trim();
+  const login = await call("POST", "/auth/login", { json: { email: process.env.S9_CPX_ADMIN_EMAIL, password } });
+  const as = login.accessToken;
+  const gen = await call("POST", "/maps/generate", {
+    json: { seed: "cpx-e2e", params: { widthM: 60, heightM: 60, mode: "deathmatch" } },
+    expect: [201],
+    as,
+  });
+  const at = (v) => `/maps/${encodeURIComponent(gen.mapId)}/versions/${v}`;
+  out.maps = { mapId: gen.mapId, generated: { version: gen.version, state: gen.state } };
+
+  out.phase = "maps:edit";
+  const { checksum: _c, ...doc } = await call("GET", `${at(gen.version)}/content`, { as });
+  const name = `Editado ${stamp}`;
+  const draft = await call("POST", "/maps/drafts", {
+    json: { ...doc, meta: { ...doc.meta, name } },
+    expect: [201],
+    as,
+  });
+  const edited = await call("GET", `${at(draft.version)}/content`, { as });
+  out.maps.edited = {
+    version: draft.version,
+    state: draft.state,
+    nameKept: edited.meta?.name === name,
+    checksumChanged: !!edited.checksum && edited.checksum !== gen.checksum,
+  };
+
+  out.phase = "maps:publish";
+  const pub = await call("POST", `${at(draft.version)}/actions/publish`, { as });
+  out.maps.published = { version: pub.version, state: pub.state, thumbnail: !!pub.thumbnailUrl };
+  save();
+
+  out.phase = "tournament";
+  const t = await call("POST", "/tournaments", {
+    json: {
+      name: `Sin map-service ${stamp}`,
+      format: "round_robin",
+      mode: "deathmatch",
+      rulesetId: "mvp-default",
+      mapPool: [gen.mapId],
+      rules: {
+        preset: "custom",
+        teamSize: 1,
+        params: { respawn: { mode: "none" }, victory: "elimination", timeLimitMinutes: 1 },
+      },
+    },
+    expect: [201],
+    as,
+  });
+  out.tournament = { id: t.id };
+  for (const b of bots)
+    await call("POST", `/tournaments/${t.id}/entries`, { json: { botId: b.botId, version: b.version }, expect: [201] });
+  await call("POST", `/tournaments/${t.id}/actions/close-entries`, { as });
+  const end = await poll(
+    "torneo",
+    () => call("GET", `/tournaments/${t.id}`, { as }),
+    (x) => x && ["finished", "failed", "cancelled"].includes(x.state),
+    { timeoutMs: 420_000, everyMs: 5000 },
+  );
+  const { items } = await call("GET", `/tournaments/${t.id}/battles`, { as });
+  out.tournament.state = end.state;
+  out.tournament.battles = items.map((b) => ({ status: b.status, mapId: b.mapId, mapVersion: b.mapVersion }));
+  save();
+}
+
 async function main() {
   const stamp = Date.now().toString(36);
   out.phase = "register";
@@ -294,6 +367,8 @@ async function main() {
     signal: AbortSignal.timeout(30_000),
   });
   out.battle.gatewayReplaysStatus = gw.status; // TD-004: el gateway NO sirve /replays*
+
+  await mapsAndTournament(stamp, [a, b]);
   out.phase = "done";
 }
 

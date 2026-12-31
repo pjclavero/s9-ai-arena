@@ -69,9 +69,9 @@ x-node-env: &node-db-env
 #
 #   1) SERVICIOS DE APLICACIÓN  → `${<SERVICIO>_TAG:-${TAG:-latest}}`
 #      SIGUEN A `TAG` POR DEFECTO. `TAG` es la línea base del stack: mover TAG
-#      mueve los once a la vez, que es lo que se quiere en una alineación.
+#      mueve los diez a la vez, que es lo que se quiere en una alineación.
 #      La variable por servicio es una EXCEPCIÓN TEMPORAL, no un régimen: sirve
-#      para adelantar UN servicio sin arrastrar a los otros diez. El destino
+#      para adelantar UN servicio sin arrastrar a los otros nueve. El destino
 #      declarado es volver a un único TAG común; mientras haya un override
 #      activo, el stack está en transición y así lo declara el contrato
 #      (`overrides_de_version.activos` en deploy-contract.json) y lo imprime
@@ -81,7 +81,7 @@ x-node-env: &node-db-env
 #      NO sigue a `TAG`, y es deliberado (#139). Es un BLOQUE APARTE con su
 #      propia ventana y su propio ciclo. Anidarlo como los de aplicación
 #      reintroduciría justo el defecto que aquel carril cerró: una alineación
-#      del bloque de copia movería de rebote los once servicios de aplicación.
+#      del bloque de copia movería de rebote los diez servicios de aplicación.
 #      Lo verifica POR EFECTO `backup-stack-gate.mjs` (G6), renderizando con un
 #      TAG centinela: si alguien anida `${BACKUP_TAG:-${TAG:-latest}}`, ese gate
 #      se pone ROJO. La comprobación no lee el texto del YAML — leerlo sería
@@ -620,48 +620,6 @@ services:
     restart: unless-stopped
     logging: *default-logging
 
-  # ── map-service · importa, valida, genera y versiona mapas (E4) ─────────────
-  map-service:
-    build:
-      context: ..
-      dockerfile: infrastructure/docker/node-service/Dockerfile
-      args:
-        <<: *build-identity
-        SERVICE_NAME: map-service
-        APP_PATH: apps/map-service
-    image: ${IMAGE_PREFIX:-ghcr.io/pjclavero/s9-ai-arena}/map-service:${MAP_SERVICE_TAG:-${TAG:-latest}}
-    # REVIEW (cierre funcional) · TD-017 SIGUE PARCIAL: la API persiste y valida
-    # los mapas importando apps/map-service/src como LIBRERÍA y el servicio HTTP no
-    # lo consume nadie del stack, pero sacarlo de `production` cambia el conjunto
-    # desplegado que fija deploy-contract.json (12 servicios medidos). Se decide en
-    # el próximo despliegue (ADR), no en el cierre funcional.
-    profiles: [development, production, external-db]
-    networks: [platform, data]
-    environment:
-      <<: *node-db-env
-      PORT: "8082"
-      SERVICE_ENTRY: ${MAP_SERVICE_ENTRY:-apps/map-service/src/main.ts}
-    secrets: [postgres_password]
-    volumes:
-      - arena_maps:/data/maps
-      - arena_assets:/data/assets:ro
-    depends_on:
-      postgres:
-        condition: service_healthy
-        required: false
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8082/healthz"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    deploy:
-      resources:
-        limits: { cpus: "1.0", memory: 512M }
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-    logging: *default-logging
-
   # ── replay-service · guarda y sirve repeticiones (E2/E9) ────────────────────
   replay-service:
     build:
@@ -956,10 +914,10 @@ services:
     # clave `bloques`), con su propia ventana y su propio ciclo de versión. Con
     # `${TAG}` la única forma de desplegar una versión distinta de la copia era
     # pasar TAG en la línea de comandos, lo que mueve la referencia de los OTROS
-    # ONCE servicios a la vez: una alineación del backup podía recrear el stack
+    # DIEZ servicios a la vez: una alineación del backup podía recrear el stack
     # entero por un descuido de argv. Con una variable propia, el bloque de
     # aplicación y el de copia se versionan por separado y un solo render es
-    # coherente para los doce.
+    # coherente para los once.
     #
     # El defecto `latest` es DELIBERADO y falla en cerrado: sin BACKUP_TAG el
     # compose pide una imagen que no existe en el daemon y `up --no-build` se
@@ -1323,6 +1281,8 @@ networks:
 
 volumes:
   # Los seis volúmenes persistentes del 6.3.
+  # ADR-034 · arena_maps y arena_assets sólo los monta `backup`: se conservan porque las copias ya hechas los
+  # llevan y la restauración los espera. Los mapas viven en PostgreSQL.
   arena_maps:
   arena_replays:
   arena_bot_sources:

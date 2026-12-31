@@ -28,8 +28,8 @@
  *     exactamente. Un servicio vivo que el compose no renderiza no lo recrearía
  *     nadie; uno renderizado que no vive es un `up` a medias. El conjunto
  *     canónico NO se decide aquí: lo fija `infrastructure/deploy-contract.json`
- *     (#138) como APP_STACK (perfil `development`, 11 servicios) más `backup`
- *     nombrado explícitamente — el perfil no se ensancha a 12 para que ninguno
+ *     (#138) como APP_STACK (perfil `development`, 10 servicios) más `backup`
+ *     nombrado explícitamente — el perfil no se ensancha a 11 para que ninguno
  *     pueda arrancar `backup` por accidente.
  *
  *  3. SPEC POR SERVICIO. Montajes (por DESTINO + origen lógico + rw/ro + tipo),
@@ -165,8 +165,8 @@ function comoLista(x) {
  *
  * `incluir` añade servicios POR NOMBRE, al margen del perfil. Existe por una
  * decisión de contrato del operador (ADR de #138): el conjunto canónico es
- * APP_STACK (perfil `development`, 11 servicios) MÁS `backup` nombrado
- * explícitamente, en vez de un perfil ensanchado a 12. El motivo es que un
+ * APP_STACK (perfil `development`, 10 servicios) MÁS `backup` nombrado
+ * explícitamente, en vez de un perfil ensanchado a 11. El motivo es que un
  * perfil demasiado amplio no pueda arrancar `backup` por accidente: `backup`
  * tiene ventana propia. Renderizarlo por nombre conserva esa separación y a la
  * vez permite comprobarlo, que son dos cosas distintas.

@@ -82,6 +82,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   `GET /admin/audit-log`; `builds` y `version.buildWorker` en `GET /admin/overview` (#384).
 - Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
+- `map-service` deja de ser un servicio: `production` tiene uno menos y los mapas funcionan igual. Al actualizar hay
+  que quitar su contenedor una vez (TD-017, ADR-034).
 
 ### Seguridad
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).

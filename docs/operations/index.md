@@ -37,7 +37,7 @@ Lo que no es de este manual: cómo jugar ([../user/index.md](../user/index.md)),
 ## Qué es
 
 S9 AI Arena se despliega como un proyecto Docker Compose (`infrastructure/docker-compose.yml`)
-con **perfiles**. El perfil de producción real es `production` (12 servicios; 13 con el perfil
+con **perfiles**. El perfil de producción real es `production` (11 servicios; 12 con el perfil
 opcional `streaming`). Desde V1 0.5.0 un único administrador gestiona la plataforma **desde la web**
 (usuarios, sesiones, ajustes, cola y batallas, replays, copias y restauración, mantenimiento, estado
 del sistema, moderación; [../user/administration.md](../user/administration.md)). La línea de
@@ -161,7 +161,7 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 
 | Afirmación | Estado | Evidencia |
 |---|---|---|
-| El perfil `production` tiene 12 servicios; `nucleo` 7; sin perfil, 0 | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile production config --services` (máquina de desarrollo, sin daemon productivo) |
+| El perfil `production` tiene 11 servicios; `nucleo` 7; sin perfil, 0 | RUNTIME_VERIFIED | `docker compose -f infrastructure/docker-compose.yml --profile production config --services` (en la CI, sin daemon productivo) |
 | El nombre de proyecto es `infrastructure` | RUNTIME_VERIFIED | `docker compose … config` → `name: infrastructure`; el compose no declara `name:` |
 | La CI no publica `latest` | RUNTIME_VERIFIED | GHCR anónimo: `api:latest` → 404; `api:sha-27f70bb…` → 200 (2026-10-15) |
 | `seed` crea usuarios de desarrollo; `bootstrap` no crea usuarios | CODE_VERIFIED | `apps/api/src/db/cli.ts:11-13,52-59` |

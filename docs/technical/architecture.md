@@ -28,7 +28,7 @@ verificado en `27f70bb` (octubre de 2026).
 | `apps/arena-engine` | motor (`src/sim/battle.ts`), servidor de protocolo motor ↔ bot, replays, checkpoints, servicio HTTP `/run` (`src/service.ts`) |
 | `apps/tournament-worker` | bucle de trabajos, ejecutor de batallas en proceso, calendarios, resultados, ratings, standings |
 | `apps/bot-manager` | pipeline de build (`pipeline.ts`), análisis estático y AST, detección de secretos, firma, runner de contenedores, proxy Docker (`docker-proxy-main.ts`), worker de build (`build-worker-main.ts`) |
-| `apps/map-service` | librería de mapas: validación, import de Tiled, generador procedural, conversión al formato del motor. También tiene un entrypoint HTTP en memoria sin uso |
+| `apps/map-service` | librería de mapas: validación, import de Tiled, generador procedural, conversión al formato del motor. No es un servicio ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) |
 | `apps/replay-service` | almacén de replays en disco, servidor HTTP, cálculo de estadísticas (`stats.ts`) |
 | `apps/web` | SPA React + Phaser |
 | `apps/streamer` | captura headless a RTMPS (perfil `streaming`) |
@@ -41,7 +41,7 @@ verificado en `27f70bb` (octubre de 2026).
 
 ## Modelo de procesos
 
-- **Servicios HTTP** (Express 5): `api` :8080, `arena-engine` :8081, `map-service` :8082, `replay-service` :8083, `bot-manager` :8084. `web` sirve estáticos con nginx en :3000.
+- **Servicios HTTP** (Express 5): `api` :8080, `arena-engine` :8081, `replay-service` :8083, `bot-manager` :8084. `web` sirve estáticos con nginx en :3000.
 - **Workers sin HTTP:** `tournament-worker` y `bot-build-worker`. Su vida se señala con un fichero de latido, `/tmp/heartbeat`, que el healthcheck exige con menos de 120 s de antigüedad. El tournament-worker abre además un **servidor WebSocket** en `SPECTATE_PORT` (8081 dentro de su contenedor) para el espectador.
 - **Concurrencia del tournament-worker:** por defecto **1** bucle (una batalla a la vez; `DEFAULT_CONCURRENCY`). `TOURNAMENT_WORKER_CONCURRENCY` admite un entero 1..16 o `auto`, que calcula con los límites del cgroup y el tamaño de batalla (`apps/tournament-worker/src/concurrency.ts`; ver [concurrencia del worker](../operations/worker-concurrency.md)).
 - **La simulación** de las batallas del sistema ocurre **dentro del proceso del tournament-worker** (`makeEngineExecutor`), no en `arena-engine`.
@@ -88,7 +88,7 @@ Consecuencias:
 
 | Dockerfile | Servicios |
 |---|---|
-| `infrastructure/docker/node-service` | api, tournament-worker, map-service, replay-service (`SERVICE_ENTRY` elige el entrypoint; arranca con `npx tsx`) |
+| `infrastructure/docker/node-service` | api, tournament-worker, replay-service (`SERVICE_ENTRY` elige el entrypoint; arranca con `npx tsx`) |
 | `infrastructure/docker/bot-manager` | bot-manager y bot-build-worker (misma imagen; añade `python3` para el AST) |
 | `infrastructure/docker/arena-engine` | arena-engine |
 | `infrastructure/docker/web` | web (Vite build → nginx) |
@@ -114,8 +114,8 @@ Consecuencias:
 
 La estructura es coherente en código y el golden path de navegador la ejerce en CI. La identidad de
 build de producción sigue sin re-medirse aquí ([TD-006](../roadmap/technical-debt.md#td-006), MEJORADA).
-Dos servicios no son autoridad de nada: `map-service` (librería usada por la API, [TD-017](../roadmap/technical-debt.md#td-017))
-y `arena-engine` como servicio HTTP (`/run` es un camino legado sin consumidor, [TD-039](../roadmap/technical-debt.md#td-039)).
+`arena-engine` como servicio HTTP no es autoridad de nada (`/run` es un camino legado sin consumidor,
+[TD-039](../roadmap/technical-debt.md#td-039)).
 
 ## Documentación relacionada
 

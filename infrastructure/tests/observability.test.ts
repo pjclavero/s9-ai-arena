@@ -32,7 +32,6 @@ describe("prometheus", () => {
       "arena-engine",
       "api",
       "web",
-      "map-service",
       "replay-service",
       "bot-manager",
       "postgres",

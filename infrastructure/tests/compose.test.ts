@@ -25,7 +25,6 @@ const CORE = [
   "arena-engine",
   "tournament-worker",
   "bot-manager",
-  "map-service",
   "replay-service",
   "queue",
 ];
@@ -61,8 +60,8 @@ function configServices(profiles: string[]): string[] {
   return execFileSync("docker", args, { encoding: "utf8" }).trim().split("\n");
 }
 
-describe("tabla 6.2 · los doce servicios", () => {
-  it("existen los doce servicios del dosier (más el perfil observability)", () => {
+describe("tabla 6.2 · los once servicios (map-service se retiró, ADR-034)", () => {
+  it("existen los once servicios del dosier (más el perfil observability)", () => {
     for (const s of TABLE_6_2) expect(services, `falta ${s}`).toHaveProperty(s);
     expect(Object.keys(services).sort()).toEqual([...TABLE_6_2, ...OPERATION, ...OBSERVABILITY].sort());
   });
@@ -262,7 +261,7 @@ describe("secretos por archivo (nunca en claro)", () => {
 });
 
 describe("resolución completa con docker compose config (si hay CLI; no requiere daemon)", () => {
-  it.skipIf(!hasCompose())("production incluye postgres y los nueve core", () => {
+  it.skipIf(!hasCompose())("production incluye postgres y los ocho core", () => {
     const list = configServices(["production"]);
     for (const s of [...CORE, "postgres"]) expect(list).toContain(s);
     expect(list).not.toContain("streamer");

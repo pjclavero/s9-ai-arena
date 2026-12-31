@@ -49,7 +49,7 @@ Estados posibles:
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
 | [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | PARCIAL (la batalla `failed` ya no bloquea el cierre, #299) |
 | [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | PARCIAL |
-| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | PARCIAL |
+| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | CERRADA (ADR-034; sin desplegar) |
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
 | [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | ABIERTA |
@@ -550,7 +550,7 @@ Estados posibles:
 <a id="td-017"></a>
 ## TD-017 — map-service desplegado sin uso
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA en código; falta desplegarlo ([upgrades.md](../operations/upgrades.md#retirada-de-map-service)). [ADR-034](../adr/ADR-034-map-service-biblioteca.md) lo decide y el compose ya no lo declara. Prueba que se pone roja: `infrastructure/tests/map-service-retired.test.ts`. Lo de abajo describe la situación anterior.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue PARCIAL: `map-service` continúa en el compose (`infrastructure/docker-compose.yml:555`) y en `infrastructure/deploy-contract.json:33`; ningún ADR decide su futuro.
 - **Prioridad:** P2
 - **Área:** Arquitectura
@@ -564,7 +564,7 @@ Estados posibles:
 - **Solución prevista:** decidir entre retirarlo del perfil `production` o convertirlo en la autoridad real de mapas.
 - **Condición de cierre:** decisión registrada en un ADR y compose coherente con ella.
 - **Avance (FC-C):**
-  - Decisión documentada en `docs/technical/maps.md#map-service-servicio-decisión`: la autoridad es la API; `apps/map-service` se mantiene como librería y el **servicio** se retira del perfil `production`.
+  - Decisión documentada en `docs/technical/maps.md`: la autoridad es la API; `apps/map-service` se mantiene como librería y el **servicio** se retira del perfil `production`.
   - Pendiente: el ADR y el cambio de compose, que hace REVIEW (propuesto en el informe DEV-C).
 - **Decisión (REVIEW):** `map-service` se queda en el perfil `production`: sacarlo cambia el conjunto desplegado que fija `deploy-contract.json` (12 servicios medidos) y rompe sus gates. La API usa `apps/map-service/src` como librería. Falta el ADR y retirarlo con el próximo despliegue.
 

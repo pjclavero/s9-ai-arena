@@ -2,7 +2,7 @@
 
 ## Resumen
 
-Ficha de cada uno de los 12 servicios del perfil `production`, más el proxy Docker del host. Cada
+Ficha de cada uno de los 11 servicios del perfil `production`, más el proxy Docker del host. Cada
 ficha recoge: responsabilidad, entrypoint, entrada, salida, dependencias, persistencia,
 configuración (por **nombre** de variable, nunca valores), healthcheck, errores conocidos y tests.
 Fuente: `infrastructure/docker-compose.yml` y el código de `27f70bb` (octubre de 2026). La vista resumida está en
@@ -10,7 +10,7 @@ Fuente: `infrastructure/docker-compose.yml` y el código de `27f70bb` (octubre d
 
 ## Índice
 
-[gateway](#gateway) · [web](#web) · [api](#api) · [arena-engine](#arena-engine) · [tournament-worker](#tournament-worker) · [bot-manager](#bot-manager) · [bot-build-worker](#bot-build-worker) · [map-service](#map-service) · [replay-service](#replay-service) · [queue](#queue) · [postgres](#postgres) · [backup](#backup) · [s9-docker-proxy (host)](#s9-docker-proxy-host) · [Verificación](#verificación)
+[gateway](#gateway) · [web](#web) · [api](#api) · [arena-engine](#arena-engine) · [tournament-worker](#tournament-worker) · [bot-manager](#bot-manager) · [bot-build-worker](#bot-build-worker) · [replay-service](#replay-service) · [queue](#queue) · [postgres](#postgres) · [backup](#backup) · [s9-docker-proxy (host)](#s9-docker-proxy-host) · [Verificación](#verificación)
 
 Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 
@@ -145,20 +145,6 @@ Estas variables se repiten en varios servicios y se agrupan como «BD común»:
 | Tests | `pipeline.test.ts`, `static-analysis.test.ts`, `ast-analysis.test.ts`, `r25-cola-builds.test.ts`, `db-outage.test.ts`, `build-worker-db-outage.test.ts` |
 | Detalle | [workers.md](workers.md), [bots.md](bots.md) |
 
-## map-service
-
-| Campo | Valor |
-|---|---|
-| Responsabilidad | **Nominal:** importar, validar, generar y versionar mapas. **Real:** sirve `GET /maps` y `GET /maps/:id/:version` desde un `MapService` en memoria **vacío**. Ningún componente lo llama |
-| Entrypoint | `apps/map-service/src/main.ts` |
-| Entrada | HTTP :8082 |
-| Persistencia | ninguna efectiva (volúmenes `arena_maps` y `arena_assets` montados sin uso; secreto de BD montado sin uso) |
-| Configuración | `PORT` |
-| Healthcheck | `wget http://127.0.0.1:8082/healthz` (devuelve `maps: 0`) |
-| Estado | [TD-017](../roadmap/technical-debt.md#td-017). La **librería** de `apps/map-service/src` sí se usa, importada por la API y el worker |
-| Tests | 6 ficheros (validación, generación, import de Tiled, `main.test.ts`) |
-| Detalle | [maps.md](maps.md) |
-
 ## replay-service
 
 | Campo | Valor |
@@ -248,7 +234,6 @@ Rutas del replay-service (internas: el gateway ya no las enruta desde TD-004; el
 | Variables leídas por el código | CODE_VERIFIED | `grep -rhoE 'process\.env\.[A-Z0-9_]+' apps/<svc>/src` |
 | La API no usa Redis | CODE_VERIFIED | ausencia de `REDIS_URL` en `apps/api/src` |
 | Rutas del replay-service | CODE_VERIFIED | `apps/replay-service/src/server.ts:105-252` |
-| Rutas de map-service | CODE_VERIFIED | `apps/map-service/src/main.ts:26-42` |
 | bot-manager no arranca sin proxy | CODE_VERIFIED | `apps/bot-manager/src/main.ts:30-35,62-66` |
 | Consumidores del proxy = bot-build-worker, tournament-worker (y sólo ellos en `bot-control`) | CODE_VERIFIED | AST desde cada `SERVICE_ENTRY`: `infrastructure/tests/bot-control-network.test.ts` |
 | bot-build-worker sin clave no arranca | CODE_VERIFIED | `apps/bot-manager/src/build-worker-main.ts:29-30` |

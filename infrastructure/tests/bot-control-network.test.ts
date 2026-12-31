@@ -306,7 +306,6 @@ describe("RC2 · bot-control — miembros = consumidores del proxy por código (
       "postgres",
       "replay-service",
       "queue",
-      "map-service",
       "api",
       "bot-manager",
       "arena-engine",

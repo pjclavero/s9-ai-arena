@@ -18,7 +18,7 @@ después [current-status.md](../roadmap/current-status.md).
 ## Orden recomendado
 
 1. [project.md](project.md): idea, usuarios y estado en una línea.
-2. [architecture.md](architecture.md): los 12 servicios y, sobre todo, «lo que la arquitectura aparenta y no es».
+2. [architecture.md](architecture.md): los 11 servicios y, sobre todo, «lo que la arquitectura aparenta y no es».
 3. [glossary.md](glossary.md): como consulta.
 4. Después, según tu papel:
    - **usuario:** [docs/user/](../user/index.md);

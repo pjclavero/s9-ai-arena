@@ -46,7 +46,7 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 | `unit` | — | habilita userns sin privilegios en el runner y ejecuta `vitest run apps packages infrastructure` con cobertura V8 (excluye los dos E2E SFTP) |
 | `contracts` | — | `vitest run sdks` + `pytest` del SDK Python |
 | `regression-battles` | — | goldens, determinismo (100) y bots de ejemplo: `vitest run apps/arena-engine/tests example-bots` |
-| `build-images` | lint, unit, contracts, regression | matriz de 11 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, map-service, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>` |
+| `build-images` | lint, unit, contracts, regression | matriz de 10 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>` |
 | `e2e-backup-sftp` | unit, build-images | E2E de backup contra SFTP con chroot y PostgreSQL reales (Docker) |
 | `e2e-restore-sftp-bootstrap` | unit, build-images | E2E de restauración desde un contenedor nuevo |
 | `image-provenance` | — | ADR-016: control positivo y negativo de procedencia de imagen, deriva de image ID, compose canónico, contrato de despliegue, backup-stack, override de versión, release-gate (con sus mutantes) |
@@ -136,7 +136,7 @@ rootful, `sudo`):
 | Fase (`tests/container-proxy-e2e/run.sh <fase>`) | Qué hace |
 |---|---|
 | `prepare` | secretos efímeros con `init-secrets.sh`; `docker compose config --format json` del perfil `production` con el entorno del job y **sin** `DOCKER_PROXY_URL` (defectos); `compose-check.mjs` juzga el render; cuerpos de create con `ProxyContainerRunner.buildCreateBody` (`make-bodies.ts`) |
-| `build` | imágenes de gateway, web, api, arena-engine, tournament-worker, bot-manager (también bot-build-worker), map-service y replay-service **desde el commit** (`BUILD_COMMIT=github.sha`, `s9cpx-local/*:ci-<sha>`; nunca se descargan de GHCR) |
+| `build` | imágenes de gateway, web, api, arena-engine, tournament-worker, bot-manager (también bot-build-worker) y replay-service **desde el commit** (`BUILD_COMMIT=github.sha`, `s9cpx-local/*:ci-<sha>`; nunca se descargan de GHCR) |
 | `up` | `up --no-start` (crea `s9-bot-control` y su bridge con `10.89.250.1`) → `s9-docker-proxy` **instalado como en producción** (TD-062): bundle construido sin root, `/usr/bin/node` de root, `/etc/s9-ai-arena/docker-proxy.env` del ejemplo, **copia de root del commit** en `/root/s9cpx-trusted` (clon por root, HEAD = commit; en el runner `/opt` es 0777), bundle reconstruido **por root** allí (`npm ci --ignore-scripts`, desde otro cwd) e igual al del usuario, y `install` desde esa copia con `S9PX_EXPECT_SHA256` ⇒ unidad systemd real (`User=s9proxy`, `ProtectHome`: el checkout es invisible), bind `10.89.250.1`, clientes `10.89.250.0/24`, allowlist `/etc/s9-docker-proxy/DIGESTS.lock` → postgres/queue → `cli.ts bootstrap` (nunca `seed`) → aplicación con `--wait`; exige `battleExecution=container` y `sandbox=container` |
 | `probes` | alcance de un bot en la red `arena` real (`bot-reach.mjs`, TD-079), calibrado en la propia ejecución; sonda (`probe.mjs`, en `--network container:<objetivo>`) desde **cada** contenedor del stack y dos equivalentes declarados (backup en sus mismas redes; un «bot» sólo en `arena`): fase A **sin** firewall y fase B **con** el firewall de DEV-SECOPS; escucha del proxy |
 | `flow` | `flow.mjs` por la API pública del gateway: registro → 2 bots con código → builds → `published` → mapa propio → batalla → `finished` → stats → replay |
@@ -357,7 +357,7 @@ vacío no es verde (ADR-017 §10). No uses el final de `gh run watch` como vered
 | `main` protegida: 3 checks obligatorios, `strict`, PR obligatorio, administradores incluidos, sin force push ni borrado | RUNTIME_VERIFIED (2026-10-19) | `gh api …/branches/main/protection` |
 | Un rojo de `functional-e2e` bloquea el merge (también con `--admin`) | RUNTIME_VERIFIED (2026-10-19) | PR #161: golden y `semaforo` en rojo; `gh pr merge` y `gh pr merge --admin` rechazados; `main` sin cambios |
 | `unit` habilita userns y excluye los E2E SFTP | CODE_VERIFIED | `ci.yml:72-105` |
-| Matriz de 11 imágenes; push sólo en `main`; etiquetas | CODE_VERIFIED | `ci.yml:290-377` |
+| Matriz de 10 imágenes; push sólo en `main`; etiquetas | CODE_VERIFIED | `ci.yml:290-377` |
 | `deploy-staging` con `ssh` comentado y `resultado=desplegado` | CODE_VERIFIED | `ci.yml:930-947` |
 | Nightly 40/40 en rojo y causas | RUNTIME_VERIFIED (auditoría 2026-10-15, historial de Actions) | runs del workflow `nightly` |
 | Jobs de E6 condicionados a `real_digests` | CODE_VERIFIED | `e6-security.yml` (`if: needs.digests-gate.outputs.real_digests == 'true'`) |

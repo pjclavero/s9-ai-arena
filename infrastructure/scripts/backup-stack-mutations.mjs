@@ -28,7 +28,7 @@ const RESPALDO = OBJETIVO + ".mutation-backup";
 
 const MUTACIONES = {
   M1: {
-    desc: "el conjunto de APP_STACK se compara por TAMAÑO en vez de por igualdad (11 servicios cualesquiera pasarían)",
+    desc: "el conjunto de APP_STACK se compara por TAMAÑO en vez de por igualdad (10 servicios cualesquiera pasarían)",
     cambios: [["  return A.length === B.length && A.every((x, i) => x === B[i]);", "  return A.length === B.length;"]],
   },
   M2: {
@@ -40,7 +40,7 @@ const MUTACIONES = {
     cambios: [["    if (perfil === perfilDeRender || rechazados.has(perfil)) continue;", "    if (true) continue;"]],
   },
   M4: {
-    desc: "el total esperado ya no tiene que cuadrar con 11+1",
+    desc: "el total esperado ya no tiene que cuadrar con 10+1",
     cambios: [["  if (total !== app.length + bk.length)", "  if (false)"]],
   },
   M5: {

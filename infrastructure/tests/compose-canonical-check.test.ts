@@ -62,6 +62,19 @@ const DESPLIEGUE = { compose_config_files_hash: "#aaaaaaaaaaaa", compose_config_
 const ARBOL_AJENO = { compose_config_files_hash: "#bbbbbbbbbbbb", compose_config_en_working_dir: false };
 const OTRO_ARBOL_AJENO = { compose_config_files_hash: "#cccccccccccc", compose_config_en_working_dir: false };
 
+/**
+ * ADR-034 · el fixture es una captura de cuando `map-service` corría como servicio. El compose ya no lo declara, así
+ * que frente a él es un contenedor HUÉRFANO y el comprobador lo tiene que señalar: es lo que ve una instalación que
+ * actualiza y se salta el paso de retirarlo.
+ */
+const RETIRADO = "map-service";
+const VIVOS_CANONICOS = FIXTURE.services
+  .map((s: any) => s.service)
+  .filter((s: string) => s !== RETIRADO)
+  .sort();
+const huerfanos = (res: any) =>
+  res.hallazgos.filter((x: any) => x.code === CODIGOS.SERVICIO_NO_RENDERIZADO).map((x: any) => x.service);
+
 const specsProd = () => specDesdeCompose(COMPOSE, { vars: VARS_PROD, profile: "production" });
 
 /** Un hecho de servicio coherente con `spec`, para los controles positivos. */
@@ -195,9 +208,9 @@ describe("COBERTURA · el perfil no es un detalle", () => {
     expect(codigos(r.hallazgos)).toContain(CODIGOS.SERVICIO_NO_RENDERIZADO);
   });
 
-  it("el perfil `production` renderiza exactamente los 12 servicios desplegados", () => {
+  it("el perfil `production` renderiza exactamente los servicios desplegados, menos el retirado", () => {
     const specs = specsProd();
-    expect(Object.keys(specs).sort()).toEqual(FIXTURE.services.map((s: any) => s.service).sort());
+    expect(Object.keys(specs).sort()).toEqual(VIVOS_CANONICOS);
   });
 
   it("un servicio renderizado que no está desplegado también es rojo", () => {
@@ -210,8 +223,8 @@ describe("CONTRATO · el conjunto canónico lo fija deploy-contract.json, no est
   const CONTRATO = JSON.parse(readFileSync(join(REPO, "infrastructure", "deploy-contract.json"), "utf8"));
 
   /**
-   * Decisión de contrato del operador: NO se ensancha `development` a 12. El
-   * conjunto canónico es APP_STACK (perfil `development`, 11 servicios) MÁS
+   * Decisión de contrato del operador: NO se ensancha `development` a 11. El
+   * conjunto canónico es APP_STACK (perfil `development`, 10 servicios) MÁS
    * `backup` nombrado explícitamente, para que ningún perfil pueda arrancar
    * `backup` por accidente — tiene ventana propia.
    */
@@ -222,21 +235,21 @@ describe("CONTRATO · el conjunto canónico lo fija deploy-contract.json, no est
       incluir: Object.keys(CONTRATO.gestionados_aparte ?? {}),
     });
 
-  it("el perfil del contrato rinde los 11 de APP_STACK, sin backup", () => {
+  it("el perfil del contrato rinde los 10 de APP_STACK, sin backup", () => {
     const soloPerfil = specDesdeCompose(COMPOSE, { vars: CONTRATO.entorno, profiles: CONTRATO.perfiles });
     expect(Object.keys(soloPerfil).sort()).toEqual([...CONTRATO.servicios_esperados].sort());
     expect(Object.keys(soloPerfil)).not.toContain("backup");
   });
 
-  it("`backup` entra por NOMBRE, no por perfil: 11 + 1 = los 12 desplegados", () => {
+  it("`backup` entra por NOMBRE, no por perfil: 10 + 1 = los 11 canónicos", () => {
     const specs = specsContrato();
-    expect(Object.keys(specs).sort()).toEqual(FIXTURE.services.map((s: any) => s.service).sort());
+    expect(Object.keys(specs).sort()).toEqual(VIVOS_CANONICOS);
     expect(Object.keys(specs)).toContain("backup");
   });
 
-  it("con el contrato, la cobertura del stack real cuadra exactamente", () => {
+  it("con el contrato, la cobertura del stack real cuadra exactamente (salvo el huérfano retirado)", () => {
     const res = comprobar(FIXTURE, specsContrato());
-    expect(codigos(res.hallazgos)).not.toContain(CODIGOS.SERVICIO_NO_RENDERIZADO);
+    expect(huerfanos(res)).toEqual([RETIRADO]);
     expect(codigos(res.hallazgos)).not.toContain(CODIGOS.SERVICIO_NO_DESPLEGADO);
     // Y la partición sigue siendo la medida. `queue` entra en `recrear` DESDE
     // que su imagen se ancla por digest (redis:7.4.9-alpine@sha256:6ab0b6e…):
@@ -253,7 +266,16 @@ describe("CONTRATO · el conjunto canónico lo fija deploy-contract.json, no est
     // REVIEW (cierre funcional): `bot-build-worker` se une DESDE que su spec
     // canónica cablea el sandbox real (red arena, DOCKER_PROXY_URL,
     // BUILD_SANDBOX_HOST, extra_hosts). Desplegarlo EXIGE recrearlo.
-    expect(res.recrear).toEqual(["api", "backup", "bot-build-worker", "postgres", "queue", "tournament-worker"]);
+    // ADR-034 · `map-service` está aquí por huérfano: el canónico no lo renderiza. No se recrea, se retira.
+    expect(res.recrear).toEqual([
+      "api",
+      "backup",
+      "bot-build-worker",
+      "map-service",
+      "postgres",
+      "queue",
+      "tournament-worker",
+    ]);
   });
 
   it("el TAG y el prefijo salen del contrato: nadie los vuelve a decidir aquí", () => {
@@ -447,9 +469,9 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     expect(codigos(res.hallazgos)).toContain(CODIGOS.CONFIG_FILES_MULTIPLE);
   });
 
-  it("los 12 servicios vivos están todos cubiertos por el perfil `production`", () => {
+  it("los servicios vivos están cubiertos por el perfil `production`, y el retirado sale como huérfano", () => {
     const res = r();
-    expect(codigos(res.hallazgos)).not.toContain(CODIGOS.SERVICIO_NO_RENDERIZADO);
+    expect(huerfanos(res)).toEqual([RETIRADO]);
     expect(codigos(res.hallazgos)).not.toContain(CODIGOS.SERVICIO_NO_DESPLEGADO);
   });
 
@@ -464,13 +486,23 @@ describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
     // REVIEW (cierre funcional): `bot-build-worker` también pasa a `recrear`
     // (sandbox real del build: red arena, proxy, host anunciado). El worker suma
     // además la red arena, el proxy y la clave pública de verificación.
-    expect(res.recrear).toEqual(["api", "backup", "bot-build-worker", "postgres", "queue", "tournament-worker"]);
-    // Estos seis (antes ocho; el worker y el bot-build-worker pasaron a `recrear`, ver arriba) sólo arrastran una procedencia equivocada: su spec ya coincide
+    // ADR-034 · `map-service` está aquí por huérfano: el canónico no lo renderiza. No se recrea, se retira.
+    expect(res.recrear).toEqual([
+      "api",
+      "backup",
+      "bot-build-worker",
+      "map-service",
+      "postgres",
+      "queue",
+      "tournament-worker",
+    ]);
+    // Estos cinco (antes ocho; `map-service` se retiró, ADR-034, y el worker y el bot-build-worker pasaron a
+    // `recrear`, ver arriba) sólo arrastran una procedencia equivocada: su spec ya coincide
     // con el canónico, así que canonizar no les cambia nada. Ocho, y no siete:
     // este bloque renderiza con VARS_PROD, que NO lleva TOURNAMENT_WORKER_TAG,
     // así que aquí el worker sigue en 4d469dc y sólo arrastra procedencia. El
     // override vive en el CONTRATO, y es el bloque de arriba el que lo mide.
-    expect(res.reetiquetar).toEqual(["arena-engine", "bot-manager", "gateway", "map-service", "replay-service", "web"]);
+    expect(res.reetiquetar).toEqual(["arena-engine", "bot-manager", "gateway", "replay-service", "web"]);
   });
 
   it("api sólo diverge en lo declarado por el cierre funcional (TD-030) y la concurrencia", () => {

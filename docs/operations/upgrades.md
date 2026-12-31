@@ -24,6 +24,7 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
 - [Seguridad previa a terceros](#seguridad-previa-a-terceros)
+- [Retirada de `map-service`](#retirada-de-map-service)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -308,7 +309,7 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
   node infrastructure/scripts/tag-override-gate.mjs --invocacion   # imprime el `up -d --no-build --no-deps …`
   ```
 
-  El contrato renderiza las aplicaciones con el perfil `development` (los mismos 11 servicios que
+  El contrato renderiza las aplicaciones con el perfil `development` (los mismos 10 servicios que
   `production` **sin** `backup`, que se gestiona aparte); el comando generado es equivalente a
   usar `$DC` (los dos perfiles) con la lista explícita de servicios, que no incluye el `streamer`.
 
@@ -317,10 +318,10 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
 Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical-debt.md#td-006)):
 
 1. Elegir un commit de `main` con CI completa (todas las conclusiones `success`).
-2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
+2. Comprobar que las 10 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
-4. Desplegar los servicios de aplicación por grupos (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`,
+4. Desplegar los servicios de aplicación por grupos (`replay-service`, `arena-engine`, `bot-manager bot-build-worker`,
    `tournament-worker`, `api web`) con `--no-deps`, verificando cada grupo. `gateway`, **el último y solo**: si
    en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
@@ -524,6 +525,39 @@ verificada `security.host_permissions`.
 **Vuelta atrás:** volver al árbol y a las etiquetas anteriores y recrear esos mismos cuatro servicios en el mismo orden.
 El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
 La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
+
+## Retirada de `map-service`
+
+Se aplica una vez, al pasar a la primera versión sin ese servicio ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)).
+Sin migraciones ni secretos nuevos y sin parada: nadie lo usa. El compose nuevo ya no lo declara, pero `up -d` **no**
+quita el contenedor antiguo, que seguiría en marcha.
+
+1. Desplegar la versión nueva como siempre ([Desplegar](#desplegar)), con `api` y `web` incluidas: la API anterior
+   seguiría preguntando la versión a `map-service` y la enseñaría como no comprobable.
+2. Quitar el contenedor, elegido por sus etiquetas. No uses `--remove-orphans`:
+
+   ```bash
+   ID=$(sudo docker ps -aq --filter label=com.docker.compose.project=infrastructure \
+     --filter label=com.docker.compose.service=map-service)
+   echo "$ID"                                            # una sola línea; vacío = ya no está
+   sudo docker stop -t 30 "$ID" && sudo docker rm "$ID"  # sin -v
+   ```
+
+3. Borrar `MAP_SERVICE_TAG` y `MAP_SERVICE_ENTRY` de `infrastructure/.env`, si están. No es urgente: Compose las ignora.
+   Apunta antes el valor de `MAP_SERVICE_TAG`: es la etiqueta para volver atrás.
+4. **No** borres los volúmenes `infrastructure_arena_maps` e `infrastructure_arena_assets`: los monta `backup`. La imagen
+   antigua, cuando des por buena la versión.
+
+**Verificar:** `$DC ps` da 12 servicios (11 de `production` y `streamer`); la orden del paso 2 que busca el contenedor no
+devuelve nada; y en la web se genera, guarda y publica un mapa.
+
+**Vuelta atrás:** con el árbol anterior y `MAP_SERVICE_TAG=<etiqueta anterior>` en `.env`:
+
+```bash
+sudo $DC up -d --no-build --no-deps map-service
+```
+
+No hay datos que recuperar: el servicio no guardaba nada.
 
 ## Vuelta atrás
 

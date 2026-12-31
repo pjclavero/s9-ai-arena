@@ -337,9 +337,6 @@ jobs:
           - service: bot-manager
             dockerfile: infrastructure/docker/bot-manager/Dockerfile
             build_args: APP_PATH=apps/bot-manager
-          - service: map-service
-            dockerfile: infrastructure/docker/node-service/Dockerfile
-            build_args: APP_PATH=apps/map-service
           - service: replay-service
             dockerfile: infrastructure/docker/node-service/Dockerfile
             build_args: APP_PATH=apps/replay-service
@@ -370,7 +367,7 @@ jobs:
       # y reintroduciría el mismo coste que se quería evitar. Acotado a
       # `matrix.service == 'backup'`: cada variante de la matriz corre en su
       # propio runner aislado, así que esto NO toca el driver de las otras
-      # diez — nada que perder ahí.
+      # nueve — nada que perder ahí.
       - name: Configurar buildx con driver docker-container (sólo backup; necesario para exportar a tar)
         if: matrix.service == 'backup'
         uses: docker/setup-buildx-action@v3
@@ -513,7 +510,7 @@ jobs:
             --commit ${{ github.sha }} --service web --port 3000
 
       # replay-service: camino Node real (mismo Dockerfile genérico que api,
-      # map-service y tournament-worker). Su /version lo sirve el proceso.
+      # y tournament-worker). Su /version lo sirve el proceso.
       - name: Construir replay-service con el commit de este run
         run: |
           docker build -f infrastructure/docker/node-service/Dockerfile \
@@ -666,16 +663,16 @@ jobs:
 
       # ── CONTRATO DE LOS DOS BLOQUES (APP_STACK / BACKUP_STACK) ──────────────
       # `backup` lleva `profiles: [production, external-db]`: medido sobre el
-      # compose real, `development` renderiza 11 servicios y `production` 12.
+      # compose real, `development` renderiza 10 servicios y `production` 11.
       # Es decir que elegir un perfil un poco más ancho ARRANCA la copia de
       # seguridad fuera de su ventana. El contrato declara los dos bloques por
-      # separado (11 + 1 = 12) y este gate lo verifica, incluida la mitad que
+      # separado (10 + 1 = 11) y este gate lo verifica, incluida la mitad que
       # mira al futuro: cualquier perfil del compose que renderice `backup`
       # tiene que estar declarado como rechazado.
       - name: CONTROL · las garantías de los dos bloques saben ponerse rojas
         run: node infrastructure/scripts/backup-stack-gate.mjs --self-test
 
-      - name: CONTROL · el contrato real renderiza 11 + 1 = 12
+      - name: CONTROL · el contrato real renderiza 10 + 1 = 11
         run: node infrastructure/scripts/backup-stack-gate.mjs
 
       # CONTROL NEGATIVO: un contrato ausente es rc=2 (no comprobado), jamás un

@@ -43,7 +43,7 @@ declarativo: todavía no hay implementación que lo use.
 
 ### Servicios
 
-Ficha de cada uno de los 12 servicios del perfil `production` y del proxy Docker del host. Para
+Ficha de cada uno de los 11 servicios del perfil `production` y del proxy Docker del host. Para
 cada uno recoge responsabilidad, entrypoint, entradas, salidas, dependencias, persistencia,
 variables de configuración por nombre, healthcheck, errores conocidos y tests.
 
@@ -152,7 +152,7 @@ qué efecto tiene de verdad cada campo en el motor (algunos no lo tienen).
 ### Mapas
 
 Formato, versionado, validación, generador procedural e importación Tiled. Dónde se guardan (en la
-API, no en map-service) y cómo guarda y reabre el editor visual.
+API) y cómo guarda y reabre el editor visual.
 
 → [maps.md](maps.md)
 

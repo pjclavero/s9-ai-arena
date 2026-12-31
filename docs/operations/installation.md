@@ -229,7 +229,7 @@ Compose). Sólo necesita Node ≥ 22.15, sin `npm ci`.
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-$DC config --services          # deben salir 13 servicios (12 de `production` + `streamer`)
+$DC config --services          # deben salir 12 servicios (11 de `production` + `streamer`)
 $DC pull
 ```
 
@@ -340,7 +340,7 @@ Desde el host (sustituye el puerto si cambiaste `HTTP_PORT`):
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/healthz          # gateway → "ok"
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz   # API → {"status":"ok","service":"api"}
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${HTTP_PORT:-80}/   # web → 200
-$DC ps --format '{{.Service}} {{.Status}}'                 # 13 servicios (12 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
+$DC ps --format '{{.Service}} {{.Status}}'                 # 12 servicios (11 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
 ```
 
 Con `GATEWAY_CONF=nginx.conf` el puerto 80 redirige a HTTPS salvo `/healthz` y `/version`: usa

@@ -80,12 +80,14 @@ PREFLIGHT_BIN="/usr/local/sbin/s9-docker-proxy-preflight"
 PX=(sudo -n env "S9PX_TREE=$REPO" bash "$TRUSTED/infrastructure/scripts/install-docker-proxy.sh")
 PF=(sudo -n env "S9PX_TREE=$REPO" "$PREFLIGHT_BIN")
 
-BUILD_SERVICES=(gateway web api arena-engine tournament-worker bot-manager map-service replay-service)
+BUILD_SERVICES=(gateway web api arena-engine tournament-worker bot-manager replay-service)
 INFRA_SERVICES=(postgres queue)
-APP_SERVICES=(api web gateway arena-engine tournament-worker bot-manager bot-build-worker map-service replay-service)
+APP_SERVICES=(api web gateway arena-engine tournament-worker bot-manager bot-build-worker replay-service)
 STACK=("${INFRA_SERVICES[@]}" "${APP_SERVICES[@]}")
 DC=(docker compose -p "$PROJECT" -f "$REPO/infrastructure/docker-compose.yml" --env-file "$STATE/compose.env" --profile production)
 PROBE_IMG="$IMAGE_PREFIX/api:$TAG"
+ADMIN_EMAIL="cpx-admin@example.internal"
+ADMIN_PASSWORD_FILE="$STATE/secrets/cpx_admin_password.txt" # bajo secrets/: nunca se sube y se busca en la evidencia
 
 umask 077
 mkdir -p "$OUT" "$LOGS/containers" "$STATE/secrets" "$STATE/bodies"
@@ -334,6 +336,10 @@ do_up() {
     { log "postgres/queue no llegan a healthy"; return 1; }
   "${DC[@]}" run --rm --no-deps -T api npx tsx apps/api/src/db/cli.ts bootstrap >"$LOGS/bootstrap.log" 2>&1 ||
     { log "bootstrap de la BD falló"; return 1; }
+  # C5 · administrador para generar mapas y crear el torneo. La contraseña, efímera, va por stdin y por fichero 0600.
+  (umask 077; openssl rand -hex 24 >"$ADMIN_PASSWORD_FILE")
+  "${DC[@]}" run --rm --no-deps -T api npx tsx apps/api/src/db/cli.ts create-admin "$ADMIN_EMAIL" "CPX Admin" \
+    --password-stdin <"$ADMIN_PASSWORD_FILE" >"$LOGS/create-admin.log" 2>&1 || { log "create-admin falló"; return 1; }
   "${DC[@]}" up -d --no-build --wait --wait-timeout 300 "${APP_SERVICES[@]}" >"$LOGS/up-app.log" 2>&1
   local rc=$?
   "${DC[@]}" ps -a --format json >"$OUT/compose-ps.json" 2>/dev/null
@@ -654,7 +660,8 @@ do_flow() {
     done
   ) >"$STATE/listen.txt" 2>"$LOGS/listen.err" &
   local sampler=$!
-  node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
+  S9_CPX_ADMIN_EMAIL="$ADMIN_EMAIL" S9_CPX_ADMIN_PASSWORD_FILE="$ADMIN_PASSWORD_FILE" \
+    node "$HERE/flow.mjs" "http://127.0.0.1:$HTTP_PORT" "$OUT/flow.json" >"$LOGS/flow.log" 2>&1
   local rc=$?
   kill "$follower" "$sampler" 2>/dev/null
   sort -u "$STATE/listen.txt" | jq -R 'split(" ") | {service: .[0], addr: .[1]}' | jq -s . >"$OUT/listen.json"

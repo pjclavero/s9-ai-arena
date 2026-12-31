@@ -159,7 +159,7 @@ Sólo se listan por nombre:
 
 | Secreto | Lo consumen |
 |---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
+| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, replay-service, backup |
 | `jwt_secret` | sólo api (sesión) |
 | `spectate_ticket_secret` | api (firma los tickets de espectador) y tournament-worker (los verifica) |
 | `arena_engine_internal_secret` | api y arena-engine (`POST /run`) |

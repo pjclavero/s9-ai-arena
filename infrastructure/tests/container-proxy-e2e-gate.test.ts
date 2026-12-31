@@ -113,7 +113,6 @@ const NETS: Record<string, { name: string; internal: boolean }[]> = {
     { name: "s9cpx_public", internal: false },
     { name: "s9cpx_platform", internal: true },
   ],
-  "map-service": [{ name: "s9cpx_data", internal: true }],
   "replay-service": [{ name: "s9cpx_data", internal: true }],
   "arena-engine": [{ name: "s9cpx_platform", internal: true }],
   "backup-equivalent": [
@@ -303,7 +302,19 @@ function fixture(mut: (d: string) => void = () => {}): string {
       gatewayReplaysStatus: 404,
       spectator: { attempts: 2, types: { init: 1, snapshot: 3 }, lastClose: { code: 1005, reason: "" } },
     },
+    maps: {
+      mapId: "gen-1",
+      generated: { version: 1, state: "validated" },
+      edited: { version: 2, state: "draft", nameKept: true, checksumChanged: true },
+      published: { version: 2, state: "published", thumbnail: true },
+    },
+    tournament: {
+      id: "t-1",
+      state: "finished",
+      battles: [{ status: "finished", mapId: "gen-1", mapVersion: 2 }],
+    },
   });
+  w("compose-config.json", { services: { api: { environment: { PORT: "8080" } } } });
   w("images.json", { runtimeImages: [RT] });
   w("privilege.json", {
     preflightInitialRc: 0,
@@ -529,6 +540,48 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
             .filter((l) => !l.includes(`"time":${1_800_000_230}`) && !l.includes(`"time":${1_800_000_231}`))
             .join("\n"),
         ),
+    ],
+    // ── R15 · ADR-034: mapas y torneo sin contenedor map-service ──
+    [
+      "el compose vuelve a nombrar map-service",
+      (d) =>
+        patch(d, "compose-config.json", () => ({
+          services: { api: { environment: { MAPS_URL: "http://map-service:8082" } } },
+        })),
+    ],
+    [
+      "compose resuelto ausente (no se puede afirmar que falte map-service)",
+      (d) => writeFileSync(join(d, "compose-config.json"), ""),
+    ],
+    ["mapa sin generar", (d) => patch(d, "flow.json", (v) => ({ ...v, maps: { ...v.maps, generated: undefined } }))],
+    [
+      "la edición del mapa no se guardó",
+      (d) =>
+        patch(d, "flow.json", (v) => ({
+          ...v,
+          maps: { ...v.maps, edited: { ...v.maps.edited, nameKept: false } },
+        })),
+    ],
+    [
+      "mapa sin publicar",
+      (d) =>
+        patch(d, "flow.json", (v) => ({
+          ...v,
+          maps: { ...v.maps, published: { ...v.maps.published, state: "draft" } },
+        })),
+    ],
+    [
+      "torneo sin terminar",
+      (d) => patch(d, "flow.json", (v) => ({ ...v, tournament: { ...v.tournament, state: "running" } })),
+    ],
+    ["torneo sin batallas", (d) => patch(d, "flow.json", (v) => ({ ...v, tournament: { ...v.tournament, battles: [] } }))],
+    [
+      "el torneo se jugó en otro mapa",
+      (d) =>
+        patch(d, "flow.json", (v) => ({
+          ...v,
+          tournament: { ...v.tournament, battles: [{ status: "finished", mapId: "mvp-arena-01", mapVersion: 1 }] },
+        })),
     ],
     // ── R11 · TD-062: frontera de privilegio ──
     ["sin privilege.json (la fase no corrió)", (d) => writeFileSync(join(d, "privilege.json"), "")],

@@ -47,7 +47,7 @@ docs/            documentación (ver docs/README.md)
 | `tournament-worker` | ejecuta batallas y torneos desde la cola (PostgreSQL + aviso Redis), gateway WebSocket de espectador | `src/main.ts` | servicio `tournament-worker` |
 | `bot-manager` | control de bots; pipeline de build/firma (`build-worker-main.ts`); proxy de Docker del host (`docker-proxy-main.ts`) | `src/main.ts` | servicios `bot-manager`, `bot-build-worker`; proxy en systemd |
 | `replay-service` | almacén de replays en disco, ingesta firmada, lectura | `src/main.ts` | servicio `replay-service` |
-| `map-service` | almacén de mapas en memoria | `src/main.ts` | servicio `map-service` (sin uso, [TD-017](../roadmap/technical-debt.md#td-017)) |
+| `map-service` | librería de mapas: validar, generar, importar, convertir al motor | — | ninguno: la importan la API, el worker y la web ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) |
 | `web` | panel React + Vite, visor Phaser, editor de mapas y loadouts | `src/main.ts` | servicio `web` |
 | `streamer` | retransmisión de la vista `/broadcast` (ffmpeg + navegador) | `src/main.ts` | perfil `streaming` (no desplegado) |
 | `arena-server`, `arena-viewer` | **prototipo v1** (demo de tanques) | — | sólo `docker-compose.demo.yml`; fuera del `tsconfig` |

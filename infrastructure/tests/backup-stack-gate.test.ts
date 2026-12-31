@@ -2,7 +2,7 @@
 //
 // Lo que esta suite tiene que ser capaz de demostrar, y por qué cada cosa:
 //
-//   · APP_STACK renderiza EXACTAMENTE 11 servicios, BACKUP_STACK exactamente 1,
+//   · APP_STACK renderiza EXACTAMENTE 10 servicios, BACKUP_STACK exactamente 1,
 //     y el total esperado es 12 — contra el contrato y el compose REALES del
 //     repositorio, no contra un ejemplo de juguete.
 //   · Elegir un perfil más ancho NO mete `backup` en el bloque de aplicación:
@@ -63,10 +63,10 @@ const correrGate = (args: string[]) => {
 };
 
 describe("los dos bloques, sobre el contrato y el compose reales", () => {
-  it("APP_STACK renderiza EXACTAMENTE 11 servicios, y son los de servicios_esperados", () => {
+  it("APP_STACK renderiza EXACTAMENTE 10 servicios, y son los de servicios_esperados", () => {
     const r = verificarApp(contrato, doc);
     expect(r.fallos).toEqual([]);
-    expect(r.servicios).toHaveLength(11);
+    expect(r.servicios).toHaveLength(10);
     expect(r.servicios).toEqual([...contrato.servicios_esperados].sort());
   });
 
@@ -184,11 +184,11 @@ describe("controles negativos por garantía (cada uno con su código propio)", (
     });
   }
 
-  it("once servicios DISTINTOS no cuelan por ser once (igualdad de conjuntos, no tamaño)", () => {
+  it("diez servicios DISTINTOS no cuelan por ser diez (igualdad de conjuntos, no tamaño)", () => {
     const c = clon(contrato);
     // Mismo cardinal, conjunto distinto: sustituimos un servicio real por uno
     // inventado. Un gate que compare TAMAÑOS aprobaría esto tan tranquilo.
-    c.servicios_esperados = [...contrato.servicios_esperados.slice(0, 10), "servicio-fantasma"];
+    c.servicios_esperados = [...contrato.servicios_esperados.slice(0, 9), "servicio-fantasma"];
     const r = verificar(c, doc);
     expect(r.ok).toBe(false);
     expect(r.fallos.map((f: any) => f.codigo)).toContain(CODIGOS.APP_CONJUNTO_DISTINTO);
@@ -196,7 +196,7 @@ describe("controles negativos por garantía (cada uno con su código propio)", (
 
   it("un n_esperado que no cuadra con lo renderizado es ROJO aunque el conjunto sea el bueno", () => {
     const c = clon(contrato);
-    c.bloques.APP_STACK.n_esperado = 12; // el conjunto sigue siendo el correcto (11)
+    c.bloques.APP_STACK.n_esperado = 11; // el conjunto sigue siendo el correcto (10)
     const r = verificar(c, doc);
     expect(r.ok).toBe(false);
     expect(r.fallos.map((f: any) => f.codigo)).toContain(CODIGOS.APP_CARDINAL_DISTINTO);
