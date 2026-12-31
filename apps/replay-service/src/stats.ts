@@ -35,7 +35,7 @@ import {
 } from "../../arena-engine/src/replay.js";
 import { FIRE_REJECTIONS, MINE_REJECTIONS } from "../../arena-engine/src/sim/combat.js";
 import { isAbsolute, relative, resolve } from "node:path";
-import { RecipeCursor, forEachRecipeCommand } from "./s9r/recipe.js";
+import { RecipeCursor, forEachRecipeCommand, yieldingSource } from "./s9r/recipe.js";
 import { emptyDict } from "../../../packages/game-rules/safe-lookup.js";
 import { addBotToTeam, emptyTeamStats, type TeamBattleStats } from "./team-stats.js";
 
@@ -271,7 +271,7 @@ export async function recipeStatsSource(path: string, opts: { expectBattleId?: s
       const cursor = await RecipeCursor.open(path, opts);
       try {
         const sink = new ResimulationSink(view);
-        await resimulateFromSource(header, cursor, { onEvent, hooks, sink });
+        await resimulateFromSource(header, yieldingSource(cursor), { onEvent, hooks, sink });
       } finally {
         await cursor.close();
       }
