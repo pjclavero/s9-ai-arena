@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { parse } from "yaml";
 import { checkSecrets, secretFiles } from "../scripts/check-secrets.mjs";
 
 const REPO = resolve(__dirname, "../..");
@@ -81,8 +82,8 @@ describe("check-secrets", () => {
     },
   );
 
-  it("[INFRA-check-secrets-sin-yaml] sin el módulo yaml (sin npm ci) es NO COMPROBADO (rc 2), nunca rc 1", () => {
-    // Copia del script en un directorio sin node_modules por encima: `import("yaml")` no resuelve.
+  it("[INFRA-check-secrets-sin-yaml] funciona sin node_modules, como en el servidor: rc 1 si falta uno, rc 0 si están", () => {
+    // Copia del script en un directorio sin node_modules por encima: ningún paquete de npm se resuelve desde ahí.
     const lone = mkdtempSync(join(tmpdir(), "check-secrets-solo-"));
     try {
       const copy = join(lone, "check-secrets.mjs");
@@ -92,14 +93,45 @@ describe("check-secrets", () => {
         encoding: "utf8",
       });
       expect(probe.status, "control: desde ese directorio yaml NO debe resolverse").not.toBe(0);
-      const r = spawnSync(process.execPath, [copy, "--compose", join(dir, "compose.yml")], { encoding: "utf8" });
-      expect(r.status).toBe(2);
-      expect(r.stderr).toContain("NO COMPROBADO");
-      expect(r.stderr).toContain("yaml");
+      const run = () =>
+        spawnSync(process.execPath, [copy, "--compose", join(dir, "compose.yml")], { encoding: "utf8" });
+      writeFileSync(join(dir, "secrets/jwt_secret.txt"), "x");
+      expect(run().status).toBe(1);
+      writeFileSync(join(dir, "secrets/setup_token.txt"), "x");
+      expect(run().status).toBe(0);
     } finally {
       rmSync(lone, { recursive: true, force: true });
     }
   });
+
+  it("[INFRA-check-secrets-igual-que-yaml] del compose real saca los mismos secretos que un analizador de YAML", () => {
+    const real = join(REPO, "infrastructure/docker-compose.yml");
+    const doc = parse(readFileSync(real, "utf8")) as { secrets: Record<string, { file: string }> };
+    const esperado = Object.entries(doc.secrets).map(([name, v]) => ({
+      name,
+      path: resolve(REPO, "infrastructure", v.file),
+    }));
+    expect(esperado.length).toBeGreaterThanOrEqual(15);
+    expect(secretFiles(real)).toEqual(esperado);
+  });
+
+  const raros: [string, string][] = [
+    ["una clave desconocida", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b:\n    environment: B\n"],
+    ["una ruta con variable", "secrets:\n  a:\n    file: ${DIR}/a.txt\n"],
+    ["otro sangrado", "secrets:\n    a:\n        file: ./secrets/a.txt\n"],
+    ["un secreto sin origen", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b:\n"],
+    ["el bloque en una línea", "secrets: { a: { file: ./secrets/a.txt } }\n"],
+    ["sin bloque de secretos", "services: {}\n"],
+  ];
+  for (const [nombre, yaml] of raros) {
+    it(`[INFRA-check-secrets-no-entiende] ${nombre} ⇒ NO COMPROBADO (rc 2), nunca rc 0`, () => {
+      writeFileSync(join(dir, "raro.yml"), yaml);
+      writeFileSync(join(dir, "secrets/a.txt"), "x");
+      const r = spawnSync(process.execPath, [SCRIPT, "--compose", join(dir, "raro.yml")], { encoding: "utf8" });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain("NO COMPROBADO");
+    });
+  }
 
   it("un enlace simbólico no cuenta como presente; un compose ilegible es NO COMPROBADO (rc 2)", () => {
     writeFileSync(join(dir, "secrets/jwt_secret.txt"), "x");

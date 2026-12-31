@@ -43,12 +43,14 @@
  *      `backup` (root) lee todos los ficheros; otro usuario, ninguno, ni en el host ni en un contenedor.
  *   R13 (TD-033, capa 1) sockets en escucha de los dos anfitriones de bots, tomados del kernel
  *      mientras construyen y juegan: espectador (y métricas) sólo en la IP de `platform`,
- *      anfitrión de bots sólo en la de `arena`, nada en todas las interfaces.
+ *      anfitrión de bots sólo en la de `arena`, nada en todas las interfaces. Sólo TCP: UDP no se mide.
  *   R14 (TD-079) desde la posición de un bot en la red `arena` real, con lista CERRADA: sólo
  *      resuelve a sus dos anfitriones, no abre ninguna conexión en reposo (ni en los 65535
  *      puertos de cada anfitrión) y en `arena` no hay nadie más. Calibrado en cada ejecución:
  *      un puerto abierto a propósito, `postgres` y `api` conectados a `arena` tienen que
- *      ponerlo rojo, y al retirarlos vuelve a verde.
+ *      ponerlo rojo, y al retirarlos vuelve a verde. La IP que el HOST tiene en ese bridge
+ *      (bot-host-gateway.json) no acepta nada en los puertos de la plataforma, sshd y proxy
+ *      incluidos, con s9-firewall aplicado; sin él, el puerto abierto a propósito se ve.
  *   R9 eventos de Docker: ≥2 contenedores de runtime creados durante los builds y ≥2 durante
  *      la batalla, TODOS con las labels del proxy; ningún create ajeno (sólo contenedores
  *      del proyecto Compose, del arnés o del proxy): un create sin labels = bypass.
@@ -531,11 +533,15 @@ export function evaluar(outDir, { commit } = {}) {
         vistos || "ninguno",
       );
       if (s === "tournament-worker")
-        add(
-          "R13 tournament-worker: el espectador escucha en platform:8081",
-          Boolean(platform) && abiertos.some((l) => l.ip === platform && l.port === 8081),
-          vistos || "ninguno",
-        );
+        for (const [que, port] of [
+          ["el espectador escucha", 8081],
+          ["las métricas escuchan", 8086],
+        ])
+          add(
+            `R13 tournament-worker: ${que} en platform:${port}`,
+            Boolean(platform) && abiertos.some((l) => l.ip === platform && l.port === port),
+            vistos || "ninguno",
+          );
     }
   }
 
@@ -575,6 +581,25 @@ export function evaluar(outDir, { commit } = {}) {
         m.join("; ") || "NO se detectó",
       );
     }
+  }
+  const bh = leer(outDir, "bot-host-gateway.json");
+  if (bh.error) add("R14 IP del host en arena", false, bh.error);
+  else {
+    const fase = (label) => (bh.value ?? []).find((r) => r.label === label);
+    const cebo = (r) => `${r?.ip}:2375`;
+    const sin = fase("sinCortafuegos");
+    const con = fase("conCortafuegos");
+    add(
+      "R14 calibración host: sin cortafuegos, un bot alcanza el puerto abierto a propósito",
+      sin?.listenerUp === true && (sin.connected ?? []).includes(cebo(sin)),
+      JSON.stringify(sin ?? "sin medir"),
+    );
+    // El cebo sigue abierto y se intentó llegar a él: un vacío sólo vale si había algo que tapar.
+    add(
+      "R14 host: con cortafuegos, un bot no conecta a nada en la IP del host",
+      con?.listenerUp === true && con.attempts?.tcp >= 16 && JSON.stringify(con.connected) === "[]",
+      JSON.stringify(con ?? "sin medir"),
+    );
   }
 
   // R9

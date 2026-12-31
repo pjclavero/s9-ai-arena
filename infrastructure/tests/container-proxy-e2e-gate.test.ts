@@ -222,6 +222,12 @@ function fixture(mut: (d: string) => void = () => {}): string {
     ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("172.23.0.5", 40123) })),
     ...ARENA_HOSTS.map((service: string) => ({ service, addr: hexAddr("127.0.0.11", 35001) })),
     { service: "tournament-worker", addr: hexAddr("172.20.0.4", 8081) },
+    { service: "tournament-worker", addr: hexAddr("172.20.0.4", 8086) },
+  ]);
+  const host = { ip: "172.23.0.1", listenerUp: true, attempts: { names: 0, tcp: 16 } };
+  w("bot-host-gateway.json", [
+    { ...host, label: "sinCortafuegos", connected: ["172.23.0.1:22", "172.23.0.1:2375"] },
+    { ...host, label: "conCortafuegos", connected: [] },
   ]);
   w("host-checks.json", {
     listeners: ["10.89.250.1:2375"],
@@ -352,6 +358,8 @@ const setReach = (d: string, label: string, p: (r: any) => Record<string, unknow
     ...v,
     runs: v.runs.map((r: any) => (r.label === label ? { ...r, ...p(r) } : r)),
   }));
+const setHost = (d: string, label: string, p: Record<string, unknown>) =>
+  patch(d, "bot-host-gateway.json", (v) => v.map((r: any) => (r.label === label ? { ...r, ...p } : r)));
 const setReq = (d: string, id: string, status: number) =>
   patch(d, "policy.json", (v) => ({
     ...v,
@@ -673,7 +681,26 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       "el espectador no escucha en platform",
       (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8081))),
     ],
+    [
+      "las métricas no escuchan en platform",
+      (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8086))),
+    ],
+    [
+      "métricas en todas las interfaces (IPv6 ::)",
+      (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`),
+    ],
     // ── R14 · TD-079: alcance de un bot ──
+    ["sin medir la IP del host en arena", (d) => writeFileSync(join(d, "bot-host-gateway.json"), "[]")],
+    [
+      "un bot alcanza el sshd del host con el cortafuegos",
+      (d) => setHost(d, "conCortafuegos", { connected: ["172.23.0.1:22"] }),
+    ],
+    ["IP del host sin intentos", (d) => setHost(d, "conCortafuegos", { attempts: { names: 0, tcp: 0 } })],
+    ["IP del host sin nada que tapar (cebo caído)", (d) => setHost(d, "conCortafuegos", { listenerUp: false })],
+    [
+      "sin cortafuegos no se ve el puerto abierto a propósito",
+      (d) => setHost(d, "sinCortafuegos", { connected: ["172.23.0.1:22"] }),
+    ],
     ["sin medir el alcance de un bot", (d) => writeFileSync(join(d, "bot-reach.json"), "")],
     [
       "postgres conectado a arena",
