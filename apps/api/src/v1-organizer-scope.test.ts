@@ -118,7 +118,12 @@ async function newMatch(tournamentId: string, a: string, b: string, winner: stri
 beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
-  app = createApp({ db: h.db, anonQuota: { max: 100_000, windowMs: 3600_000 }, publicReplaysEnabled: false });
+  // TD-033 · con el rol de la API: crea la fila de ajustes si falta.
+  app = createApp({
+    db: await h.as("s9_api"),
+    anonQuota: { max: 100_000, windowMs: 3600_000 },
+    publicReplaysEnabled: false,
+  });
   const owner = await newUser("v1a-owner", ["user"]);
   const stranger = await newUser("v1a-stranger", ["user"]);
   const orgA = await newUser("v1a-org-a", ["user", "organizer"]);

@@ -9,6 +9,7 @@
  * tiene que decidir quién la usa. Por qué cada servicio necesita lo suyo: docs/technical/database.md.
  *
  * `s9_api` escribe sólo con las órdenes (INSERT, UPDATE, DELETE) que su código usa en cada tabla, sin bajar a columnas.
+ * Un SELECT … FOR UPDATE o FOR SHARE exige UPDATE en cada tabla que bloquea, aunque no la cambie (`user_roles`).
  * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. Lo que nadie llama
  * en marcha no tiene permiso: `revertOfficialBattle` (tournament-worker) exige el rol dueño.
  *
@@ -43,7 +44,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // ── Identidad y credenciales: SÓLO la API ──
   users: { s9_api: RIU },
   roles: { s9_api: R },
-  user_roles: { s9_api: "SELECT, INSERT, DELETE" },
+  user_roles: { s9_api: RW },
   sessions: { s9_api: RIU },
   session_refresh_tokens: { s9_api: RIU },
   password_resets: { s9_api: RIU },
@@ -119,7 +120,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   replay_cleanup_plans: { s9_api: RIU },
   replay_janitor_state: { s9_api: R, s9_replay: "SELECT, INSERT, UPDATE" },
   // ── Ajustes, operación y auditoría ──
-  app_runtime_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
+  app_runtime_settings: { s9_api: RIU, s9_worker: R },
   system_settings: { s9_api: RIU, s9_worker: R, s9_replay: R },
   maintenance_state: { s9_api: "SELECT, UPDATE", s9_worker: R, s9_builder: R, s9_replay: R },
   admin_operations: { s9_api: RIU },
