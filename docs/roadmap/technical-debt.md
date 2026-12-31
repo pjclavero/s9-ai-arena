@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-31, alta de TD-089 (#397). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -119,6 +119,7 @@ Estados posibles:
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | ABIERTA |
+| [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
 
 ---
 
@@ -863,6 +864,11 @@ Estados posibles:
   en `build-images` (`infrastructure/scripts/scan-service-image.sh`), con la base antigua como control en rojo. Las
   imágenes Node se instalan con `npm ci --omit=dev`; `runtime-deps.test.ts` comprueba que ningún servicio
   importe algo de desarrollo.
+  - Medido con Trivy 0.72.0: ninguna CRITICAL con arreglo. HIGH con arreglo, que no bloquean: 13 en cada imagen Node,
+    9 en `gateway` y `web`, 13 en `backup` y 13 en `streamer`.
+  - El streamer sigue en Alpine 3.22 porque con ffmpeg 8 falla la autoprueba de render. `community` de la 3.22, de donde
+    salen ffmpeg y Chromium, ya no tiene soporte regular (`main`, hasta mayo de 2027), y el escaneo sólo ve los avisos
+    que Alpine publica. Hay que corregir esa autoprueba con ffmpeg 8 y subir de versión.
 - **Condición de cierre:** el gate nuevo escanea las imágenes de servicio de la CI y da CLEAN, y se pone rojo si se reintroduce una base vulnerable.
 
 <a id="td-032"></a>
@@ -1689,3 +1695,16 @@ Estados posibles:
 - **Mitigación:** las pruebas de `apps/api/src/frozen-reuse.test.ts` siguen en la CI; sólo falta su calibración.
 - **Solución prevista:** actualizar la línea en el script y volver a pasarlo entero.
 - **Condición de cierre:** todos los mutantes del script se aplican y caen por su prueba.
+
+<a id="td-089"></a>
+## TD-089 — La imagen de runtime de Python no se puede volver a publicar
+
+- **Estado:** ABIERTA
+- **Prioridad:** P2
+- **Área:** runtimes de bots (`runtimes/python/sdk-wheel.lock`, `.github/workflows/runtimes-publish.yml`)
+- **Detectado:** 2026-12-31, al publicar el runtime de Node con `ws` 8.23.4 (#397)
+- **Evidencia:** el trabajo de Python de `runtimes-publish` falla: el wheel construido desde `sdks/python` no tiene el sha256 de `sdk-wheel.lock`. El SDK cambió después de la última publicación. El fallo es deliberado: obliga a fijar el SDK que entra en la imagen.
+- **Problema:** el runtime publicado lleva un SDK anterior al del repositorio, y un arreglo urgente de esa imagen no se podría publicar sin resolver esto antes.
+- **Mitigación:** la imagen en uso está fijada por digest y sigue funcionando. Trivy no encuentra en ella ninguna CRITICAL.
+- **Solución prevista:** revisar qué cambió en el SDK, actualizar el hash, publicar y cambiar el digest en `runtimes/DIGESTS.lock`, con una batalla real de un bot de Python.
+- **Condición de cierre:** `runtimes-publish` termina bien con los dos runtimes y `DIGESTS.lock` apunta a la imagen nueva.

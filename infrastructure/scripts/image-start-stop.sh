@@ -61,7 +61,8 @@ docker stats --no-stream --format "$svc: {{.MemUsage}}, {{.PIDs}} hilos" "$id"
 # Un huérfano: su padre termina y él acaba después. Si el proceso 1 no lo recoge, queda como zombi (Z).
 docker exec "$id" sh -c '(sleep 1 &) ; exit 0'
 sleep 3
-! docker exec "$id" ps -o stat,args | grep -E '^ *Z' || fallo "quedan procesos zombis"
+procesos="$(docker exec "$id" ps -o stat,args)"
+! grep -E '^ *Z' <<<"$procesos" || fallo "quedan procesos zombis"
 
 inicio=$SECONDS
 docker stop -t "$PLAZO_S" "$id" >/dev/null

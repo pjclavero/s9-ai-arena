@@ -478,6 +478,7 @@ jobs:
           version: v0.72.0
       - name: CONTROL POSITIVO · la base antigua (node:22.15-alpine) pone el escaneo en rojo
         if: matrix.service == 'gateway'
+        shell: bash # con pipefail: sin él, `rc` sería el de `tee`, siempre 0
         run: |
           rc=0
           bash infrastructure/scripts/scan-service-image.sh \

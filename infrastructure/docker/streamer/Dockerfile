@@ -7,7 +7,8 @@
 # La clave de emisión llega SELLADA desde la web (EQ5b) o, heredado, por
 # /run/secrets/stream_key; nunca va al argv de ffmpeg (relé RTMP en el propio Node).
 # TD-031 · Alpine 3.22 a propósito: trae ffmpeg 6.1 y Node 22. Con ffmpeg 8 (Alpine 3.23 y 3.24) la grabación acaba en
-# un fotograma negro y la autoprueba de render de abajo falla. La 3.22 tiene soporte hasta mayo de 2027.
+# un fotograma negro y la autoprueba de render de abajo falla. `main` de la 3.22 tiene soporte hasta mayo de 2027, pero
+# `community` (ffmpeg y Chromium) sólo hasta que salió la 3.23: ahí ya no llegan arreglos de forma regular.
 FROM alpine:3.22.8@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
 # tsx ejecuta el supervisor TypeScript sin paso de build (mismo criterio que
