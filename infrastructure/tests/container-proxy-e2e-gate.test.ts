@@ -852,6 +852,7 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
     ["el worker lee contraseñas", (d) => setAttempt(d, "tournament-worker", "read-passwords", "OK")],
     ["el build-worker concede roles", (d) => setAttempt(d, "bot-build-worker", "grant-admin", "OK")],
     ["la api puede crear roles", (d) => setAttempt(d, "api", "create-role", "OK")],
+    ["la api antedata la auditoría", (d) => setAttempt(d, "api", "backdate-audit", "OK")],
     ["la api ya no lee sus sesiones", (d) => setAttempt(d, "api", "read-sessions", "42501")],
     // ── R12 · TD-060: carpeta de secretos ──
     ["sin medir la carpeta de secretos", (d) => writeFileSync(join(d, "secrets-dir.json"), "")],
