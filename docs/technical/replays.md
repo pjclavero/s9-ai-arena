@@ -179,7 +179,7 @@ Volver a simular ocupa CPU: la API hace **una comprobación a la vez por proceso
 2. Re-simula con `RecipeCursor` (comandos por fragmentos) y compara hashes intermedios, checkpoints y resultado.
 3. Exige que `final_state_hash` de la BD coincida con el de la receta.
 
-Responde `{matches, valid, officialHash, recomputedHash, reason, message, divergedAtTick}`. Un replay grabado con otra versión del motor da `valid=false`, `reason=engine_version_mismatch` y un `message` que lo explica: no se puede re-simular, pero **no** está manipulado ([ADR-019](../adr/ADR-019-perimetro-y-version-del-motor.md)). Un formato anterior da `unsupported_format`. Exige poder leer el replay (misma política). Re-simular es caro: la API lo limita con cuota anónima.
+Responde `{matches, valid, officialHash, recomputedHash, reason, message, divergedAtTick}`. Un replay del motor 0.5.0 se verifica con las reglas de entonces ([ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)). Uno grabado con otra versión da `valid=false`, `reason=engine_version_mismatch` y un `message` que lo explica: no se puede re-simular, pero **no** está manipulado ([ADR-019](../adr/ADR-019-perimetro-y-version-del-motor.md)). Un formato anterior da `unsupported_format`. Exige poder leer el replay (misma política). Re-simular es caro: la API lo limita con cuota anónima.
 
 ## Retención
 

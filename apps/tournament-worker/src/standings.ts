@@ -23,6 +23,7 @@ import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } 
 import { applyBattleRating, revertBattleRatingInTrx, seasonRatings, INITIAL_RATING } from "./ratings.js";
 import type { JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
+import { maintenanceActive } from "./maintenance.js";
 
 export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): Promise<void> {
   const db = ctx.db;
@@ -34,9 +35,6 @@ export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): P
   // T9.3: rating Elo de la batalla OFICIAL (idempotente por battle_id).
   if (battleId) await applyBattleRating(db, battleId);
 
-  // Equipos: la tabla standings de E7 es por bot; la clasificación por equipos
-  // vive en matches/leagueTable (sin cambios).
-  if (t.format === "teams") return;
   await recomputeSeasonStandings(db, t.season_id as string, t.mode as string);
 }
 
@@ -65,7 +63,7 @@ async function revertedBattleIds(db: Knex, battleIds: string[]): Promise<Set<str
 
 /**
  * Tabla de (temporada, modo) según `STANDINGS_POLICY`, sin escribir. SÓLO cuentan batallas:
- *  - OFICIALES, TERMINADAS, del modo y de un torneo NO de equipos de esa temporada;
+ *  - OFICIALES, TERMINADAS, del modo y de un torneo de esa temporada;
  *  - de torneos que no estén en `draft` (open/running/finished/cancelled sí: cancelar NO
  *    borra lo disputado);
  *  - que no terminaron por la salvaguarda técnica (`technical_limit`, ADR-022);
@@ -73,7 +71,10 @@ async function revertedBattleIds(db: Knex, battleIds: string[]): Promise<Set<str
  * Unidad de V-D-E: el ENFRENTAMIENTO, resuelto con SUS juegos que cuentan
  * (`seriesOutcome`, el mismo criterio que el cierre del match): 3/1/0. Un bot sólo aparece
  * si tiene al menos un enfrentamiento que cuente: inscribirse no suma, y pasar ronda sin
- * rival (bye) no es un enfrentamiento disputado. Orden: puntos, directos, diferencia de
+ * rival (bye) no es un enfrentamiento disputado. La tabla es POR BOT: en un torneo de equipos
+ * el emparejamiento lleva ids de EQUIPO, así que el resultado del enfrentamiento se anota, una
+ * sola vez, a cada bot que lo jugó (`sidesByMatch`). La tabla por equipos es otra
+ * (`leagueTable`, ficha del torneo). Orden: puntos, directos, diferencia de
  * puntuación, mejor seed de inscripción, id. Determinista e independiente del orden.
  */
 export async function seasonTable(db: Knex, seasonId: string, mode: string): Promise<TableRow[]> {
@@ -85,12 +86,14 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
       "battles.official": true,
       "battles.status": "finished",
     })
-    .whereNot("tournaments.format", "teams")
     .whereNot("tournaments.state", "draft")
     .whereNull("battles.reverted_at")
     .whereNotNull("battles.match_id")
     .orderBy([{ column: "battles.match_id" }, { column: "battles.game_index" }, { column: "battles.id" }])
-    .select("battles.id", "battles.match_id", "battles.game_index", "battles.result")) as Record<string, any>[];
+    .select("battles.id", "battles.match_id", "battles.game_index", "battles.result", "tournaments.format")) as Record<
+    string,
+    any
+  >[];
   const reverted = await revertedBattleIds(
     db,
     battles.map((b) => b.id as string),
@@ -102,6 +105,10 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
     list.push(b);
     byMatch.set(b.match_id, list);
   }
+  const teamSides = await sidesByMatch(
+    db,
+    [...byMatch.values()].flat().filter((b) => b.format === "teams"),
+  );
   const matches = byMatch.size
     ? ((await db("matches")
         .whereIn("id", [...byMatch.keys()])
@@ -113,7 +120,7 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
   for (const tid of tids) {
     const entries = (await db("entries")
       .where({ tournament_id: tid })
-      .orderBy("created_at", "asc")
+      .orderBy([{ column: "created_at" }, { column: "bot_id" }]) // un equipo se inscribe de una vez
       .select("bot_id")) as {
       bot_id: string;
     }[];
@@ -144,28 +151,49 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
     if (p.bye || !p.home || !p.away) continue;
     // Una serie que sigue en juego (match no cerrado) no recibe el desempate por seed.
     const series = seriesOutcome(byMatch.get(m.id)!, p, { closed: m.state === "finished" });
-    const home = row(p.home);
-    const away = row(p.away);
-    if (series.winner === p.home) {
-      home.points += 3;
-      home.wins++;
-      away.losses++;
-      h2h.set(`${p.home}|${p.away}`, (h2h.get(`${p.home}|${p.away}`) ?? 0) + 1);
-    } else if (series.winner === p.away) {
-      away.points += 3;
-      away.wins++;
-      home.losses++;
-      h2h.set(`${p.away}|${p.home}`, (h2h.get(`${p.away}|${p.home}`) ?? 0) + 1);
-    } else {
-      home.points += 1;
-      away.points += 1;
-      home.draws++;
-      away.draws++;
-    }
-    home.scoreDiff += series.homeScore - series.awayScore;
-    away.scoreDiff += series.awayScore - series.homeScore;
+    const sides = teamSides.get(m.id) ?? { home: new Set([p.home]), away: new Set([p.away]) };
+    const diff = series.homeScore - series.awayScore;
+    const add = (bots: Set<string>, rivals: Set<string>, won: boolean, scoreDiff: number) => {
+      for (const id of bots) {
+        const r = row(id);
+        r.scoreDiff += scoreDiff;
+        if (series.draw) {
+          r.points += 1;
+          r.draws++;
+        } else if (won) {
+          r.points += 3;
+          r.wins++;
+          for (const o of rivals) h2h.set(`${id}|${o}`, (h2h.get(`${id}|${o}`) ?? 0) + 1);
+        } else {
+          r.losses++;
+        }
+      }
+    };
+    add(sides.home, sides.away, series.winner === p.home, diff);
+    add(sides.away, sides.home, series.winner === p.away, -diff);
   }
   return sortTable(rows.values(), h2h);
+}
+
+/** Bots de cada bando (`home`/`away`) en los juegos dados, por match. Juego impar: home = A (T9.4). */
+async function sidesByMatch(
+  db: Knex,
+  battles: Record<string, any>[],
+): Promise<Map<string, { home: Set<string>; away: Set<string> }>> {
+  const out = new Map<string, { home: Set<string>; away: Set<string> }>();
+  if (battles.length === 0) return out;
+  const byId = new Map(battles.map((b) => [b.id as string, b]));
+  const parts = (await db("participants")
+    .whereIn("battle_id", [...byId.keys()])
+    .orderBy([{ column: "battle_id" }, { column: "bot_id" }])
+    .select("battle_id", "bot_id", "team")) as { battle_id: string; bot_id: string; team: string }[];
+  for (const p of parts) {
+    const b = byId.get(p.battle_id)!;
+    const sides = out.get(b.match_id) ?? { home: new Set<string>(), away: new Set<string>() };
+    sides[p.team === (b.game_index % 2 === 1 ? "A" : "B") ? "home" : "away"].add(p.bot_id);
+    out.set(b.match_id, sides);
+  }
+  return out;
 }
 
 /**
@@ -194,6 +222,54 @@ export async function recomputeSeasonStandings(db: Knex, seasonId: string, mode:
   // Tras el COMMIT: una lectura entre la invalidación interna y el commit no deja en caché
   // la tabla anterior durante 60 s.
   invalidateStandingsCache(seasonId);
+}
+
+/**
+ * Recalcula las clasificaciones con torneos de EQUIPOS ya jugados: antes no se escribían y sólo
+ * aparecerían al terminar otra batalla oficial del modo. Idempotente. Devuelve los modos
+ * recalculados, o null si hay mantenimiento y no ha escrito nada.
+ */
+export async function backfillTeamStandings(db: Knex): Promise<string[] | null> {
+  if (await maintenanceActive(db)) return null;
+  const rows = (await db("battles")
+    .join("tournaments", "tournaments.id", "battles.tournament_id")
+    .where({ "tournaments.format": "teams", "battles.official": true, "battles.status": "finished" })
+    .distinct("tournaments.season_id", "battles.mode")
+    .orderBy([{ column: "tournaments.season_id" }, { column: "battles.mode" }])) as {
+    season_id: string;
+    mode: string;
+  }[];
+  for (const r of rows) await recomputeSeasonStandings(db, r.season_id, r.mode);
+  return rows.map((r) => `${r.season_id}|${r.mode}`);
+}
+
+/** Lo intenta al arrancar y, si hay mantenimiento o falla, cada `everyMs` hasta lograrlo una vez. */
+export function startTeamStandingsBackfill(
+  db: Knex,
+  onReport: (done: string[], err?: unknown) => void,
+  everyMs = 60_000,
+): () => void {
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  const retry = () => {
+    if (stopped) return;
+    timer = setTimeout(tick, everyMs);
+    timer.unref?.();
+  };
+  const tick = () => {
+    backfillTeamStandings(db).then(
+      (done) => (done ? onReport(done) : retry()),
+      (err) => {
+        onReport([], err);
+        retry();
+      },
+    );
+  };
+  tick();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 }
 
 /** Resultado de `revertOfficialBattle`. */
@@ -227,7 +303,7 @@ export async function revertOfficialBattle(db: Knex, battleId: string): Promise<
   const t = await db("battles")
     .join("tournaments", "tournaments.id", "battles.tournament_id")
     .where({ "battles.id": battleId })
-    .first("tournaments.season_id", "battles.mode", "tournaments.format");
-  if (t && t.format !== "teams") await recomputeSeasonStandings(db, t.season_id as string, t.mode as string);
+    .first("tournaments.season_id", "battles.mode");
+  if (t) await recomputeSeasonStandings(db, t.season_id as string, t.mode as string);
   return outcome;
 }

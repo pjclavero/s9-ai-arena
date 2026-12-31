@@ -37,6 +37,7 @@ import { runImport } from "../../../scripts/portable/lib/import.mjs";
 import { detectEngineVersion, resolveEngineVersion, runExport } from "../../../scripts/portable/lib/export.mjs";
 import { ApiClient, loadAuth } from "../../../scripts/portable/lib/api.mjs";
 import { main as cli } from "../../../scripts/portable/portable.mjs";
+import engineDeps from "../../arena-engine/src/engine-deps.json" with { type: "json" };
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 const json = (v: unknown) => JSON.stringify(v, null, 2) + "\n";
@@ -261,7 +262,8 @@ describe("compatibilidad (mutantes M6 engine y M7 format)", () => {
     expect(() => assertEngineCompatible("0.5.0", "0.4.0")).toThrow(/más nuevo/);
     expect(() => assertEngineCompatible("0.4.0", "0.5.0")).not.toThrow();
     expect(() => assertEngineCompatible("0.5.0", "0.5.0")).not.toThrow();
-    expect(SUPPORTED_ENGINE_VERSIONS).toContain("0.5.0");
+    expect(() => assertEngineCompatible("0.5.0", "0.6.0")).not.toThrow(); // ADR-036: mismo catálogo y protocolo
+    expect(SUPPORTED_ENGINE_VERSIONS).toContain(engineDeps.engine.version);
   });
 
   it("M6 · el import con motor incompatible falla ANTES de cualquier petición de red", async () => {

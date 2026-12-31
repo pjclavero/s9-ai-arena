@@ -119,6 +119,7 @@ Estados posibles:
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | CERRADA |
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | CERRADA (PR #388) |
+| [TD-088](#td-088) | Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero | P3 | Batallas | ABIERTA |
 
 ---
 
@@ -1702,3 +1703,16 @@ Estados posibles:
 - **Solución prevista:** actualizar la línea en el script y volver a pasarlo entero.
 - **Condición de cierre:** todos los mutantes del script se aplican y caen por su prueba.
 - **Cierre (#388):** las líneas del script están al día (también las de M6a y M8, que tampoco existían). Medido en la CI el 2026-12-30 (run 52860996780): los 17 mutantes se aplican y los 17 caen por su prueba. Además, `tests/acceptance/frozen-reuse-mutants-anchors.test.ts` falla si vuelven a perderse.
+
+<a id="td-088"></a>
+## TD-088 — Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** batallas (`apps/tournament-worker/src/container-agents.ts`)
+- **Detectado:** 2026-12-31, revisión independiente de #396 (lectura de código); anterior a ese PR
+- **Evidencia:** al preparar los contenedores, el primer bot que falla por su culpa termina la batalla con un fallo deportivo y gana el rival. Si un bot se cae ya empezada la batalla, su equipo sigue ([ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)).
+- **Problema:** dos tratamientos distintos para casos parecidos. Si fallan bots de los dos bandos, gana uno que tampoco arrancó.
+- **Mitigación:** está dicho en la guía de los bots.
+- **Solución prevista:** decidir con el operador si el equipo sigue con los que arrancan, y tratar como empate el fallo de los dos bandos.
+- **Condición de cierre:** regla decidida y probada en los dos casos.

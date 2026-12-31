@@ -21,11 +21,13 @@ Es un **Elo** (como en el ajedrez). Todos los bots **empiezan con 1000**. Despu�
 - ganar a un rival con **más rating** que tú sube más que ganar a uno con menos;
 - perder resta exactamente lo que gana el rival: **la suma de todos los cambios de una batalla es cero**;
 - un empate cuenta como medio punto para cada uno;
-- para el rating, **una descalificación cuenta como derrota**.
+- para el rating, **una descalificación cuenta como derrota**. Si aun así tu equipo gana, tus rivales también han perdido: cuentas como si hubieras empatado con cada uno.
 
 En las batallas por equipos, el cambio se reparte por parejas de bots rivales, así que la suma sigue siendo cero. Cada torneo puede fijar su propia sensibilidad (el factor K); por defecto, 24.
 
 ### V-D-E
+
+En un torneo por equipos, cada bot que ha jugado el enfrentamiento recibe el resultado de su equipo, una sola vez.
 
 Victorias, derrotas y empates, contados por **enfrentamientos de los torneos** (no por batallas sueltas: un enfrentamiento puede tener varias batallas) y **sumados en todos los torneos de la temporada en ese modo**. Un enfrentamiento terminado sin ganador cuenta como empate; uno detenido por el límite técnico, como si no existiera. **Pasar una ronda sin rival (*bye*) no suma victoria** en esta clasificación, porque no es un enfrentamiento disputado: no es victoria, derrota ni empate, no da puntos ni rating. La tabla interna de un torneo lo trata igual y lo muestra aparte, en su propia columna de descansos («byes»). Si un enfrentamiento aún está **en juego**, cuenta con lo ya disputado; si va igualado, cuenta como empate hasta que se resuelva.
 

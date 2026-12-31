@@ -564,6 +564,12 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
   - **Tras desplegar:** las batallas nuevas graban `engine: "0.5.0"`. Las copias de reglas que ya existían conservan `engineVersion: "0.4.0"`: es sólo un metadato, y se juegan con 0.5.0 y `rearmPolicy` `self` si no la declaran.
   - **Vuelta atrás:** el motor anterior no re-simula los replays 0.5.0. Antes, vaciar las batallas `scheduled` con copia de reglas (procedimiento de 0.4.0, arriba).
 
+- **Motor 0.6.0 y clasificación por equipos (ADR-036, sin migración ni variables nuevas):**
+  - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones.
+  - **Orden:** `api` y `web` primero y `tournament-worker` después, seguidos. La API anterior no verifica un replay de 0.6.0: da `engine_version_mismatch`, que no es «manipulado».
+  - **Tras desplegar:** `tournament-worker` recalcula solo, una vez por arranque, las clasificaciones con torneos por equipos ya jugados (`team_standings_backfill` en su registro). En mantenimiento espera y lo reintenta cada minuto. No cambia ningún resultado ni rating.
+  - **Vuelta atrás:** el motor 0.5.0 no verifica los replays 0.6.0. Las filas por equipos de la clasificación desaparecen cuando el worker anterior termine una batalla oficial de Deathmatch por equipos de un torneo que no sea `teams`, porque reescribe la tabla sin ellas; se recuperan con la siguiente al volver a la versión nueva. El rating no cambia.
+
 - **Primer arranque web y kit de recuperación (V1 ADM-SETUP, migración 027, 0.5.0):**
   - **Antes de desplegar (OBLIGATORIO):** ejecutar `infrastructure/scripts/init-secrets.sh`
     (idempotente: no toca los secretos que ya existen). Genera el secreto nuevo

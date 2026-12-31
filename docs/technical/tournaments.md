@@ -146,7 +146,7 @@ La ejecución de cada batalla es la descrita en [battles.md](battles.md). El loa
 
 1. Aplica el Elo de la batalla oficial, idempotente por batalla (`ratings`, `rating_events`; rating inicial 1000, K del torneo).
 2. Recalcula la tabla de liga del torneo.
-3. En formatos que no son `teams`, recalcula `standings` de (temporada, modo) con `seasonTable` (política `official_played_not_reverted`, [abajo](#política-de-clasificación)) y llama a `updateStandings(db, t.season_id, t.mode, …)`, que la escribe e invalida la caché de 60 s.
+3. Recalcula `standings` de (temporada, modo) con `seasonTable` (política `official_played_not_reverted`, [abajo](#política-de-clasificación)) y llama a `updateStandings(db, t.season_id, t.mode, …)`, que la escribe e invalida la caché de 60 s.
 
 ## Clasificación y rating
 
@@ -185,7 +185,7 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 
 `STANDINGS_POLICY = official_played_not_reverted` (`apps/tournament-worker/src/standings.ts`): la clasificación de (temporada, modo) y su Elo dependen de resultados oficiales realmente disputados, no del estado administrativo del torneo. `seasonTable` parte de las **batallas**, no de las inscripciones ni de `matches.state`, y sólo cuenta las que son:
 
-- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo no `teams` de la temporada;
+- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo de la temporada. La tabla es por bot: en uno `teams`, el resultado del enfrentamiento se anota una vez a cada bot que lo jugó;
 - de un torneo que no esté en `draft` (`open`, `closed`, `running`, `finished` y `cancelled` aportan lo ya disputado);
 - no detenidas por la salvaguarda técnica (`technical_limit`, ADR-022) ni por el tope de grabación (`recording_limit`, V1 REPLAYS PR-5): sin resultado deportivo;
 - no revertidas: `battles.reverted_at` (migración `018_battle_reverted`) o, además, una batalla cuyos eventos de `rating_events` están todos revertidos.

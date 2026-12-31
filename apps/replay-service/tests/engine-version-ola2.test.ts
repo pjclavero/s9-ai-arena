@@ -54,11 +54,11 @@ async function recordBattle(rulesetId: string, seed: string): Promise<Replay> {
 
 const tmp = () => mkdtempSync(join(tmpdir(), "adr024-"));
 
-describe("ADR-024 · motor 0.5.0 (OLA 2)", () => {
-  it("el motor declara 0.5.0 y lo graba en la cabecera", async () => {
-    expect(engineDeps.engine.version).toBe("0.5.0");
+describe("ADR-024 · un replay anterior a la OLA 2", () => {
+  it("el motor declara 0.6.0 (ADR-036) y lo graba en la cabecera", async () => {
+    expect(engineDeps.engine.version).toBe("0.6.0");
     const replay = await recordBattle("dm_practice@1", "adr024_cur");
-    expect(replay.header.versions.engine).toBe("0.5.0");
+    expect(replay.header.versions.engine).toBe("0.6.0");
     const fx = await writeS9rReplay(tmp(), replay);
     const { verification } = await verifyRecipePath(fx.path);
     expect(verification.rejected).toBeNull();
@@ -70,12 +70,12 @@ describe("ADR-024 · motor 0.5.0 (OLA 2)", () => {
     replay.header.versions = { ...replay.header.versions, engine: "0.4.0" };
     const fx = await writeS9rReplay(tmp(), replay);
     const { verification } = await verifyRecipePath(fx.path);
-    expect(verification.rejected).toBe("engine_version_mismatch: replay=0.4.0, motor=0.5.0");
+    expect(verification.rejected).toBe("engine_version_mismatch: replay=0.4.0, motor=0.6.0");
     expect(verification.recomputedResult).toBeNull(); // nunca llega a re-simular
     const r: any = await verifyRecipe({ replay_ref: fx.path, replay_hash: fx.sha256 });
     expect(r.valid).toBe(false);
-    expect(r.reason).toBe("engine_version_mismatch: replay=0.4.0, motor=0.5.0");
-    expect(r.message).toMatch(/0\.4\.0; la actual es 0\.5\.0/);
+    expect(r.reason).toBe("engine_version_mismatch: replay=0.4.0, motor=0.6.0");
+    expect(r.message).toMatch(/0\.4\.0; la actual es 0\.6\.0/);
     expect(r.message).toMatch(/NO significa que esté manipulado/);
   });
 
@@ -87,7 +87,7 @@ describe("ADR-024 · motor 0.5.0 (OLA 2)", () => {
     replay.header.versions = { ...replay.header.versions, engine: "0.4.0" };
     const fx = await writeS9rReplay(tmp(), replay);
     const { verification } = await verifyRecipePath(fx.path);
-    expect(verification.rejected).toMatch(/^engine_version_mismatch: replay=0\.4\.0, motor=0\.5\.0/);
+    expect(verification.rejected).toMatch(/^engine_version_mismatch: replay=0\.4\.0, motor=0\.6\.0/);
     expect(verification.recomputedResult).toBeNull();
   });
 });

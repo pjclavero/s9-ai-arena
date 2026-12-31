@@ -102,7 +102,7 @@ Un export normal está muy por debajo (unas decenas de ficheros pequeños). Supe
 
 `formatVersion` distinta de la que lee la herramienta (1) ⇒ error. `engineVersion` se compara con el motor del
 destino: ambos deben figurar en `SUPPORTED_ENGINE_VERSIONS` (`scripts/portable/lib/format.mjs`: 0.3.0, 0.4.0,
-0.5.0) y el export no puede ser de un motor **más nuevo** que el destino. Al subir el motor hay que ampliar esa
+0.5.0, 0.6.0) y el export no puede ser de un motor **más nuevo** que el destino. Al subir el motor hay que ampliar esa
 lista a mano tras comprobar que el catálogo y el protocolo siguen siendo compatibles.
 
 **Motor de origen.** Es el motor de la instalación de la que se exporta, y no el del checkout de la herramienta.
