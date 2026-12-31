@@ -153,7 +153,13 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
     for (const t of ["jugar batalla", "pendiente de revisión · 3/3"]) expect(job).toContain(t);
     fireEvent.click(screen.getAllByTestId(`detail-${JID}`)[0]);
     const detail = (await screen.findByTestId("job-detail")).textContent;
-    for (const t of ["jugar batalla", "Estado: pendiente de revisión", "clase infraestructura", "programada", "vencido"])
+    for (const t of [
+      "jugar batalla",
+      "Estado: pendiente de revisión",
+      "clase infraestructura",
+      "programada",
+      "vencido",
+    ])
       expect(detail).toContain(t);
     fireEvent.click(screen.getByTestId(`diagnose-${BID}`));
     const report = (await screen.findByTestId("stuck-report")).textContent;

@@ -642,7 +642,8 @@ export function BattleQueuePage(props: { me: Me }) {
                   <a href={`#/battles/${b.id}`}>{short(b.id)}</a>
                   <br />
                   <small>
-                    {b.tournament ? `torneo ${b.tournament.name ?? short(b.tournament.id)}` : "práctica"} · {modeName(b.mode)}
+                    {b.tournament ? `torneo ${b.tournament.name ?? short(b.tournament.id)}` : "práctica"} ·{" "}
+                    {modeName(b.mode)}
                   </small>
                 </td>
                 <td data-label="Estado">
@@ -969,8 +970,8 @@ export function BattleQueuePage(props: { me: Me }) {
               {report.schedule.stuck && !report.schedule.actions.retry && report.schedule.retryBlockedBy && (
                 <p data-testid="schedule-retry-blocked">
                   <small>
-                    No se puede reintentar ({labelOf(SCHEDULE_BLOCKED, report.schedule.retryBlockedBy)}): sólo queda cancelar
-                    el torneo.
+                    No se puede reintentar ({labelOf(SCHEDULE_BLOCKED, report.schedule.retryBlockedBy)}): sólo queda
+                    cancelar el torneo.
                   </small>
                 </p>
               )}

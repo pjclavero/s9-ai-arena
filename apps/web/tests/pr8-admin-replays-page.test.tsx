@@ -127,7 +127,10 @@ describe("PR-8 · AdminReplaysPage", () => {
   it("F3_05 clase, estado y pasadas en palabras en la lista, la simulación, el borrado y el janitor", async () => {
     route({
       "GET /admin/replays": () => ({
-        items: [REPLAY, { ...REPLAY, battleId: BID.replace("aaaaaaaa", "bbbbbbbb"), class: "official", state: "purged" }],
+        items: [
+          REPLAY,
+          { ...REPLAY, battleId: BID.replace("aaaaaaaa", "bbbbbbbb"), class: "official", state: "purged" },
+        ],
         nextCursor: null,
       }),
       "GET /admin/replays/janitor": () => ({

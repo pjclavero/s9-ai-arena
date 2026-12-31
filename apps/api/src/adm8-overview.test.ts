@@ -83,7 +83,7 @@ async function overview(token = admin) {
   return res.body as {
     overall: string;
     services: { id: string; state: string; reason: string | null }[];
-    alerts: { id: string; severity: string; href: string }[];
+    alerts: { id: string; severity: string; href: string; message: string }[];
     [k: string]: unknown;
   };
 }

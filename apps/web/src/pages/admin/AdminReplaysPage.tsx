@@ -575,12 +575,14 @@ export function AdminReplaysPage(props: { me: Me }) {
           <ul data-testid="janitor-runs">
             {janitor.instances.map((i) => (
               <li key={i.owner}>
-                Última pasada: {when(i.lastFinishedAt)} ({passOutcomeText(i.lastOutcome)}) · próxima: {when(i.nextRunAt)}
+                Última pasada: {when(i.lastFinishedAt)} ({passOutcomeText(i.lastOutcome)}) · próxima:{" "}
+                {when(i.nextRunAt)}
               </li>
             ))}
             {janitor.lastRuns.slice(0, 5).map((r, n) => (
               <li key={`run-${n}`}>
-                {when(r.at)}: {passOutcomeText(r.outcome)} · a la papelera {r.retention?.trashed ?? 0} · purgados {r.purged ?? 0}
+                {when(r.at)}: {passOutcomeText(r.outcome)} · a la papelera {r.retention?.trashed ?? 0} · purgados{" "}
+                {r.purged ?? 0}
               </li>
             ))}
           </ul>
