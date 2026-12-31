@@ -72,7 +72,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Validación de la V1: quien crea una batalla de práctica la ve siempre, aunque ningún bot sea suyo; un bot público con
   su versión congelada por un torneo se puede elegir como rival; subir un fichero con el formulario mal formado da 400,
   no 500; cerrar las inscripciones pide confirmación; la ficha de un torneo no arrastra avisos ni permisos del anterior;
-  el Ranking redondea; consta el tamaño de las copias; Moderación enseña el dueño y busca (#PRNUM).
+  el Ranking redondea; consta el tamaño de las copias; Moderación enseña el dueño y busca (#398).
 
 ### Cambiado
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
@@ -84,7 +84,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   estado de la cola y lo que aplican el streamer y el servicio de copias (#383).
 - Contrato de API (OpenAPI) 0.43.0, aditivo: `GET /admin/platform-checks`; filtros, `cursor` y detalle en
   `GET /admin/audit-log`; `builds` y `version.buildWorker` en `GET /admin/overview` (#384).
-- Contrato de API (OpenAPI) 0.49.0, aditivo: `q` y `ownerName` en `GET /bots`, y 400 y 413 al importar un mapa (#PRNUM).
+- Contrato de API (OpenAPI) 0.49.0, aditivo: `q` y `ownerName` en `GET /bots`, y 400 y 413 al importar un mapa (#398).
 - Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
 
