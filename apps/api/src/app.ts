@@ -26,7 +26,7 @@ import { setupRoutes } from "./routes/setup.js";
 import { recoveryKitRoutes } from "./routes/recovery-kit.js";
 import { setupTokenSourceFromEnv, type SetupTokenSource } from "./services/setup-token.js";
 import type { CreateAdminTestHooks } from "./services/create-admin.js";
-import { teamRoutes } from "./routes/teams.js";
+import { teamRoutes, type TeamLimiters } from "./routes/teams.js";
 import { botRoutes, buildRoutes } from "./routes/bots.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { adminRoutes } from "./routes/admin.js";
@@ -152,6 +152,8 @@ export interface AppConfig {
   adminUsersLimiter?: RateLimiterLike;
   /** V1 · INVITACIÓN · comprobación del invitado e inscripciones con token (por usuario). */
   invitationLimiter?: RateLimiterLike;
+  /** TD-041 · Límites de invitar a un equipo y de probar códigos (por usuario); por defecto, compartidos en BD. */
+  teamLimiters?: TeamLimiters;
   /** V1 REPLAYS PR-6 · reloj y clave HMAC de la limpieza manual (sólo tests). */
   /** V1 REPLAYS PR-6/7/8 · reloj, clave del token, registro y raíz del volumen (sólo tests los sustituyen). */
   replayCleanup?: CleanupDeps & ReplayAdminDeps;
@@ -285,7 +287,7 @@ export function createApp(cfg: AppConfig): express.Express {
   const adminUsersLimiter =
     cfg.adminUsersLimiter ?? new SharedRateLimiter(cfg.db, "admin.users", { max: 20, windowMs: 5 * 60_000 });
   app.use(userRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
-  app.use(teamRoutes(cfg.db));
+  app.use(teamRoutes(cfg.db, cfg.teamLimiters));
   // R2.5 (ERR-SEC-12): por defecto el ENCOLADOR real (tabla jobs): el pipeline de
   // builds corre en el worker del bot-manager, nunca aquí. El worker sigue fallando
   // cerrado sin sandbox verificado (R1.5 · ERR-SEC-03).

@@ -132,7 +132,9 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 |---|---|
 | `GET /teams` | anón. (expone `captainId` y `memberIds`, [TD-011](../roadmap/technical-debt.md#td-011)) |
 | `POST /teams` | user |
-| `POST /teams/{teamId}/members`, `DELETE /teams/{teamId}/members/{userId}` | team_captain (y ser el capitán, o admin) |
+| `GET/POST /teams/{teamId}/invitations`, `DELETE /teams/{teamId}/invitations/{invitationId}`, `PUT /teams/{teamId}/captain`, `DELETE /teams/{teamId}/members/{userId}` | team_captain (y ser el capitán, o admin) |
+| `POST /teams/{teamId}/leave` | user (y ser miembro; el capitán, 409 `captain_required`) |
+| `GET /users/me/team-invitations`, `POST /users/me/team-invitations/{invitationId}/accept` y `/decline` | user (sólo las dirigidas a su correo; aceptar exige el código, [ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 
 **Bots** ([bots.md](bots.md)):
 
@@ -276,6 +278,7 @@ Los contadores se guardan en la tabla `api_usage`, compartidos entre réplicas.
 | Login | 60/min por IP (`limits.logins_per_minute`); bloqueo tras 20 fallos por IP+email (`limits.login_failures`) |
 | Refresh | 60/min |
 | `POST /bots/{id}/versions` y `submit` | 60/hora cada uno (`limits.bot_versions_per_hour`) |
+| Crear un torneo | 10 partidas por enfrentamiento y 150 batallas (`tournaments.max_rounds_per_pairing`, `tournaments.max_battles`; [ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)) |
 | Rutas públicas anónimas | Cuota por ruta (300/hora por defecto), sólo para anónimos |
 | `/battles/{id}/run` | Techo de batallas `running` (1 por defecto) |
 

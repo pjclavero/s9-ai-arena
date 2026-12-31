@@ -2019,6 +2019,35 @@ const m037_pending_accounts: Migration = {
   },
 };
 
+// TD-041 · Invitaciones a un equipo, por correo y sin mirar si tiene cuenta (services/team-invitations.ts, ADR-035).
+//  - Una fila = una invitación viva. Aceptar o cancelar la BORRA; caducada, no vale y se borra con la siguiente.
+//  - `declined_at` la oculta a la persona invitada, no al capitán: para él sigue pendiente, como si no hubiera cuenta.
+//  - No referencia a `users` por el correo a propósito: la cuenta puede no existir todavía.
+// Tabla propia: el código anterior no la conoce y volver a él no exige deshacerla. Probada en `migration-038.test.ts`.
+const m038_team_invitations: Migration = {
+  name: "038_team_invitations",
+  async up(db) {
+    await db.raw(`
+      CREATE TABLE team_invitations (
+        id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        team_id     uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        email       text NOT NULL CHECK (email = lower(email)),
+        code_hash   text NOT NULL CHECK (code_hash ~ '^[0-9a-f]{64}$'),
+        invited_by  uuid REFERENCES users(id) ON DELETE SET NULL,
+        created_at  timestamptz NOT NULL DEFAULT now(),
+        expires_at  timestamptz NOT NULL,
+        declined_at timestamptz,
+        UNIQUE (team_id, email)
+      );
+      CREATE INDEX team_invitations_email_idx ON team_invitations (email);
+    `);
+  },
+  // Vuelta atrás: se pierden las invitaciones sin aceptar. Quien ya aceptó sigue en su equipo.
+  async down(db) {
+    await db.raw(`DROP TABLE IF EXISTS team_invitations;`);
+  },
+};
+
 export const MIGRATIONS: Migration[] = [
   m001_identity,
   m002_content,
@@ -2056,6 +2085,7 @@ export const MIGRATIONS: Migration[] = [
   m035_maintenance_reset,
   m036_build_worker_heartbeat,
   m037_pending_accounts,
+  m038_team_invitations,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2176,6 +2206,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "036_build_worker_heartbeat",
   // Lote D · tabla propia (pending_accounts), sin dependencias posteriores.
   "037_pending_accounts",
+  // TD-041 · tabla propia (team_invitations), sin dependencias posteriores.
+  "038_team_invitations",
 ]);
 
 /**

@@ -7,6 +7,7 @@
  *
  * El healthcheck del Compose lee /tmp/heartbeat (mtime < 120 s): el bucle vive
  * dentro del proceso y no expone HTTP, así que la señal de vida es un fichero.
+ * TD-083 · sólo late si la BD contesta y el bucle reclama trabajo (worker-liveness.ts).
  */
 import { writeFileSync } from "node:fs";
 import { versionPayload } from "../../../packages/build-info/index.js";
@@ -30,7 +31,7 @@ import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { RedisSignal } from "./redis-signal.js";
 import { handleGenerateSchedule, handleTournamentDryRun } from "./scheduler.js";
 import { handleProcessResult, handleSettleTournament } from "./results.js";
-import { handleUpdateStandings } from "./standings.js";
+import { handleUpdateStandings, startTeamStandingsBackfill } from "./standings.js";
 import { TournamentWorker } from "./worker.js";
 import { buildLoadConfig, executorLoadOptions, workerLoadOptions } from "./load-config.js";
 import {
@@ -45,6 +46,7 @@ import { startOrphanSweeper } from "./orphan-recovery.js";
 import { startMetricsServer, workerMetricsEnabled } from "./worker-metrics.js";
 import { DEFAULT_LOCK_TIMEOUT_MS } from "./queue.js";
 import { makeDbHeartbeat } from "./service-heartbeat.js";
+import { makeWorkerBeat } from "./worker-liveness.js";
 import { LABEL_BATTLE_ID, LABEL_ROLE, ROLE_BATTLE_BOT } from "../../bot-manager/src/container-runner.js";
 
 // ADR-016 · el worker NO expone HTTP (su señal de vida es un fichero), así que
@@ -67,16 +69,29 @@ function log(msg: string, extra: Record<string, unknown> = {}): void {
 // vacío no arranca: sin esta línea arrancaría sano y rechazaría todos los tickets en silencio (4401).
 spectateTicketSecret();
 
-const db = createDb();
+/**
+ * TD-083 · sin plazos, una BD que acepta la conexión y no contesta deja el bucle colgado, sin error que tratar.
+ * Holgados: deben vencer con la BD muda, no con una consulta lenta. `acquireMs` es el defecto de knex.
+ */
+const DB_TIMEOUTS = { connectMs: 10_000, statementMs: 60_000, queryMs: 70_000, acquireMs: 60_000 };
+const db = createDb(undefined, DB_TIMEOUTS);
 // TD-033 (capa 2) · sin su rol de PostgreSQL o sin sus permisos lo dice y termina; una BD caída no lo dispara.
 await requireDatabaseAccess(db, "s9_worker", "tournament-worker");
 
 // V1 ADM-8 · el MISMO latido, también en la BD (`service_heartbeats`, 033): el panel «Estado del sistema» de la web lo
-// lee sin privilegios nuevos. Un fallo de la BD no impide escribir el fichero del healthcheck (ver service-heartbeat.ts).
+// lee sin privilegios nuevos.
 const dbBeat = makeDbHeartbeat({ db, commit: versionPayload(process.env, "tournament-worker").commit, log });
 
+// TD-083 · si el bucle no consigue reclamar, no se late en ningún sitio: ni para el healthcheck ni para el panel.
+const fileBeat = makeWorkerBeat({
+  probe: () => db.raw("select 1"),
+  stalled: () => worker.stalled,
+  write: () => writeFileSync(HEARTBEAT_PATH, String(Math.floor(Date.now() / 1000))),
+});
+
 function beat(): void {
-  writeFileSync(HEARTBEAT_PATH, String(Math.floor(Date.now() / 1000)));
+  if (worker.stalled) return;
+  void fileBeat();
   void dbBeat();
 }
 const replaysDir = process.env.REPLAYS_DIR ?? "/data/replays";
@@ -269,6 +284,11 @@ const stopRescue = startTournamentRescue(db, (touched, err) => {
   if (err) log("tournament_rescue_error", { err: String(err) });
   else if (touched.length) log("tournament_rescue", { tournaments: touched });
 });
+// V-04 · clasificación de los torneos por equipos jugados antes de que se escribiera: una vez por arranque.
+const stopBackfill = startTeamStandingsBackfill(db, (done, err) => {
+  if (err) log("team_standings_backfill_error", { err: String(err) });
+  else if (done.length) log("team_standings_backfill", { recomputed: done });
+});
 let stopReaper: (() => void) | undefined;
 // V1-P0 · barrido de batallas huérfanas (`running` con el lease vencido): reencola (si quedan intentos) o cierra
 // como terminal (`failed`/infraestructura). Una pasada ahora y otra cada 60 s.
@@ -341,6 +361,7 @@ async function shutdown(sig: string): Promise<void> {
   stopReaper?.();
   stopSweeper();
   stopRescue();
+  stopBackfill();
   // OLA2-MF · las batallas vivas se abortan (WORKER_ERROR): cada una pasa por su
   // teardown en el finally del handler y vuelve a `scheduled` para otro worker.
   const aborted = defaultBattleResources.abortAll("WORKER_ERROR", sig);

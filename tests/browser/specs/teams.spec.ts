@@ -1,19 +1,18 @@
 /**
  * UX-C · C1 · Equipos de punta a punta en navegador real contra la API real
- * (fase 1, sin builds): crear, renombrar, añadir/quitar miembro (otro usuario
- * real, por email), añadir/quitar bot y borrar. Y que la página EXPLICA qué es un
+ * (fase 1, sin builds): crear, renombrar, invitar a otra persona real (que lo ve en
+ * su sesión y acepta con el código, TD-041), quitarla, añadir/quitar bot y borrar. Y que la página EXPLICA qué es un
  * equipo y que el bando de una batalla no lo es.
  */
 import { test, expect } from "@playwright/test";
 import { go, registerNewUser, shot, watchProblems } from "./helpers.js";
 
 test.describe("@fase1 UX-C equipos", () => {
-  test("crear → renombrar → miembro (alta/baja) → bot (alta/baja) → borrar", async ({ page, browser }, info) => {
-    // Segundo usuario REAL para invitar por email (otro contexto: otra sesión).
+  test("crear → renombrar → invitar, aceptar y quitar → bot (alta/baja) → borrar", async ({ page, browser }, info) => {
+    // Segunda persona REAL a la que invitar por email (otro contexto: otra sesión, abierta a la vez).
     const other = await browser.newContext();
     const otherPage = await other.newPage();
     const { email: otherEmail } = await registerNewUser(otherPage);
-    await other.close();
 
     const problems = watchProblems(page);
     await registerNewUser(page);
@@ -41,13 +40,36 @@ test.describe("@fase1 UX-C equipos", () => {
     const team = page.getByRole("region", { name: `equipo ${renamed}` });
     await expect(team).toBeVisible();
 
-    // Miembro: alta por email y baja
+    // Invitar: no entra hasta que acepta; el código se ve una sola vez.
     await team.getByLabel(`invitar-${renamed}`).fill(otherEmail);
-    await team.getByRole("button", { name: "Añadir miembro" }).click();
-    await expect(page.getByTestId("teams-notice")).toContainText("Miembro añadido");
+    await team.getByRole("button", { name: "Invitar" }).click();
+    const code = (await team.getByTestId("invitation-code").textContent()) ?? "";
+    expect(code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+    await expect(team.getByTestId("sent-invitations")).toContainText(otherEmail);
+    await expect(team.getByText("Miembros (1)")).toBeVisible();
+    await shot(page, info, "td041-invitacion-enviada");
+
+    // La otra persona ve el aviso en la web, abre la bandeja y acepta con el código.
+    const otherProblems = watchProblems(otherPage);
+    await otherPage.reload();
+    await expect(otherPage.getByTestId("team-invitations-notice")).toContainText("Te han invitado a un equipo");
+    await otherPage.getByRole("link", { name: "Ver invitaciones" }).click();
+    const received = otherPage.getByTestId(`received-invitation-${renamed}`);
+    await received.getByLabel(`código para ${renamed}`).fill(code.toLowerCase());
+    await shot(otherPage, info, "td041-invitacion-recibida");
+    await received.getByRole("button", { name: `aceptar ${renamed}` }).click();
+    await expect(otherPage.getByRole("region", { name: `equipo ${renamed}` })).toBeVisible();
+    await expect(otherPage.getByTestId("team-invitations-notice")).toHaveCount(0);
+    expect(otherProblems).toEqual([]);
+
+    // El capitán la ve dentro y la quita.
+    await page.reload();
     await expect(team.getByText("Miembros (2)")).toBeVisible();
+    await expect(team.getByTestId("sent-invitations")).toHaveCount(0);
+    page.once("dialog", (d) => void d.accept());
     await team.getByRole("button", { name: /^quitar-miembro-/ }).click();
     await expect(team.getByText("Miembros (1)")).toBeVisible();
+    await other.close();
 
     // Bot: alta y baja
     await team.getByLabel(`añadir-bot-${renamed}`).selectOption({ label: bot });

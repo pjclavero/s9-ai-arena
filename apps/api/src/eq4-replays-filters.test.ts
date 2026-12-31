@@ -78,6 +78,7 @@ interface BattleSpec {
   createdAt: string;
   winner?: string;
   failureKind?: string;
+  endReason?: string;
 }
 
 async function newBattle(spec: BattleSpec): Promise<string> {
@@ -96,7 +97,12 @@ async function newBattle(spec: BattleSpec): Promise<string> {
     replay_hash: stored.sha256,
     final_state_hash: base.result.finalStateHash,
     failure_kind: spec.failureKind ?? "none",
-    result: JSON.stringify({ score: base.result.score, ticks: base.result.ticks, winner: spec.winner ?? "A" }),
+    result: JSON.stringify({
+      score: base.result.score,
+      ticks: base.result.ticks,
+      winner: spec.winner ?? "A",
+      endReason: spec.endReason,
+    }),
     created_at: spec.createdAt,
     finished_at: spec.createdAt,
   });
@@ -317,6 +323,30 @@ describe("EQ4 · filtros", () => {
   it("result draw y aborted", async () => {
     expect(await ids("A", q({ result: "draw" }))).toEqual([B.b2]);
     expect(await ids("A", q({ result: "aborted" }))).toEqual([B.b3]);
+  });
+
+  it("TD071 · aborted incluye las detenidas por límite técnico o tope de grabación, y no las normales", async () => {
+    const u = await newUser("eq4lim");
+    tok.L = u.token;
+    await newBot("limL", `limiteL-${RUN}`, u.id, "private");
+    const made: Record<string, string> = {};
+    try {
+      let day = 10;
+      for (const endReason of ["completed", "walkover", "sporting_failure", "technical_limit", "recording_limit"]) {
+        const createdAt = `2026-07-${day++}T12:00:00Z`;
+        made[endReason] = await newBattle({ bots: [{ key: "limL" }], mode: "deathmatch", createdAt, endReason });
+      }
+      expect(await ids("L", q({ result: "aborted" }))).toEqual([
+        made.recording_limit,
+        made.technical_limit,
+        made.sporting_failure,
+        made.walkover,
+      ]);
+      expect(await ids("L")).toContain(made.completed); // control: la normal se lista, pero no como abortada
+    } finally {
+      await h.db("participants").whereIn("battle_id", Object.values(made)).del();
+      await h.db("battles").whereIn("id", Object.values(made)).del();
+    }
   });
 
   it("bot por id y por nombre; los comodines de LIKE se tratan como literales", async () => {

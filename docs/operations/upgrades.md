@@ -321,8 +321,9 @@ Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical
 2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
-4. Desplegar los servicios de aplicación por grupos (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`,
-   `tournament-worker`, `api web`) con `--no-deps`, verificando cada grupo. `gateway`, **el último y solo**: si
+4. Desplegar los servicios de aplicación por grupos y en este orden, salvo que las notas de la versión indiquen otro orden
+   (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`, `tournament-worker`, `api web`), con
+   `--no-deps` y verificando cada grupo. `gateway`, **el último y solo**: si
    en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
 6. `postgres` y `queue` **no** cambian.
@@ -387,11 +388,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat` y `037_pending_accounts`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts` y `038_team_invitations`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (037 → 036 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (038 → 037 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -611,6 +612,12 @@ servicios parados: `sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db
   - **Tras desplegar:** las batallas nuevas graban `engine: "0.5.0"`. Las copias de reglas que ya existían conservan `engineVersion: "0.4.0"`: es sólo un metadato, y se juegan con 0.5.0 y `rearmPolicy` `self` si no la declaran.
   - **Vuelta atrás:** el motor anterior no re-simula los replays 0.5.0. Antes, vaciar las batallas `scheduled` con copia de reglas (procedimiento de 0.4.0, arriba).
 
+- **Motor 0.6.0 y clasificación por equipos (ADR-036, sin migración ni variables nuevas):**
+  - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones.
+  - **Orden:** `api` y `web` primero y `tournament-worker` después, seguidos. La API anterior no verifica un replay de 0.6.0: da `engine_version_mismatch`, que no es «manipulado».
+  - **Tras desplegar:** `tournament-worker` recalcula solo, una vez por arranque, las clasificaciones con torneos por equipos ya jugados (`team_standings_backfill` en su registro). En mantenimiento espera y lo reintenta cada minuto. No cambia ningún resultado ni rating, pero pueden cambiar posiciones nada más desplegar.
+  - **Vuelta atrás:** el motor 0.5.0 no verifica los replays 0.6.0. Las filas por equipos de la clasificación desaparecen cuando el worker anterior termine una batalla oficial de Deathmatch por equipos de un torneo que no sea `teams`, porque reescribe la tabla sin ellas; se recuperan solas al arrancar el worker nuevo. El rating no cambia.
+
 - **Primer arranque web y kit de recuperación (V1 ADM-SETUP, migración 027, 0.5.0):**
   - **Antes de desplegar (OBLIGATORIO):** ejecutar `infrastructure/scripts/init-secrets.sh`
     (idempotente: no toca los secretos que ya existen). Genera el secreto nuevo
@@ -736,6 +743,44 @@ servicios parados: `sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. No cambies las reglas de plataforma hasta que el worker sea el nuevo: con el anterior, una batalla antigua sin copia de reglas jugaría con el presupuesto nuevo, las categorías prohibidas de un torneo no se comprobarían al jugar, y el límite de espectadores no tendría efecto.
   - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
+- **Defectos menores (contrato 0.46.0, #388):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. El streamer sólo cambia en cómo cuenta un proceso que ya ha terminado: puede esperar.
+  - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
+  - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
+- **Tamaño de los torneos (contrato 0.48.0, #391):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. Otro orden tampoco rompe nada: la API ya rechaza los torneos excesivos sin el worker nuevo.
+  - **Antes de desplegar:** mira con esta consulta, de sólo lectura, si hay torneos abiertos o cerrados sin calendario que pasen de 500 batallas con lo inscrito. Uno abierto no se podrá cerrar; en uno cerrado, el calendario fallará y quedará en revisión. En los dos casos se cancela. Los demás torneos ya creados siguen igual.
+
+    ```sql
+    WITH pendientes AS (
+      SELECT t.id, t.name, t.state, t.format,
+             COALESCE(t.rounds_per_pairing, 1)::numeric AS partidas,
+             (SELECT CASE WHEN t.format = 'teams' THEN count(DISTINCT COALESCE(e.team_id, b.team_id)) ELSE count(*) END
+                FROM entries e JOIN bots b ON b.id = e.bot_id WHERE e.tournament_id = t.id) AS n
+        FROM tournaments t
+       WHERE t.state IN ('open', 'closed')
+         AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.tournament_id = t.id)
+    ), total AS (
+      SELECT p.*, p.partidas * CASE
+               WHEN n < 2 THEN 0
+               WHEN format IN ('round_robin', 'teams') THEN n * (n - 1) / 2
+               WHEN format = 'league' THEN n * (n - 1)
+               WHEN format = 'single_elimination' THEN n - 1
+               WHEN format = 'double_elimination' THEN 2 * n - 1
+               WHEN format = 'swiss' THEN (n / 2) * (SELECT min(k) FROM generate_series(1, 30) k WHERE (1::bigint << k) >= n)
+             END AS batallas
+        FROM pendientes p
+    )
+    SELECT id, name, state, format, n AS participantes, partidas, batallas FROM total WHERE batallas > 500 ORDER BY batallas DESC;
+    ```
+
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Deja de haber límite, y lo guardado en Ajustes vuelve a valer con la versión nueva. Los torneos que se creen mientras tanto nacen sin límite propio: al volver a la versión nueva se les aplica el techo de 500, así que repite la consulta antes.
+- **Invitaciones a equipos (contrato 0.47.0, migración 038, `038_team_invitations`):**
+  - **Migración 038:** crea la tabla `team_invitations`. No cambia `teams` ni `users`, pero sus referencias **bloquean un instante las escrituras en las dos**: aplícala sin actividad, como la 037. Probada en `apps/api/src/db/migration-038.test.ts`.
+  - **Orden:** la 038 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 038, fallan las invitaciones y nada más. Con la API nueva y la web anterior, «Añadir miembro» responde 404. Los demás servicios no cambian.
+  - **Después, una copia nueva**, por lo mismo que con la 036.
+  - **Vuelta atrás:** el código anterior funciona con la 038 aplicada: **no hace falta deshacerla**. Las invitaciones quedan guardadas sin efecto y **vuelve el alta directa por correo**. Mientras siga aplicada, **el reset previo a V1 del código anterior se niega**, porque no conoce esa tabla: para usarlo, deshaz antes la 038. Quien ya aceptó sigue en su equipo, y las inscripciones retiradas al salir alguien no vuelven solas. `rollback:name 038_team_invitations` borra las pendientes.
 
 ## Errores / limitaciones
 

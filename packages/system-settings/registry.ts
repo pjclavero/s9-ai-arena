@@ -22,6 +22,7 @@ import { WORKER_SETTING_DEFS } from "./worker-settings.js";
 import { OPERATION_SETTING_DEFS } from "./operation-settings.js";
 import { ACCOUNT_SETTING_DEFS } from "./account-settings.js";
 import { LIMIT_SETTING_DEFS } from "./limit-settings.js";
+import { TOURNAMENT_SETTING_DEFS } from "./tournament-settings.js";
 
 /** `time`: hora del día `HH:MM` de 24 horas, como texto. */
 export type SettingType = "integer" | "number" | "boolean" | "enum" | "time";
@@ -219,8 +220,8 @@ export function effectiveValue(
  * (`replay-settings.ts`). PR-6: retención, papelera, frecuencia, topes y ventana del janitor
  * (`replay-janitor-settings.ts`). ADM-2: concurrencia, tope de tiempo, límites de bots y reintentos del worker
  * (`worker-settings.ts`), todas en caliente. Lote B de administración web: CTF, control de tasa y copias
- * (`operation-settings.ts`). Lote D: registro de cuentas (`account-settings.ts`). Los tests registran sus propias
- * claves de prueba con `createSettingsRegistry`.
+ * (`operation-settings.ts`). Lote D: registro de cuentas (`account-settings.ts`). TD-085: tamaño de los torneos
+ * (`tournament-settings.ts`). Los tests registran sus propias claves de prueba con `createSettingsRegistry`.
  */
 export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry([
   ...REPLAY_SETTING_DEFS,
@@ -229,4 +230,5 @@ export const SYSTEM_SETTINGS_REGISTRY: SettingsRegistry = createSettingsRegistry
   ...OPERATION_SETTING_DEFS,
   ...ACCOUNT_SETTING_DEFS,
   ...LIMIT_SETTING_DEFS,
+  ...TOURNAMENT_SETTING_DEFS,
 ]);

@@ -44,6 +44,8 @@ Ruleset base que heredan todos (`packages/game-rules/index.ts:124-133`):
 | `spectator` | — | Lo usa el gateway de espectador (niebla y retardo) |
 | `match` | — | Sólo lo lee `MatchRunner` (`match.ts`), que **no usa la plataforma** |
 
+Antes que nada, la descalificación (`battleWinner`, [ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)): un bando con todos sus bots descalificados no puede ganar; si sólo queda otro, gana en ese tick, y si no queda ninguno hay empate.
+
 Ganador por defecto (`BaseMode.winner`):
 
 1. Un equipo alcanza `scoreToWin`.

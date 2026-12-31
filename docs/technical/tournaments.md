@@ -50,7 +50,7 @@ Datos principales de `tournaments`:
 
 ## Ciclo de vida
 
-1. **Crear** (`POST /tournaments`, `organizer`). Se valida formato, modo, que `rulesetId` exista en la BD y el rango del presupuesto. Con formato `teams`, `rules` es obligatorio (400 `rules_required`, #310) y debe fijar un `teamSize` de 2 o más (400 `rules_invalid` si falta, `rules_team_size` si es 1). Los torneos por equipos antiguos sin tamaño no se migran: se leen, admiten bots sueltos, se cierran, se juegan y se cancelan como antes. No hay edición de torneos, así que no existe otra forma de llegar a ese estado. Se inserta con `state='open'` (no pasa por `draft`). Un torneo nace con las reglas de plataforma vigentes (presupuesto y categorías prohibidas) y las conserva aunque cambien ([ADR-031](../adr/ADR-031-reglas-de-plataforma.md)).
+1. **Crear** (`POST /tournaments`, `organizer`). Se valida formato, modo, que `rulesetId` exista en la BD y el rango del presupuesto. Con formato `teams`, `rules` es obligatorio (400 `rules_required`, #310) y debe fijar un `teamSize` de 2 o más (400 `rules_invalid` si falta, `rules_team_size` si es 1). Los torneos por equipos antiguos sin tamaño no se migran: se leen, admiten bots sueltos, se cierran, se juegan y se cancelan como antes. No hay edición de torneos, así que no existe otra forma de llegar a ese estado. Se inserta con `state='open'` (no pasa por `draft`). Un torneo nace con las reglas de plataforma vigentes (presupuesto y categorías prohibidas) y las conserva aunque cambien ([ADR-031](../adr/ADR-031-reglas-de-plataforma.md)). También con el [límite de batallas](#tamaño-del-torneo) vigente. Sin `rules`, el ruleset tiene que jugar el modo pedido (409 `ruleset_mode_mismatch`) y existir en el motor (409 `ruleset_unresolvable`).
 2. **Inscribir** (`POST /tournaments/{id}/entries`, `user`). Sólo el dueño del bot: un bot inexistente, con id mal formado o que quien pide no puede ver da el **mismo** `404 not_found` que `GET /bots/{id}` (#247, `getVisibleBot`); uno que sí ve y no es suyo (público, de su equipo, o staff) da `403 Solo el dueño inscribe su bot`. Sólo versiones `published` **o `frozen`** (`409 bot_not_published` con `currentState` si su estado es otro) y **elegibles** (`409 bot_version_not_eligible`, ELIG) y una inscripción por bot (`409 already_entered`). En un torneo **por invitación** (`enrollment: invitation`, V1 D-OP-43) hace falta además el `invitationToken` del enlace vigente (403 `invitation_required` / `invitation_invalid`); la modalidad no cambia la visibilidad del torneo ([tournament-invitations.md](tournament-invitations.md)). Se copia `loadout_revision` de la versión. Si el bot ya tenía una inscripción **pendiente** con una versión que hoy no es elegible, inscribir otra versión elegible la sustituye (`200`, `replacedVersion`, auditado como `tournament.entry.version_replaced`); nunca se sustituye sola.
 3. **Cerrar inscripciones** (`POST …/actions/close-entries`, `organizer` **y** quien creó el torneo o staff; si no, `403` sin efectos, #291). Si alguna inscripción pendiente usa una versión no elegible → `409 entries_not_eligible` con sus `entryId` (sin motivo: es del dueño) y no se congela ni se cierra nada. Quien organiza las excluye en la ficha (ver `nonCompetingEntries`, [más abajo](#exclusión-desde-la-ficha)). Si no:
    - marca `entries.frozen=true` y pasa cada versión inscrita de `published` a `frozen`; una versión que ya llegó `frozen` (de un torneo anterior) no se toca: ni transición ni auditoría;
@@ -115,6 +115,10 @@ Generadores puros en `apps/tournament-worker/src/formats.ts`:
 
 Las series de varios juegos (`rounds_per_pairing`) se desempatan así: victorias en la serie, después puntuación agregada y después mejor *seed*, que es el orden de inscripción.
 
+### Tamaño del torneo
+
+`tournamentBattles` (`packages/game-rules/tournament-size.ts`) es la única fórmula del número de batallas: la usan la web, la API y el worker. Cada torneo guarda al crearse su límite en `rules.tournamentMaxBattles`; sin él (torneos anteriores), vale un techo fijo de 500. Se comprueba al crear (400 `rounds_per_pairing_too_high`, `tournament_too_many_battles`), al inscribir y al cerrar (409 `tournament_too_many_battles`), y en `generate_schedule`, antes de crear ningún enfrentamiento. La fórmula, la medición y las reglas están en la [ADR-032](../adr/ADR-032-tamano-de-los-torneos.md).
+
 ## Calendario y batallas
 
 `generate_schedule` (`scheduler.ts`):
@@ -142,7 +146,7 @@ La ejecución de cada batalla es la descrita en [battles.md](battles.md). El loa
 
 1. Aplica el Elo de la batalla oficial, idempotente por batalla (`ratings`, `rating_events`; rating inicial 1000, K del torneo).
 2. Recalcula la tabla de liga del torneo.
-3. En formatos que no son `teams`, recalcula `standings` de (temporada, modo) con `seasonTable` (política `official_played_not_reverted`, [abajo](#política-de-clasificación)) y llama a `updateStandings(db, t.season_id, t.mode, …)`, que la escribe e invalida la caché de 60 s.
+3. Recalcula `standings` de (temporada, modo) con `seasonTable` (política `official_played_not_reverted`, [abajo](#política-de-clasificación)) y llama a `updateStandings(db, t.season_id, t.mode, …)`, que la escribe e invalida la caché de 60 s.
 
 ## Clasificación y rating
 
@@ -161,11 +165,27 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 - **Suizo, equidad:** (1) nadie repite descanso mientras alguien no haya descansado (el candidato es el de menos byes; a igualdad, el peor clasificado); (2) entre candidatos, se descarta el que obligaría a repetir rival si otro lo evita; (3) desempate de la clasificación: puntos y seed. **Buchholz no está implementado** (la cabecera de `formats.ts` lo documentaba por error; deuda).
 - **Sin migración ni reinterpretación del histórico:** la producción tiene 0 byes (inventario de sólo lectura), así que ningún torneo existente cambia de resultado. La tabla del torneo se calcula al vuelo; cualquier torneo futuro con byes usa esta regla. `tournaments.champion_bot_id` no se recalcula.
 
+### Empates en círculo
+
+`sortTable` (`apps/tournament-worker/src/results.ts`) ordena la tabla del torneo, la de equipos y la de la temporada. Entre empatados a puntos, los directos se miran por parejas. Si forman un círculo (A gana a B, B a C y C a A) ninguna pareja decide, y antes el orden dependía del orden de entrada ([TD-069](../roadmap/technical-debt.md#td-069)).
+
+**Regla.** Los del círculo, y sólo ellos, se ordenan por:
+
+1. balance de enfrentamientos directos entre ellos (victorias menos derrotas); en un círculo de tres siempre empata;
+2. diferencia de puntuación;
+3. orden de inscripción, y por último el id.
+
+- **Sin círculo, nada cambia:** el orden es exactamente el de antes.
+- **Rige para todos los torneos** desde que se despliega, por decisión del operador (2026-12-31). Efecto sobre lo que ya existe, sólo donde haya un círculo:
+  - la tabla de un torneo por equipos, también la de uno terminado, se calcula en cada lectura: pasa a la regla nueva al desplegar la API;
+  - la clasificación de una temporada pasa a la regla nueva la próxima vez que se recalcula (al terminar o revertir una batalla oficial de ese modo, o al arrancar el worker si el modo tiene torneos por equipos jugados): pueden cambiar las posiciones, no los puntos ni el rating;
+  - los campeones ya guardados no cambian.
+
 ### Política de clasificación
 
 `STANDINGS_POLICY = official_played_not_reverted` (`apps/tournament-worker/src/standings.ts`): la clasificación de (temporada, modo) y su Elo dependen de resultados oficiales realmente disputados, no del estado administrativo del torneo. `seasonTable` parte de las **batallas**, no de las inscripciones ni de `matches.state`, y sólo cuenta las que son:
 
-- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo no `teams` de la temporada;
+- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo de la temporada. La tabla es por bot: en uno `teams`, el resultado del enfrentamiento se anota una vez a cada bot que lo jugó;
 - de un torneo que no esté en `draft` (`open`, `closed`, `running`, `finished` y `cancelled` aportan lo ya disputado);
 - no detenidas por la salvaguarda técnica (`technical_limit`, ADR-022) ni por el tope de grabación (`recording_limit`, V1 REPLAYS PR-5): sin resultado deportivo;
 - no revertidas: `battles.reverted_at` (migración `018_battle_reverted`) o, además, una batalla cuyos eventos de `rating_events` están todos revertidos.
@@ -179,10 +199,9 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 | `cancelled` | conserva lo jugado, salvo lo revertido |
 
 - **Unidad de V-D-E:** el enfrentamiento, resuelto con `seriesOutcome` (`results.ts`, el mismo criterio que el cierre del match); 3/1/0 puntos. Un **bye no suma V-D-E** (decisión del operador) y, desde D-OP-24, **tampoco lo cuenta la tabla interna del torneo** (ver «Bye»).
-- **Orden:** puntos, enfrentamientos directos, diferencia de puntuación, mejor seed de inscripción, id.
+- **Orden:** puntos, enfrentamientos directos, diferencia de puntuación, mejor seed de inscripción, id. Si los directos forman un círculo, ver [Empates en círculo](#empates-en-círculo).
 - **Reversión:** `revertOfficialBattle(db, battleId)` (transacción con la batalla bloqueada) pone `battles.reverted_at` y devuelve el Elo si lo tenía. No depende del Elo: si el job `update_standings` llega después, `applyBattleRating` ve la marca y no aplica Elo. Devuelve `reverted`, `already_reverted` o `nothing_to_revert` (no existe, no es oficial, no ha terminado o es técnica). Hoy ningún endpoint ni job la invoca; sólo los tests.
 - **Concurrencia del Elo:** `applyBattleRating` bloquea la batalla y luego las filas de `ratings` (por `bot_id`); la reversión sigue el mismo orden de cerrojos.
-- **Deuda conocida:** [TD-073](../roadmap/technical-debt.md#td-073) (`sortTable` no transitivo con ciclos de directos).
 - Despliegue y vuelta atrás de la migración 018: [upgrades.md](../operations/upgrades.md).
 
 Es un hallazgo nuevo de esta consolidación: [TD-029](../roadmap/technical-debt.md#td-029). La auditoría vio la clasificación vacía, pero no encontró la causa.

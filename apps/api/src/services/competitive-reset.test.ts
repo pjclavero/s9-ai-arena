@@ -80,6 +80,13 @@ async function seed(db: Db): Promise<void> {
     { team_id: TEAM, user_id: U1, role: "captain" },
     { team_id: TEAM, user_id: U2, role: "member" },
   ]);
+  await db("team_invitations").insert({
+    team_id: TEAM,
+    email: "i1@example.test",
+    code_hash: "0".repeat(64),
+    invited_by: U1,
+    expires_at: new Date(Date.now() + 86400e3),
+  });
   await db("catalog_versions").insert({ catalog_version: "c1", module_count: 1 });
   await db("module_definitions").insert({
     catalog_version: "c1",
@@ -657,7 +664,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[037_pending_accounts\]/);
+    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
   });
 });
 

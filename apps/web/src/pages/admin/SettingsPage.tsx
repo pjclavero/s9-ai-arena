@@ -81,6 +81,18 @@ const LIMITS: readonly { key: string; label: string; hint: string }[] = [
     label: "Espectadores por batalla",
     hint: "A la vez, en directo. Bajarlo no echa a quien ya está mirando; tarda unos segundos en aplicarse.",
   },
+  {
+    key: "tournaments.max_rounds_per_pairing",
+    label: "Partidas por enfrentamiento en un torneo",
+    hint: "Lo más que se puede pedir al crear un torneo; si no se pide nada, se juega 1. No cambia los ya creados.",
+  },
+  {
+    key: "tournaments.max_battles",
+    label: "Batallas por torneo",
+    hint:
+      "Contando todo el calendario. Un torneo que lo alcanza no admite más inscripciones. Cada torneo conserva el " +
+      "límite que había al crearlo.",
+  },
 ];
 
 /** W-11, W-12, W-14 · ajustes que se cambian en su propia pantalla (o en su tarjeta): no salen en la tabla general. */
@@ -177,7 +189,7 @@ function AccountsCard(props: {
   );
 }
 
-/** W-20 · Límites de registro, inicio de sesión, versiones y espectadores. */
+/** W-20 y TD-085 · Límites de registro, inicio de sesión, versiones, espectadores y tamaño de los torneos. */
 function LimitsCard(props: { settings: SystemSetting[]; onSaved: (s: SystemSetting[]) => void; onReload: () => void }) {
   const limits = LIMITS.flatMap((l) => {
     const setting = props.settings.find((s) => s.key === l.key);

@@ -805,10 +805,15 @@ function statFields(pid: number): string[] | null {
   }
 }
 
-/** ¿El pid sigue siendo EL MISMO proceso (mismo arranque) y no es un zombi? */
+/** ¿Ha terminado, según su estado en /proc? `Z` = zombi sin recoger; `X`/`x` = lo están recogiendo (un instante). */
+export function hasExited(state: string | undefined): boolean {
+  return state === "Z" || state === "X" || state === "x";
+}
+
+/** ¿El pid sigue siendo EL MISMO proceso (mismo arranque) y no ha terminado? */
 function sameProcess(pid: number, start: string): boolean {
   const f = statFields(pid);
-  return !!f && f[19] === start && f[0] !== "Z";
+  return !!f && f[19] === start && !hasExited(f[0]);
 }
 
 /** `root` y todos sus descendientes vivos (pid → instante de arranque), leídos de /proc. */
@@ -824,7 +829,7 @@ export function processTree(root: number): Map<number, string> {
   for (const d of entries) {
     if (!/^\d+$/.test(d)) continue;
     const f = statFields(Number(d));
-    if (!f || f[0] === "Z") continue;
+    if (!f || hasExited(f[0])) continue;
     const pid = Number(d);
     const ppid = Number(f[1]);
     starts.set(pid, f[19]);

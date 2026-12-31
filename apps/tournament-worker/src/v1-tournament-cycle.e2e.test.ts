@@ -877,7 +877,7 @@ for (const n of [2, 3, 4])
       );
     });
 
-    it(`V1C_TDM_replays · ${n}v${n}: cada batalla tiene replay servido y el torneo por equipos no escribe la tabla por bot`, async () => {
+    it(`V1C_TDM_replays · ${n}v${n}: cada batalla tiene replay servido y cada bot sale una vez en su clasificación con el V-D-E de su equipo`, async () => {
       await ensure();
       const battles = (await h.db("battles").where({ tournament_id: tid })) as Row[];
       await expectReplaysServed(battles);
@@ -887,6 +887,11 @@ for (const n of [2, 3, 4])
         .db("standings")
         .where({ season_id: t.season_id, mode: "team_deathmatch" })
         .whereIn("bot_id", botIds);
-      expect(rows).toEqual([]);
+      const oracle = await teamOracle();
+      const vde = (x: { wins: unknown; losses: unknown; draws: unknown }) =>
+        [x.wins, x.losses, x.draws].map(Number).join("-");
+      expect(rows.map((r: Row) => `${r.bot_id} ${vde(r as never)}`).sort()).toEqual(
+        botIds.map((id) => `${id} ${vde(oracle.get(teamOf.get(id)!)!)}`).sort(),
+      );
     });
   });

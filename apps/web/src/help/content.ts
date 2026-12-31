@@ -104,7 +104,7 @@ export const JOURNEY: ReadonlyArray<JourneyStep> = [
   {
     id: "team",
     title: "Crea un equipo (opcional para practicar)",
-    how: "En «Equipos», pulsa «Crear equipo» y añade tus bots. Un equipo agrupa personas y bots; no es lo mismo que el bando de una batalla.",
+    how: "En «Equipos», pulsa «Crear equipo» y añade tus bots. Para sumar a otra persona, invítala: entra si acepta con el código que le des. Un equipo agrupa personas y bots; no es lo mismo que el bando de una batalla.",
     href: "#/teams",
     linkLabel: "Ir a Equipos",
   },
@@ -192,7 +192,7 @@ export const GLOSSARY: ReadonlyArray<GlossaryEntry> = [
     term: "Equipo vs bando",
     id: "equipo",
     definition:
-      "Un equipo (pantalla «Equipos») es un grupo permanente de personas y bots. Un bando (rojo, azul…) es el lado que ocupa un bot en UNA batalla concreta. Para practicar no necesitas equipo.",
+      "Un equipo (pantalla «Equipos») es un grupo permanente de personas y bots; se entra aceptando una invitación y se puede abandonar cuando quieras. Un bando (rojo, azul…) es el lado que ocupa un bot en UNA batalla concreta. Para practicar no necesitas equipo.",
   },
   {
     term: "Batalla de práctica, torneo y replay",

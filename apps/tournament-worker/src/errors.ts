@@ -187,6 +187,8 @@ export function hasOwnRetryPolicy(code: FailureCode): boolean {
  *  · `read ECONNRESET` (RST sobre un socket abierto): `code`+`syscall:"read"`, SIN address ni port.
  *    Con una consulta de pg en vuelo la pila pasa por pg (se reconoce por pila); con knex el mensaje
  *    lleva el SQL delante (`select … - read ECONNRESET`) y la pila es sólo `node:internal`.
+ *  · el mismo `read ECONNRESET`, antes de terminar de conectar: ni SQL ni pila de pg. Lo delata la marca `dbConnect`
+ *    que pone `createDb`.
  *  · backend terminado: 57P01 (DatabaseError); servidor muerto: `Connection terminated unexpectedly`.
  *  · nombre que no resuelve: `ENOTFOUND` + `hostname`; en la red de Docker, pg da `timeout expired`.
  *  · `EHOSTUNREACH` (IP sin asignar en la subred) y `ENETUNREACH` (sin ruta, IPv4/IPv6): `syscall:"connect"`,
@@ -236,6 +238,8 @@ const KNEX_SQL_PREFIXED_NET_ERROR =
   /^\s*(?:select|insert|update|delete|with|begin|commit|rollback|savepoint|release|set|show|create|alter|drop|truncate|lock|copy|explain|call|do|values|merge)\b[\s\S]* - (?:read|write|connect) [A-Z_]+/i;
 /** `connectionTimeoutMillis` de pg al conectar (nombre que no resuelve, host que no contesta): sólo con pila de pg. */
 const PG_CONNECT_TIMEOUT_MESSAGE = /^timeout expired$/;
+/** TD-083 · `query_timeout` de pg vencido en el cliente: sin código, y knex le antepone el SQL. */
+const CLIENT_QUERY_TIMEOUT = /(?:^| - )Query read timeout$/;
 const DB_LIBRARY_STACK = /node_modules[\\/](?:pg|pg-pool|pg-protocol|knex|tarn)[\\/]/;
 /** Tope de profundidad de `cause`/`errors[]` y de nodos visitados en total (evita ciclos y grafos enormes). */
 const MAX_DEPTH = 3;
@@ -329,12 +333,14 @@ export function classifyDbError(err: unknown, endpoint: DbEndpoint = dbEndpointF
       address?: unknown;
       port?: unknown;
       hostname?: unknown;
+      dbConnect?: unknown;
     };
     if (e.name === "KnexTimeoutError") return true;
     if (typeof e.code === "string") {
       if (TRANSIENT_DB_SQLSTATES.has(e.code)) return true;
       if (e.code === QUERY_TIMEOUT_SQLSTATE) queryTimeout = true;
       if (NETWORK_CODES.has(e.code)) {
+        if (e.dbConnect === true) return true;
         if (pointsAtDb(e, endpoint)) return true;
         if (typeof e.stack === "string" && DB_LIBRARY_STACK.test(e.stack)) return true;
         if (typeof e.message === "string" && KNEX_SQL_PREFIXED_NET_ERROR.test(e.message)) return true;
@@ -348,6 +354,7 @@ export function classifyDbError(err: unknown, endpoint: DbEndpoint = dbEndpointF
     )
       return true;
     if (typeof e.message === "string" && TRANSIENT_DB_MESSAGE.test(e.message)) return true;
+    if (typeof e.message === "string" && CLIENT_QUERY_TIMEOUT.test(e.message)) queryTimeout = true;
     if (visit(e.cause, depth + 1)) return true;
     if (Array.isArray(e.errors)) for (const sub of e.errors) if (visit(sub, depth + 1)) return true;
     return false;

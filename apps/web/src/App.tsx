@@ -50,6 +50,7 @@ import { ChecksPage } from "./pages/admin/ChecksPage.js"; // W-17 · Administrac
 import { EligibilityPage } from "./pages/admin/EligibilityPage.js"; // W-03 · Administración → Versiones no elegibles
 import { MaintenancePage } from "./pages/admin/MaintenancePage.js"; // ADM-7 · Administración → Mantenimiento
 import { MaintenanceBanner } from "./MaintenanceBanner.js"; // ADM-6 · aviso del modo mantenimiento
+import { TeamInvitationsNotice } from "./pages/TeamInvitations.js"; // TD-041 · aviso de invitaciones a equipos
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
@@ -344,6 +345,7 @@ export function App() {
         onLogout={doLogout}
       />
       <MaintenanceBanner />
+      {me && getToken() && <TeamInvitationsNotice key={me.id} />}
       <main>
         <ErrorBoundary label={label}>{content}</ErrorBoundary>
       </main>

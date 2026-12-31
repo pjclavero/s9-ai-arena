@@ -98,7 +98,7 @@ No es administración funcional: activar la ejecución de batallas (configuraci�
 | Función | Comprobado que no existe | Diseño |
 |---|---|---|
 | **prepare-battle** (puente match de torneo -> batalla preparada) | `git grep -niE "prepare-?battle\|matchmaking" -- apps packages infrastructure` sin resultados; ninguna de las 180 operaciones de `apps/api/openapi.yaml` se llama así | [R12_PREPARE_BATTLE_MATCHMAKING](../history/disenos/R12_PREPARE_BATTLE_MATCHMAKING.md) §1 |
-| **Matchmaking** (tickets, estados, `#/matchmaking`) | misma búsqueda; ninguna tabla en `apps/api/src/db/migrations.ts` (001–037); ninguna página en `apps/web/src/pages/` | mismo documento, §2 |
+| **Matchmaking** (tickets, estados, `#/matchmaking`) | misma búsqueda; ninguna tabla en `apps/api/src/db/migrations.ts` (001–038); ninguna página en `apps/web/src/pages/` | mismo documento, §2 |
 | **Auto-run** de torneos y batallas desde la UI | `git grep -niE "auto-?run" -- apps infrastructure scripts` sin resultados; no hay operación de «arrancar torneo» (el calendario se genera en `closeEntries`) | bloqueado: exige autorización del operador y validación en el host |
 | **Retención de `audit_log` y de trabajos terminados** | no hay purga ni archivado; `audit_log` es de sólo inserción por diseño. Rescatado de #106: medir primero el tamaño | — |
 | **Reglas del torneo elegibles de una lista** | el campo de ruleset sigue siendo texto libre (`apps/web/src/pages/TournamentsPage.tsx`). Rescatado de #286 | — |

@@ -18,6 +18,7 @@ import type { Db } from "../db/connection.js";
 import { badRequest } from "../errors.js";
 import { whereBotIdentifiable } from "../battle-access.js";
 import { PLATFORM_MODES, type PlatformMode } from "../routes/catalog.js";
+import { NO_SPORTING_RESULT_END_REASONS } from "../../../tournament-worker/src/battle-end-reasons.js";
 
 type Auth = Request["auth"];
 
@@ -25,6 +26,8 @@ type Auth = Request["auth"];
 export const REPLAY_MODES = PLATFORM_MODES;
 export type ReplayMode = PlatformMode;
 export const REPLAY_RESULTS = ["win", "loss", "draw", "aborted"] as const;
+/** Finales que cuentan como «con incidencia». TD-071 · incluye los que detienen la batalla sin resultado deportivo. */
+const INCIDENT_END_REASONS = ["walkover", "sporting_failure", ...NO_SPORTING_RESULT_END_REASONS];
 export type ReplayResultFilter = (typeof REPLAY_RESULTS)[number];
 
 /** Longitud máxima de un nombre (bots, equipos y display_name: CHECK <= 48). */
@@ -192,7 +195,8 @@ function participantExists(db: Db, auth: Auth, fn: (sub: any) => any): any {
  *  - `bot`/`team`/`user`: cada uno, que ALGÚN bot participante identificable sea ese
  *    bot (id o nombre), de ese equipo (id o nombre) o de ese usuario (id o display_name).
  *  - `result`: `draw` = empate; `aborted` = con incidencia (failure_kind distinto de
- *    `none` o fin por walkover/fallo deportivo); `win`/`loss` = desde el punto de vista
+ *    `none`, fin por walkover/fallo deportivo o detenida sin resultado: límite técnico o
+ *    tope de grabación); `win`/`loss` = desde el punto de vista
  *    de los bots del filtro (los que cumplen A LA VEZ bot/team/user) o, sin filtro de
  *    bots, de los bots PROPIOS del solicitante (anónimo ⇒ nada). `loss` incluye
  *    descalificación.
@@ -223,7 +227,7 @@ export function applyReplayListFilters(db: Db, q: any, f: ReplayListFilters, aut
     q = q.where((w: any) =>
       w
         .whereNot("battles.failure_kind", "none")
-        .orWhereRaw("battles.result->>'endReason' IN ('walkover', 'sporting_failure')"),
+        .orWhereRaw("battles.result->>'endReason' = ANY(?)", [INCIDENT_END_REASONS]),
     );
   } else if (f.result === "win" || f.result === "loss") {
     const outcomes = f.result === "win" ? ["win"] : ["loss", "disqualified"];

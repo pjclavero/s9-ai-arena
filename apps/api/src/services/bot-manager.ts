@@ -33,6 +33,11 @@ export interface BuildRequest {
 export interface BotManagerClient {
   /** Encola el pipeline de validación de una versión de bot. */
   enqueueBuild(req: BuildRequest): Promise<void>;
+  /**
+   * TD-082 · Encola DENTRO de la transacción que crea el build: o queda todo o no queda nada. Sólo lo ofrece quien se
+   * limita a escribir en la BD; un ejecutor en proceso necesita ver el build confirmado y usa `enqueueBuild`.
+   */
+  enqueueBuildIn?(trx: Db, req: BuildRequest): Promise<void>;
 }
 
 /**
@@ -46,7 +51,10 @@ export interface BotManagerClient {
 export class QueueBotManager implements BotManagerClient {
   constructor(private db: Db) {}
   async enqueueBuild(req: BuildRequest): Promise<void> {
-    await this.db("jobs")
+    await this.enqueueBuildIn(this.db, req);
+  }
+  async enqueueBuildIn(db: Db, req: BuildRequest): Promise<void> {
+    await db("jobs")
       .insert({
         kind: "bot_build",
         payload: JSON.stringify(req),

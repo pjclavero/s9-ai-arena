@@ -339,18 +339,24 @@ describe("C5/C6 · equipos completos y sin fuga de identificadores", () => {
   let aliceBot: string;
   let bobBot: string;
 
-  it("crear, renombrar, añadir miembro por email, recuperar", async () => {
+  it("crear, renombrar, invitar por email y aceptar, recuperar", async () => {
     const t = await request(app).post("/teams").set(auth(alice)).send({ name: "FC-C Rojos" });
     expect(t.status).toBe(201);
     teamId = t.body.id;
     expect(t.body).toMatchObject({ isCaptain: true, memberCount: 1 });
     const renamed = await request(app).patch(`/teams/${teamId}`).set(auth(alice)).send({ name: "FC-C Rojos 2" });
     expect(renamed.status).toBe(200);
-    const added = await request(app)
-      .post(`/teams/${teamId}/members`)
+    // TD-041 · se invita por email y entra quien acepta: ya no hay alta directa.
+    const invited = await request(app)
+      .post(`/teams/${teamId}/invitations`)
       .set(auth(alice))
       .send({ email: DEV_USERS.team_captain });
-    expect(added.status).toBe(201);
+    expect(invited.status).toBe(201);
+    const added = await request(app)
+      .post(`/users/me/team-invitations/${invited.body.invitation.id}/accept`)
+      .set(auth(bob))
+      .send({ code: invited.body.code });
+    expect(added.status).toBe(200);
     expect(added.body.members.map((m: { userId: string }) => m.userId).sort()).toEqual([aliceId, bobId].sort());
     const got = await request(newApp()).get(`/teams/${teamId}`).set(auth(alice));
     expect(got.body).toMatchObject({ name: "FC-C Rojos 2", memberCount: 2 });
@@ -381,9 +387,8 @@ describe("C5/C6 · equipos completos y sin fuga de identificadores", () => {
   it("equipo ajeno: ni renombrar, ni borrar, ni gestionar miembros (403); el estado no cambia", async () => {
     expect((await request(app).patch(`/teams/${teamId}`).set(auth(org)).send({ name: "robado" })).status).toBe(403);
     expect((await request(app).delete(`/teams/${teamId}`).set(auth(org))).status).toBe(403);
-    expect(
-      (await request(app).post(`/teams/${teamId}/members`).set(auth(org)).send({ email: DEV_USERS.organizer })).status,
-    ).toBe(403);
+    const invite = request(app).post(`/teams/${teamId}/invitations`).set(auth(org));
+    expect((await invite.send({ email: DEV_USERS.organizer })).status).toBe(403);
     expect((await request(app).delete(`/teams/${teamId}/members/${bobId}`).set(auth(org))).status).toBe(403);
     // Bob es miembro pero no capitán
     expect((await request(app).patch(`/teams/${teamId}`).set(auth(bob)).send({ name: "robado" })).status).toBe(403);

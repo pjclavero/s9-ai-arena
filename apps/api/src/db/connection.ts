@@ -39,30 +39,53 @@ export interface DbTimeouts {
   acquireMs: number;
 }
 
+/**
+ * TD-081 · Señala los errores ocurridos AL CONECTAR. Si la BD corta el socket ya abierto antes de terminar el saludo
+ * (se está parando, por ejemplo), Node da un `read ECONNRESET` sin dirección, sin SQL y sin rastro de pg: fuera de aquí
+ * no se distingue del de otro servicio. `classifyDbError` lee la marca, y sólo con un código de red.
+ */
+function markConnectErrors(db: Db): Db {
+  const client = db.client as { acquireRawConnection: () => Promise<unknown> };
+  const connect = client.acquireRawConnection.bind(client);
+  client.acquireRawConnection = async () => {
+    try {
+      return await connect();
+    } catch (e) {
+      if (e instanceof Error) Object.assign(e, { dbConnect: true });
+      throw e;
+    }
+  };
+  return db;
+}
+
 export function createDb(databaseUrl: string = process.env.DATABASE_URL ?? "", timeouts?: DbTimeouts): Db {
   const url = databaseUrl || dsnFromEnv();
   if (!url) {
     throw new Error("Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE (cap. 6.2)");
   }
   if (timeouts) {
-    return knex({
-      client: "pg",
-      connection: {
-        connectionString: url,
-        connectionTimeoutMillis: timeouts.connectMs,
-        statement_timeout: timeouts.statementMs,
-        query_timeout: timeouts.queryMs,
-      },
-      acquireConnectionTimeout: timeouts.acquireMs,
-      // Una conexión con una consulta vencida sigue ocupada: no se reutiliza, el pool la cierra.
-      pool: { min: 0, max: 8, validate: (c: { readyForQuery?: boolean }) => c.readyForQuery !== false },
-      // knex avisa con traza de CADA conexión fallida. Aquí el error llega a quien llama, que lo registra una vez.
-      log: { warn: (m: unknown) => void (/^Acquire connection error/.test(String(m)) || console.warn(m)) },
-    });
+    return markConnectErrors(
+      knex({
+        client: "pg",
+        connection: {
+          connectionString: url,
+          connectionTimeoutMillis: timeouts.connectMs,
+          statement_timeout: timeouts.statementMs,
+          query_timeout: timeouts.queryMs,
+        },
+        acquireConnectionTimeout: timeouts.acquireMs,
+        // Una conexión con una consulta vencida sigue ocupada: no se reutiliza, el pool la cierra.
+        pool: { min: 0, max: 8, validate: (c: { readyForQuery?: boolean }) => c.readyForQuery !== false },
+        // knex avisa con traza de CADA conexión fallida. Aquí el error llega a quien llama, que lo registra una vez.
+        log: { warn: (m: unknown) => void (/^Acquire connection error/.test(String(m)) || console.warn(m)) },
+      }),
+    );
   }
-  return knex({
-    client: "pg",
-    connection: url,
-    pool: { min: 0, max: 8 },
-  });
+  return markConnectErrors(
+    knex({
+      client: "pg",
+      connection: url,
+      pool: { min: 0, max: 8 },
+    }),
+  );
 }

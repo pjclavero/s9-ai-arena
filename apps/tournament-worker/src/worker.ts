@@ -26,6 +26,13 @@ import {
 } from "./queue.js";
 import { InfrastructureFailure, SportingFailure, classifyDbError, type RetryOverrides } from "./errors.js";
 import type { RedisSignal } from "./redis-signal.js";
+import {
+  DbOutageGuard,
+  WorkerStopping,
+  errorIdentity,
+  type DbOutageOptions,
+  type DbTransition,
+} from "../../bot-manager/src/db-outage.js";
 
 export interface HandlerContext {
   db: Knex;
@@ -76,6 +83,29 @@ export interface WorkerConfig {
   ) => void;
   /** Al agotar reintentos de infraestructura (needs_review): marcado manual. */
   onExhausted?: (job: JobRow, ctx: HandlerContext) => Promise<void>;
+  /** TD-083 · ajustes de la espera ante un corte de la BD (tests). Por defecto, de `pollMs` a 30 s. */
+  dbOutage?: Pick<DbOutageOptions, "baseMs" | "maxMs" | "endpoint">;
+}
+
+/** Un error que se repite al reclamar trabajo se recuerda cada tanto, no en cada intento. */
+const CLAIM_ERROR_REMIND_MS = 10 * 60_000;
+
+/** Una línea JSON, como main.ts. Sólo códigos: el mensaje de un error de la BD lleva SQL y valores. */
+function logLine(level: "info" | "warn" | "error", msg: string, extra: Record<string, unknown>): void {
+  console.error(JSON.stringify({ level, service: "tournament-worker", msg, ...extra }));
+}
+
+/** TD-083 · una línea al empezar un corte de la BD, otra cada 10 min mientras dure y otra al recuperarse. */
+function logDbTransition(t: DbTransition): void {
+  if (t.state === "up") {
+    logLine("info", "base de datos recuperada", { outageMs: t.outageMs, failures: t.failures });
+    return;
+  }
+  const msg =
+    t.state === "down"
+      ? "base de datos no disponible: se espera y se reintenta"
+      : "la base de datos sigue sin responder";
+  logLine("warn", msg, { reason: t.reason, ...errorIdentity(t.error) });
 }
 
 /**
@@ -161,6 +191,17 @@ export class TournamentWorker {
     reconexiones: 0,
   };
 
+  /** TD-083 · espera ante cortes de la BD al reclamar. Sólo con el bucle en marcha: `runOnce()` no reintenta. */
+  private guard: DbOutageGuard | null = null;
+  private halt = new AbortController();
+  /** Último fallo al reclamar que no es un corte (esquema ausente, SQL incorrecto); `null` = se reclama bien. */
+  private claimError: { key: string; loggedAt: number } | null = null;
+
+  /** TD-083 · ¿el bucle no consigue reclamar trabajo? Mientras sea así, el servicio no debe latir. */
+  get stalled(): boolean {
+    return this.claimError !== null || (this.guard?.down ?? false);
+  }
+
   /** ¿El bucle está degradado a polling ahora mismo? */
   get degradado(): boolean {
     return this.signalDegradado;
@@ -179,8 +220,47 @@ export class TournamentWorker {
    * Es la unidad que usan los tests (y el bucle start()).
    */
   async runOnce(now?: Date): Promise<boolean> {
+    const job = await this.claim(now);
+    if (!job) return false;
+    await this.execute(job, now);
+    return true;
+  }
+
+  private async execute(job: JobRow, now?: Date): Promise<void> {
+    this.inFlight++;
+    try {
+      await this.process(job, now);
+    } finally {
+      this.inFlight--;
+    }
+  }
+
+  /** TD-083 · sólo la reclamación se repite en un corte: un trabajo empezado tiene su propia política (`process`). */
+  private async claim(now?: Date): Promise<JobRow | null> {
+    if (!this.guard) return this.claimOnce(now);
+    try {
+      const job = await this.guard.run(() => this.claimOnce(now));
+      if (this.claimError) logLine("info", "se vuelve a reclamar trabajo", {});
+      this.claimError = null;
+      return job;
+    } catch (err) {
+      if (!(err instanceof WorkerStopping)) this.claimFailed(err);
+      throw err;
+    }
+  }
+
+  private claimFailed(err: unknown): void {
+    const id = errorIdentity(err);
+    const key = `${id.code}|${id.name}`;
+    const last = this.claimError;
+    const known = last !== null && last.key === key && Date.now() - last.loggedAt < CLAIM_ERROR_REMIND_MS;
+    if (!known) logLine("error", "no se puede reclamar trabajo", { ...id });
+    this.claimError = { key, loggedAt: known ? last.loggedAt : Date.now() };
+  }
+
+  private async claimOnce(now?: Date): Promise<JobRow | null> {
     const { db } = this.config;
-    const job = await claimJob(db, {
+    return claimJob(db, {
       workerId: this.workerId,
       kinds: this.kinds,
       lockTimeoutMs: this.config.lockTimeoutMs,
@@ -205,14 +285,6 @@ export class TournamentWorker {
         }
       },
     });
-    if (!job) return false;
-    this.inFlight++;
-    try {
-      await this.process(job, now);
-    } finally {
-      this.inFlight--;
-    }
-    return true;
   }
 
   private async process(job: JobRow, now?: Date): Promise<void> {
@@ -295,6 +367,14 @@ export class TournamentWorker {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.halt = new AbortController();
+    this.guard = new DbOutageGuard({
+      signal: this.halt.signal,
+      baseMs: this.config.pollMs,
+      probe: () => this.config.db.raw("select 1"),
+      onTransition: logDbTransition,
+      ...this.config.dbOutage,
+    });
     this.reconcile();
     // Subir la concurrencia no puede esperar a que un hueco OCUPADO (una batalla de minutos) termine: un temporizador
     // propio abre los huecos nuevos. Bajarla la aplica cada hueco al acabar su trabajo (ver loop()).
@@ -321,10 +401,16 @@ export class TournamentWorker {
     // trabajo que tenía (la batalla en curso no se toca) y sale aquí, sin reclamar otro.
     while (this.running && index < this.targetConcurrency()) {
       let hadWork = false;
+      let job: JobRow | null = null;
       try {
-        hadWork = await this.runOnce();
-      } catch {
-        // Error de BD en el propio claim: espera y reintenta (el trabajo sigue en la tabla).
+        job = await this.claim();
+        if (job) await this.execute(job);
+        hadWork = job !== null;
+      } catch (err) {
+        // Se espera y se reintenta (el trabajo sigue en la tabla). El fallo al reclamar ya lo registró `claim`; aquí
+        // queda el de escribir el final de un trabajo, que se retoma al vencer su lock.
+        const msg = "no se pudo escribir el final de un trabajo";
+        if (job) logLine("error", msg, { kind: job.kind, ...errorIdentity(err) });
       }
       if (!hadWork && this.running) await this.pausar(pollMs);
     }
@@ -434,9 +520,11 @@ export class TournamentWorker {
 
   async stop(): Promise<void> {
     this.running = false;
+    this.halt.abort();
     if (this.reconcileTimer) clearInterval(this.reconcileTimer);
     this.reconcileTimer = null;
     await Promise.allSettled([...this.slots.values()]);
     this.slots.clear();
+    this.guard = null;
   }
 }

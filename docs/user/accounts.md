@@ -106,7 +106,7 @@ Los roles se acumulan: cada uno incluye todo lo de los anteriores.
 |---|---|
 | user | Crear bots y equipos, inscribir bots en torneos, lanzar batallas de práctica, crear mapas. |
 | developer | Subir versiones de código, enviarlas a validación y publicarlas. |
-| team_captain | Gestionar los miembros de tu equipo (se obtiene al crear un equipo). |
+| team_captain | Gestionar tu equipo e invitar a otras personas (se obtiene al crear un equipo o al recibir la capitanía). |
 | organizer | Crear torneos, cerrar inscripciones, generar mapas procedurales. |
 | moderator | Suspender versiones de bots. |
 | admin | Administración de la plataforma: roles, auditoría, estado. |

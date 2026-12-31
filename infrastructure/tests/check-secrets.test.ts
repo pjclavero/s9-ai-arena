@@ -121,6 +121,7 @@ describe("check-secrets", () => {
     ["un nombre entre comillas", 'secrets:\n  a:\n    file: ./secrets/a.txt\n  "b":\n    file: ./secrets/b.txt\n'],
     ["una clave de más", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b: { file: ./secrets/b.txt, name: x }\n"],
     ["otro sangrado", "secrets:\n    a:\n        file: ./secrets/a.txt\n"],
+    ["una almohadilla pegada, que en YAML es parte del nombre", "secrets:\n  a:\n    file: ./secrets/a.txt#v2\n"],
     ["un secreto sin origen", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b:\n"],
     ["el bloque en una línea", "secrets: { a: { file: ./secrets/a.txt } }\n"],
     ["sin bloque de secretos", "services: {}\n"],

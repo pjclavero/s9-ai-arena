@@ -43,10 +43,26 @@ En «Crear torneo»:
 | **Retransmisión pública** | Si se marca, las batallas del torneo se pueden ver y emitir en público con los datos de competición de cada bot, también de los privados o de equipo. No cambia la visibilidad de ningún bot ni de su código. **No se puede cambiar después** ([Visibilidad](visibility.md)). |
 | **Conjunto de mapas** | Opcional. Marca los mapas publicados en los que se jugará; las partidas se reparten entre ellos. Sin marcar ninguno se juega en `mvp-arena-01`. |
 | **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el torneo nace sin presupuesto propio; si un administrador ha cambiado alguna vez el de la plataforma, se guarda el vigente. La ficha del torneo dice cuál tiene. |
-| **Partidas por enfrentamiento** | Opcional. Un entero de 1 o más; los bandos se alternan en cada partida. Vacío: 1. |
+| **Partidas por enfrentamiento** | Opcional. De 1 a 10 (un administrador puede cambiar el máximo); los bandos se alternan en cada partida. Vacío: 1. |
+| **Participantes previstos** | Sólo para calcular el tamaño del torneo ([más abajo](#cuántas-batallas-tendrá)). No se guarda ni limita las inscripciones. |
 | **Cierre de inscripciones previsto** | Opcional. La fecha que verán los jugadores en la ficha. Es **informativa**: las inscripciones **no se cierran solas**, hay que pulsar «Cerrar inscripciones». |
 
-El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. Los cuatro últimos campos se ven después en la ficha del torneo y no se pueden cambiar. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
+El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. El conjunto de mapas, el presupuesto, las partidas y el cierre previsto se ven después en la ficha del torneo y no se pueden cambiar. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
+
+### Cuántas batallas tendrá
+
+El formulario calcula el **total de batallas** con el formato, las partidas y los participantes previstos, y una **duración estimada**. La duración es orientativa: sale de unas pocas batallas medidas en el servidor, que juega una cada vez.
+
+Cada torneo tiene un **máximo de batallas** (150, salvo que un administrador lo cambie). Con ese máximo caben:
+
+| Partidas por enfrentamiento | Todos contra todos o por equipos | Liga | Eliminación directa | Doble eliminación | Suizo |
+|---|---|---|---|---|---|
+| 1 | 17 | 12 | 151 | 75 | 51 |
+| 10 | 6 | 4 | 16 | 8 | 8 |
+
+- Si pides más partidas de las permitidas, o tantas que no cabría ni un torneo de 2, no se crea.
+- Cuando no cabe nadie más, el torneo está **completo**: la siguiente inscripción se rechaza y quienes ya estaban siguen.
+- La ficha dice cuántas batallas salen con lo inscrito y cuál es el límite del torneo. Es el que había al crearlo: cambiar el ajuste después no le afecta.
 
 ## Inscribir un bot
 
@@ -59,6 +75,7 @@ En el detalle del torneo, **«Inscribir bot»** → elige uno de tus bots → el
 | «X inscrito (vN) · Frozen / Inmutable» | Correcto: la versión ya compitió en otro torneo y se inscribe tal cual. |
 | «El bot ya está inscrito en este torneo» | Ya inscrito. |
 | «Las inscripciones no están abiertas» | Torneo cerrado. |
+| «El torneo está completo…» | Con un inscrito más pasaría de su [máximo de batallas](#cuántas-batallas-tendrá). |
 | La versión «no es elegible» | Su equipamiento ya no cumple la validación: crea una versión nueva ([Bots](bots.md#publicar)). |
 
 ## Inscribir un equipo (torneos por equipos)
@@ -121,7 +138,7 @@ Un bot privado de otra persona sale como «Bot privado», con el principio del i
 ## Seguir el torneo
 
 - **Detalle**: la sección «Batallas» se refresca sola. Tiene el **cuadro** por rondas y el **historial**, con enlaces «Ver en directo» o «Ver replay». Los bots aparecen por su nombre y la versión que juega.
-- **«Clasificación por equipos»** (torneos por equipos): puesto, puntos (3 por victoria, 1 por empate), V-D-E, enfrentamientos jugados, descansos, enfrentamientos sin resultado por un problema técnico y diferencia de puntuación. Los empates a puntos se resuelven por el enfrentamiento directo, la diferencia y el orden de inscripción. Se actualiza sola, con un retraso de hasta un par de minutos, y se ve sin cuenta.
+- **«Clasificación por equipos»** (torneos por equipos): puesto, puntos (3 por victoria, 1 por empate), V-D-E, enfrentamientos jugados, descansos, enfrentamientos sin resultado por un problema técnico y diferencia de puntuación. Los empates a puntos se resuelven por el enfrentamiento directo, la diferencia y el orden de inscripción. Si varios se han ganado en círculo (A a B, B a C y C a A), el enfrentamiento directo no decide: entre ellos cuentan las victorias menos las derrotas que tengan entre sí y, si siguen igualados, la diferencia y el orden de inscripción. Se actualiza sola, con un retraso de hasta un par de minutos, y se ve sin cuenta.
 - **«Ver cuadro»**: por ronda, cada partido con su estado (pendiente, en juego, terminado, falló) y el ganador. Es de sólo lectura.
 - **Directo y replay**: los enlaces llevan al [visor](viewer.md) y al [reproductor](replays.md). El directo de un torneo va con un retardo de 30 segundos, salvo las batallas marcadas como visibles (la final).
 - **Clasificación**: el [ranking](rankings.md) suma los resultados de todos los torneos de la temporada en cada modo.

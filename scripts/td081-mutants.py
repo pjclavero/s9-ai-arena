@@ -16,6 +16,7 @@ U = "apps/bot-manager/tests/db-outage.test.ts"
 T = "apps/bot-manager/tests/build-worker-db-outage.test.ts"
 Q = "apps/tournament-worker/src/adm4-battles-queue.test.ts"
 DO = "apps/bot-manager/src/db-outage.ts"
+ERR = "apps/tournament-worker/src/errors.ts"
 BW = "apps/bot-manager/src/build-worker.ts"
 HB = "apps/bot-manager/src/heartbeat.ts"
 MAIN = "apps/bot-manager/src/build-worker-main.ts"
@@ -34,7 +35,7 @@ harness.M = [
      [(DO, "classifyDbError(err, endpoint) ?? null", "classifyDbError(err, endpoint) ?? \"db_unavailable\"")],
      T, "TD081_ERRORES_REALES"),
     ("D4 el plazo de consulta del cliente no cuenta como corte",
-     [(DO, "CLIENT_QUERY_TIMEOUT.test(err.message)", "false")], U, "TD081_CLASIFICACION"),
+     [(ERR, "CLIENT_QUERY_TIMEOUT.test(e.message)", "false")], U, "TD081_CLASIFICACION"),
     ("D5 la espera no tiene tope",
      [(DO, "Math.min(this.maxMs, this.baseMs * 2 ** Math.min(failures - 1, 30))",
        "this.baseMs * 2 ** Math.min(failures - 1, 30)")], U, "TD081_ESPERA"),

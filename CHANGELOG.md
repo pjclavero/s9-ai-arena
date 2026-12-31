@@ -39,10 +39,21 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   De fábrica son los de siempre (#386).
 - Administración → **Replays**: la simulación de limpieza se puede recorrer entera, no sólo los 50 primeros (#386).
 - Con los replays públicos activados, un visitante sin cuenta ve la lista en **Replays** (#386).
+- Torneos: máximo de partidas por enfrentamiento (10) y de batallas por torneo (150), configurables en Administración →
+  **Ajustes**. El formulario enseña cuántas batallas saldrían y una duración estimada, y la ficha, las que salen con lo
+  inscrito. Un torneo que llega a su máximo no admite más inscripciones. Los ya creados no cambian (#391).
 - Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
   migración 036** (#384).
+- Equipos: invitar desde la web. La persona ve un aviso al entrar y acepta, con el código que le da quien la invita, o
+  rechaza; el capitán puede cancelar. También abandonar un equipo y nombrar a otro capitán, y el administrador gestiona
+  cualquier equipo. **Trae la migración 038** (#395).
 
 ### Corregido
+- Torneos: ya no se crea uno con un ruleset de otro modo, cuyas batallas fallaban todas (#391).
+- Batallas: un bando con todos sus bots descalificados pierde; antes podía empatar o ganar por puntos. Motor 0.6.0, que
+  sigue verificando los replays de 0.5.0 con su resultado original (ADR-036).
+- Ranking: Deathmatch por equipos ya tiene clasificación, también con los torneos ya jugados.
+- Mapas: el generador respeta los modos pedidos y rechaza los que no existen.
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).
@@ -61,6 +72,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Builds de bots: un corte de la base de datos ya no termina el worker, que espera, se recupera y no repite el
   trabajo ni gasta un intento. Un build que mata al proceso deja de repetirse al agotar sus intentos y queda
   pendiente de revisión. El servicio atiende la señal de parada (TD-081, #381).
+- Workers: una conexión que la base de datos corta mientras se abre cuenta como corte. Antes terminaba el worker de
+  builds (TD-081).
 - Torneos: crear uno por equipos sin reglas responde 400 `rules_required`; antes nacía sin tamaño de equipo y admitía
   bots sueltos. Los que ya existen siguen igual (#310).
 - Bots: el WELCOME ya no puede anunciar una visión compartida que no existe (`sharedTeamVision` es siempre `false`,
@@ -69,8 +82,21 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   de la orden se aplica. Los replays ya grabados se verifican igual (#233).
 - Estadísticas: los disparos y la precisión ya no se alteran cuando el motor rechaza otra parte de la orden (encender
   un módulo, radio o utilidad) sobre la ranura del arma (#380).
+- Bots: enviar una versión a validación es todo o nada. Un corte a mitad ya no la deja «validando» sin nadie que la
+  termine (TD-082, #388).
+- Worker de batallas: un corte de la base de datos se registra una vez, igual que su recuperación, y mientras dura el
+  servicio deja de darse por sano (TD-083, #388).
+- Torneos y ranking: tres o más empatados a puntos que se han ganado en círculo tienen un orden fijo: balance de
+  directos entre ellos, diferencia e inscripción. Vale también para las
+  clasificaciones ya existentes que tengan un círculo; los puntos y los campeones guardados no cambian (TD-069, #388).
+- Replays: «Abortada o con incidencia» incluye las batallas detenidas por el límite técnico o por el tope de grabación
+  (TD-071, #388).
+- Listados: un filtro mal formado ya no se presenta como «cursor inválido» (TD-067, #388).
+- Ayuda de Streaming: explica que el bitrate recomendado se puede cambiar; decía que se ajusta solo (#388).
 
 ### Cambiado
+- Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
+  además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#395).
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 - Contrato de API (OpenAPI) 0.40.0: `enterTournament` responde 404 a un bot inexistente, con id mal formado o que
   quien pide no puede ver (antes 400 o 403) (#377).
@@ -82,15 +108,18 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   `GET /admin/audit-log`; `builds` y `version.buildWorker` en `GET /admin/overview` (#384).
 - Migración 036, aditiva: `service_heartbeats` admite también `bot-build-worker` (#384).
 - Compose: el `tournament-worker` recibe `S9_CTF_PRACTICE_ENABLED`, como la API (#383).
+- Contrato de API (OpenAPI) 0.46.0: `result=aborted` incluye las batallas detenidas sin resultado (#388).
+- Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#391).
 
 ### Seguridad
+- Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
 - La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
   veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
 - Dependencias: `ws` 8.23.4, por cuatro avisos de denegación de servicio que alcanzan a los puertos que ven los bots y
-  los espectadores, y `js-yaml` 4.3.3, sólo de desarrollo (#389).
+  los espectadores, y `js-yaml` 4.3.3, sólo de desarrollo (#390).
 - **Paso previo al desplegar:** los tickets de espectador llevan un secreto propio (`spectate_ticket_secret.txt`, que crea
   `init-secrets.sh`), y el proceso que juega las batallas ya no recibe el de las sesiones. Sin el fichero, la API y el
   `tournament-worker` no arrancan (TD-043, #389).

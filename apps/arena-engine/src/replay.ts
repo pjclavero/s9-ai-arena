@@ -247,10 +247,29 @@ export function configFromHeader(h: ReplayHeader, recordReplay = false): BattleC
     participants: h.participants,
     recordReplay,
     simulatedLatency: h.simulatedLatency,
+    // Motor 0.6.0 (ADR-036) · las reglas del motor que la grabó, si este sabe repetirlas.
+    ...(isReproducedEngine(h.versions?.engine) ? { reproduceEngine: h.versions.engine } : {}),
     hashEveryNTicks: h.cadences?.hashEveryNTicks,
     snapshotEveryNTicks: h.cadences?.snapshotEveryNTicks,
     checkpointEveryNTicks: h.cadences?.checkpointEveryNTicks,
   };
+}
+
+/** ¿Versión ANTERIOR cuyos replays este motor repite con su resultado original? (ADR-036) */
+export function isReproducedEngine(version: unknown): boolean {
+  return typeof version === "string" && deps.engine.reproduces.includes(version);
+}
+
+/**
+ * Por qué no se puede REANUDAR en vivo desde esta cabecera. Más estricto que verificar: un
+ * checkpoint no cambia de versión de motor a mitad de batalla (ADR-024).
+ */
+export function resumeIncompatibility(h: ReplayHeader): string | null {
+  const why = headerIncompatibility(h);
+  if (why) return why;
+  return h.versions.engine === deps.engine.version
+    ? null
+    : `engine_version_mismatch: replay=${h.versions.engine}, motor=${deps.engine.version}`;
 }
 
 /** Por qué ESTE motor no puede verificar la cabecera (motivo explícito), o null si puede. */
@@ -261,6 +280,7 @@ export function headerIncompatibility(h: ReplayHeader): string | null {
   }
   const cur = runningVersions(h.rulesetId);
   for (const k of ["engine", "physics", "protocol"] as const) {
+    if (k === "engine" && isReproducedEngine(h.versions?.engine)) continue;
     if (h.versions?.[k] !== cur[k]) return `${k}_version_mismatch: replay=${h.versions?.[k]}, motor=${cur[k]}`;
   }
   if (h.versions?.rules !== h.rulesetId || h.ruleset?.rulesetId !== h.rulesetId) {

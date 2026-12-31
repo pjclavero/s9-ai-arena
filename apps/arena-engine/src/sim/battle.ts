@@ -37,9 +37,11 @@ import { canDeployMine, canFire, deployMine, explosionFalloff, fire, type Mine, 
 import { ARENA_BOUNDARY_ID_PREFIX } from "../arena-map.js";
 import {
   TECHNICAL_LIMIT,
+  battleWinner,
   chooseSpawn,
   createMode,
   eliminatedByDeath,
+  forfeitedTeams,
   respawnLimited,
   respawnsLeft,
   spawnPoolFor,
@@ -115,6 +117,11 @@ export interface BattleConfig {
    * en cada tick.
    */
   simulatedLatency?: { minCycles: number; maxCycles: number };
+  /**
+   * Motor 0.6.0 (ADR-036) · SÓLO re-simulación (`configFromHeader`): versión de `engine.reproduces`
+   * con cuyas reglas se repite la batalla. Ausente = motor en ejecución.
+   */
+  reproduceEngine?: string;
 }
 
 export interface BattleResult {
@@ -754,7 +761,9 @@ export class Battle {
       this.finish(RECORDING_FAULT);
       return;
     }
-    const w = this.mode.winner({ ...ctx, kills: this.teamKills });
+    // Motor 0.6.0 (ADR-036) · un replay de 0.5.0 se repite con la regla de entonces.
+    const forfeited = this.config.reproduceEngine === "0.5.0" ? undefined : forfeitedTeams(this.vehicles);
+    const w = battleWinner(this.mode, { ...ctx, kills: this.teamKills, forfeited });
     if (w !== null) {
       this.finish(w);
       return;
@@ -1211,7 +1220,7 @@ export class Battle {
       finalStateHash: finalHash.hash,
       disqualified: this.vehicles.filter((v) => v.disqualified).map((v) => v.id),
       versions: {
-        engine: deps.engine.version,
+        engine: this.config.reproduceEngine ?? deps.engine.version,
         physics: `${deps.physics.package}@${deps.physics.version}`,
         rules: this.config.ruleset.rulesetId,
         protocol: deps.protocol,

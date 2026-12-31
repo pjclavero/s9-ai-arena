@@ -58,6 +58,30 @@ describe("T4.4 · validez", () => {
   });
 });
 
+describe("V-05 · modos pedidos", () => {
+  const modesOf = (params: object) => generateMap(params as never, "seed-modes").map.meta.supportedModes;
+
+  it("`modes` (lo que envía el formulario) manda; `mode` y el valor por defecto siguen igual", () => {
+    expect(modesOf({ widthM: 40, heightM: 40, modes: ["deathmatch"] })).toEqual(["deathmatch"]);
+    expect(modesOf({ modes: ["team_deathmatch", "deathmatch", "deathmatch"] })).toEqual([
+      "team_deathmatch",
+      "deathmatch",
+    ]);
+    expect(modesOf({ mode: "deathmatch" })).toEqual(["deathmatch"]);
+    expect(modesOf({})).toEqual(["capture_the_flag"]);
+    expect(isPublishable(validateMap(generateMap({ modes: ["deathmatch"] }, "seed-modes").map))).toBe(true);
+  });
+
+  it("un modo desconocido, una lista vacía o un valor que no es lista se rechazan", () => {
+    for (const bad of [{ modes: ["deathmach"] }, { modes: ["deathmatch", 7] }, { mode: "nope" }]) {
+      expect(() => modesOf(bad), JSON.stringify(bad)).toThrow(/modo desconocido/);
+    }
+    for (const bad of [{ modes: [] }, { modes: "deathmatch" }, { modes: null }]) {
+      expect(() => modesOf(bad), JSON.stringify(bad)).toThrow(/al menos un modo/);
+    }
+  });
+});
+
 describe("T4.4 · simetría especular CTF", () => {
   it("la diferencia de distancia base->base entre lados es exactamente 0", () => {
     const { map } = generateMap(PARAMS, "seed-sym");

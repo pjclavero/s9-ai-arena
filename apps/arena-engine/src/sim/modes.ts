@@ -33,6 +33,11 @@ export interface ModeContext {
    * ni muertes ambientales). Sólo lo lee el criterio de desempate `kills`.
    */
   kills?: Readonly<Record<string, number>>;
+  /**
+   * Motor 0.6.0 (ADR-036) · bandos con TODOS sus vehículos descalificados: no pueden ganar.
+   * Ausente = regla de 0.5.0 (re-simulación de un replay anterior).
+   */
+  forfeited?: ReadonlySet<string>;
 }
 
 export interface ArenaMap {
@@ -121,7 +126,8 @@ abstract class BaseMode implements GameMode {
   private overtimeBaseline: Record<string, number> | null = null;
 
   winner(ctx: ModeContext): string | "draw" | null {
-    for (const [team, pts] of Object.entries(this.score)) {
+    const score = eligibleScore(this.score, ctx);
+    for (const [team, pts] of Object.entries(score)) {
       if (pts >= ctx.ruleset.scoreToWin) return team;
     }
     // Motor 0.4.0 (ADR-022) · PRÓRROGA en curso: gana el primero que supere su marcador
@@ -131,14 +137,14 @@ abstract class BaseMode implements GameMode {
     const overtime = ctx.ruleset.overtime;
     if (overtime && this.overtimeBaseline) {
       const base = this.overtimeBaseline;
-      const ahead = Object.keys(this.score)
+      const ahead = Object.keys(score)
         .sort()
-        .filter((t) => (this.score[t] ?? 0) > (base[t] ?? 0));
+        .filter((t) => (score[t] ?? 0) > (base[t] ?? 0));
       if (ahead.length === 1) return ahead[0];
       if (ahead.length > 1) {
         // Dos equipos puntúan en el MISMO tick (no ocurre en CTF con 2 banderas, pero
         // se define): más puntos; si empatan, tablas.
-        const sorted = ahead.map((t) => [t, this.score[t] ?? 0] as const).sort((a, b) => b[1] - a[1]);
+        const sorted = ahead.map((t) => [t, score[t] ?? 0] as const).sort((a, b) => b[1] - a[1]);
         return sorted[0][1] === sorted[1][1] ? "draw" : sorted[0][0];
       }
       // Salvaguarda TÉCNICA (no deportiva): detención sin resultado.
@@ -157,7 +163,7 @@ abstract class BaseMode implements GameMode {
     if (ctx.tick >= ctx.ruleset.timeLimitTicks) {
       // Motor 0.4.0 (ADR-022) · empate a puntos entre los dos primeros ⇒ prórroga.
       if (overtime && this.overtimeSince === null) {
-        const top = Object.values(this.score).sort((a, b) => b - a);
+        const top = Object.values(score).sort((a, b) => b - a);
         if (top.length > 1 && top[0] === top[1]) {
           this.overtimeSince = ctx.tick;
           this.overtimeBaseline = Object.assign(emptyDict<number>(), this.score);
@@ -166,8 +172,8 @@ abstract class BaseMode implements GameMode {
       }
       // R-RULES (ADR-021) · desempate DECLARADO por el ruleset. Sin el campo, el
       // código de 0.3.0 tal cual (los rulesets del catálogo no lo declaran).
-      if (tiebreak) return resolveTimeoutTiebreak(tiebreak, Object.keys(this.score), this.score, ctx);
-      const sorted = Object.entries(this.score).sort((a, b) => b[1] - a[1]);
+      if (tiebreak) return resolveTimeoutTiebreak(tiebreak, Object.keys(score), score, ctx);
+      const sorted = Object.entries(score).sort((a, b) => b[1] - a[1]);
       if (sorted.length > 1 && sorted[0][1] === sorted[1][1]) return "draw";
       return sorted[0]?.[0] ?? "draw";
     }
@@ -1043,6 +1049,38 @@ export function createMode(
     default:
       throw new Error(`Modo desconocido: ${(ruleset as any).mode}`);
   }
+}
+
+// ---------------------------------------------------- descalificación (ADR-036)
+
+/** Bandos que tienen vehículos y los tienen TODOS descalificados. */
+export function forfeitedTeams(vehicles: readonly Pick<Vehicle, "team" | "disqualified">[]): Set<string> {
+  const out = new Set<string>();
+  for (const v of vehicles) if (v.disqualified) out.add(v.team);
+  for (const v of vehicles) if (!v.disqualified) out.delete(v.team);
+  return out;
+}
+
+/** Marcador de los bandos que aún pueden ganar (el mismo objeto si nadie está descalificado). */
+function eligibleScore(score: Record<string, number>, ctx: ModeContext): Record<string, number> {
+  if (!ctx.forfeited?.size) return score;
+  const out = emptyDict<number>();
+  for (const [team, pts] of Object.entries(score)) if (!ctx.forfeited.has(team)) out[team] = pts;
+  return out;
+}
+
+/**
+ * Fin de la batalla en este tick (PASO 9). La descalificación manda sobre el marcador, el
+ * tiempo y la eliminación: si de varios bandos sólo queda uno sin descalificar, gana ya; si no
+ * queda ninguno, tablas. Con dos o más, decide el modo entre ellos.
+ */
+export function battleWinner(mode: GameMode, ctx: ModeContext): string | "draw" | null {
+  if (ctx.forfeited?.size) {
+    const teams = new Set(ctx.vehicles.map((v) => v.team));
+    const left = [...teams].filter((t) => !ctx.forfeited!.has(t));
+    if (teams.size > 1 && left.length < 2) return left[0] ?? "draw";
+  }
+  return mode.winner(ctx);
 }
 
 // ------------------------------------------------ vidas y desempate (ADR-021)
