@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { api, downloadReplayExport, type Me } from "../../api.js";
+import { labelOf } from "../../battle-result.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 import { CleanupPlanItems } from "./CleanupPlanItems.js";
@@ -76,6 +77,19 @@ export interface CleanupPlan {
 
 const short = (id: string) => id.slice(0, 8);
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
+
+/** F3-05 · Clase, estado y resultado de una pasada en palabras; un valor desconocido se enseña tal cual. */
+const CLASS_NAME: Record<string, string> = { official: "oficial", tournament: "torneo", practice: "práctica" };
+const STATE_NAME: Record<string, string> = { published: "publicado", trashed: "papelera", purged: "purgado" };
+const PASS_OUTCOME_NAME: Record<string, string> = {
+  ok: "correcta",
+  blocked: "detenida: superaba el tope",
+  locked: "no se hizo: había otra en marcha",
+  settings_unreadable: "no se hizo: configuración ilegible",
+  error: "con errores",
+};
+export const replayClassText = (c: string | null | undefined) => (c ? labelOf(CLASS_NAME, c) : "—");
+const passOutcomeText = (o: string | null | undefined) => (o ? labelOf(PASS_OUTCOME_NAME, o) : "—");
 
 /** Bytes legibles (KiB, MiB, GiB). */
 export function formatBytes(n: number | null | undefined): string {
@@ -561,12 +575,12 @@ export function AdminReplaysPage(props: { me: Me }) {
           <ul data-testid="janitor-runs">
             {janitor.instances.map((i) => (
               <li key={i.owner}>
-                Última pasada: {when(i.lastFinishedAt)} ({i.lastOutcome ?? "—"}) · próxima: {when(i.nextRunAt)}
+                Última pasada: {when(i.lastFinishedAt)} ({passOutcomeText(i.lastOutcome)}) · próxima: {when(i.nextRunAt)}
               </li>
             ))}
             {janitor.lastRuns.slice(0, 5).map((r, n) => (
               <li key={`run-${n}`}>
-                {when(r.at)}: {r.outcome ?? "—"} · a la papelera {r.retention?.trashed ?? 0} · purgados {r.purged ?? 0}
+                {when(r.at)}: {passOutcomeText(r.outcome)} · a la papelera {r.retention?.trashed ?? 0} · purgados {r.purged ?? 0}
               </li>
             ))}
           </ul>
@@ -791,7 +805,7 @@ export function AdminReplaysPage(props: { me: Me }) {
             impact={{
               summary:
                 row.kind === "delete"
-                  ? `Va a la papelera (${formatBytes(row.r.bytes)}, ${row.r.class}); se puede restaurar hasta que se purgue. El resultado y las estadísticas se conservan. Las copias de seguridad existentes no se tocan.`
+                  ? `Va a la papelera (${formatBytes(row.r.bytes)}, ${replayClassText(row.r.class)}); se puede restaurar hasta que se purgue. El resultado y las estadísticas se conservan. Las copias de seguridad existentes no se tocan.`
                   : row.kind === "purge"
                     ? "Borra físicamente sus ficheros en la próxima pasada del janitor. No se puede deshacer (las copias de seguridad existentes no se purgan)."
                     : "Un oficial desprotegido se puede borrar a mano. Con retención de oficiales indefinida, la limpieza automática sigue sin tocarlo.",
@@ -874,14 +888,14 @@ export function AdminReplaysPage(props: { me: Me }) {
                     <code>{short(r.battleId)}</code>
                   </td>
                   <td>
-                    {r.class}
+                    {replayClassText(r.class)}
                     {r.protected ? " · protegido" : ""}
                     {r.truncated ? " · truncado" : ""}
                   </td>
                   <td>
                     {r.state === "trashed"
                       ? `papelera${r.inTrashFolder ? " (fichero movido)" : ""}${r.restoreRequested ? " · restaurando" : ""}${r.purgeRequested ? " · purga pedida" : ""}`
-                      : r.state}
+                      : labelOf(STATE_NAME, r.state)}
                   </td>
                   <td>{formatBytes(r.bytes)}</td>
                   <td>{when(r.createdAt)}</td>

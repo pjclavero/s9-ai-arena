@@ -101,6 +101,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   su versión congelada por un torneo se puede elegir como rival; subir un fichero con el formulario mal formado da 400,
   no 500; cerrar las inscripciones pide confirmación; la ficha de un torneo no arrastra avisos ni permisos del anterior;
   el Ranking redondea; consta el tamaño de las copias; Moderación enseña el dueño y busca (#398).
+- Web: la copia encargada en **Backups** aparece en la lista en cuanto termina; **Mapas** distingue los retirados; el
+  cuadro de un torneo por equipos agrupa a los compañeros; estados de cola, replays y copias en palabras; y el consejo
+  correcto para un bot cuya última versión está retirada.
 
 ### Cambiado
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira

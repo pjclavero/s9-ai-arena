@@ -107,6 +107,64 @@ afterEach(() => {
 });
 
 describe("ADM-4 · pantalla Batallas y cola", () => {
+  it("F3_05 modo, estados, tipos y clases en palabras en las dos tablas, el detalle y el diagnóstico", async () => {
+    const failed: AdminBattle = {
+      ...BATTLE,
+      status: "failed",
+      failureKind: "bot_timeout",
+      tournament: { id: TID, name: "Copa" },
+      job: { ...BATTLE.job!, status: "needs_review" },
+    };
+    route({
+      ...lists([failed]),
+      [`GET /admin/jobs/${JID}`]: () => ({
+        ...JOB,
+        lastError: null,
+        failureCounts: {},
+        battle: {
+          id: BID,
+          status: "scheduled",
+          failureKind: "none",
+          runAttempts: 3,
+          lease: { state: "expired", expiresAt: null },
+          startedAt: null,
+          finishedAt: null,
+        },
+      }),
+      [`GET /admin/tournaments/${TID}/stuck`]: () => ({
+        ...REPORT,
+        schedule: {
+          job: { id: JID, status: "failed", attempts: 3, maxAttempts: 3, lastError: null },
+          matches: 0,
+          battles: 0,
+          stuck: true,
+          actions: { retry: false, cancel: true },
+          retryBlockedBy: "requeue_limit",
+          confirmPhrases: { retry: "R", cancel: "C" },
+          impact: "",
+        },
+      }),
+    });
+    render(<BattleQueuePage me={ME} />);
+    const battle = (await screen.findByTestId(`admin-battle-${BID}`)).textContent;
+    for (const t of ["Deathmatch", "fallida · bot sin respuesta", "pendiente de revisión · 1/3"])
+      expect(battle).toContain(t);
+    const job = screen.getByTestId(`admin-job-${JID}`).textContent;
+    for (const t of ["jugar batalla", "pendiente de revisión · 3/3"]) expect(job).toContain(t);
+    fireEvent.click(screen.getAllByTestId(`detail-${JID}`)[0]);
+    const detail = (await screen.findByTestId("job-detail")).textContent;
+    for (const t of ["jugar batalla", "Estado: pendiente de revisión", "clase infraestructura", "programada", "vencido"])
+      expect(detail).toContain(t);
+    fireEvent.click(screen.getByTestId(`diagnose-${BID}`));
+    const report = (await screen.findByTestId("stuck-report")).textContent;
+    for (const t of ["(en juego)", "descartado o cancelado · 3/3", "ya se reintentó el máximo de veces"])
+      expect(report).toContain(t);
+    // Ningún estado interno a la vista en toda la pantalla (salvo el error técnico del trabajo).
+    expect(document.body.textContent).not.toMatch(
+      /deathmatch|failed|needs_review|bot_timeout|run_battle|scheduled|running|expired|infrastructure|requeue_limit/,
+    );
+  });
+
   it("LOTEB_WEB_RETENIDA: una batalla que espera por el modo deshabilitado dice por qué, en las dos tablas", async () => {
     const heldBy = { code: "mode_disabled", message: "Captura de bandera está deshabilitada: espera en la cola" };
     route(lists([{ ...BATTLE, heldBy }], [{ ...JOB, heldBy }]));
@@ -267,7 +325,7 @@ describe("ADM-4 · pantalla Batallas y cola", () => {
     const d = await screen.findByTestId("job-detail");
     expect(d.textContent).toMatch(/intentos 3\/3/);
     expect(d.textContent).toMatch(/engine_start_failure ×3/);
-    expect(d.textContent).toMatch(/lease none/);
+    expect(d.textContent).toMatch(/lease ninguno/);
   });
 
   it("WEB_MODO_DESHABILITADO: la fila dice el modo y el motivo; no se reencola pero sí se descarta", async () => {

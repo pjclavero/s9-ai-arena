@@ -26,6 +26,8 @@ interface MapVersion {
   mine?: boolean;
   version: number;
   state: "draft" | "validated" | "published";
+  /** Publicada pero retirada por un administrador: no se elige para batallas ni torneos nuevos. */
+  retired?: boolean;
   checksum?: string;
   widthM?: number;
   heightM?: number;
@@ -282,7 +284,9 @@ export function MapsPage(props: { me: Me }) {
                     >
                       {m.mine ? "Editar" : "Abrir en el editor"}
                     </a>{" "}
-                    {m.state === "published" ? (
+                    {m.retired ? (
+                      <StatusBadge variant="neutral">Retirado: no se ofrece para batallas nuevas</StatusBadge>
+                    ) : m.state === "published" ? (
                       <StatusBadge variant="ok">Disponible para batallas</StatusBadge>
                     ) : !m.mine && !canCurate ? (
                       <small data-testid={`no-publish-${m.mapId}-v${m.version}`}>Sólo su dueño puede publicarlo</small>

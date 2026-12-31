@@ -13,6 +13,7 @@ import { useEffect, useState } from "react";
 import { ErrorState } from "../../ui/primitives.js";
 import { api, type Me } from "../../api.js";
 import { describeApiError } from "../../errors.js";
+import { outcomeText } from "./BackupsPage.js";
 
 export type CheckState = "ok" | "degraded" | "down" | "unknown" | "not_configured";
 
@@ -313,7 +314,7 @@ export function StatusPage(_props: { me: Me }) {
         {q ? (
           <ul data-testid="status-queue">
             <li>
-              Pendientes de revisión (needs_review): {q.needsReview} ({q.needsReviewNew24h} en las últimas 24 h)
+              Pendientes de revisión: {q.needsReview} ({q.needsReviewNew24h} en las últimas 24 h)
             </li>
             <li>
               En cola: {q.queued} · en curso: {q.running}
@@ -402,7 +403,7 @@ export function StatusPage(_props: { me: Me }) {
             <li>Última copia correcta: {fmtDate(data.backup.lastSuccessAt)}</li>
             <li>
               Última ejecución: {fmtDate(data.backup.lastFinishedAt)}
-              {data.backup.outcome ? ` (${data.backup.outcome})` : ""}
+              {data.backup.outcome ? ` (${outcomeText(data.backup.outcome)})` : ""}
             </li>
             <li>Ejecutor de copias: {data.backup.executorAlive ? "activo" : "sin latido reciente"}</li>
           </ul>

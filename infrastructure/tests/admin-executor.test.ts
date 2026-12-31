@@ -5,6 +5,8 @@
  * API (services/admin-backups.ts), igual que desde la web. Cada caso tiene su mutante en scripts/adm6-mutants.py.
  *
  *  [ADM6_EXEC_BACKUP_RUN]              copia ahora ⇒ snapshot nuevo, orden `done` y lista publicada (sin rutas).
+ *  [F3_02_LISTA_ANTES_DE_CERRAR]       al darse por terminada una orden, la lista ya tiene la copia que hizo.
+ *  [F3_02_PUBLICACION_FALLIDA]         si no se puede publicar o restic no contesta, la orden se cierra igual.
  *  [V10_TAMANO]                        el tamaño de cada copia consta aunque restic no guarde el resumen (< 0.17).
  *  [V10_LATIDO]                        pedir los tamaños no deja caducar el latido ni se atasca en las que fallan.
  *  [ADM6_EXEC_ENSAYO_AISLADO]          el ensayo valida recuentos, migraciones y replays y NO toca la BD viva.
@@ -786,6 +788,72 @@ for _ in 1 2; do fill_sizes '${list}'; echo "$FILLED"; done`;
       rmSync(join(root, "crontab"), { force: true });
     }
   }, 120_000);
+
+  it("[F3_02_LISTA_ANTES_DE_CERRAR] la web ve la copia nueva en cuanto la orden consta como terminada", async () => {
+    // Tras cerrar la orden no se publica nada más: lo que queda en la BD es lo que la web lee en ese instante.
+    const frozen = `eval "real_$(declare -f finish_op)"
+finish_op() { real_finish_op "$@"; publish_snapshots() { :; }; publish_heartbeat() { :; }; }`;
+    const listed = async () => {
+      const st = await h.db("backup_executor_state").first();
+      return { ids: (st.snapshots as { id: string }[]).map((s) => s.id), lastRun: st.last_run };
+    };
+    // Lo que backup.sh deja en las métricas: de ahí sale «Última copia».
+    const withMetrics = join(root, "backup-metricas.sh");
+    writeFileSync(
+      withMetrics,
+      `#!/usr/bin/env bash
+"${join(root, "backup.sh")}"; rc=$?
+echo "s9_backup_duration_seconds 4242" > "$METRICS_DIR/s9_backup.prom"
+exit $rc
+`,
+      { mode: 0o755 },
+    );
+    await heartbeatFresh();
+    const op = await requestBackupOperation(h.db, { actorId: adminId }, "backup.run", {});
+    const r = runExecWith(frozen, { BACKUP_SH: withMetrics });
+    expect(r.status, r.stderr).toBe(0);
+    const row = await opRow(op.id);
+    expect(row.status, JSON.stringify(row.result)).toBe("done");
+    const after = await listed();
+    expect(after.ids).toContain(row.result.snapshotId);
+    expect(after.lastRun.durationSeconds).toBe(4242);
+
+    // La restauración viva también crea una copia (la previa).
+    const live = await liveRestore(row.result.snapshotId);
+    const r2 = runExecWith(frozen);
+    expect(r2.status, r2.stderr).toBe(0);
+    const liveRow = await opRow(live.id);
+    expect(liveRow.status, JSON.stringify(liveRow.result)).toBe("done");
+    expect((await listed()).ids).toContain(liveRow.result.precopySnapshotId);
+  });
+
+  it("[F3_02_PUBLICACION_FALLIDA] si no se puede publicar, o restic no contesta al listar, la orden se cierra igual", async () => {
+    const order = async () => {
+      await heartbeatFresh();
+      return requestBackupOperation(h.db, { actorId: adminId }, "backup.run", {});
+    };
+    // La tabla que la web lee no se puede escribir.
+    const op1 = await order();
+    const r1 = runExecWith("publish_snapshots() { return 1; }; publish_heartbeat() { return 1; }");
+    expect(r1.status, r1.stderr).toBe(0);
+    expect((await opRow(op1.id)).status).toBe("done");
+
+    // restic se cuelga justo al listar para la web; el resto de sus órdenes funcionan.
+    const hung = join(root, "bin-colgado");
+    mkdirSync(hung);
+    writeFileSync(
+      join(hung, "restic"),
+      `#!/bin/bash\n[ "$*" = "snapshots --json" ] && exec sleep 30\nexec "${join(fakebin, "restic")}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    const op2 = await order();
+    const started = Date.now();
+    const r2 = runExec({ PATH: `${hung}:${fakebin}:${process.env.PATH}`, EXEC_LIST_TIMEOUT: "1" });
+    expect(r2.status, r2.stderr).toBe(0);
+    expect((await opRow(op2.id)).status).toBe("done");
+    expect(Date.now() - started).toBeLessThan(60_000); // tres listados colgados serían 90 s
+    expect((await h.db("backup_executor_state").first()).repo.ok).toBe(false);
+  });
 
   it("[ADM6_EXEC_SIN_CREDENCIALES] ninguna credencial en argv, salidas, resultados, auditoría ni estado publicado", async () => {
     const texts: string[] = [...outputs];

@@ -124,6 +124,37 @@ afterEach(() => {
 });
 
 describe("PR-8 · AdminReplaysPage", () => {
+  it("F3_05 clase, estado y pasadas en palabras en la lista, la simulación, el borrado y el janitor", async () => {
+    route({
+      "GET /admin/replays": () => ({
+        items: [REPLAY, { ...REPLAY, battleId: BID.replace("aaaaaaaa", "bbbbbbbb"), class: "official", state: "purged" }],
+        nextCursor: null,
+      }),
+      "GET /admin/replays/janitor": () => ({
+        enabled: true,
+        intervalMinutes: 60,
+        settingsError: null,
+        instances: [{ owner: "j", lastFinishedAt: null, nextRunAt: null, lastOutcome: "ok" }],
+        lastRuns: [{ at: null, outcome: "settings_unreadable" }],
+      }),
+    });
+    render(<AdminReplaysPage me={ME} />);
+    const row = (await screen.findByTestId(`replay-row-${BID}`)).textContent;
+    expect(row).toContain("práctica");
+    expect(row).toContain("publicado");
+    const other = screen.getByTestId(`replay-row-${BID.replace("aaaaaaaa", "bbbbbbbb")}`).textContent;
+    expect(other).toContain("oficial");
+    expect(other).toContain("purgado");
+    const runs = screen.getByTestId("janitor-runs").textContent;
+    expect(runs).toContain("(correcta)");
+    expect(runs).toContain("configuración ilegible");
+    fireEvent.click(screen.getByTestId("cleanup-simulate"));
+    expect((await screen.findByTestId("cleanup-items")).textContent).toContain("práctica");
+    fireEvent.click(screen.getByTestId(`replay-delete-${BID}`));
+    expect((await screen.findByTestId("confirm-impact-summary")).textContent).toContain("práctica");
+    expect(document.body.textContent).not.toMatch(/practice\b(?!_)|\bofficial\b|\bpublished\b|\bpurged\b|_unreadable/);
+  });
+
   it("[W1-espacio] muestra usado, disponible, % de cuota y % de la reserva tal como los da el servidor", async () => {
     route();
     render(<AdminReplaysPage me={ME} />);

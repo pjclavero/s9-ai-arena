@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
-import { modeName } from "../../battle-result.js";
+import { TOURNAMENT_STATE_NAME, labelOf, modeName } from "../../battle-result.js";
 import { TOTP_REUSED_MESSAGE, describeApiError, isTotpReusedError } from "../../errors.js";
 import { Button, EmptyState, ErrorState, LoadingState, Panel, StatusBadge } from "../../ui/primitives.js";
 import { ConfirmDestructive, type ConfirmCredentials } from "./ConfirmDestructive.js";
@@ -117,6 +117,45 @@ type Action =
   | { kind: "unstick"; tournamentId: string; phrase: string; impact: string }
   | { kind: "scheduleRetry"; tournamentId: string; phrase: string }
   | { kind: "tournamentCancel"; tournamentId: string; phrase: string };
+
+/** F3-05 · Estados y tipos en palabras (los mismos textos que los filtros); un valor desconocido se enseña tal cual. */
+const BATTLE_STATUS: Record<string, string> = {
+  scheduled: "programada",
+  running: "en juego",
+  finished: "terminada",
+  failed: "fallida",
+};
+const FAILURE_KIND: Record<string, string> = {
+  none: "ninguno",
+  bot_timeout: "bot sin respuesta",
+  bot_crash: "bot caído",
+  infrastructure: "infraestructura",
+  cancelled: "cancelada",
+};
+const JOB_STATUS: Record<string, string> = {
+  needs_review: "pendiente de revisión",
+  queued: "en cola",
+  running: "en curso",
+  failed: "descartado o cancelado",
+  done: "terminado",
+};
+const JOB_KIND: Record<string, string> = {
+  run_battle: "jugar batalla",
+  bot_build: "validar bot",
+  generate_schedule: "generar calendario",
+  process_result: "procesar resultado",
+  update_standings: "actualizar clasificación",
+  tournament_dry_run: "simular torneo",
+  settle_tournament: "avanzar torneo",
+};
+const ERROR_CLASS: Record<string, string> = { sporting: "deportivo", infrastructure: "infraestructura" };
+const LEASE_STATE: Record<string, string> = { none: "ninguno", live: "vivo", expired: "vencido" };
+/** Motivos por los que el servidor no deja reintentar un calendario atascado (`retryBlockedBy`). */
+const SCHEDULE_BLOCKED: Record<string, string> = {
+  tournament_mode_not_allowed: "su modo no se admite en torneos",
+  schedule_partial: "quedó un calendario a medias y reintentarlo lo duplicaría",
+  requeue_limit: "ya se reintentó el máximo de veces",
+};
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const short = (id: string) => id.slice(0, 8);
@@ -539,10 +578,11 @@ export function BattleQueuePage(props: { me: Me }) {
             onChange={(e) => setFilters({ ...filters, status: e.target.value })}
           >
             <option value="">todos</option>
-            <option value="scheduled">programada</option>
-            <option value="running">en juego</option>
-            <option value="finished">terminada</option>
-            <option value="failed">fallida</option>
+            {Object.entries(BATTLE_STATUS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>{" "}
         <label>
@@ -553,11 +593,11 @@ export function BattleQueuePage(props: { me: Me }) {
             onChange={(e) => setFilters({ ...filters, failureKind: e.target.value })}
           >
             <option value="">cualquiera</option>
-            <option value="none">ninguno</option>
-            <option value="bot_timeout">bot sin respuesta</option>
-            <option value="bot_crash">bot caído</option>
-            <option value="infrastructure">infraestructura</option>
-            <option value="cancelled">cancelada</option>
+            {Object.entries(FAILURE_KIND).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
         </label>{" "}
         <label>
@@ -602,13 +642,13 @@ export function BattleQueuePage(props: { me: Me }) {
                   <a href={`#/battles/${b.id}`}>{short(b.id)}</a>
                   <br />
                   <small>
-                    {b.tournament ? `torneo ${b.tournament.name ?? short(b.tournament.id)}` : "práctica"} · {b.mode}
+                    {b.tournament ? `torneo ${b.tournament.name ?? short(b.tournament.id)}` : "práctica"} · {modeName(b.mode)}
                   </small>
                 </td>
                 <td data-label="Estado">
                   <StatusBadge variant={b.status === "failed" ? "error" : b.status === "finished" ? "ok" : "warn"}>
-                    {b.status}
-                    {b.failureKind !== "none" ? ` · ${b.failureKind}` : ""}
+                    {labelOf(BATTLE_STATUS, b.status)}
+                    {b.failureKind !== "none" ? ` · ${labelOf(FAILURE_KIND, b.failureKind)}` : ""}
                   </StatusBadge>
                   {b.lease.state === "live" && <small> · en juego (lease vivo)</small>}
                   {b.lease.state === "expired" && <small> · lease vencido</small>}
@@ -616,7 +656,7 @@ export function BattleQueuePage(props: { me: Me }) {
                 <td data-label="Trabajo">
                   {b.job ? (
                     <>
-                      {b.job.status} · {b.job.attempts}/{b.job.maxAttempts}
+                      {labelOf(JOB_STATUS, b.job.status)} · {b.job.attempts}/{b.job.maxAttempts}
                       {b.job.lastError && (
                         <>
                           <br />
@@ -713,12 +753,12 @@ export function BattleQueuePage(props: { me: Me }) {
             {jobs.map((j) => (
               <tr key={j.id} data-testid={`admin-job-${j.id}`}>
                 <td data-label="Trabajo">
-                  {short(j.id)} · {j.kind}
+                  {short(j.id)} · {labelOf(JOB_KIND, j.kind)}
                   {j.battleId && <small> · batalla {short(j.battleId)}</small>}
                   {j.battleMode && <small data-testid={`job-mode-${j.id}`}> · {modeName(j.battleMode)}</small>}
                 </td>
                 <td data-label="Estado">
-                  {j.status} · {j.attempts}/{j.maxAttempts}
+                  {labelOf(JOB_STATUS, j.status)} · {j.attempts}/{j.maxAttempts}
                   {j.adminRequeues > 0 && <small> · reencolado {j.adminRequeues}×</small>}
                   {j.attemptsOverMax && (
                     <small data-testid={`attempts-over-max-${j.id}`}>
@@ -807,12 +847,12 @@ export function BattleQueuePage(props: { me: Me }) {
       {detail && (
         <div className="card" data-testid="job-detail">
           <h3>
-            Trabajo {short(detail.id)} · {detail.kind}
+            Trabajo {short(detail.id)} · {labelOf(JOB_KIND, detail.kind)}
           </h3>
           <ul>
             <li>
-              Estado: {detail.status} · intentos {detail.attempts}/{detail.maxAttempts}
-              {detail.errorClass ? ` · clase ${detail.errorClass}` : ""}
+              Estado: {labelOf(JOB_STATUS, detail.status)} · intentos {detail.attempts}/{detail.maxAttempts}
+              {detail.errorClass ? ` · clase ${labelOf(ERROR_CLASS, detail.errorClass)}` : ""}
             </li>
             <li data-testid="job-detail-error">Último error: {detail.lastError ?? "—"}</li>
             {Object.keys(detail.failureCounts).length > 0 && (
@@ -832,8 +872,9 @@ export function BattleQueuePage(props: { me: Me }) {
             </li>
             {detail.battle && (
               <li>
-                Batalla {short(detail.battle.id)}: {detail.battle.status} ({detail.battle.failureKind}) · lease{" "}
-                {detail.battle.lease.state}
+                Batalla {short(detail.battle.id)}: {labelOf(BATTLE_STATUS, detail.battle.status)} (fallo:{" "}
+                {labelOf(FAILURE_KIND, detail.battle.failureKind)}) · lease{" "}
+                {labelOf(LEASE_STATE, detail.battle.lease.state)}
                 {detail.battle.lease.expiresAt ? ` hasta ${when(detail.battle.lease.expiresAt)}` : ""} · ejecuciones{" "}
                 {detail.battle.runAttempts}
               </li>
@@ -869,7 +910,7 @@ export function BattleQueuePage(props: { me: Me }) {
       {report && (
         <div className="card" data-testid="stuck-report" ref={reportRef} tabIndex={-1}>
           <p>
-            <strong>{report.tournament.name}</strong> ({report.tournament.state})
+            <strong>{report.tournament.name}</strong> ({labelOf(TOURNAMENT_STATE_NAME, report.tournament.state)})
           </p>
           <ul>
             <li data-testid="stuck-count">Batallas atascadas: {report.stuckBattles.length}</li>
@@ -888,7 +929,7 @@ export function BattleQueuePage(props: { me: Me }) {
               <p>
                 Calendario:{" "}
                 {report.schedule.job
-                  ? `${report.schedule.job.status} · ${report.schedule.job.attempts}/${report.schedule.job.maxAttempts}`
+                  ? `${labelOf(JOB_STATUS, report.schedule.job.status)} · ${report.schedule.job.attempts}/${report.schedule.job.maxAttempts}`
                   : "sin trabajo"}
                 {report.schedule.job?.lastError && (
                   <>
@@ -928,7 +969,8 @@ export function BattleQueuePage(props: { me: Me }) {
               {report.schedule.stuck && !report.schedule.actions.retry && report.schedule.retryBlockedBy && (
                 <p data-testid="schedule-retry-blocked">
                   <small>
-                    No se puede reintentar ({report.schedule.retryBlockedBy}): sólo queda cancelar el torneo.
+                    No se puede reintentar ({labelOf(SCHEDULE_BLOCKED, report.schedule.retryBlockedBy)}): sólo queda cancelar
+                    el torneo.
                   </small>
                 </p>
               )}

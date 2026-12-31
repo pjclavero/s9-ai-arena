@@ -96,7 +96,7 @@ const OUTCOME_LABEL = new Map<unknown, string>([
   ["partial", "incompleta"],
   ["failure", "fallida"],
 ]);
-const outcomeText = (o: unknown) => OUTCOME_LABEL.get(o) ?? String(o ?? "—");
+export const outcomeText = (o: unknown) => OUTCOME_LABEL.get(o) ?? String(o ?? "—");
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString() : "—");
 /** Fecha y hora UTC legibles: `2026-11-30 04:15`. */
 const utcText = (iso: string) => new Date(iso).toISOString().slice(0, 16).replace("T", " ");

@@ -297,6 +297,7 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     let o = await overview();
     const a = o.alerts.find((x) => x.id === "needs_review");
     expect(a?.href).toBe("#/queue");
+    expect(a?.message).toContain("1 trabajo(s) pendientes de revisión"); // F3-05 · sin el estado interno
     expect((o.queue as { needsReview: number; needsReviewNew24h: number }).needsReviewNew24h).toBe(1);
     await h.db("jobs").where({ id: j.id }).update({ status: "failed" });
     o = await overview();

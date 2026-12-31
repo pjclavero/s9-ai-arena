@@ -434,6 +434,7 @@ describe("ADM-4 · cancelar", () => {
     const r = await cancel(admin, done);
     expect(r.status).toBe(409);
     expect(r.body.error).toBe("battle_not_cancellable");
+    expect(r.body.message).toBe("La batalla ya terminó: no se puede cancelar"); // F3-05 · sin el estado interno
     expect((await battleOf(done)).status).toBe("finished");
   });
 
@@ -478,6 +479,7 @@ describe("ADM-4 · reencolar needs_review", () => {
     const r2 = await requeue(admin, (await jobOf(fresh)).id);
     expect(r2.status).toBe(409);
     expect(r2.body.error).toBe("job_not_in_review");
+    expect(r2.body.message).toBe("El trabajo ya no está pendiente de revisión");
   }, 120_000);
 
   it("ADM4_REENCOLAR_CARRERA: 5 reencolados simultáneos y 3 workers ⇒ UNA sola ejecución", async () => {
@@ -628,7 +630,9 @@ describe("ADM-4 · desatascar un torneo con calendario (matriz 5.T3)", () => {
     expect((await ratingEventsOfBattles(semis)).length).toBe(eloBefore);
     expect(await h.db("participants").where({ battle_id: finalBattle }).whereNotNull("outcome")).toHaveLength(0);
     // idempotente: un segundo desatasco ⇒ 409 (ya no está running)
-    expect((await unstick(admin, tid)).body.error).toBe("tournament_not_running");
+    const again = await unstick(admin, tid);
+    expect(again.body.error).toBe("tournament_not_running");
+    expect(again.body.message).toBe("El torneo no está en juego: no hay nada que desatascar");
   }, 120_000);
 
   it("ADM4_DESATASCAR_NO_TOCA_VIVAS: sólo cierra lo atascado; en juego y en cola siguen igual", async () => {

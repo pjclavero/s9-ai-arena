@@ -183,7 +183,7 @@ describe("ADM-4b · torneo sin calendario en Batallas y cola", () => {
     fireEvent.click(await screen.findByTestId(`schedule-${JID}`));
     await screen.findByTestId("schedule-report");
     expect(screen.queryByTestId("schedule-retry")).toBeNull();
-    expect(screen.getByTestId("schedule-retry-blocked").textContent).toMatch(/schedule_partial/);
+    expect(screen.getByTestId("schedule-retry-blocked").textContent).toMatch(/\(quedó un calendario a medias/);
     fireEvent.click(screen.getByTestId("schedule-cancel"));
     expect(screen.getByTestId("confirm-phrase").textContent).toBe("CANCELAR TORNEO cccccccc");
     confirmWith("CANCELAR TORNEO cccccccc");
