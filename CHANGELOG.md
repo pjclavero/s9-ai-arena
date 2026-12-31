@@ -90,7 +90,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Dependencias: `vite` 8.1.7, `parse5` 8.1.1 y `semver` 7.8.6 (sólo la última llega a producción,
   en las imágenes de Node) (#375).
 - Dependencias: `ws` 8.23.4, por cuatro avisos de denegación de servicio que alcanzan a los puertos que ven los bots y
-  los espectadores, y `js-yaml` 4.3.3, sólo de desarrollo (#389).
+  los espectadores, y `js-yaml` 4.3.3, sólo de desarrollo (#390).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.
