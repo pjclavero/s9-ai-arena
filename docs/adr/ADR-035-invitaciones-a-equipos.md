@@ -18,9 +18,10 @@ El capitán metía a otra persona en su equipo escribiendo su correo, sin que el
    - una inscripción antigua que no guardó su equipo lo deduce en vivo: hasta que ese torneo termine, 409.
    Sus bots dejan el equipo y siguen siendo suyos.
 6. **El capitán no sale sin nombrar a otro**, que tiene que ser ya miembro. Si está solo, borra el equipo.
-7. **Todo cambio de miembros bloquea antes el equipo** y se hace en una transacción, con su auditoría dentro. De dos respuestas a la vez a la misma invitación vale una.
-8. **Límites contra abusos, fijos:** caduca a los 14 días, 20 pendientes por equipo (también cuentan las rechazadas), 30 invitaciones por hora y 20 códigos probados cada 15 minutos, por persona.
-9. **La auditoría guarda identificadores**, nunca el correo invitado ni el código.
+7. **Quien deja de mandar o sale pierde las invitaciones que creó.** Tiene sus códigos: con una a su propio correo, o a otra cuenta suya, volvería a entrar después de que lo echaran. Se cancelan al ceder la capitanía, aunque siga en el equipo, porque desde entonces ya no decide quién entra; y al salir, sea quien sea. Se borran por quién las creó, no por el correo: hacerlo por el correo diría de quién es. El capitán nuevo puede volver a invitar.
+8. **Todo cambio de miembros bloquea antes el equipo** y se hace en una transacción, con su auditoría dentro. De dos respuestas a la vez a la misma invitación vale una.
+9. **Límites contra abusos, fijos:** caduca a los 14 días, 20 pendientes por equipo (también cuentan las rechazadas), 30 invitaciones por hora y 20 códigos probados cada 15 minutos, por persona.
+10. **La auditoría guarda identificadores**, nunca el correo invitado ni el código.
 
 ## Alternativas descartadas
 
@@ -36,4 +37,5 @@ El capitán metía a otra persona en su equipo escribiendo su correo, sin que el
 - El registro público sigue diciendo si un correo ya está en uso, con su propio límite por IP. Esta decisión no lo cambia.
 - El correo invitado se guarda en claro en `team_invitations` hasta que se acepta, se cancela o, ya caducada, hasta que alguien crea otra invitación.
 - Restaurar una copia puede devolver invitaciones canceladas después de ella; las que hubieran caducado siguen caducadas.
+- Un capitán solo cuyo equipo ya jugó un torneo por equipos no puede salir ni borrar el equipo ([TD-088](../roadmap/technical-debt.md#td-088)).
 - Las personas que ya estaban en un equipo siguen en él. La 038 no cambia ninguna membresía.

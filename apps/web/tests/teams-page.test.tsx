@@ -206,6 +206,17 @@ describe("TD-041 · invitaciones en la web", () => {
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("PUT", "/teams/t1/captain", { userId: "u2" }));
   });
 
+  it("TD041_WEB_PAGES recorre todas las páginas: el equipo propio puede estar en la segunda", async () => {
+    mock((m, p) => {
+      if (m !== "GET" || !p.startsWith("/teams?")) return undefined;
+      if (p.includes("cursor=a%2Bb")) return { items: [TEAM] };
+      return { items: [{ id: "t2", name: "Ajeno", memberCount: 3, botCount: 0 }], nextCursor: "a+b" };
+    });
+    render(<TeamsPage me={ME} />);
+    await screen.findByText("Beto");
+    expect(screen.getByText("Ajeno")).toBeTruthy();
+  });
+
   it("TD041_WEB_ADMIN un administrador gestiona un equipo ajeno; quien no lo es no ve el botón", async () => {
     const foreign = page({ isCaptain: false, isMember: false });
     mock(foreign);

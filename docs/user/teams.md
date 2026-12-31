@@ -39,12 +39,13 @@ Verás un aviso en cualquier pantalla. Si todavía no tienes cuenta, te aparecer
 
 - La tarjeta lista a los miembros por su nombre visible, con su papel (capitán o miembro).
 - **Quitar** (capitán): junto a su nombre, con confirmación.
-- **Hacer capitán** (capitán): cede la capitanía a otro miembro. Tú sigues en el equipo como miembro.
-- **Abandonar equipo** (cualquier miembro). Si eres el capitán, nombra antes a otro; si estás solo, borra el equipo.
+- **Hacer capitán** (capitán): cede la capitanía a otro miembro. Tú sigues en el equipo como miembro, y se cancelan las invitaciones pendientes que creaste: el nuevo capitán decide a quién vuelve a invitar.
+- **Abandonar equipo** (cualquier miembro). Si eres el capitán, nombra antes a otro; si estás solo, borra el equipo. Un equipo que ya ha jugado algún torneo por equipos **no se puede borrar**: para salir, invita a alguien y cédele la capitanía.
 
 Cuando alguien sale, porque quiere o porque lo quitan:
 
 - Sus bots dejan el equipo y siguen siendo suyos.
+- Se cancelan las invitaciones pendientes que creó.
 - **Torneos con inscripciones abiertas:** si el equipo está inscrito con algún bot suyo, se retira la inscripción **del equipo entero**. Puedes volver a inscribirlo con otros bots mientras siga abierto.
 - **Torneos ya cerrados o en juego:** no cambia nada. Sus bots los terminan con el equipo.
 - Las inscripciones individuales de sus bots no se tocan.
@@ -97,6 +98,7 @@ En «Otros equipos» ves sólo el nombre y cuántos miembros y bots tiene cada u
 | Volver a invitar a un correo con una invitación pendiente | «Ese correo ya tiene una invitación pendiente de este equipo» |
 | Código que no es el de la invitación | «Ese código no es el de esta invitación» |
 | El capitán intenta salir | «El capitán no puede salir de su propio equipo» |
+| Borrar un equipo que ha jugado un torneo por equipos | «El equipo está referenciado por una competición y no se puede borrar» |
 | Un bot suyo juega con el equipo un torneo antiguo sin terminar | «…que aún no ha terminado»: podrá salir cuando termine |
 | Nombre repetido | «Ya existe un equipo con ese nombre» |
 | Acción de capitán sin serlo | «Solo el capitán del equipo puede hacer esto» |

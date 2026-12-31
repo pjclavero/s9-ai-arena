@@ -31,7 +31,14 @@ import { ROLE_RANK } from "../openapi.js";
 import { pathParam } from "../params.js";
 import { isBotOwner } from "../services/bots.js";
 import { sharedRateLimit, SharedRateLimiter, type RateLimiterLike } from "../middleware/shared-rate-limit.js";
-import { leaveTeam, managesTeam, removeMember, setCaptain, type TeamActor } from "../services/team-membership.js";
+import {
+  leaveTeam,
+  lockManagedTeam,
+  managesTeam,
+  removeMember,
+  setCaptain,
+  type TeamActor,
+} from "../services/team-membership.js";
 import {
   acceptTeamInvitation,
   cancelTeamInvitation,
@@ -178,28 +185,37 @@ export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
   });
 
   defineOperation(router, "updateTeam", async (req, res) => {
-    const team = await getTeamOr404(db, pathParam(req, "teamId"));
-    assertCaptain(req.auth, team);
-    const name = validName(req.body?.name);
-    const clash = await db("teams").where({ name }).whereNot({ id: team.id }).first();
-    if (clash) throw conflict("team_name_taken", "Ya existe un equipo con ese nombre");
-    const [updated] = await db("teams").where({ id: team.id }).update({ name }).returning("*");
-    await audit(db, {
-      actorId: req.auth!.userId,
-      action: "team.renamed",
-      target: `team:${team.id}`,
-      correlationId: req.correlationId,
+    const updated = await db.transaction(async (trx) => {
+      const team = await lockManagedTeam(trx, actorOf(req), pathParam(req, "teamId"));
+      const name = validName(req.body?.name);
+      const clash = await trx("teams").where({ name }).whereNot({ id: team.id }).first();
+      if (clash) throw conflict("team_name_taken", "Ya existe un equipo con ese nombre");
+      const [row] = await trx("teams").where({ id: team.id }).update({ name }).returning("*");
+      await audit(trx, {
+        actorId: req.auth!.userId,
+        action: "team.renamed",
+        target: `team:${team.id}`,
+        correlationId: req.correlationId,
+      });
+      return row;
     });
     res.json(await teamToJson(db, updated, req.auth));
   });
 
   defineOperation(router, "deleteTeam", async (req, res) => {
-    const team = await getTeamOr404(db, pathParam(req, "teamId"));
-    assertCaptain(req.auth, team);
     try {
-      // team_members: ON DELETE CASCADE; bots.team_id: ON DELETE SET NULL (los bots
-      // NO se borran, vuelven a no tener equipo). Torneos: winner_team_id SET NULL.
-      await db("teams").where({ id: team.id }).delete();
+      await db.transaction(async (trx) => {
+        const team = await lockManagedTeam(trx, actorOf(req), pathParam(req, "teamId"));
+        // team_members: ON DELETE CASCADE; bots.team_id: ON DELETE SET NULL (los bots
+        // NO se borran, vuelven a no tener equipo). Torneos: winner_team_id SET NULL.
+        await trx("teams").where({ id: team.id }).delete();
+        await audit(trx, {
+          actorId: req.auth!.userId,
+          action: "team.deleted",
+          target: `team:${team.id}`,
+          correlationId: req.correlationId,
+        });
+      });
     } catch (e) {
       // FK RESTRICT de otra tabla (p. ej. inscripciones por equipo): no se borra a medias.
       if ((e as { code?: string }).code === "23503") {
@@ -207,12 +223,6 @@ export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
       }
       throw e;
     }
-    await audit(db, {
-      actorId: req.auth!.userId,
-      action: "team.deleted",
-      target: `team:${team.id}`,
-      correlationId: req.correlationId,
-    });
     res.status(204).end();
   });
 

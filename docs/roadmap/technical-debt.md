@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-31, cierre de TD-041 y parte de TD-042 (#395). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-31, cierre de TD-041, parte de TD-042 y alta de TD-088 (#395). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -119,6 +119,7 @@ Estados posibles:
 | [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | ABIERTA |
+| [TD-088](#td-088) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
 
 ---
 
@@ -1687,3 +1688,16 @@ Estados posibles:
 - **Mitigación:** las pruebas de `apps/api/src/frozen-reuse.test.ts` siguen en la CI; sólo falta su calibración.
 - **Solución prevista:** actualizar la línea en el script y volver a pasarlo entero.
 - **Condición de cierre:** todos los mutantes del script se aplican y caen por su prueba.
+
+<a id="td-088"></a>
+## TD-088 — Un capitán solo no puede dejar un equipo que ya ha competido
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** equipos (`apps/api/src/services/team-membership.ts`, `deleteTeam` en `apps/api/src/routes/teams.ts`)
+- **Detectado:** 2026-12-31, revisión independiente de #395 (lectura de código)
+- **Evidencia:** salir responde 409 `captain_required`, y borrar el equipo, 409 `team_in_use` si alguna inscripción de torneo lo referencia (`entries.team_id`), también de torneos terminados.
+- **Problema:** si no hay nadie más en el equipo, la persona no tiene forma de dejarlo por sí sola.
+- **Mitigación:** invitar a alguien y cederle la capitanía. La web y la guía lo dicen.
+- **Solución prevista:** archivar el equipo sin perder el historial de sus torneos.
+- **Condición de cierre:** un capitán solo puede dejar un equipo con torneos terminados y las clasificaciones no cambian.

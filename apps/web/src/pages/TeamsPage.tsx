@@ -46,10 +46,25 @@ interface MyBot {
   teamId?: string | null;
 }
 
+/** Todos los equipos, página a página: el propio puede no estar entre los 100 primeros. */
+async function fetchTeams(): Promise<Team[]> {
+  const all: Team[] = [];
+  let cursor: string | undefined;
+  do {
+    const path = `/teams?limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const page = await api<{ items: Team[]; nextCursor?: string }>("GET", path);
+    all.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return all;
+}
+
 /** Lo mismo que hace la API al salir, sea por decisión propia o porque lo quitan. */
 const LEAVE_EFFECTS =
   "Sus bots dejan el equipo. Si alguno está inscrito con el equipo en un torneo abierto, se retira la inscripción del " +
   "equipo entero. En los torneos ya cerrados no cambia nada.";
+
+const CAPTAIN_EFFECTS = "Se cancelan las invitaciones pendientes que creó el capitán actual.";
 
 export function TeamsPage(props: { me: Me }) {
   const [teams, setTeams] = useState<Team[] | null>(null);
@@ -73,11 +88,11 @@ export function TeamsPage(props: { me: Me }) {
   async function refresh() {
     setLoadError(null);
     try {
-      const [page, bots] = await Promise.all([
-        api<{ items: Team[] }>("GET", "/teams?limit=100"),
+      const [all, bots] = await Promise.all([
+        fetchTeams(),
         api<{ items: MyBot[] }>("GET", `/bots?limit=100&ownerId=${encodeURIComponent(props.me.id)}`),
       ]);
-      setTeams(page.items);
+      setTeams(all);
       setMyBots(bots.items ?? []);
     } catch (e) {
       setTeams(null);
@@ -264,7 +279,7 @@ export function TeamsPage(props: { me: Me }) {
                           <Button
                             aria-label={`hacer-capitán-${m.displayName}`}
                             onClick={() => {
-                              if (!window.confirm(`¿Nombrar capitán de «${t.name}» a ${m.displayName}?`)) return;
+                              if (!window.confirm(`¿Nombrar capitán a ${m.displayName}? ${CAPTAIN_EFFECTS}`)) return;
                               void act(`${m.displayName} es ahora capitán de «${t.name}».`, () =>
                                 api("PUT", `/teams/${t.id}/captain`, { userId: m.userId }),
                               );
@@ -305,7 +320,8 @@ export function TeamsPage(props: { me: Me }) {
                   <p>
                     <small>
                       Para abandonar el equipo, nombra antes a otro capitán con «Hacer capitán». Si estás tú solo,
-                      bórralo.
+                      bórralo; si ya ha jugado algún torneo por equipos, no se puede borrar y tendrás que invitar a
+                      alguien que lo reciba.
                     </small>
                   </p>
                 )}

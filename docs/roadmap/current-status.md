@@ -14,7 +14,7 @@ DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue
 MAIN VS PROD:    faltan por desplegar las invitaciones a equipos (#395): migración 038, `api` y `web`. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.47.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 12 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    26 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -99,7 +99,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 13 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 8 P1, 12 P2, 26 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

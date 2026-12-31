@@ -648,6 +648,64 @@ describe("TD-041 · capitán y administrador", () => {
     expect([a.actor_id, a.detail]).toEqual([captain.id, { from: captain.id, to: mate.id }]);
   });
 
+  it("TD041_NO_RETURN quien cede y es expulsado no vuelve con una invitación suya, ni a su correo ni a otra cuenta", async () => {
+    const [old, next, alt, friend] = [await person(), await person(), await person(), await person()];
+    const team = await newTeam(old);
+    await join(old, team, next);
+    const own = await invited(old, team, old.email);
+    const second = await invited(old, team, alt.email);
+    const kept = await invited(admin, team, friend.email);
+    expect((await setCaptain(old, team, next.id)).status).toBe(200);
+    // Ya al ceder: no manda, así que tampoco puede meter a nadie.
+    expect((await sent(next, team)).map((i: { id: string }) => i.id)).toEqual([kept.id]);
+    expect((await accept(alt, second)).status).toBe(404);
+    expect((await del(next, `/teams/${team}/members/${old.id}`)).status).toBe(204);
+    expect((await accept(old, own)).status).toBe(404);
+    expect((await accept(alt, second)).status).toBe(404);
+    expect([await isMember(team, old), await isMember(team, alt)]).toEqual([false, false]);
+    const gone = await auditOf(`team:${team}`, "team.invitation_cancelled");
+    expect(gone.map((r) => r.detail.via)).toEqual(["captain_changed", "captain_changed"]);
+    expect(gone.map((r) => r.detail.invitationId).sort()).toEqual([own.id, second.id].sort());
+    // Las de otra persona siguen valiendo.
+    expect((await accept(friend, kept)).status).toBe(200);
+  });
+
+  it("TD041_LEAVE_INVITES al salir se cancelan las invitaciones que creó, aunque no fuera capitán", async () => {
+    // Un miembro administrador invita sin ser capitán, y sale; después deja de ser administrador.
+    const [captain, mate, alt] = [await person(), await person(), await person()];
+    const team = await newTeam(captain);
+    await join(captain, team, mate);
+    await h.db("user_roles").insert({ user_id: mate.id, role: "admin" });
+    const own = await invited(mate, team, mate.email);
+    const second = await invited(mate, team, alt.email);
+    const other = await invited(captain, team, "td041-sigue@example.test");
+    await h.db("user_roles").where({ user_id: mate.id, role: "admin" }).delete();
+    expect((await del(captain, `/teams/${team}/members/${mate.id}`)).status).toBe(204);
+    expect((await accept(mate, own)).status).toBe(404);
+    expect((await accept(alt, second)).status).toBe(404);
+    expect((await sent(captain, team)).map((i: { id: string }) => i.id)).toEqual([other.id]);
+    const gone = await auditOf(`team:${team}`, "team.invitation_cancelled");
+    expect(gone.map((r) => [r.actor_id, r.detail.via])).toEqual(gone.map(() => [captain.id, "member_removed"]));
+    expect(gone).toHaveLength(2);
+  });
+
+  it("TD041_MANAGE_RACE renombrar o borrar mientras se cede la capitanía: quien ya no manda, 403", async () => {
+    for (const how of ["rename", "delete"]) {
+      const [old, next] = [await person(), await person()];
+      const team = await newTeam(old);
+      await join(old, team, next);
+      const [r, c] = await slowly("teams", "UPDATE", `NEW.captain_id = '${next.id}'`, async () => {
+        const ceding = setCaptain(old, team, next.id).then((x) => x);
+        await sleep(300);
+        const path = `/teams/${team}`;
+        const late = how === "delete" ? del(old, path) : request(app).patch(path).set(as(old)).send({ name: "Tarde" });
+        return [await late, await ceding];
+      });
+      expect([r.status, c.status], how).toEqual([403, 200]);
+      expect(await h.db("teams").where({ id: team, captain_id: next.id }).first()).toBeTruthy();
+    }
+  });
+
   it("TD041_ADMIN gestiona un equipo del que no es miembro; un moderador no", async () => {
     const moderator = await seeded(DEV_USERS.moderator);
     const [captain, mate] = [await person(), await person()];

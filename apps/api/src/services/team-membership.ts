@@ -13,6 +13,9 @@
  *  - inscripción antigua sin equipo guardado (anterior a la 022): su equipo se deduce EN VIVO del bot, así que salir
  *    cambiaría un torneo en marcha: 409 hasta que termine o se retire;
  *  - sus bots dejan el equipo y siguen siendo suyos.
+ *
+ * Quien deja de mandar o sale se queda sin las invitaciones que creó: tiene sus códigos, y con una a su propio correo
+ * (o a otra cuenta suya) volvería a entrar.
  */
 import type { Db } from "../db/connection.js";
 import { audit } from "../audit.js";
@@ -44,7 +47,7 @@ export async function lockTeam(trx: Db, teamId: string): Promise<Row> {
 
 export async function lockManagedTeam(trx: Db, actor: TeamActor, teamId: string): Promise<Row> {
   const team = await lockTeam(trx, teamId);
-  if (!managesTeam(actor, team)) throw forbidden("Solo el capitán del equipo gestiona sus miembros");
+  if (!managesTeam(actor, team)) throw forbidden("Solo el capitán del equipo puede hacer esto");
   return team;
 }
 
@@ -112,6 +115,23 @@ async function leaveTournaments(trx: Db, actor: TeamActor, team: Row, userId: st
   }
 }
 
+/** Con el equipo bloqueado. Se borran por quién las creó y no por su correo: eso diría de quién es cada uno. */
+async function cancelInvitationsBy(trx: Db, actor: TeamActor, teamId: string, userId: string, via: string) {
+  const gone: { id: string }[] = await trx("team_invitations")
+    .where({ team_id: teamId, invited_by: userId })
+    .del()
+    .returning("id");
+  for (const { id } of gone) {
+    await audit(trx, {
+      actorId: actor.userId,
+      action: "team.invitation_cancelled",
+      target: `team:${teamId}`,
+      detail: { invitationId: id, via },
+      correlationId: actor.correlationId,
+    });
+  }
+}
+
 /** Saca a una persona del equipo con todo lo que eso arrastra, o no hace nada. Devuelve si era miembro. */
 async function endMembership(db: Db, actor: TeamActor, teamId: string, userId: string): Promise<boolean> {
   const self = actor.userId === userId;
@@ -131,6 +151,7 @@ async function endMembership(db: Db, actor: TeamActor, teamId: string, userId: s
       await trx("team_members").where({ team_id: team.id, user_id: userId }).delete();
       // Un bot de quien ya no está deja el equipo: si no, representaría a uno del que su dueño no forma parte.
       await trx("bots").where({ team_id: team.id, owner_id: userId }).update({ team_id: null });
+      await cancelInvitationsBy(trx, actor, team.id, userId, action);
       // Hecho ya todo, no puede quedar nada suyo con este equipo en un torneo abierto.
       const left = await trx.raw(OPEN_TOURNAMENTS, { team: team.id, user: userId });
       if (left.rows.length > 0) throw new Retry();
@@ -174,6 +195,7 @@ export async function setCaptain(db: Db, actor: TeamActor, teamId: string, userI
     const [updated] = await trx("teams").where({ id: team.id }).update({ captain_id: id }).returning("*");
     await trx("team_members").where({ team_id: team.id, user_id: team.captain_id }).update({ role: "member" });
     await trx("team_members").where({ team_id: team.id, user_id: id }).update({ role: "captain" });
+    await cancelInvitationsBy(trx, actor, team.id, team.captain_id, "captain_changed");
     // Como al crear un equipo: sin el rol, el contrato no le dejaría gestionarlo.
     await trx("user_roles").insert({ user_id: id, role: "team_captain" }).onConflict(["user_id", "role"]).ignore();
     await audit(trx, {
