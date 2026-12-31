@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-30 en lo que cambió con el despliegue de `94852bb9`.
+- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-31 en lo que cambió con el despliegue de `13ea6c57`.
 - Los síntomas de la auditoría de octubre que ya están resueltos se han archivado en
   [../history/status/known-issues-2026-10.md](../history/status/known-issues-2026-10.md).
 - «Sin re-comprobar» = viene de una auditoría anterior y ningún cambio posterior de `main` lo cita.
@@ -27,10 +27,10 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | No se pueden crear batallas de captura de bandera (la web no ofrece el modo; `POST /battles` y `POST /battles/rules-check` responden 400 `mode_disabled`). Las ya existentes y sus replays siguen visibles | bloqueo **temporal**: la causa (el worker agotaba su memoria en las batallas largas) está corregida, falta [validarlo en el servidor](../operations/ctf-validation.md); se levanta en **Administración → Ajustes** o, sin valor guardado, con `S9_CTF_PRACTICE_ENABLED=1` | (temporal) |
 | Captura de bandera y control de zona no se admiten en torneos: `POST /tournaments` responde 400 `tournament_mode_not_allowed`. Los torneos antiguos con esos modos siguen visibles pero no avanzan (cierre 409, calendario a revisión; se pueden cancelar) | los bandos del torneo son A/B y los mapas CTF usan red/blue; el mapa por defecto no tiene zonas. Fuera de V1 | [TD-070](technical-debt.md#td-070) |
 | Si un moderador suspende una versión de tu bot, no ves el motivo | el motivo queda en la auditoría, pero la web no se lo muestra al dueño | (P3, post-V1) |
-| El filtro «Abortada o con incidencia» de los replays no muestra las batallas detenidas por el límite técnico | el filtro no incluía `technical_limit`. Corregido (#388), sin desplegar | [TD-071](technical-debt.md#td-071) |
-| Un error de filtro al paginar se presenta como «cursor inválido» | el cursor se hacía responsable de cualquier error de conversión. Corregido (#388), sin desplegar | [TD-067](technical-debt.md#td-067) |
-| Un doble clic al registrarse, al crear o renombrar un equipo, o al guardar un loadout o un mapa nuevo, puede dar «Error interno» (no se duplica nada) | carrera entre dos envíos iguales. Corregido (#393), sin desplegar | [TD-013](technical-debt.md#td-013) |
-| Al añadir un miembro por email, el mensaje revela si la cuenta existe | alta inmediata sin invitación. Corregido en `main` (#395), sin desplegar | [TD-041](technical-debt.md#td-041) |
+| El filtro «Abortada o con incidencia» de los replays no muestra las batallas detenidas por el límite técnico | el filtro no incluía `technical_limit`. Corregido (#388), desplegado el 2026-12-31 | [TD-071](technical-debt.md#td-071) |
+| Un error de filtro al paginar se presenta como «cursor inválido» | el cursor se hacía responsable de cualquier error de conversión. Corregido (#388), desplegado el 2026-12-31 | [TD-067](technical-debt.md#td-067) |
+| Un doble clic al registrarse, al crear o renombrar un equipo, o al guardar un loadout o un mapa nuevo, puede dar «Error interno» (no se duplica nada) | carrera entre dos envíos iguales. Corregido (#393), desplegado el 2026-12-31 | [TD-013](technical-debt.md#td-013) |
+| Al añadir un miembro por email, el mensaje revela si la cuenta existe | alta inmediata sin invitación. Corregido en `main` (#395), desplegado el 2026-12-31 | [TD-041](technical-debt.md#td-041) |
 | No se puede **borrar** un mapa ni una versión de mapa; un administrador sí puede **retirar** una versión publicada para que deje de elegirse | la plataforma no borra mapas (las batallas y replays que los usan seguirían apuntando a ellos) | [TD-042](technical-debt.md#td-042) |
 | Un replay que superó el tope de grabación (`recording_limit`) no se reproduce ni se verifica: el visor responde «sin replay» y `verify` da `matches:false` (`truncated`); sigue descargable para quien tenga acceso | la batalla superó `replays.limits.max_bytes_per_battle` (64 MiB por defecto) y el replay quedó truncado; reproducir un truncado queda fuera de V1 | (post-V1) |
 | **Cambio de contrato (ADM-3):** un solo administrador gestiona toda la plataforma desde la web; ninguna operación pide un segundo admin. Las sensibles piden reautenticación (contraseña y TOTP si lo tiene) y quedan en la auditoría. Nunca puede quedar 0 admins activos (409 `last_admin`) | decisión del operador | (decisión, sin deuda) |
@@ -55,7 +55,7 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Readiness y el escáner de deriva se ejecutan por consola, y su resultado no llega a la web: **Versiones y comprobaciones** (#384) enseña lo que la plataforma ve y marca el resto como no comprobable. Activar la ejecución de batallas, restaurar secretos o montar en un host nuevo también son de consola | administración de host fuera de la web | [TD-023](technical-debt.md#td-023) |
 | La pantalla de moderación no tiene búsqueda | P3 de la revisión de MOD-WEB | (post-V1) |
 | El replay-service ya no acepta replays y las variables `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |
-| `GET /api/healthz` responde 200 aunque la API esté caída | lo contestaba la web; la salud real es `/api/v1/healthz`. Corregido (#393), sin desplegar | [TD-020](technical-debt.md#td-020) |
+| `GET /api/healthz` responde 200 aunque la API esté caída | lo contestaba la web; la salud real es `/api/v1/healthz`. Corregido (#393), desplegado el 2026-12-31 | [TD-020](technical-debt.md#td-020) |
 | El worker tarda hasta ~1 s en tomar trabajo | el aviso por Redis nunca se emite (`notify()` sin llamadas) | [TD-026](technical-debt.md#td-026) |
 
 Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/diagnostics.md) y

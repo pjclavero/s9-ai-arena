@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `94852bb9` (2026-12-29). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `13ea6c57` (2026-12-31). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -78,7 +78,7 @@ Reglas que se aplican al clasificar:
 
 ## Pendientes por prioridad
 
-Lista única a 2026-12-23. Los bloques van en el orden propuesto; dentro de cada uno, de más a menos importante.
+Lista única a 2026-12-31. Los bloques van en el orden propuesto; dentro de cada uno, de más a menos importante.
 
 ### 1. Cierre de V1
 
@@ -97,23 +97,23 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 |---|---|---|
 | Baja | Coste de la auditoría y de las comprobaciones si crece el uso | TD-086 |
 
-Corregidos en #388, sin desplegar: el envío a validación (TD-082), los cortes de la base de datos en el worker de batallas (TD-083), el filtro de replays abortados (TD-071), los errores de cursor (TD-067), los empates en círculo (TD-069), la ayuda de Streaming y las pruebas inestables o con puntos ciegos (TD-072, TD-078, TD-087, #94 y #254).
+Corregidos en #388 y desplegados el 2026-12-31: el envío a validación (TD-082), los cortes de la base de datos en el worker de batallas (TD-083), el filtro de replays abortados (TD-071), los errores de cursor (TD-067), los empates en círculo (TD-069), la ayuda de Streaming y las pruebas inestables o con puntos ciegos (TD-072, TD-078, TD-087, #94 y #254).
 
 Corregidos y desplegados el 2026-12-30 (#376): reencolar una batalla de un modo deshabilitado (TD-076) y cerrar un `bot_build` en `needs_review` (TD-077). También (#377): excluir desde la web la inscripción que bloquea el cierre de un torneo (W-01) y no revelar si un bot privado existe al inscribir (#247). Y con el contrato 0.41.0: rechazar un torneo por equipos sin reglas (#310) y no publicar las semillas hasta el final (#264, [ADR-027](../adr/ADR-027-cuando-se-revela-la-semilla.md)). Además, el motor ya no anuncia lo que no aplica: `sharedTeamVision` siempre `false` y `utility` rechazado (#232, #233, #380). Y en #381, que el worker de builds espere los cortes de la base de datos en vez de terminar (TD-081). Y en #382, seis huecos de la administración web (W-02 a W-05, W-16 y W-21) y el cursor de la cola, que podía saltarse filas creadas en el mismo milisegundo. Y en #383, con el contrato 0.42.0, la captura de bandera (W-11), el control de tasa (W-12) y el horario de las copias (W-14) desde la web. Y en #384, con el contrato 0.43.0 y la migración 036, la auditoría completa (W-15), las versiones y comprobaciones (W-17), la supervisión del worker de validación de bots y el cursor del listado de replays (TD-084). Y en #385, con el contrato 0.44.0 y la migración 037, abrir o cerrar el registro y crear cuentas desde la web (W-13). Y en #386, con el contrato 0.45.0 y sin migración, los nueve huecos restantes de la administración web (W-06 a W-09, W-18 a W-20, W-22 y W-23).
 
 ### 4. Administración completa desde la web
 
-El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-23), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web). **Los 23 están programados e integrados en `main`** (el último lote, #386); se desplegaron el 2026-12-30 y falta comprobarlos en uso.
+El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos (W-01 a W-23), con su prioridad, están en [pending-features.md](pending-features.md#administración-desde-la-web). **Los 23 están desplegados** (el último lote, #386). Comprobados en uso el 2026-12-31: 19 completos y 4 en parte (W-03, W-07, W-10 y W-12), porque su caso restante exige dañar un fichero, emitir o un trabajo que hoy no existe.
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos, sin desplegar: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
 
 ### 6. Optimización y simplificación
 
 | Qué | Referencias |
 |---|---|
-| Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está decidido (ADR-034): falta desplegarlo | TD-039, TD-074 |
+| Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-039, TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
 | Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | #331 |
 | Emisión y batalla 4v4 a la vez: medir el margen con el hardware actual, que es fijo | [worker-concurrency.md](../operations/worker-concurrency.md) |
@@ -169,7 +169,7 @@ Los defectos abiertos están en [Pendientes por prioridad](#pendientes-por-prior
 | DEF-2, DEF-3 | 500 en `GET /bots?ownerId` y `DELETE /auth/sessions` | RESUELTOS | #305, #313 |
 | DEF-4 | Cambiar y recuperar la contraseña | RESUELTO (recuperación con token de un administrador) | #315, #347 |
 | DEF-5 | Páginas cortas en `listBots` | RESUELTO | TD-068, #316 |
-| DEF-6 | `result=aborted` no incluye `technical_limit` | RESUELTO, sin desplegar | TD-071, #388 |
+| DEF-6 | `result=aborted` no incluye `technical_limit` | RESUELTO, desplegado el 2026-12-31 | TD-071, #388 |
 | DEF-7 | `nightly` en rojo | RESUELTO; queda `deploy-staging` | TD-019, #314, #324 |
 | DEF-8 | El bye contaba como victoria | RESUELTO | #328 |
 | DEF-9 | Emisión en blanco en YouTube | RESUELTO; confirmado en la emisión del 2026-12-07 | #256, #260 |

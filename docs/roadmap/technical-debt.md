@@ -38,7 +38,7 @@ Estados posibles:
 | [TD-003](#td-003) | Costura `rulesetId` web ↔ BD | P0 | Batallas | CERRADA |
 | [TD-004](#td-004) | Replays a anónimos por el gateway | P0 | Seguridad | CERRADA (PR #158) |
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
-| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | PARCIAL (falta retirar `map-service` y pasar el escáner de deriva) |
+| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | CERRADA (2026-12-31, medido en producción) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
 | [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | PARCIAL (0 direcciones reales y gate; se cierra al llegar a `main`) |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
@@ -49,7 +49,7 @@ Estados posibles:
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
 | [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | CERRADA (PR #393) |
 | [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | CERRADA (2026-12-31) |
-| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | CERRADA (ADR-034; sin desplegar) |
+| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | CERRADA (ADR-034; retirado de producción) |
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
 | [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | CERRADA (PR #393) |
@@ -75,7 +75,7 @@ Estados posibles:
 | [TD-040](#td-040) | Contenedores de bots parados sin borrar | P3 | Operación | CERRADA |
 | [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | CERRADA (PR #395) |
 | [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | PARCIAL (la cesión, hecha en #395) |
-| [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | CERRADA (#389; sin desplegar) |
+| [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | CERRADA (#389), desplegada el 2026-12-31 |
 | [TD-044](#td-044) | `SPECTATE_WS_URL` inservible para el navegador | P1 | Configuración / espectador | CERRADA |
 | [TD-045](#td-045) | E2E de navegador y E2E con Docker fuera de CI | P1 | CI | CERRADA (2026-10-19): `functional-e2e` obligatorio por protección de rama en `main` |
 | [TD-046](#td-046) | `absolute_redirect off` falta en la conf del contenedor web | P3 | Gateway / web | ABIERTA |
@@ -88,10 +88,10 @@ Estados posibles:
 | [TD-054](#td-054) | `backup.sh` sin modo sin retención | P2 | Operación / backup | ABIERTA |
 | [TD-055](#td-055) | `deploy-contract.json` desfasado | P2 | Operación / despliegue | ABIERTA |
 | [TD-056](#td-056) | `Documentation=` de la unidad del proxy roto | P3 | Operación | CERRADA (PR #164, RC2) |
-| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | MEJORADA (falta el preflight instalado) |
+| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | CERRADA (2026-12-31, medido en producción) |
 | [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | ABIERTA (operador) |
 | [TD-059](#td-059) | `/healthz` de la API ciego al nivel de migraciones | P2 | Operación / API | ABIERTA |
-| [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389; sin desplegar) |
+| [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389), desplegada el 2026-12-31 |
 | [TD-061](#td-061) | Seccomp de los bots sin `sendmmsg` (DNS roto) | P0 | Bots / sandbox | CERRADA (PR #164, RC2) |
 | [TD-062](#td-062) | El proxy ejecuta código de un árbol no sólo de root | P1 | Seguridad / operación | CERRADA en `main` (PR #167); migración de producción a cargo del operador |
 | [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (sin medir) |
@@ -267,7 +267,8 @@ Estados posibles:
 <a id="td-006"></a>
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre:** medido en producción tras el despliegue de `13ea6c57`: `map-service` retirado y los 10 servicios propios en ese commit. `runtime-drift-scan` da `OK` en los 10, con montajes, secretos y entorno comparados. PostgreSQL y Redis salen `NOT_EXERCISED` porque son imágenes de terceros, sin commit propio.
 - **Actualización 2026-12-31:** medido el 2026-12-30: cada servicio propio declara su commit, igual en la etiqueta de la imagen que en `BUILD_COMMIT`, y 10 de los 11 van en `94852bb9`. El otro es `map-service`, que no usa nadie: el operador aprobó retirarlo el 2026-12-31 (#394, [TD-017](#td-017)).
 - **Actualización 2026-12-30:** todas las imágenes propias corren en `94852bb9`, menos `map-service`, que sigue en `966ba1b3` a propósito: su código propio no cambia, sólo `semver` y código compartido que no usa.
 - **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
@@ -469,7 +470,7 @@ Estados posibles:
 <a id="td-013"></a>
 ## TD-013 — Carreras de doble envío y reglas de integridad
 
-- **Estado:** CERRADA (PR #393), sin desplegar
+- **Estado:** CERRADA (PR #393), desplegada el 2026-12-31
 - **Cierre (#393):** dos envíos a la vez dan lo mismo que uno detrás de otro, nunca un 500. Registrar el mismo correo, o crear o renombrar un equipo con un nombre ocupado: 409. Guardar el loadout de un bot: dos revisiones distintas. Guardar o importar por primera vez el mismo mapa: se añade al que ya existe, o 403 si es de otro. Crear bot, crear versiones y `close-entries` ya lo resolvían. Tests `td013-*-race.test.ts`, que fuerzan la carrera.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sin cambios verificados: solo hay reintento por colisión en la creación de bots (`apps/api/src/routes/bots.ts:132`, código 23505); no se ha encontrado el mapeo general de violaciones de unicidad a 409.
 - **Prioridad:** P1 (auditoría P1-5)
@@ -565,7 +566,7 @@ Estados posibles:
 <a id="td-017"></a>
 ## TD-017 — map-service desplegado sin uso
 
-- **Estado:** CERRADA en código; falta desplegarlo ([upgrades.md](../operations/upgrades.md#retirada-de-map-service)). [ADR-034](../adr/ADR-034-map-service-biblioteca.md) lo decide y el compose ya no lo declara. Prueba que se pone roja: `infrastructure/tests/map-service-retired.test.ts`. Lo de abajo describe la situación anterior.
+- **Estado:** CERRADA. Retirado de producción el 2026-12-31 ([procedimiento](../operations/upgrades.md#retirada-de-map-service)). [ADR-034](../adr/ADR-034-map-service-biblioteca.md) lo decide y el compose ya no lo declara. Prueba que se pone roja: `infrastructure/tests/map-service-retired.test.ts`. Lo de abajo describe la situación anterior.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue PARCIAL: `map-service` continúa en el compose (`infrastructure/docker-compose.yml:555`) y en `infrastructure/deploy-contract.json:33`; ningún ADR decide su futuro.
 - **Prioridad:** P2
 - **Área:** Arquitectura
@@ -628,7 +629,7 @@ Estados posibles:
 <a id="td-020"></a>
 ## TD-020 — Endpoints de salud e identidad engañosos
 
-- **Estado:** CERRADA (PR #393), sin desplegar
+- **Estado:** CERRADA (PR #393), desplegada el 2026-12-31
 - **Cierre (#393):** `smoke.sh` exige el cuerpo de cada servicio (gateway, API, base de datos y web), no sólo un 200. En el gateway, `/api/healthz` responde 404, y `/grafana/` también si Grafana no está. `/healthz` no cambia. Tests `infrastructure/tests/smoke.test.ts` y `replay-gateway.test.ts`, éste con el nginx real y la API parada.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Matiz: main ya expone `/version` (`apps/api/src/server.ts:29`), pero `/healthz` sigue siendo estático (`server.ts:28`).
 - **Prioridad:** P2
@@ -1019,7 +1020,7 @@ Estados posibles:
 <a id="td-041"></a>
 ## TD-041 — Altas de miembros por email: oráculo de cuentas y sin consentimiento
 
-- **Estado:** CERRADA (PR #395, 2026-12-31; integrada, sin desplegar)
+- **Estado:** CERRADA (PR #395), desplegada el 2026-12-31
 - **Prioridad:** P2
 - **Área:** Seguridad / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1045,7 +1046,7 @@ Estados posibles:
 <a id="td-043"></a>
 ## TD-043 — El worker recibe el secreto de sesión raíz para verificar tickets
 
-- **Estado:** CERRADA (#389; sin desplegar)
+- **Estado:** CERRADA (#389), desplegada el 2026-12-31
 - **Solución aplicada:** `spectate_ticket_secret`, montado sólo en `api` y `tournament-worker`; el worker ya no monta `jwt_secret`. Sin el fichero no arrancan, y `check-secrets.mjs` lo detecta antes ([paso previo](../operations/upgrades.md#seguridad-previa-a-terceros)). Lo exige `apps/api/src/spectate/ticket-secret-compose.test.ts`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `tournament-worker` monta `jwt_secret` (`infrastructure/docker-compose.yml:381-382`).
 - **Prioridad:** P2
@@ -1225,7 +1226,8 @@ Estados posibles:
 <a id="td-057"></a>
 ## TD-057 — Árbol de despliegue con `.git` y ficheros versionados propiedad de root
 
-- **Estado:** MEJORADA (falta el preflight instalado)
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre:** tras el despliegue de `13ea6c57`, hecho con el usuario de despliegue, el preflight instalado da VERDE (rc 0) y no hay ficheros de otro usuario en el árbol, salvo los secretos, que son del usuario de los contenedores.
 - **Actualización 2026-12-31:** medido el 2026-12-30: `.git` y los ficheros versionados son ya del usuario de despliegue. **Falta** ejecutar el preflight instalado después de ese cambio de dueño y que salga VERDE (rc 0): se hará en el próximo despliegue. Orden: `sudo /usr/local/sbin/s9-docker-proxy-preflight preflight; echo "rc=$?"`.
 - **Prioridad:** P2
 - **Área:** Operación
@@ -1274,7 +1276,7 @@ Estados posibles:
 <a id="td-060"></a>
 ## TD-060 — `.env` legible por todos y `secrets/` en 0755 en el host
 
-- **Estado:** CERRADA (#389; sin desplegar: en el host sigue como se midió hasta aplicar el [paso previo](../operations/upgrades.md#seguridad-previa-a-terceros))
+- **Estado:** CERRADA (#389; aplicado en el host el 2026-12-31)
 - **Solución aplicada:** `init-secrets.sh` deja la carpeta en 0700 y la comprobación `security.host_permissions` de `readiness` falla con permisos más laxos en `.env`, carpeta o secretos. Se acepta 0640 en el `.env`. El stack arranca con la carpeta cerrada (R12 de `container-proxy-e2e`).
 - **Prioridad:** P2
 - **Área:** Seguridad / operación
@@ -1446,7 +1448,7 @@ Estados posibles:
 <a id="td-067"></a>
 ## TD-067 — `runCursorQuery` atribuye al cursor errores de conversión que vienen de los filtros
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** API (`apps/api/src/serialize.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1473,7 +1475,7 @@ Estados posibles:
 <a id="td-069"></a>
 ## TD-069 — El comparador del desempate por enfrentamientos directos no es transitivo
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** Torneos (`apps/tournament-worker/src/results.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1500,7 +1502,7 @@ Estados posibles:
 <a id="td-071"></a>
 ## TD-071 — El filtro `result=aborted` de replays no incluye `technical_limit`
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** API / replays (`apps/api/src/services/replay-list.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1513,7 +1515,7 @@ Estados posibles:
 <a id="td-072"></a>
 ## TD-072 — Carrera en la spec de navegador `review-h3-perimeter`
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** Pruebas (`tests/browser/specs/review-h3-perimeter.spec.ts`)
 - **Detectado:** 2026-11-02, revisión de integración
@@ -1591,7 +1593,7 @@ Estados posibles:
 <a id="td-078"></a>
 ## TD-078 — `R361_OWNER_OPACO` falla si el identificador aleatorio contiene el pid
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** Pruebas (`apps/replay-service/tests/r361-leaks.test.ts`)
 - **Detectado:** 2026-12-18, fallo de `acceptance` programado; analizado el 2026-12-23
@@ -1650,12 +1652,12 @@ Estados posibles:
   - El latido depende de que la base de datos conteste: tras más de 120 s caída, el servicio pasa a `unhealthy` y se recupera solo. SIGTERM llega al proceso y lo para limpio.
   - Tests `TD081_*` (`build-worker-db-outage.test.ts`, con PostgreSQL real y cortes reales, y `db-outage.test.ts`) y `BUILD_MUERTO`; mutantes de `scripts/td081-mutants.py`.
 - **Lo que no cubría:** la web no mostraba el estado de este worker, porque la tabla de latidos sólo admitía `tournament-worker`. Lo resuelve #384 con la migración 036. Si el corte cae entre guardar el resultado y anotar la auditoría, esa línea de auditoría se pierde, como antes.
-- **Hueco posterior, corregido y sin desplegar (2026-12-31):** si la base de datos aceptaba la conexión y la cortaba antes de terminar de conectar, el error (`read ECONNRESET`, sin dirección, SQL ni pila de pg) no se reconocía como suyo y el worker terminaba. En `tournament-worker` no terminaba el proceso, pero el fallo se atribuía al motor y no a la base de datos, con menos reintentos. `createDb` marca ahora los errores al conectar. Lo destapó un fallo intermitente de `TD081_PROCESO` en la CI. Tests en `db-connect-reset.test.ts`.
+- **Hueco posterior, corregido y desplegado (2026-12-31):** si la base de datos aceptaba la conexión y la cortaba antes de terminar de conectar, el error (`read ECONNRESET`, sin dirección, SQL ni pila de pg) no se reconocía como suyo y el worker terminaba. En `tournament-worker` no terminaba el proceso, pero el fallo se atribuía al motor y no a la base de datos, con menos reintentos. `createDb` marca ahora los errores al conectar. Lo destapó un fallo intermitente de `TD081_PROCESO` en la CI. Tests en `db-connect-reset.test.ts`.
 
 <a id="td-082"></a>
 ## TD-082 — Enviar una versión a validación no es transaccional
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** API / builds (`submitBotVersion` en `apps/api/src/routes/bots.ts`)
 - **Detectado:** 2026-12-23, revisión independiente de #376 (lectura de código; no observado)
@@ -1669,7 +1671,7 @@ Estados posibles:
 <a id="td-083"></a>
 ## TD-083 — `tournament-worker` calla los cortes de la base de datos y late aunque esté parado
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** batallas / operación (`apps/tournament-worker/src/worker.ts`, `main.ts`)
 - **Detectado:** 2026-12-24, al cerrar TD-081 (lectura de código; no observado)
@@ -1698,7 +1700,7 @@ Estados posibles:
 <a id="td-085"></a>
 ## TD-085 — `roundsPerPairing` no tiene límite práctico
 
-- **Estado:** CERRADA (PR #391), sin desplegar
+- **Estado:** CERRADA (PR #391), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** torneos (`createTournament` en `apps/api/src/routes/tournaments.ts`, `materializeBattles` en `apps/tournament-worker/src/scheduler.ts`)
 - **Detectado:** 2026-12-24, revisión independiente de #382 (lectura de código; no observado)
@@ -1726,7 +1728,7 @@ Estados posibles:
 <a id="td-087"></a>
 ## TD-087 — `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe
 
-- **Estado:** CERRADA (PR #388), sin desplegar
+- **Estado:** CERRADA (PR #388), desplegada el 2026-12-31
 - **Prioridad:** P3
 - **Área:** pruebas (`ENTRY_CHECK` en `scripts/frozen-reuse-mutants.mjs`)
 - **Detectado:** 2026-12-29, segunda revisión independiente de #386 (lectura de código)

@@ -7,13 +7,13 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
-REVISADO:        2026-12-30
+MAIN_SHA:        13ea6c571ff1cd0eb1c8cdedf1431bfd63b4f5f2  (merge del PR #403)
+REVISADO:        2026-12-31
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
-DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038), defectos menores y configuración del gateway. `map-service` deja de ser un servicio (#394) y cada servicio entra en la base con su rol (#392). La administración web está desplegada; falta comprobarla en uso
-MOTOR / API:     motor 0.6.0 en main y 0.5.0 en producción · contrato OpenAPI 0.49.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
-P0 / P1 / P2:    3 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
+DESPLEGADO:      los 10 servicios propios en 13ea6c57 (medido el 2026-12-31); map-service, retirado
+MAIN VS PROD:    iguales en 13ea6c57. Falta desplegar el último lote: imágenes de Node más pequeñas (#401) y defectos menores
+MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.49.0 (187 operaciones) · migraciones hasta la 038, en main y en producción
+P0 / P1 / P2:    2 P0, 3 P1 y 6 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    18 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -44,18 +44,18 @@ P3 CONOCIDOS:    18 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `94852bb9` (merge del PR #386). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-29 |
-| Producción | 13 servicios, todos `healthy`. V1 se desplegó el 2026-12-04 sobre `966ba1b3`; el 2026-12-30 pasaron a `94852bb9` todos los servicios propios menos `map-service`, con las migraciones 036 y 037 | lectura directa, 2026-12-30 |
+| `main` | `13ea6c57` (merge del PR #403). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-31 |
+| Producción | 12 servicios, todos `healthy`: los 10 propios en `13ea6c57`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2026-12-31 |
 
-El despliegue del 2026-12-30 quitó las etiquetas propias de `api`, `web` y `streamer`. Queda sólo la de `map-service`, a propósito, porque su código propio no cambia y así se evita descargar otra imagen de Node ([TD-006](technical-debt.md#td-006)).
+Ningún servicio tiene ya etiqueta propia: todos usan la del mismo commit.
 
 ## Diferencia entre main y producción
 
-El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. Sin desplegar: #390 (dependencias) y los lotes de cierre de V1, con la migración 038 y el secreto de los tickets ([procedimiento](../operations/upgrades.md)).
+El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un rol de PostgreSQL por servicio, el secreto de los tickets, el motor 0.6.0 y sin `map-service` ([procedimiento](../operations/upgrades.md)).
 
-- **Comprobado al desplegar:** 13 servicios `healthy`, la versión de cada servicio, las migraciones por nombre, los mismos datos que antes (mismo número de cuentas, bots, versiones, batallas, torneos, inscripciones y trabajos), el latido de los dos workers y una copia nueva completa.
-- **Falta comprobar en uso:** una batalla de práctica con la versión nueva, las pantallas nuevas de administración y un ensayo de restauración con la copia nueva. Las copias anteriores tienen otro esquema y la web no las restaura.
-- **Incidencia:** la web dejó de responder unos 11 minutos. Docker agotó su plazo para parar el `bot-build-worker` anterior (causa probable: el disco cargado) y la orden conjunta dejó a medias el relevo de `gateway`. Conviene recrear `gateway` en una orden aparte.
+- **Comprobado al desplegar:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
+- **Comprobado en uso, el mismo día:** bots en Python y Node, batallas y replays (también los grabados con el motor 0.5.0), invitaciones a equipos, torneos, mapas sin `map-service`, ensayo aislado de restauración y administración. Sin defectos graves; seis menores.
+- **No comprobado:** una restauración sobre la base de datos activa y la captura de bandera.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
 - **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
 
@@ -66,13 +66,13 @@ El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las
 | Recorrido del jugador (cuenta, bot, build en sandbox, publicación, batalla, visor, replay) | sí | CI (`golden`, `docker-e2e`) | sí | sí: batalla 1v1 y su replay |
 | Batallas por equipos hasta 4v4 | sí | CI (`team-battle-4v4.spec.ts`) | sí | sí |
 | Torneos individuales y por equipos (Team Deathmatch) | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` | sí | sí: uno individual y uno 4v4 |
-| Doble eliminación y liga | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` (#393) | sí | no verificado |
+| Doble eliminación y liga | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` (#393) | sí | liga: sí; doble eliminación: sólo la vista previa del cuadro |
 | Captura de bandera en práctica | sí | — | sí, **deshabilitada** | falló el 22-nov; ver [Blocked](#blocked) |
 | CTF y control de zona en torneos | se rechazan (400) | sí | sí | fuera de V1 ([TD-070](technical-debt.md#td-070)) |
 | Replays S9R/1, retención, papelera y exportación | sí | sí | sí | sí: grabación y verificación |
 | Copias, verificación, ensayo y restauración desde la web | sí | CI (E2E con SFTP) | sí | sí: copia y restauración de prueba. La restauración viva no se ha ejecutado |
 | Cuenta: contraseña, 2FA, sesiones, recuperación | sí | sí | sí | parcial |
-| Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | ajustes, cola, copias, mantenimiento y estado: sí; resto no verificado |
+| Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | sí: 19 de las 23 operaciones de administración completas y 4 en parte (2026-12-31) |
 | Espectador público y replays públicos | sí | sí | sí | no verificado; se activan en la web |
 | Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
@@ -99,11 +99,10 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 7 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 6 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
-| [TD-006](technical-debt.md#td-006) | P0 | PARCIAL | retirar `map-service` (#394) y pasar el escáner de deriva en producción |
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | PARCIAL | fusionar en `main` el árbol sin direcciones reales, con su gate en verde |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
@@ -119,14 +118,14 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 
 | Problema | Estado | Deuda |
 |---|---|---|
-| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (#392), sin desplegar. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
-| Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
-| Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#395), sin desplegar | [TD-041](technical-debt.md#td-041) |
+| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (#392), desplegado el 2026-12-31. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
+| Worker con el secreto de sesión raíz | CERRADO (#389), desplegado el 2026-12-31 | [TD-043](technical-debt.md#td-043) |
+| Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#395), desplegado el 2026-12-31 | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
-| Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | la IP real del cliente se registra desde el 2026-12-30 | [TD-012](technical-debt.md#td-012) |
+| Registro de cuentas | CERRADO en producción por decisión del operador; las altas las hace un administrador con enlace de activación (#385) | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
 | Topología interna en el repositorio público | PARCIAL (falta fusionar) | [TD-008](technical-debt.md#td-008) |
-| Permisos de `.env` y `secrets/` en el host | CERRADO en código (#389); en el host, al aplicar el paso previo | [TD-060](technical-debt.md#td-060) |
+| Permisos de `.env` y `secrets/` en el host | CERRADO (#389), aplicado en el host el 2026-12-31 | [TD-060](technical-debt.md#td-060) |
 | Rol `organizer` con visibilidad global | CERRADO (#311) | issue #306 |
 
 ## Documentación relacionada
@@ -143,7 +142,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | Checks obligatorios y administradores incluidos | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/branches/main/protection` |
 | CI de `dd93b003`: completa en verde | RUNTIME_VERIFIED (GitHub, 2026-12-23) | `gh api repos/pjclavero/s9-ai-arena/commits/dd93b003/check-runs` |
 | CI de `4e2fe305` (su `scan` es del 6-dic, anterior a los avisos que corrige #375): 96 `success`, 1 `neutral` y 2 `failure` | RUNTIME_VERIFIED (GitHub, 2026-12-23) | los dos fallos son de ejecuciones programadas: `acceptance` del 18-dic ([TD-078](technical-debt.md#td-078)) y `nightly` del 19-dic (causa sin identificar); las siguientes pasaron |
-| Producción: 13 de 13 `healthy`, imágenes y `BUILD_COMMIT` por servicio, 36 migraciones hasta la 037, cuatro trabajos en `needs_review`, copia posterior correcta | RUNTIME_VERIFIED (2026-12-30) | `docker inspect`, `/version`, consultas `SELECT` y registro del servicio de copias |
+| Producción: 12 de 12 `healthy`, commit por servicio, 37 migraciones hasta la 038, roles de base de datos, copia posterior y ensayo de restauración correctos | RUNTIME_VERIFIED (2026-12-31) | `docker inspect`, `runtime-drift-scan`, `roles:check`, `network-probe` y registro del servicio de copias |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
 | 187 operaciones, contrato 0.49.0, motor 0.6.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
