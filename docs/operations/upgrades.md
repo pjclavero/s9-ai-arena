@@ -309,13 +309,17 @@ Los bots ya compilados no se recompilan: el artefacto es su código y la imagen 
 **El host necesita Node y npm** para construir el bundle del proxy en el clon de root (paso 3). Es npm del host: no
 influye que las imágenes de servicio ya no lo lleven, y el proxy instalado se ejecuta sólo con `/usr/bin/node`.
 
-`SHA` es el commit que se despliega, `ANTERIOR` el que está en uso, y `S=/root/s9-td062/$SHA` el clon de root. Todo como
-root con `umask 022`.
+`SHA` es el commit que se despliega y `ANTERIOR` el que está en uso, los dos completos; `S=/root/s9-td062/$SHA` es el clon
+de root y `EXPECTED` el sha256 del bundle que publicó la CI de `main` para `SHA` ([precondiciones](#td-062)): esa CI tiene
+que haber terminado. Todo como root con `umask 022`.
+
+Los pasos 1 y 2 y la construcción del bundle no tocan nada en marcha: hazlos **antes** de abrir la ventana.
 
 1. **Clon y lista de transición.** Haz el paso 1 de [TD-062](#td-062) y después:
 
    ```bash
    L=/root/s9-td062/DIGESTS.transicion.lock
+   : "${SHA:?}" "${ANTERIOR:?}"   # vacíos, la lista saldría sin el digest anterior y sin avisar
    { git -C "$S" show "$SHA:runtimes/DIGESTS.lock"; git -C "$S" show "$ANTERIOR:runtimes/DIGESTS.lock"; } \
      | grep -E '^(python|node) ' | sort -u >"$L"
    cat "$L"   # una línea por imagen: la que cambia sale dos veces, con dos digests
@@ -331,16 +335,25 @@ root con `umask 022`.
 
 3. **Reinstalar el proxy con la lista de transición.** Se reinicia y corta lo que esté lanzando, así que antes no debe
    haber batallas ni validaciones en marcha ([shutdown.md](shutdown.md#1-preflight)) y los dos workers deben estar
-   parados. Construye el bundle y compáralo con la CI (paso 2 de [TD-062](#td-062)) **antes** de pararlos. `$DC` es la
-   orden de [Desplegar](#desplegar).
+   parados. Construye el bundle y compáralo con la CI (paso 2 de [TD-062](#td-062)) **antes** de pararlos. Vuelve al
+   clon del despliegue y define ahí `$DC` ([Desplegar](#desplegar)): sus rutas son relativas y desde el clon de root
+   fallaría. Las órdenes van encadenadas para no reiniciar el proxy si los workers no se han parado:
 
    ```bash
-   $DC stop tournament-worker bot-build-worker
-   S9PX_LOCK_SRC="$L" S9PX_EXPECT_SHA256="$EXPECTED" bash "$S/infrastructure/scripts/install-docker-proxy.sh" install
-   /usr/local/sbin/s9-docker-proxy-preflight validate
+   cd /opt/s9-ai-arena   # el clon del despliegue
+   DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
+   $DC stop -t 45 tournament-worker bot-build-worker &&
+     S9PX_LOCK_SRC="$L" S9PX_EXPECT_SHA256="$EXPECTED" bash "$S/infrastructure/scripts/install-docker-proxy.sh" install &&
+     /usr/local/sbin/s9-docker-proxy-preflight validate; echo rc=$?     # 0
    ```
 
    `validate` avisa de que la lista instalada no es la del árbol: es lo esperado durante la transición.
+
+   **Si no da 0,** no recrees los servicios:
+   - Si el instalador aborta antes de reiniciar la unidad, sigue en marcha el proxy anterior: arranca los dos workers.
+   - Si la reinició, ejecuta `s9-docker-proxy-preflight validate` por separado. Con 0, el proxy vale para los workers
+     anteriores y los nuevos. Con otro valor, reinstala bundle y lista desde un clon de root en `ANTERIOR`, con el
+     `EXPECTED` de ese commit, y arranca los workers.
 
 4. **Recrear los servicios** ([Desplegar](#desplegar)), incluidos los dos workers, y
    **probar** con un bot del lenguaje que cambia: una validación y una batalla.
@@ -546,8 +559,10 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
 
 1. **Consulta previa.** Con la versión anterior en marcha, la consulta de sólo lectura de «Tamaño de los torneos», en
    [Vuelta atrás](#vuelta-atrás): los torneos que devuelva no podrán jugarse; decide qué hacer con ellos antes de seguir.
+   Adelanta también lo que no toca nada en marcha: los pasos 1 y 2 de [Cambiar una imagen de runtime](#runtime-digest) y
+   la construcción del bundle, con `ANTERIOR` en el SHA completo de `94852bb9`. Necesitan la CI de `main` terminada.
 2. **Sin batallas, builds ni emisión.** Activa el **modo mantenimiento** en Administración → Mantenimiento, con duración
-   de sobra, espera a que termine lo que esté en curso y comprueba con `bash infrastructure/scripts/preflight-apagado.sh`
+   de sobra, espera a que termine lo que esté en curso y comprueba con `sudo bash infrastructure/scripts/preflight-apagado.sh`
    (rc 0).
 3. **Copia** y su verificación ([backup.md](backup.md#copia-manual)): `sudo $DC exec backup /usr/local/bin/backup.sh`. Es
    la que sirve para volver atrás con los datos.
@@ -578,6 +593,9 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
    sudo $DC up -d --no-build --no-deps backup
    ```
 
+   Cuando esté `healthy`, haz otra copia como en el paso 3. La imagen trae un OpenSSH más nuevo: si no se entiende con tu
+   servidor SFTP, se ve ahora, con todo lo demás sin tocar. Si falla, vuelve a poner el `BACKUP_TAG` anterior y para aquí.
+
 7. **Migraciones, roles y permisos**, desde un contenedor efímero. Aplica la 038 (la 039 no existe: los roles no son una
    migración), crea los cuatro roles y da los permisos. Se puede repetir:
 
@@ -587,10 +605,9 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
    ```
 
    Con otro rc, **parar aquí**: los servicios anteriores siguen en marcha, entran como `arena` y toleran la 038.
-8. **Runtime de Node y proxy de Docker** (#397): pasos 1 a 3 de [Cambiar una imagen de runtime](#runtime-digest), con la
-   **lista de transición**. Dejan parados `tournament-worker` y `bot-build-worker` hasta los pasos 9 y 10. Si algo falla
-   antes de reinstalar el proxy, vuelve a arrancarlos (`sudo $DC start tournament-worker bot-build-worker`): siguen
-   siendo los anteriores. El paso 5 de esa sección, terminar la transición, se hace otro día.
+8. **Runtime de Node y proxy de Docker** (#397): paso 3 de [Cambiar una imagen de runtime](#runtime-digest), con la
+   **lista de transición**. Deja parados `tournament-worker` y `bot-build-worker` hasta los pasos 9 y 10. Si no da 0, sigue
+   lo que dice allí y **no pases al paso 9**. Terminar la transición (su paso 5) se hace otro día.
 9. **API, web y worker, en una sola orden.** La API y el worker comparten el secreto nuevo; la API anterior no verifica
    replays de 0.6.0; y la web anterior no sabe invitar a un equipo:
 
@@ -617,15 +634,16 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
 
 13. **Copia nueva**, como en el paso 3: «Restaurar en vivo» sólo admite copias del mismo esquema.
 14. **Comprobaciones.** Sal del modo mantenimiento y mira:
-    - `$DC ps`: 12 servicios (11 de `production` y `streamer`), todos `healthy`, y `/version` con el commit nuevo;
-      `check-running-image-id.mjs` da rc 0;
+    - `sudo $DC ps`: 12 servicios (11 de `production` y `streamer`), todos `healthy`, y `/version` con el commit nuevo;
+      `sudo node infrastructure/scripts/check-running-image-id.mjs` da rc 0;
     - `bash infrastructure/scripts/smoke.sh <url>` en rc 0;
     - un build, una batalla de práctica vista en directo y su replay; un mapa generado y publicado; una invitación a un
       equipo;
     - Administración → Backups: el servicio de copias da señal y las copias enseñan su tamaño;
     - `team_standings_backfill` en el registro del `tournament-worker`;
-    - `roles:check` otra vez en rc 0 y ninguna línea `permission denied` en `$DC logs postgres`;
-    - `network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` en rc 0.
+    - `roles:check` otra vez en rc 0 y ninguna línea `permission denied` en `sudo $DC logs postgres`;
+    - `sudo node scripts/ops/network-probe.mjs --project infrastructure --expect-members bot-build-worker,tournament-worker`
+      en rc 0.
 
 **Vuelta atrás, con el mismo conjunto.** No se vuelve atrás servicio a servicio: los secretos, los roles y el motor van
 juntos.

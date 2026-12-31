@@ -304,6 +304,7 @@ json_top_level_field() {
 # también cuando todo va bien: mezclados con el JSON podrían falsear su lectura. Si la orden falla, añade el motivo.
 restic_json() {
   local err rc=0
+  json=""
   err="$(mktemp)" || return 1
   json="$("$@" 2>"$err")" || rc=$?
   if [ "$rc" -eq 0 ]; then cat "$err" >&2; else json="$json$(cat "$err")"; fi
