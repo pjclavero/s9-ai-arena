@@ -16,6 +16,16 @@ const finished = (result: Record<string, unknown>, outcome?: string) => ({
   ],
 });
 
+describe("resumen de una batalla por equipos", () => {
+  it("V-12 el bando ganador se nombra una vez, aunque ganen varios bots suyos", () => {
+    const team4v4 = {
+      ...finished({ winner: null, endReason: "completed" }),
+      participants: ["r1", "r2", "r3", "r4"].map((botId) => ({ botId, version: 1, team: "red", outcome: "win" })),
+    };
+    expect(summarizeBattle(team4v4).outcome?.match(/roj[oa]/gi)).toHaveLength(1);
+  });
+});
+
 describe("recording_limit en la UI", () => {
   it("RL1 resumen: «Detenida por límite de grabación», sin ganador ni empate", () => {
     const v = summarizeBattle(finished({ winner: null, endReason: "recording_limit" }));

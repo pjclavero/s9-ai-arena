@@ -447,7 +447,7 @@ export function App() {
       return shell(
         <>
           {publicTournamentId ? (
-            <TournamentDetailPage id={publicTournamentId} me={null} />
+            <TournamentDetailPage key={publicTournamentId} id={publicTournamentId} me={null} />
           ) : (
             <TournamentsPage me={null} />
           )}
@@ -583,11 +583,12 @@ export function App() {
     }
   }
 
+  // V-08/V-13 · la ficha de torneo lleva `key`: al cambiar de torneo no arrastra avisos ni permisos del anterior.
   return shell(
     panelRoute?.kind === "tournamentBracket" ? (
       <BracketPage id={panelRoute.id} />
     ) : panelRoute?.kind === "tournament" ? (
-      <TournamentDetailPage id={panelRoute.id} me={me} />
+      <TournamentDetailPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "battle-new" ? ( // R9
       <BattleNewPage me={me} />
     ) : panelRoute?.kind === "battle" ? (

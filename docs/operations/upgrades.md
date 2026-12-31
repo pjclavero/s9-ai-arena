@@ -480,7 +480,7 @@ de recuperación de datos.
 ## Cierre de V1: procedimiento único
 
 Lleva una instalación en `94852bb9` (migraciones hasta la 037, motor 0.5.0) a la versión que cierra V1: #388, #389, #391,
-#392, #394, #395 y #396. **Llegan juntos en el mismo árbol y se despliegan de una vez, en este orden.** Las secciones y
+#392, #394, #395, #396, #398 y #399. **Llegan juntos en el mismo árbol y se despliegan de una vez, en este orden.** Las secciones y
 notas de cada PR explican el porqué; si alguna da otro orden, manda éste. `$DC` es el de [Desplegar](#desplegar).
 
 1. **Consulta previa.** Con la versión anterior en marcha, la consulta de sólo lectura de «Tamaño de los torneos», en
@@ -510,7 +510,8 @@ notas de cada PR explican el porqué; si alguna da otro orden, manda éste. `$DC
    sudo $DC pull api web tournament-worker bot-build-worker bot-manager arena-engine replay-service backup streamer gateway
    ```
 
-6. **`backup`, el primero:** con la imagen anterior, restaurar desde la web borraría los permisos de los roles.
+6. **`backup`, el primero:** con la imagen anterior, restaurar desde la web borraría los permisos de los roles. Trae además
+   el tamaño de las copias que no lo llevaban (#398): puede tardar unos minutos en constar en todas.
 
    ```bash
    sudo $DC up -d --no-build --no-deps backup
@@ -557,6 +558,7 @@ notas de cada PR explican el porqué; si alguna da otro orden, manda éste. `$DC
       `check-running-image-id.mjs` da rc 0;
     - un build, una batalla de práctica vista en directo y su replay; un mapa generado y publicado; una invitación a un
       equipo;
+    - Administración → Backups: el servicio de copias da señal y las copias enseñan su tamaño;
     - `team_standings_backfill` en el registro del `tournament-worker`;
     - `roles:check` otra vez en rc 0 y ninguna línea `permission denied` en `$DC logs postgres`;
     - `network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` en rc 0.

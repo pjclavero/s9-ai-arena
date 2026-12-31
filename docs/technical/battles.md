@@ -152,7 +152,8 @@ Puede leer la batalla:
 2. el dueño de un bot participante;
 3. un miembro del equipo de un bot participante no privado;
 4. cualquiera, con el acceso público a replays activado, si la batalla está `finished` y todos sus bots son públicos;
-5. cualquiera, con el acceso público al espectador activado, si está `running` y todos sus bots son públicos.
+5. cualquiera, con el acceso público al espectador activado, si está `running` y todos sus bots son públicos;
+6. quien la creó con `POST /battles`, según `requestedBy` en el trabajo `run_battle` (contrato 0.49.0; las anteriores no lo tienen).
 
 Los dos interruptores públicos los decide la fila `app_runtime_settings` (migración 021), que se cambia desde Administración o con `PATCH /admin/settings/public-access`. Las variables de entorno `S9_PUBLIC_REPLAYS_ENABLED` y `S9_PUBLIC_SPECTATE_ENABLED` sólo siembran la fila la primera vez que arranca la API sobre una base sin ella; después se ignoran. Si la base no responde, ambos valen «cerrado» (`apps/api/src/runtime-settings.ts`).
 

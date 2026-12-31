@@ -16,6 +16,7 @@ import { useResource, ResourceView } from "../resource.js";
 import { EmptyState } from "../ui/primitives.js";
 import { MODE_NAME } from "../battle-result.js";
 import { ModeHelpTip } from "../help/sections/rules.js";
+import { points } from "./BotRatingSection.js";
 import { RANKING_EMPTY_LINES, RatingTip, VdeTip } from "../help/sections/tournaments.js";
 
 export interface Standing {
@@ -88,7 +89,7 @@ export function RankingPage() {
                     <td data-label="#">{s.rank}</td>
                     <td data-label="Bot">{s.botName}</td>
                     {/* data-label a mano: el encabezado lleva el ⓘ (y su panel) dentro. */}
-                    <td data-label="Rating">{s.rating}</td>
+                    <td data-label="Rating">{points(s.rating)}</td>
                     <td data-label="V-D-E">
                       {s.wins}-{s.losses}-{s.draws}
                     </td>

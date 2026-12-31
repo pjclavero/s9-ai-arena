@@ -231,7 +231,9 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
     expect(row.status, `${JSON.stringify(row.result)}\n${r.stdout}\n${r.stderr}`).toBe("done");
     S1 = row.result.snapshotId;
     const st = await db("backup_executor_state").first();
-    expect((st.snapshots as { id: string }[]).some((s) => s.id === S1)).toBe(true);
+    const snap = (st.snapshots as { id: string; sizeBytes: number | null }[]).find((s) => s.id === S1);
+    expect(snap).toBeTruthy();
+    expect(snap!.sizeBytes, "V-10 · tamaño con el restic de la imagen").toBeGreaterThan(0);
   }, 600_000);
 
   it("[ADM6_E2E_ENSAYO] el ensayo lee el volcado real y no toca la BD viva", async () => {

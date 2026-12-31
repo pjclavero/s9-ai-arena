@@ -28,7 +28,8 @@ export interface RatingHistory {
 /** Filas que se añaden cada vez: el historial llega entero, de la más antigua a la más reciente. */
 export const RATING_ROWS = 50;
 
-const points = (n: number) => String(Math.round(n * 10) / 10);
+/** Una puntuación como se enseña: con un decimal como mucho. */
+export const points = (n: number) => String(Math.round(n * 10) / 10);
 const signed = (n: number) => (n > 0 ? `+${points(n)}` : points(n));
 
 export function BotRatingSection(props: { botId: string }) {

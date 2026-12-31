@@ -29,3 +29,13 @@ export function queryUuid(req: { query: Record<string, unknown> }, name: string)
   if (typeof v !== "string" || !isUuid(v)) throw badRequest(`${name} debe ser un uuid`);
   return v;
 }
+
+/** V-11 · Texto de búsqueda de la QUERY (hasta 100 caracteres). Ausente o en blanco ⇒ undefined; mal formado ⇒ 400. */
+export function querySearch(req: { query: Record<string, unknown> }, name: string): string | undefined {
+  const v = req.query[name];
+  if (v === undefined) return undefined;
+  if (typeof v !== "string" || v.length > 100 || v.includes("\0")) {
+    throw badRequest(`${name} debe ser un texto de hasta 100 caracteres`);
+  }
+  return v.trim() || undefined;
+}

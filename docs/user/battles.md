@@ -88,6 +88,7 @@ Una batalla en cola o en curso se actualiza sola. Una batalla que no puedes ver,
 
 - **La batalla** (lista, detalle, estadísticas, directo y replay) la ven:
   - el dueño de cualquiera de sus bots;
+  - quien la creó con «Nueva batalla», aunque ninguno de sus bots sea suyo (las creadas antes de esta función no lo recuerdan);
   - los miembros del equipo de un bot participante que no sea privado;
   - el staff;
   - cualquiera, sólo si **todos** sus bots son públicos y la plataforma tiene activados el replay y el directo públicos.

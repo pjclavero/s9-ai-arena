@@ -305,6 +305,34 @@ UPDATE backup_executor_state
 SQL
 }
 
+# V-10 · Tamaño de los snapshots que no lo traen: restic < 0.17 no guarda `summary`. Se pide a `restic stats` una sola vez
+# por snapshot (no cambian) y como mucho 5 por publicación: lee sus índices. Sin cerrojo, para no estorbar a la copia
+# programada. Cada consulta puede tardar 30 s y la web da por parado al ejecutor sin latido en 120 s: se publica tras cada
+# una. Si falla, el tamaño sigue sin constar y ese snapshot pasa detrás de los que han fallado menos.
+declare -A SNAP_BYTES=() SNAP_FAILS=()
+fill_sizes() { # $1 lista JSON, de la más reciente a la más antigua. Deja FILLED.
+  local id n asked=0
+  local -a ids=()
+  FILLED="$1"
+  mapfile -t ids < <(jq -r '.[] | select(.sizeBytes == null) | .id' <<<"$1" |
+    while IFS= read -r id; do printf '%s %s\n' "${SNAP_FAILS[$id]:-0}" "$id"; done | sort -s -n -k1,1 | cut -d' ' -f2)
+  for id in "${ids[@]}"; do
+    if [ -z "${SNAP_BYTES[$id]:-}" ]; then
+      [ "$asked" -lt 5 ] || continue
+      asked=$((asked + 1))
+      n="$(timeout 30 restic stats --no-lock --json --mode restore-size "$id" 2>/dev/null </dev/null | jq -r '.total_size // empty' 2>/dev/null)"
+      publish_heartbeat
+      if ! [[ "$n" =~ ^[0-9]+$ ]]; then
+        SNAP_FAILS[$id]=$((${SNAP_FAILS[$id]:-0} + 1))
+        log warn "restic stats falló o venció para el snapshot ${id:0:8}: su tamaño sigue sin constar y se reintentará"
+        continue
+      fi
+      SNAP_BYTES[$id]="$n"
+    fi
+    FILLED="$(jq -c --arg id "$id" --argjson n "${SNAP_BYTES[$id]}" 'map(if .id == $id then .sizeBytes = $n else . end)' <<<"$FILLED")"
+  done
+}
+
 # Lista de snapshots (sin rutas) y salud del repositorio: `restic snapshots --json` + jq.
 publish_snapshots() {
   local raw snaps repo
@@ -313,6 +341,8 @@ publish_snapshots() {
           | {id, shortId: .short_id, time, tags: (.tags // []), host: .hostname,
              sizeBytes: (.summary.total_bytes_processed // null), files: (.summary.total_files_processed // null)} ]
         | sort_by(.time) | reverse | .[:60]' 2>/dev/null)"; then
+    fill_sizes "$snaps"
+    snaps="$FILLED"
     repo="$(jq -cn --arg t "$(date -u +%FT%TZ)" '{ok:true, checkedAt:$t, error:null}')"
   else
     snaps=""

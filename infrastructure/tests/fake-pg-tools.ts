@@ -9,7 +9,7 @@
  *  - pg_restore: `--list` (falla con un fichero que no es un volcado), `-a [-t T] -f -` (bloques COPY en formato texto
  *    de PostgreSQL, que es lo que lee el ejecutor para contar filas, migraciones y sha256 de replays) y `--clean -f`
  *    (SQL que vacía y recarga las tablas; con FAKE_PG_RESTORE_FAIL_ON=<subcadena de la ruta> mete un error EN MITAD).
- *  - restic: backup / snapshots --json (con --tag, --host, --latest, id o prefijo) / restore --target / check / forget.
+ *  - restic: backup / snapshots --json (con --tag, --host, --latest, id o prefijo) / restore --target / stats / check / forget.
  * Todos registran sus argumentos (nunca el entorno) en `<fakebin>/<herramienta>.args` para la prueba de credenciales.
  */
 import { writeFileSync } from "node:fs";
@@ -205,6 +205,8 @@ if (cmd === "snapshots") {
   const pos = argv.slice(1).filter((a, i, arr) => !a.startsWith("--") && !["--tag", "--host", "--latest"].includes(arr[i - 1]));
   if (pos.length) { list = list.filter((s) => s.id.startsWith(pos[0])); if (!list.length) { process.stderr.write("no matching ID found\\n"); process.exit(1); } }
   const latest = val("--latest"); if (latest) list = list.slice(-Number(latest));
+  // restic < 0.17 no guarda \`summary\` en el snapshot.
+  if (process.env.FAKE_RESTIC_NO_SUMMARY === "1") for (const s of list) delete s.summary;
   process.stdout.write(argv.includes("--json") ? JSON.stringify(list) : list.map((s) => s.short_id + " " + s.time + " " + s.tags.join(",")).join("\\n") + "\\n");
   process.exit(0);
 }
@@ -213,6 +215,13 @@ if (cmd === "restore") {
   const hits = all().filter((s) => s.id.startsWith(id));
   if (hits.length !== 1) { process.stderr.write("no matching ID found\\n"); process.exit(1); }
   fs.cpSync(path.join(snapDir, hits[0].id, "root"), val("--target"), { recursive: true, preserveTimestamps: true });
+  process.exit(0);
+}
+if (cmd === "stats") {
+  const hits = all().filter((s) => s.id.startsWith(argv[argv.length - 1]));
+  if (hits.length !== 1 || process.env.FAKE_RESTIC_STATS_FAIL === "1") { process.stderr.write("Fatal: stats\\n"); process.exit(1); }
+  const [files, bytes] = countFiles(path.join(snapDir, hits[0].id, "root"));
+  process.stdout.write(JSON.stringify({ total_size: bytes, total_file_count: files, snapshots_count: 1 }) + "\\n");
   process.exit(0);
 }
 if (cmd === "check") process.exit(Number(process.env.FAKE_RESTIC_CHECK_RC || 0));
