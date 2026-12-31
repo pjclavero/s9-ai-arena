@@ -25,7 +25,7 @@ const NEWPW = "contrasena-nueva-adm3-2";
 beforeAll(async () => {
   h = await startTestDb();
   app = createApp({
-    db: h.db,
+    db: await h.as("s9_api"), // TD-033 · con el rol de la API, que es quien toma estos bloqueos
     loginGuard: new FailedLoginGuard(1000, 60_000),
     loginLimiter: new SlidingWindowLimiter(1000, 60_000),
     registerLimiter: new SlidingWindowLimiter(1000, 60_000),

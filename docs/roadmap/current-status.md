@@ -11,9 +11,9 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038), defectos menores y configuración del gateway. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
+MAIN VS PROD:    falta desplegar los lotes de cierre de V1 (#402 y el siguiente): seguridad de los bots, límites de torneo, motor 0.6.0, invitaciones a equipos (migración 038), defectos menores y configuración del gateway. `map-service` deja de ser un servicio (#394) y cada servicio entra en la base con su rol (#392). La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.6.0 en main y 0.5.0 en producción · contrato OpenAPI 0.49.0 (187 operaciones) y migraciones hasta la 038 en main; 0.45.0 (180) y hasta la 037 en producción
-P0 / P1 / P2:    3 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    3 P0, 3 P1 y 6 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    18 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -99,7 +99,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 7 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 3 P1, 6 P2, 18 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
@@ -108,7 +108,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
-| [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | credenciales de BD en el proceso que habla con los bots (capas 2 y 3) |
+| [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
 
 ## Blocked
 
@@ -119,7 +119,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 
 | Problema | Estado | Deuda |
 |---|---|---|
-| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389, sin desplegar) | [TD-033](technical-debt.md#td-033) |
+| Anfitrión de bots con credenciales de BD en la red `arena` | PARCIAL: cada puerto escucha sólo en su red (#389) y cada servicio tiene su rol con lo mínimo (#392), sin desplegar. Ejecutar código de terceros no está plenamente asegurado | [TD-033](technical-debt.md#td-033) |
 | Worker con el secreto de sesión raíz | CERRADO (#389, sin desplegar) | [TD-043](technical-debt.md#td-043) |
 | Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#395), sin desplegar | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |

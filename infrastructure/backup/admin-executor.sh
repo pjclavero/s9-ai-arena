@@ -605,6 +605,34 @@ restore_targets_ok() {
 # mantenimiento y TODA la auditoría posterior al volcado (exportada antes en audit.json y reinsertada con su id y su
 # fecha: el rastro no se puede borrar restaurando: REV359-F7). Si pg_restore falla a mitad, se inyecta un error para
 # que psql revierta en vez de confirmar un SQL incompleto.
+#
+# TD-033 (capa 2): recrear las tablas borra los permisos de los roles de servicio (y `--no-acl` descarta los del volcado,
+# que serían los de otro momento). Se anotan los VIVOS al empezar y se vuelven a conceder antes de confirmar. No depende
+# de la versión de esta imagen: las migraciones del volcado son las vivas. Sin roles de servicio no hay nada que anotar.
+save_grants_sql() {
+  cat <<'SQL'
+CREATE TEMP TABLE s9_service_grants ON COMMIT DROP AS
+SELECT format('GRANT %s ON TABLE public.%I TO %I', a.privilege_type, c.relname, r.rolname) AS stmt
+  FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND a.grantee <> c.relowner
+UNION ALL
+SELECT format('GRANT %s (%I) ON TABLE public.%I TO %I', a.privilege_type, t.attname, c.relname, r.rolname)
+  FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid
+ CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles r ON r.oid = a.grantee
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND a.grantee <> c.relowner;
+SQL
+}
+restore_grants_sql() {
+  cat <<'SQL'
+DO $grants$
+DECLARE s text;
+BEGIN
+  FOR s IN SELECT stmt FROM pg_temp.s9_service_grants LOOP EXECUTE s; END LOOP;
+END
+$grants$;
+SQL
+}
+
 apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id máximo de auditoría del volcado $6 progreso
   local opj auj post
   opj="$(cat "$EXEC_WORK_DIR/op.json")"
@@ -645,11 +673,13 @@ apply_db() { # $1 dump $2 id $3 etiqueta(target|precopy) $4 snapshotId $5 id má
   )"
   {
     printf "SET lock_timeout = '%ss';\n" "$EXEC_DB_LOCK_TIMEOUT"
+    save_grants_sql
     if ! pg_restore --clean --if-exists --no-owner --no-acl -f - "$1"; then
       # Termina un posible COPY a medias y fuerza el error: ON_ERROR_STOP + --single-transaction ⇒ no se confirma nada.
       printf '\n\\.\nSELECT 1 / 0; -- pg_restore falló: la transacción NO se confirma\n'
     fi
     printf '%s\n' "$post"
+    restore_grants_sql
   } | psql -X -q -v ON_ERROR_STOP=1 --single-transaction -h "$PGHOST" -U "$PGUSER" -d "$PGDATABASE" -f - >/dev/null
 }
 

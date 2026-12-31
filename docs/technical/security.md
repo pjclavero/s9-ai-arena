@@ -159,7 +159,8 @@ Sólo se listan por nombre:
 
 | Secreto | Lo consumen |
 |---|---|
-| `postgres_password` | postgres, api, tournament-worker, bot-build-worker, map-service, replay-service, backup |
+| `postgres_password` | postgres, db-setup, backup |
+| `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (y db-setup): un rol de PostgreSQL por servicio ([database.md](database.md#roles-de-postgresql)) |
 | `jwt_secret` | sólo api (sesión) |
 | `spectate_ticket_secret` | api (firma los tickets de espectador) y tournament-worker (los verifica) |
 | `arena_engine_internal_secret` | api y arena-engine (`POST /run`) |

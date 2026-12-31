@@ -39,7 +39,7 @@ sed -i 's/return v === "1" || v === "true";/return v !== "";/' "$SVC"; check M3-
 # M4: encendido deja de funcionar (siempre 404)
 sed -i 's/if (cfg.runEnabled !== true) {/if (true) {/' "$SVC"; check M4-encendido-roto "$T1" "V1-RUN-ON-COMPORTAMIENTO"
 # M5: la API vuelve a montar el secreto
-sed -i 's/secrets: \[postgres_password, jwt_secret, replay_ingest_secret,/secrets: [postgres_password, jwt_secret, arena_engine_internal_secret, replay_ingest_secret,/' "$COMPOSE"; check M5-api-con-secreto "$T2" "V1-API-SIN-SECRETO-ENGINE"
+sed -i 's/secrets: \[db_api_password, jwt_secret, replay_ingest_secret,/secrets: [db_api_password, jwt_secret, arena_engine_internal_secret, replay_ingest_secret,/' "$COMPOSE"; check M5-api-con-secreto "$T2" "V1-API-SIN-SECRETO-ENGINE"
 # M6: se quita el secreto también de arena-engine
 sed -i 's/^    secrets: \[arena_engine_internal_secret\]/    secrets: []/' "$COMPOSE"; check M6-engine-sin-secreto "$T2" "V1-SECRETO-SOLO-ENGINE"
 [ -z "$(git status --porcelain --untracked-files=no)" ] && echo "arbol limpio" || { echo "ARBOL SUCIO"; fail=1; }

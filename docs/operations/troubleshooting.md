@@ -22,7 +22,8 @@ procedimiento que corresponde.
 |---|---|---|
 | `docker compose up -d` no arranca nada | sin perfil | `--profile production --profile streaming` o `COMPOSE_PROFILES=production,streaming` |
 | `manifest unknown` / `not found` en `pull` | `TAG` o `BACKUP_TAG` = `latest`, o sha no publicado | [installation.md §4](installation.md#4-elegir-la-versión-de-las-imágenes) |
-| API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `postgres_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
+| API en bucle: «Sin conexión a PostgreSQL: define DATABASE_URL, o PGHOST + PGPASSWORD_FILE» | secreto `db_api_password` ausente o ilegible por uid 1000 | `init-secrets.sh` con `RUNTIME_UID/GID`; permisos `0400` dueño 1000 |
+| Un servicio termina con «PostgreSQL rechaza el usuario de este servicio» o «faltan permisos de PostgreSQL en …» | sin ejecutar `db-setup` tras actualizar, restaurar o cambiar un secreto `db_*_password` | `$DC run --rm db-setup` ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
 | API no arranca: «JWT_SECRET…» | falta `jwt_secret` | `init-secrets.sh` |
 | Compose no crea `api` o `tournament-worker`, o no arrancan: «SPECTATE_TICKET_SECRET_FILE…» | falta `spectate_ticket_secret.txt` (nuevo) o el uid 1000 no puede leerlo | `init-secrets.sh`, dueño `1000:1000` y `0400`; después `check-secrets.mjs` ([upgrades.md](upgrades.md#seguridad-previa-a-terceros)) |
 | API no arranca: `TRUST_PROXY_HOPS inválido` | valor fuera de `0..8` | [configuration.md](configuration.md) |
@@ -50,7 +51,7 @@ procedimiento que corresponde.
 |---|---|---|
 | `role "postgres" does not exist` | comando antiguo | usar `-U arena` |
 | `automatic recovery in progress` al arrancar | apagado forzado | [shutdown.md](shutdown.md) |
-| Errores tras actualizar: columna/tabla inexistente | faltan migraciones | `cli.ts migrate` ([upgrades.md](upgrades.md#migraciones)) |
+| Errores tras actualizar: columna/tabla inexistente | faltan migraciones | `$DC run --rm db-setup` ([upgrades.md](upgrades.md#migraciones)) |
 | `tournament-worker` «Redis no disponible: degrada a polling» | Redis reiniciado o caído | autocorrige al volver Redis; la cola no es autoridad |
 | `tournament-worker`/`bot-build-worker` `unhealthy` | latido parado (>120 s) | logs del worker; reinicio del servicio con `$DC restart <svc>` |
 | `bot-build-worker` `unhealthy` con «base de datos no disponible» en el log | PostgreSQL no contesta desde hace más de 2 min | recuperar PostgreSQL; el worker vuelve solo y reiniciarlo no ayuda |

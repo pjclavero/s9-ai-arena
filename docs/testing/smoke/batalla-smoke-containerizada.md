@@ -97,7 +97,7 @@ publica replays visibles en la plataforma es el tournament-worker (ver
 
 1. Confirmar CI de `main` verde.
 2. Snapshot Proxmox nuevo + backup ligero.
-3. Actualizar <host-arena> al nuevo `main`; **migrar BD**: `docker exec -w /app infrastructure-api-1 npx tsx apps/api/src/db/cli.ts migrate`.
+3. Actualizar <host-arena> al nuevo `main`; **migrar BD**: `docker compose run --rm --no-deps db-setup`.
 4. Validar núcleo 7/7 healthy.
 5. Confirmar `s9-docker-proxy` activo; ajustar `/etc/s9-ai-arena/docker-proxy.env`
    (`ARENA_NETWORK=arena`) y `systemctl restart s9-docker-proxy`.
@@ -114,5 +114,5 @@ publica replays visibles en la plataforma es el tournament-worker (ver
 
 No montar `/var/run/docker.sock` en contenedores de app. No activar runners
 permanentes. No abrir puertos en el router. No relajar la postura de seguridad del
-`SandboxSpec`. Recordatorio: tras actualizar <host-arena>, `docker exec -w /app
-infrastructure-api-1 npx tsx apps/api/src/db/cli.ts migrate`.
+`SandboxSpec`. Recordatorio: tras actualizar <host-arena>, `docker compose run --rm --no-deps
+db-setup`.

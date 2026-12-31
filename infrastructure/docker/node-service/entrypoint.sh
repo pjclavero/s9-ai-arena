@@ -40,7 +40,7 @@
 #     contenido ni el destino de ningún enlace. Un `chown -R` sobre un volumen
 #     de replays de meses sería carísimo y no hace falta: los archivos ya
 #     escritos se leen igual.
-#   - sin ARENA_DATA_DIRS no se toca NADA: api, web y map-service se comportan
+#   - sin ARENA_DATA_DIRS no se toca NADA: api y web se comportan
 #     exactamente igual que antes de B7, solo que bajando de root a node aquí en
 #     vez de en la instrucción USER del Dockerfile.
 #   - si el contenedor ya arranca sin privilegios (`user:` en el Compose, uid

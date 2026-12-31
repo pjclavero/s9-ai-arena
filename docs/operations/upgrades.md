@@ -23,7 +23,10 @@ productivo con identidad de build** (o usar las imágenes de la CI), **verificar
 - [Un solo compose canónico](#un-solo-compose-canónico)
 - [Migraciones](#migraciones)
 - [Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)
+- [Cierre de V1: procedimiento único](#cierre-de-v1)
 - [Seguridad previa a terceros](#seguridad-previa-a-terceros)
+- [Un rol de base de datos por servicio](#un-rol-de-base-de-datos-por-servicio)
+- [Retirada de `map-service`](#retirada-de-map-service)
 - [Vuelta atrás](#vuelta-atrás)
 - [Errores / limitaciones](#errores--limitaciones)
 - [Documentación relacionada](#documentación-relacionada)
@@ -308,7 +311,7 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
   node infrastructure/scripts/tag-override-gate.mjs --invocacion   # imprime el `up -d --no-build --no-deps …`
   ```
 
-  El contrato renderiza las aplicaciones con el perfil `development` (los mismos 11 servicios que
+  El contrato renderiza las aplicaciones con el perfil `development` (los mismos 10 servicios que
   `production` **sin** `backup`, que se gestiona aparte); el comando generado es equivalente a
   usar `$DC` (los dos perfiles) con la lista explícita de servicios, que no incluye el `streamer`.
 
@@ -317,11 +320,11 @@ al proxy hasta que se reinstala, y `preflight` avisa si la copia de root y la de
 Objetivo pendiente para salir del estado mezclado ([TD-006](../roadmap/technical-debt.md#td-006)):
 
 1. Elegir un commit de `main` con CI completa (todas las conclusiones `success`).
-2. Comprobar que las 11 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
+2. Comprobar que las 10 imágenes `sha-<commit>` existen y pasan `verify-image-provenance.mjs`.
 3. En `.env`: `TAG=sha-<commit>`, **quitar** los `<SERVICIO>_TAG` (o declararlos), `BACKUP_TAG=sha-<commit>`
    en su propia ventana. Valida el resultado con `node infrastructure/scripts/check-env.mjs --file infrastructure/.env` (rc 0).
 4. Desplegar los servicios de aplicación por grupos y en este orden, salvo que las notas de la versión indiquen otro orden
-   (`replay-service map-service`, `arena-engine`, `bot-manager bot-build-worker`, `tournament-worker`, `api web`), con
+   (`replay-service`, `arena-engine`, `bot-manager bot-build-worker`, `tournament-worker`, `api web`), con
    `--no-deps` y verificando cada grupo. `gateway`, **el último y solo**: si
    en la misma orden falla la parada de otro servicio, el relevo queda a medias y la web deja de responder.
 5. `backup` al final, en ventana propia, tras una copia correcta con la versión anterior.
@@ -361,7 +364,7 @@ el `TAG` nuevo ya en `.env` y la imagen ya descargada, paso 3 de [Desplegar](#de
 
 ```bash
 # Copia previa hecha (pg_dump -Fc, backup.md) y sin batallas ni trabajos en vuelo.
-$DC run --rm --no-deps -w /app api npx tsx apps/api/src/db/cli.ts migrate
+$DC run --rm --no-deps db-setup     # también deja al día los roles y permisos de cada servicio
 # rc 0 y «Migraciones aplicadas.»; comprobar después, por NOMBRE:
 #   SELECT name FROM knex_migrations ORDER BY name;
 # Sólo entonces: $DC up -d --no-build --no-deps api …
@@ -473,8 +476,123 @@ conoce el modo mantenimiento (sal de él antes). Si el problema está en los **d
 restaurar el `pg_dump` previo **con** el código anterior; los `down` de las migraciones no son una vía
 de recuperación de datos.
 
+<a id="cierre-de-v1"></a>
+## Cierre de V1: procedimiento único
+
+Lleva una instalación en `94852bb9` (migraciones hasta la 037, motor 0.5.0) a la versión que cierra V1: #388, #389, #391,
+#392, #393, #394, #395, #396, #398 y #399. **Llegan juntos en el mismo árbol y se despliegan de una vez, en este orden.**
+Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, manda éste. `$DC` es el de [Desplegar](#desplegar).
+
+1. **Consulta previa.** Con la versión anterior en marcha, la consulta de sólo lectura de «Tamaño de los torneos», en
+   [Vuelta atrás](#vuelta-atrás): los torneos que devuelva no podrán jugarse; decide qué hacer con ellos antes de seguir.
+2. **Sin batallas, builds ni emisión.** Activa el **modo mantenimiento** en Administración → Mantenimiento, con duración
+   de sobra, espera a que termine lo que esté en curso y comprueba con `bash infrastructure/scripts/preflight-apagado.sh`
+   (rc 0).
+3. **Copia** y su verificación ([backup.md](backup.md#copia-manual)): `sudo $DC exec backup /usr/local/bin/backup.sh`. Es
+   la que sirve para volver atrás con los datos.
+4. **Árbol, etiquetas y secretos.** Apunta `TAG`, `BACKUP_TAG` y todos los `<SERVICIO>_TAG` actuales (también
+   `MAP_SERVICE_TAG`): son la vuelta atrás. Pasa el clon a la versión nueva y pon en `.env` `TAG` y `BACKUP_TAG` a la
+   misma `sha-<commit>`, sin ningún `<SERVICIO>_TAG`. Las tres órdenes sin `sudo` las ejecuta el dueño de
+   `infrastructure/secrets`:
+
+   ```bash
+   node infrastructure/scripts/check-env.mjs --file infrastructure/.env; echo rc=$?     # 0
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?     # 0; crea cinco secretos y no toca los que ya existen
+   # Sólo si avisa de que no pudo dar los ficheros al uid 1000:
+   sudo chown -h 1000:1000 infrastructure/secrets/{spectate_ticket_secret,db_api_password,db_worker_password,db_builder_password,db_replay_password}.txt
+   sudo chmod 0640 infrastructure/.env
+   node infrastructure/scripts/check-secrets.mjs; echo rc=$?     # 0; con otro valor, parar aquí
+   ```
+
+5. **Imágenes.** Descárgalas todas antes de recrear nada:
+
+   ```bash
+   sudo $DC pull api web tournament-worker bot-build-worker bot-manager arena-engine replay-service backup streamer gateway
+   ```
+
+6. **`backup`, el primero:** con la imagen anterior, restaurar desde la web borraría los permisos de los roles. Trae además
+   el tamaño de las copias que no lo llevaban (#398): puede tardar unos minutos en constar en todas.
+
+   ```bash
+   sudo $DC up -d --no-build --no-deps backup
+   ```
+
+7. **Migraciones, roles y permisos**, desde un contenedor efímero. Aplica la 038 (la 039 no existe: los roles no son una
+   migración), crea los cuatro roles y da los permisos. Se puede repetir:
+
+   ```bash
+   sudo $DC run --rm --no-deps db-setup; echo rc=$?     # 0
+   sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts roles:check; echo rc=$?     # 0, «Permisos conformes.»
+   ```
+
+   Con otro rc, **parar aquí**: los servicios anteriores siguen en marcha, entran como `arena` y toleran la 038.
+8. **Runtimes de bots y proxy de Docker.** _Hueco reservado para #397, que escribirá aquí sus pasos._ Sin ese PR en el
+   árbol no hay nada que hacer: ni los runtimes ni el proxy cambian.
+9. **API, web y worker, en una sola orden.** La API y el worker comparten el secreto nuevo; la API anterior no verifica
+   replays de 0.6.0; y la web anterior no sabe invitar a un equipo:
+
+   ```bash
+   sudo $DC up -d --no-build --no-deps api web tournament-worker
+   ```
+
+10. **El resto de servicios propios**, cuando los tres anteriores estén `healthy`. `arena-engine` y `replay-service` llevan
+    el motor 0.6.0; `bot-manager` es la misma imagen que `bot-build-worker`:
+
+    ```bash
+    sudo $DC up -d --no-build --no-deps bot-build-worker bot-manager
+    sudo $DC up -d --no-build --no-deps arena-engine replay-service
+    sudo $DC up -d --no-build --no-deps streamer     # sólo si está desplegado
+    ```
+
+11. **Quitar el contenedor de `map-service`**, que queda huérfano: pasos 2 a 4 de
+    [Retirada de `map-service`](#retirada-de-map-service). Nunca con `--remove-orphans`.
+12. **`gateway`, el último y solo.** Su configuración, que cambia en #393, se monta desde el árbol:
+
+    ```bash
+    sudo $DC up -d --no-build --no-deps gateway
+    ```
+
+13. **Copia nueva**, como en el paso 3: «Restaurar en vivo» sólo admite copias del mismo esquema.
+14. **Comprobaciones.** Sal del modo mantenimiento y mira:
+    - `$DC ps`: 12 servicios (11 de `production` y `streamer`), todos `healthy`, y `/version` con el commit nuevo;
+      `check-running-image-id.mjs` da rc 0;
+    - `bash infrastructure/scripts/smoke.sh <url>` en rc 0;
+    - un build, una batalla de práctica vista en directo y su replay; un mapa generado y publicado; una invitación a un
+      equipo;
+    - Administración → Backups: el servicio de copias da señal y las copias enseñan su tamaño;
+    - `team_standings_backfill` en el registro del `tournament-worker`;
+    - `roles:check` otra vez en rc 0 y ninguna línea `permission denied` en `$DC logs postgres`;
+    - `network-probe.mjs` con `--expect-members bot-build-worker,tournament-worker` en rc 0.
+
+**Vuelta atrás, con el mismo conjunto.** No se vuelve atrás servicio a servicio: los secretos, los roles y el motor van
+juntos.
+
+1. Modo mantenimiento, nada en curso (paso 2) y, si los servicios responden, una copia.
+2. Árbol anterior y, en `.env`, las etiquetas apuntadas en el paso 4. `MAP_SERVICE_TAG` sólo si ya estaba: sin ella,
+   `map-service` usa `TAG`.
+3. Recrear, en este orden:
+
+   ```bash
+   sudo $DC up -d --no-build --no-deps api web tournament-worker
+   sudo $DC up -d --no-build --no-deps bot-build-worker bot-manager
+   sudo $DC up -d --no-build --no-deps arena-engine replay-service map-service
+   sudo $DC up -d --no-build --no-deps streamer     # sólo si está desplegado
+   sudo $DC up -d --no-build --no-deps backup
+   sudo $DC up -d --no-build --no-deps gateway
+   ```
+
+4. Salir del mantenimiento y comprobar una batalla y una copia.
+
+Todos vuelven a entrar como `arena`, que no ha cambiado. **No hace falta deshacer nada más:** la 038, los roles, los
+secretos nuevos, la carpeta en 0700 y el `.env` en 0640 valen con la versión anterior. Lo que se pierde está en las notas de
+cada PR: los replays de 0.6.0 no se verifican, las invitaciones quedan sin efecto, no hay límite de torneos y el reset
+previo a V1 se niega mientras siga la 038. Si lo dañado son los **datos**, restaura la copia del paso 3 con la versión
+anterior ([restore.md](restore.md)). Cuando #397 entre, añadirá aquí su propia vuelta atrás.
+
 <a id="seguridad-previa-a-terceros"></a>
 ## Seguridad previa a terceros
+
+> **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1).** Lo de aquí explica esta parte.
 
 Se aplica una vez, al pasar a la primera versión que incluye el PR #389
 ([TD-043](../roadmap/technical-debt.md#td-043), [TD-060](../roadmap/technical-debt.md#td-060),
@@ -526,6 +644,92 @@ verificada `security.host_permissions`.
 El compose anterior no usa el secreto nuevo, así que el fichero puede quedarse: no lo borres, servirá al volver a subir.
 La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
 
+<a id="un-rol-de-base-de-datos-por-servicio"></a>
+## Un rol de base de datos por servicio
+
+> **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1).** Lo de aquí explica esta parte.
+
+Se aplica una vez, al pasar a la primera versión que lo incluye ([TD-033](../roadmap/technical-debt.md#td-033), capa 2,
+[ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). Va **después** de
+[Seguridad previa a terceros](#seguridad-previa-a-terceros), o en la misma ventana. **Trae cuatro secretos nuevos.** Sin
+SQL manual y sin parar nada hasta recrear: los servicios anteriores siguen entrando como `arena`.
+
+1. Copia verificada ([backup.md](backup.md#copia-manual)) y sin batallas ni builds en curso.
+2. Con el árbol ya en la versión nueva, el dueño de `infrastructure/secrets` crea los secretos y comprueba que están todos:
+
+   ```bash
+   bash infrastructure/scripts/init-secrets.sh; echo rc=$?
+   sudo chown -h 1000:1000 infrastructure/secrets/db_{api,worker,builder,replay}_password.txt   # sólo si avisa de que no pudo
+   node infrastructure/scripts/check-secrets.mjs; echo rc=$?     # tiene que dar 0
+   ```
+
+3. Con `TAG` y `BACKUP_TAG` nuevos y las imágenes descargadas, como root:
+
+   ```bash
+   sudo $DC run --rm --no-deps db-setup; echo rc=$?     # migra, crea los roles y da los permisos; se puede repetir
+   sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts roles:check; echo rc=$?   # «Permisos conformes.»
+   ```
+
+   Con otro rc que no sea 0, **parar aquí**: lo que está en marcha no ha cambiado de usuario.
+4. Recrear, en este orden:
+
+   ```bash
+   sudo $DC up -d --no-build --no-deps backup     # el primero: con la imagen anterior, restaurar desde la web borraría los permisos
+   sudo $DC up -d --no-build --no-deps api tournament-worker
+   sudo $DC up -d --no-build --no-deps bot-build-worker replay-service
+   ```
+
+**Verificar:** los servicios `healthy`; un build, una batalla vista en directo y su replay; una copia manual; y ninguna
+línea `permission denied` en `$DC logs postgres`. Un servicio recreado sin el paso 3 no arranca a medias: termina y dice
+que hay que ejecutar `db-setup`.
+
+**Vuelta atrás:** árbol y etiquetas anteriores, y recrear los mismos servicios. Vuelven a entrar como `arena`, que no ha
+cambiado; los roles y los secretos nuevos pueden quedarse. Para retirarlos, **antes** de cambiar de árbol y con esos
+servicios parados: `sudo $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts roles:drop`.
+
+**Cambiar la contraseña de un rol:** escribir el fichero nuevo, repetir el paso 3 y recrear ese servicio.
+
+**Con una base externa** (`DATABASE_URL`), los servicios comparten usuario mientras no se dé a cada uno su dirección
+(`API_DATABASE_URL` y las demás de [configuration.md](configuration.md)). Crear los roles con `db-setup` exige que
+`ADMIN_DATABASE_URL` sea un **superusuario**: lee y bloquea `pg_authid`. Si el proveedor no lo da, no hay separación.
+
+<a id="retirada-de-map-service"></a>
+## Retirada de `map-service`
+
+> **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1).** Lo de aquí explica esta parte.
+
+Se aplica una vez, al pasar a la primera versión sin ese servicio ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)).
+Sin migraciones ni secretos nuevos y sin parada: nadie lo usa. El compose nuevo ya no lo declara, pero `up -d` **no**
+quita el contenedor antiguo, que seguiría en marcha.
+
+1. Desplegar la versión nueva como siempre ([Desplegar](#desplegar)), con `api` y `web` incluidas: la API anterior
+   seguiría preguntando la versión a `map-service` y la enseñaría como no comprobable.
+2. Quitar el contenedor, elegido por sus etiquetas. No uses `--remove-orphans`:
+
+   ```bash
+   ID=$(sudo docker ps -aq --filter label=com.docker.compose.project=infrastructure \
+     --filter label=com.docker.compose.service=map-service)
+   echo "$ID"                                       # una sola línea; vacío = ya no está
+   [ -n "$ID" ] && sudo docker stop -t 30 "$ID" && sudo docker rm "$ID"   # sin -v
+   ```
+
+3. Apuntar el valor de `MAP_SERVICE_TAG` en `infrastructure/.env`: es la etiqueta para volver atrás. Si no está, vale la
+   de `TAG` de la versión anterior. Después, borrar `MAP_SERVICE_TAG` y `MAP_SERVICE_ENTRY`, si están. No es urgente:
+   Compose las ignora.
+4. **No** borres los volúmenes `infrastructure_arena_maps` e `infrastructure_arena_assets`: los monta `backup`. La imagen
+   antigua, cuando des por buena la versión.
+
+**Verificar:** `$DC ps` da 12 servicios (11 de `production` y `streamer`); la orden del paso 2 que busca el contenedor no
+devuelve nada; y en la web se genera, guarda y publica un mapa.
+
+**Vuelta atrás:** con el árbol anterior y `MAP_SERVICE_TAG=<etiqueta anterior>` en `.env`:
+
+```bash
+sudo $DC up -d --no-build --no-deps map-service
+```
+
+No hay datos que recuperar: el servicio no guardaba nada.
+
 ## Vuelta atrás
 
 - **Servicio de aplicación:** volver a la etiqueta anterior en `.env` y repetir el despliegue de ese
@@ -565,6 +769,7 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
   - **Vuelta atrás:** el motor anterior no re-simula los replays 0.5.0. Antes, vaciar las batallas `scheduled` con copia de reglas (procedimiento de 0.4.0, arriba).
 
 - **Motor 0.6.0 y clasificación por equipos (ADR-036, sin migración ni variables nuevas):**
+  - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Antes de desplegar:** que no haya batallas `running`, porque un checkpoint no se reanuda entre versiones.
   - **Orden:** `api` y `web` primero y `tournament-worker` después, seguidos. La API anterior no verifica un replay de 0.6.0: da `engine_version_mismatch`, que no es «manipulado».
   - **Tras desplegar:** `tournament-worker` recalcula solo, una vez por arranque, las clasificaciones con torneos por equipos ya jugados (`team_standings_backfill` en su registro). En mantenimiento espera y lo reintenta cada minuto. No cambia ningún resultado ni rating, pero pueden cambiar posiciones nada más desplegar.
@@ -604,7 +809,7 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
     `rollback:1` (ver «Orden 017/018» abajo: `rollback:1` revertiría la 018):
 
     ```bash
-    $DC exec -w /app api npx tsx apps/api/src/db/cli.ts rollback:name 017_streaming_admin
+    $DC run --rm --no-deps db-setup npx tsx apps/api/src/db/cli.ts rollback:name 017_streaming_admin
     ```
 
     La 017 sólo crea sus tres tablas, así que revertirla no toca la 018. Pero la 020 añade una
@@ -696,11 +901,13 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
   - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
 - **Defectos menores (contrato 0.46.0, #388):** sin migración ni variables nuevas.
+  - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. El streamer sólo cambia en cómo cuenta un proceso que ya ha terminado: puede esperar.
   - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
   - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
   - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
 - **Tamaño de los torneos (contrato 0.48.0, #391):** sin migración ni variables nuevas.
+  - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. Otro orden tampoco rompe nada: la API ya rechaza los torneos excesivos sin el worker nuevo.
   - **Antes de desplegar:** mira con esta consulta, de sólo lectura, si hay torneos abiertos o cerrados sin calendario que pasen de 500 batallas con lo inscrito. Uno abierto no se podrá cerrar; en uno cerrado, el calendario fallará y quedará en revisión. En los dos casos se cancela. Los demás torneos ya creados siguen igual.
 
@@ -729,11 +936,13 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
 
   - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Deja de haber límite, y lo guardado en Ajustes vuelve a valer con la versión nueva. Los torneos que se creen mientras tanto nacen sin límite propio: al volver a la versión nueva se les aplica el techo de 500, así que repite la consulta antes.
 - **Invitaciones a equipos (contrato 0.47.0, migración 038, `038_team_invitations`):**
+  - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Migración 038:** crea la tabla `team_invitations`. No cambia `teams` ni `users`, pero sus referencias **bloquean un instante las escrituras en las dos**: aplícala sin actividad, como la 037. Probada en `apps/api/src/db/migration-038.test.ts`.
   - **Orden:** la 038 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 038, fallan las invitaciones y nada más. Con la API nueva y la web anterior, «Añadir miembro» responde 404. Los demás servicios no cambian.
   - **Después, una copia nueva**, por lo mismo que con la 036.
   - **Vuelta atrás:** el código anterior funciona con la 038 aplicada: **no hace falta deshacerla**. Las invitaciones quedan guardadas sin efecto y **vuelve el alta directa por correo**. Mientras siga aplicada, **el reset previo a V1 del código anterior se niega**, porque no conoce esa tabla: para usarlo, deshaz antes la 038. Quien ya aceptó sigue en su equipo, y las inscripciones retiradas al salir alguien no vuelven solas. `rollback:name 038_team_invitations` borra las pendientes.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
+  - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.
   - **Después:** `bash infrastructure/scripts/smoke.sh <url>` debe salir con 0. Con el `smoke.sh` anterior sale siempre en rojo.
   - **Vuelta atrás:** la imagen anterior de `api` y el fichero anterior del gateway, recreándolo. No hay datos que deshacer.

@@ -278,7 +278,7 @@ Limitaciones:
 
 - **FUNCIONA (entorno aislado, RUNTIME_VERIFIED)**: web → API → cola → worker → contenedores con el ARTEFACTO FIRMADO de la versión exacta de cada bot (buildeado en el sandbox real) → motor → resultado, outcome, replay verificable, stats y CPU reales; también desde el navegador (golden path).
 - **DESPLIEGUE**: el código y el compose (worker en `arena`, `DOCKER_PROXY_URL`, `ARENA_ENGINE_HOST`, clave pública) están en el commit de producción RC5.5. En una instalación nueva hace falta generar `artifact_verify_key.pem` y operar el proxy del host ([../operations/installation.md](../operations/installation.md)).
-- **PENDIENTE**: separar el anfitrión de bots del proceso con credenciales de BD (TD-033; hecha la capa 1: cada puerto escucha sólo en su red).
+- **PENDIENTE**: separar el anfitrión de bots del proceso con credenciales de BD (TD-033; hechas las capas 1 y 2: cada puerto escucha sólo en su red y cada servicio entra en la base con permisos mínimos).
 
 ## Documentación relacionada
 

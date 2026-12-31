@@ -107,13 +107,13 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-033 (capas 2 y 3), TD-031 y TD-008. Hechos, sin desplegar: TD-041 (#395) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos, sin desplegar: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
 
 ### 6. Optimización y simplificación
 
 | Qué | Referencias |
 |---|---|
-| Decidir si se retiran `map-service`, `bot-manager` y `arena-engine` como servicios; en reposo ocupan unos 270 MiB entre los tres. Antes hay que demostrar que nada los usa | TD-017, TD-039, TD-074 |
+| Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está decidido (ADR-034): falta desplegarlo | TD-039, TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
 | Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | #331 |
 | Emisión y batalla 4v4 a la vez: medir el margen con el hardware actual, que es fijo | [worker-concurrency.md](../operations/worker-concurrency.md) |
@@ -154,7 +154,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Presupuesto de recursos verificable por servicio | Propuesta sin aplicar. **Se conserva en #335** (abierto): prueba que cruza presupuesto y compose, guion de medición y pruebas de liberación de recursos. Sus cifras son de noviembre: antes de aplicarla hay que repetirlas con las imágenes vigentes, incluida una 4v4 con emisión; la memoria del streamer que propone (1,5 GB) está sin validar | #335, #185 |
 | Composición visual de bots | Sólo inventario, matriz de piezas, contrato y su prueba. **Se conserva en #253** (abierto, sobre la rama `mejoras-visuales`) como punto de partida de las mejoras gráficas | #253 |
 | WebRTC para espectadores | Descartado | [ADR-R14](../adr/ADR-R14-webrtc.md) |
-| Retirar o convertir en autoridad `map-service` y `arena-engine` como servicios | Sin consumidor | TD-017, TD-039 |
+| Retirar o convertir en autoridad `arena-engine` como servicio | Sin consumidor | TD-039 |
 
 ## Defectos y exclusiones de V1
 

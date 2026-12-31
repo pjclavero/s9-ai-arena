@@ -37,7 +37,7 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 | Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | todos tienen ciclo completo con el motor (#317, #393); CTF y control de zona en torneos fuera de V1 (se rechazan al crear con 400 `tournament_mode_not_allowed`) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
 | Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | comprobar en producción W-01 a W-23 ([Administración desde la web](#administración-desde-la-web)); no queda ninguno por programar | [TD-023](technical-debt.md#td-023) |
 | Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
-| Futuro de `map-service` | sigue en el compose; la API reutiliza su código como librería | decidir: retirarlo o hacerlo autoridad de mapas (ADR) | [TD-017](technical-debt.md#td-017) |
+| Futuro de `map-service` | decidido y programado: se retira el servicio y queda la librería ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) | desplegarlo y quitar el contenedor antiguo ([upgrades.md](../operations/upgrades.md#retirada-de-map-service)) | [TD-017](technical-debt.md#td-017) |
 
 ## Administración desde la web
 

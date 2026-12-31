@@ -44,7 +44,7 @@ Timeout por test: 180 s; hooks: 60 s.
 | Motor | `apps/arena-engine/tests` | física, goldens, determinismo (100 ejecuciones; 1000 en nightly), regresiones (`*-regression.test.ts`), inspector, checkpoint |
 | Worker | `apps/tournament-worker/src` | cola (claim por fila), semántica de la señal Redis, degradación, standings |
 | bot-manager | `apps/bot-manager/tests` | pipeline de build/firma, política del proxy de Docker |
-| replay-service, map-service | `apps/*/src`, `apps/*/tests` | almacenamiento, ingesta firmada |
+| replay-service, map-service | `apps/*/src`, `apps/*/tests` | almacenamiento, ingesta firmada; validación y generación de mapas |
 | Web | `apps/web/tests/*.test.tsx` | páginas con Testing Library + jsdom y **API simulada** (`vi.mock`, `fetch` sustituido) |
 | Paquetes | `packages/**` | protocolo, catálogo y balance, esquema de mapas, readiness (con mutaciones), first-run |
 | SDKs | `sdks/**`, `sdks/shared-contract-tests` | contrato JSON común JS/Python |

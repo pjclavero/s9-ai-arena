@@ -119,6 +119,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Contrato de API (OpenAPI) 0.46.0: `result=aborted` incluye las batallas detenidas sin resultado (#388).
 - Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#391).
 - Contrato de API (OpenAPI) 0.49.0, aditivo: `q` y `ownerName` en `GET /bots`, y 400 y 413 al importar un mapa (#398).
+- `map-service` deja de ser un servicio: `production` tiene uno menos y los mapas funcionan igual. Al actualizar hay
+  que quitar su contenedor una vez (TD-017, ADR-034).
 
 ### Seguridad
 - Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).
@@ -136,6 +138,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   del servidor (TD-060, #389).
 - Un bot ya no llega al WebSocket de espectador ni a las métricas: cada puerto escucha sólo en su red. `arena-engine`,
   que no juega batallas, sale de la red de los bots y de la del proxy de Docker (TD-033, capa 1, #389).
+- **Paso previo al desplegar:** cada servicio entra en PostgreSQL con su propio usuario y los permisos justos. Los que
+  tratan con bots no alcanzan contraseñas, sesiones, tokens ni claves de streaming. Hay que crear cuatro secretos con
+  `init-secrets.sh` y ejecutar `docker compose run --rm db-setup`, que ahora también es quien migra (TD-033, capa 2,
+  #392).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.

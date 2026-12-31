@@ -56,7 +56,6 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | La pantalla de moderación no tiene búsqueda | P3 de la revisión de MOD-WEB | (post-V1) |
 | El replay-service ya no acepta replays y las variables `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |
 | `GET /api/healthz` responde 200 aunque la API esté caída | lo contestaba la web; la salud real es `/api/v1/healthz`. Corregido (#393), sin desplegar | [TD-020](technical-debt.md#td-020) |
-| `map-service` aparece `healthy` y no sirve mapas a nadie | servicio sin uso | [TD-017](technical-debt.md#td-017) |
 | El worker tarda hasta ~1 s en tomar trabajo | el aviso por Redis nunca se emite (`notify()` sin llamadas) | [TD-026](technical-debt.md#td-026) |
 
 Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/diagnostics.md) y

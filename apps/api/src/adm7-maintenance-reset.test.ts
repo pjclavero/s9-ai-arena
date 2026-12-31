@@ -176,7 +176,7 @@ beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
   app = createApp({
-    db: h.db,
+    db: await h.as("s9_api"), // TD-033 · el rol de la API basta para el reinicio
     botManager: new FakeBotManager(h.db),
     anonQuota: { max: 10_000, windowMs: 3600_000 },
     adminUsersLimiter: new SlidingWindowLimiter(10_000, 60_000),

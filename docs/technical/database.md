@@ -55,7 +55,8 @@ Con el CLI `apps/api/src/db/cli.ts`, contra `DATABASE_URL`:
 
 | Comando | Efecto |
 |---|---|
-| `migrate` | aplica las migraciones pendientes |
+| `migrate` | aplica las migraciones pendientes y deja al día los roles y permisos (lo ejecuta `db-setup`) |
+| `roles:apply`, `roles:check`, `roles:drop` | repara los roles y permisos, los compara con lo declarado, los retira |
 | `bootstrap` | `migrate` + contenido base: ruleset `mvp-default`, catálogo y mapa `mvp-arena-01`. Es idempotente |
 | `seed` | **sólo para desarrollo**: crea usuarios con contraseña conocida |
 | `demo-teams <email>` | equipos y bots de demostración para un usuario que ya existe |
@@ -130,16 +131,36 @@ Crear dos veces a la vez el mismo bot, cuenta o equipo choca con su unicidad, y 
 
 ## Roles de PostgreSQL
 
-El compose crea un único rol, `arena`, propietario y superusuario de la BD `arena`. **No existe el
-rol `postgres`**, así que cualquier comando que use `-U postgres` falla. Las copias usan `-U arena`
-(`infrastructure/backup/backup.sh`).
+Cada servicio entra con el suyo ([ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). La lista exacta de
+privilegios, tabla a tabla y columna a columna, es `GRANTS` en `apps/api/src/db/service-roles.ts`; una tabla que no esté
+ahí queda cerrada a todos y pone en rojo `service-roles.test.ts`. **Quien añade una tabla, o una columna que escribe un
+worker, la declara ahí.**
+
+| Rol | Servicio | Puede | Por qué |
+|---|---|---|---|
+| `arena` (dueño, superusuario) | postgres, `db-setup`, backup | todo | migrar, dar permisos, `pg_dump` y restaurar |
+| `s9_api` | api | leer los datos de la aplicación y, en cada tabla, sólo las altas, cambios o borrados que su código hace (en resultados, Elo y estadísticas, sólo el borrado del reset previo a V1); auditoría y artefactos, sólo leer y añadir | es la única que gestiona cuentas, sesiones, roles y streaming |
+| `s9_worker` | tournament-worker | leer bots, artefactos, mapas, catálogo, reglas y ajustes; crear batallas y emparejamientos; escribir resultado, estadísticas, Elo, clasificación, cola y su latido | juega batallas y lleva el calendario |
+| `s9_builder` | bot-build-worker | leer bots, versiones y equipamiento; escribir el estado del build y de la versión, su trabajo y su latido; añadir artefactos | compila y prueba el código de los bots |
+| `s9_replay` | replay-service | leer batallas y participantes; mover replays a la papelera y purgarlos; su estado | limpieza de replays |
+
+Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de nada; en la base `arena` tampoco crea tablas, ni
+temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
+workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
+`pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
+sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. `revertOfficialBattle` exige el rol dueño: hoy no la
+llama ningún servicio. `bot-manager`,
+`arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
+comando con `-U postgres` falla.
 
 ## Errores / limitaciones
 
 - No hay tabla de replays. Si se pierde el volumen `arena_replays`, quedan `replay_ref` que apuntan a ficheros inexistentes.
 - `rulesets` sólo contiene lo que siembre `bootstrap` (un ruleset por modo); la web ya no lleva ids propios y usa `GET /rulesets` ([TD-003](../roadmap/technical-debt.md#td-003), cerrada).
 - `achievements` y `security_findings` no tienen escritor.
-- La API y el worker comparten el mismo rol de BD, sin separación de privilegios.
+- `postgres-exporter` (perfil opcional `observability`) sigue entrando como `arena`.
+- `s9_replay` escribe `audit_log.actor_id` (quién pidió limpiar o recuperar un replay), así que quien tomara ese servicio podría anotar una acción a nombre de otra persona. No puede antedatarla ni borrar nada.
+- Un rol de servicio puede cambiar su propia contraseña y sus ajustes de sesión (`roles:check` detecta los ajustes), tomar bloqueos consultivos y ocupar conexiones: PostgreSQL no lo separa.
 
 ## Documentación relacionada
 

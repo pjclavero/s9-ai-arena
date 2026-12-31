@@ -49,7 +49,7 @@ Estados posibles:
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
 | [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | CERRADA (PR #393) |
 | [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | CERRADA (2026-12-31) |
-| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | PARCIAL |
+| [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | CERRADA (ADR-034; sin desplegar) |
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
 | [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | CERRADA (PR #393) |
@@ -65,7 +65,7 @@ Estados posibles:
 | [TD-030](#td-030) | Variables de la API que el compose no entrega | P2 | Configuración | CERRADA |
 | [TD-031](#td-031) | Imágenes de servicio vulnerables y sin escaneo | P1 | Seguridad / imágenes | ABIERTA |
 | [TD-032](#td-032) | Compatibilidad modo ↔ ruleset ↔ mapa sin validar en `POST /battles` | P1 | API / batallas | CERRADA |
-| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capa 1 hecha, #389) |
+| [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capas 1 y 2 hechas, #389 y #392) |
 | [TD-034](#td-034) | Límite de arranque del bot medido en tiempo de pared | P1 | Bots / build | CERRADA en la integración `integration/production-readiness` (REVIEW + CI real); incluida en el commit de producción RC5.5 |
 | [TD-035](#td-035) | Volúmenes `arena_bot_sources` y `arena_build_cache` sin uso | P4 | Infraestructura | ABIERTA |
 | [TD-036](#td-036) | Procedencia del código no expuesta en la API de batallas | P3 | API / bots | ABIERTA |
@@ -557,7 +557,7 @@ Estados posibles:
 <a id="td-017"></a>
 ## TD-017 — map-service desplegado sin uso
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA en código; falta desplegarlo ([upgrades.md](../operations/upgrades.md#retirada-de-map-service)). [ADR-034](../adr/ADR-034-map-service-biblioteca.md) lo decide y el compose ya no lo declara. Prueba que se pone roja: `infrastructure/tests/map-service-retired.test.ts`. Lo de abajo describe la situación anterior.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue PARCIAL: `map-service` continúa en el compose (`infrastructure/docker-compose.yml:555`) y en `infrastructure/deploy-contract.json:33`; ningún ADR decide su futuro.
 - **Prioridad:** P2
 - **Área:** Arquitectura
@@ -571,7 +571,7 @@ Estados posibles:
 - **Solución prevista:** decidir entre retirarlo del perfil `production` o convertirlo en la autoridad real de mapas.
 - **Condición de cierre:** decisión registrada en un ADR y compose coherente con ella.
 - **Avance (FC-C):**
-  - Decisión documentada en `docs/technical/maps.md#map-service-servicio-decisión`: la autoridad es la API; `apps/map-service` se mantiene como librería y el **servicio** se retira del perfil `production`.
+  - Decisión documentada en `docs/technical/maps.md`: la autoridad es la API; `apps/map-service` se mantiene como librería y el **servicio** se retira del perfil `production`.
   - Pendiente: el ADR y el cambio de compose, que hace REVIEW (propuesto en el informe DEV-C).
 - **Decisión (REVIEW):** `map-service` se queda en el perfil `production`: sacarlo cambia el conjunto desplegado que fija `deploy-contract.json` (12 servicios medidos) y rompe sus gates. La API usa `apps/map-service/src` como librería. Falta el ADR y retirarlo con el próximo despliegue.
 
@@ -886,9 +886,10 @@ Estados posibles:
 <a id="td-033"></a>
 ## TD-033 — Anfitrión de bots con credenciales de BD en la red `arena`
 
-- **Estado:** PARCIAL (capa 1 en #389; faltan la 2 y la 3)
+- **Estado:** PARCIAL (capa 1 en #389 y capa 2 en #392; falta la 3). **Ejecutar código de terceros no está plenamente asegurado** hasta completarla y validarla.
 - **Hecho, capa 1 (#389):** cada puerto escucha sólo en la interfaz de su red. Un bot ya no llega al espectador ni a las métricas: sólo al puerto efímero de su sesión, con token. `arena-engine`, que no juega batallas, sale de `arena` y de `bot-control`. Lo miden R13 y R14 de `container-proxy-e2e`.
-- **Falta:** el proceso que habla con los bots conserva credenciales de BD. Además, el host tiene una IP en el bridge de `arena`: `s9-firewall` tapa ahí el `sshd` y el proxy de Docker (medido en R14), pero cualquier otro servicio del host que escuche en todas las interfaces es alcanzable desde un bot.
+- **Hecho, capa 2 (#392):** cada servicio entra en PostgreSQL con su propio rol, sin superusuario y con lo mínimo ([ADR-033](../adr/ADR-033-un-rol-de-postgresql-por-servicio.md)). Los que tratan con bots no pueden leer ni escribir contraseñas, TOTP, sesiones, tokens ni credenciales de streaming, ni conceder roles. Lo miden `service-roles.test.ts` y R15 de `container-proxy-e2e`.
+- **Falta:** separar el anfitrión de bots en un proceso sin credenciales (capa 3). Hasta entonces, quien tome ese proceso puede falsear resultados y puntuaciones y leer el código de los bots, con el rol de su servicio. Además, el host tiene una IP en el bridge de `arena`: `s9-firewall` tapa ahí el `sshd` y el proxy de Docker (medido en R14), pero cualquier otro servicio del host que escuche en todas las interfaces es alcanzable desde un bot.
 - **Prioridad:** P1
 - **Área:** Seguridad / arquitectura
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)

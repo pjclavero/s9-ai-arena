@@ -142,7 +142,13 @@ beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
   clearStandingsCache();
-  app = createApp({ db: h.db, botManager: new FakeBotManager(h.db), anonQuota: { max: 10_000, windowMs: 3600_000 } });
+  // TD-033 · la API y el worker, cada uno con su rol de PostgreSQL: sin un permiso, el ciclo no termina.
+  const workerDb = await h.as("s9_worker");
+  app = createApp({
+    db: await h.as("s9_api"),
+    botManager: new FakeBotManager(h.db),
+    anonQuota: { max: 10_000, windowMs: 3600_000 },
+  });
   organizer = await tokenFor(h.db, DEV_USERS.organizer);
   developer = await tokenFor(h.db, DEV_USERS.developer);
   admin = await tokenFor(h.db, DEV_USERS.admin);
@@ -150,13 +156,13 @@ beforeAll(async () => {
 
   replaysDir = mkdtempSync(join(tmpdir(), "v1c-replays-"));
   const wired = await makeDefaultHandlers({
-    db: h.db,
+    db: workerDb,
     agents: duelDriver(),
     rulesetOverrides: { timeLimitTicks: 1500, scoreToWin: 1 },
     replaysDir,
   });
   worker = new TournamentWorker({
-    db: h.db,
+    db: workerDb,
     workerId: "v1c-worker",
     handlers: wired.handlers,
     onExhausted: (job, ctx) => wired.onExhausted(ctx.db, job),

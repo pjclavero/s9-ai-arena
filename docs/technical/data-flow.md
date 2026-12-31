@@ -86,7 +86,7 @@ Operación: [docs/operations/docker-proxy.md](../operations/docker-proxy.md).
 |---|---|---|---|
 | `arena_replays` | tournament-worker (`ingestReplay`, en disco); replay-service (ingesta HTTP, retención) | replay-service; api (sólo lectura: `getReplay`/`verifyReplay` leen `battles.replay_ref`); backup (sólo lectura) | formato de replay del motor (índice + segmentos). Ver [replays.md](replays.md) |
 | `arena_bot_sources`, `arena_build_cache` | pipeline de build | bot-manager, backup (sólo lectura las fuentes) | — |
-| `arena_maps`, `arena_assets` | (ninguno en el flujo actual) | map-service (montado sin uso), backup | — |
+| `arena_maps`, `arena_assets` | (ninguno en el flujo actual) | backup (sólo lectura) | — |
 | `backup_metrics` | backup | healthcheck del backup; Prometheus si se despliega | textfile collector |
 
 ## SFTP (backup)

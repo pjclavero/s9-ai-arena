@@ -82,7 +82,7 @@ Genera, sólo si no existen, en `infrastructure/secrets/` (permisos `0400`, due�
 `streamer_control_secret.txt`, el par `stream_secrets_private.pem` / `stream_secrets_public.pem`
 (RSA-3072, para guardar claves de emisión sin dejarlas en claro), `restic_ssh_key` (+ `.pub`),
 `setup_token.txt` (token del asistente de primer arranque; se monta sólo en `api` y **Compose no
-arranca la API sin él**), `spectate_ticket_secret.txt` (tickets de espectador; `api` y
+arranca la API sin él**), `db_{api,worker,builder,replay}_password.txt` (rol de PostgreSQL de cada servicio), `spectate_ticket_secret.txt` (tickets de espectador; `api` y
 `tournament-worker`), `stream_key.txt` y `restic_ssh_known_hosts` vacíos, y un TLS autofirmado en `tls/`. `tls/` sólo se
 crea en una instalación nueva (ningún secreto previo); en una existente sin `tls/` (modo detrás de
 proxy) no se crea.
@@ -229,7 +229,7 @@ Compose). Sólo necesita Node ≥ 22.15, sin `npm ci`.
 
 ```bash
 DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-$DC config --services          # deben salir 13 servicios (12 de `production` + `streamer`)
+$DC config --services          # deben salir 12 servicios (11 de `production` + `streamer`)
 $DC pull
 ```
 
@@ -284,9 +284,13 @@ Detalle, propietarios y verificación: [docker-proxy.md](docker-proxy.md#fronter
 ## 7. Arrancar
 
 ```bash
+$DC up -d --no-build --wait postgres
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap     # esquema, roles por servicio y contenido base (§8)
 $DC up -d --no-build
 $DC ps
 ```
+
+El segundo paso va antes que los demás servicios: cada uno entra en PostgreSQL con su propio rol, que crea `db-setup`.
 
 `--no-build` garantiza que no se construye nada en el host. El orden lo resuelven los
 `depends_on` y los healthchecks. Sin `--profile production --profile streaming` (o `COMPOSE_PROFILES`) **no arranca
@@ -300,11 +304,11 @@ Esperable en el primer arranque:
 
 ## 8. Base de datos y contenido base
 
-La API **no** aplica migraciones al arrancar. Hay que ejecutar una vez `bootstrap` (migraciones +
-ruleset, catálogo y mapa base, **sin usuarios**). Es idempotente:
+La API **no** aplica migraciones al arrancar. `bootstrap` (migraciones, roles y permisos por servicio +
+ruleset, catálogo y mapa base, **sin usuarios**) ya se ejecutó en el paso 7. Es idempotente:
 
 ```bash
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts bootstrap
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap
 # → "Contenido base aplicado (ruleset, catálogo, mapa). Sin usuarios."
 ```
 
@@ -340,7 +344,7 @@ Desde el host (sustituye el puerto si cambiaste `HTTP_PORT`):
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/healthz          # gateway → "ok"
 curl -s http://127.0.0.1:${HTTP_PORT:-80}/api/v1/healthz   # API → {"status":"ok","service":"api"}
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:${HTTP_PORT:-80}/   # web → 200
-$DC ps --format '{{.Service}} {{.Status}}'                 # 13 servicios (12 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
+$DC ps --format '{{.Service}} {{.Status}}'                 # 12 servicios (11 de `production` + `streamer`); `backup` sale `unhealthy` hasta su primera copia
 ```
 
 Con `GATEWAY_CONF=nginx.conf` el puerto 80 redirige a HTTPS salvo `/healthz` y `/version`: usa

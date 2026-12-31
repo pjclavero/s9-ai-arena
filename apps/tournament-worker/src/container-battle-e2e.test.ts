@@ -145,13 +145,14 @@ async function publishBotFromCode(name: string, code: string) {
   expect(v.status, JSON.stringify(v.body)).toBe(201);
   const submit = await request(app).post(`/bots/${bot.body.id}/versions/${v.body.version}/actions/submit`).set(hdr());
   expect(submit.status).toBe(202);
-  const { executor, sandbox } = createBuildExecutor(h.db, signer, {
+  const builderDb = await h.as("s9_builder"); // TD-033 · cada servicio con su rol
+  const { executor, sandbox } = createBuildExecutor(builderDb, signer, {
     DOCKER_PROXY_URL: env.proxyUrl,
     BUILD_SANDBOX_HOST: env.advertiseHost,
     ARENA_NETWORK: "arena",
   });
   expect(sandbox).not.toBeNull();
-  expect((await runBuildWorkerOnce(h.db, executor, { workerId: "fc-rev-e2e-build" })).outcome).toBe("done");
+  expect((await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-rev-e2e-build" })).outcome).toBe("done");
   const build = await request(app).get(`/builds/${submit.body.id}`).set(hdr());
   expect(build.body.status, JSON.stringify(build.body.stages)).toBe("passed");
   const pub = await request(app)
@@ -168,7 +169,7 @@ describe.skipIf(!ENABLED)("B8+A · batalla REAL con el ARTEFACTO FIRMADO de dos 
     await initPhysics();
     h = await startTestDb();
     await seedDev(h.db);
-    app = createApp({ db: h.db, anonQuota: { max: 10_000, windowMs: 3600_000 } });
+    app = createApp({ db: await h.as("s9_api"), anonQuota: { max: 10_000, windowMs: 3600_000 } });
     devTok = await tokenFor(h.db, DEV_USERS.developer);
     env = await startDockerSandboxEnv();
     artillero = await publishBotFromCode("fcrev-artillero", ARTILLERO);
@@ -199,14 +200,15 @@ describe.skipIf(!ENABLED)("B8+A · batalla REAL con el ARTEFACTO FIRMADO de dos 
 
     const replaysDir = mkdtempSync(join(tmpdir(), "fcrev-replays-"));
     const decisionsBefore = env.decisions.length;
+    const workerDb = await h.as("s9_worker");
     const wired = await makeDefaultHandlers({
-      db: h.db,
+      db: workerDb,
       replaysDir,
       rulesetOverrides: { timeLimitTicks: 2400, scoreToWin: 1 },
       agents: containerAgents({
         runner: new ProxyContainerRunner(env.proxyUrl),
         // Camino de PRODUCCIÓN (main.ts): verifica con la clave PÚBLICA del firmante.
-        provider: artifactLaunchProvider(h.db, env.advertiseHost, { publicKey: signer.publicKey }),
+        provider: artifactLaunchProvider(workerDb, env.advertiseHost, { publicKey: signer.publicKey }),
         network: "arena",
         engineHost: env.advertiseHost,
         tickIntervalMs: 12,
@@ -214,7 +216,7 @@ describe.skipIf(!ENABLED)("B8+A · batalla REAL con el ARTEFACTO FIRMADO de dos 
       }),
     });
     const worker = new TournamentWorker({
-      db: h.db,
+      db: workerDb,
       workerId: "fc-rev-e2e",
       handlers: wired.handlers,
       onExhausted: (job, ctx) => wired.onExhausted(ctx.db, job),
@@ -327,13 +329,14 @@ describe.skipIf(!ENABLED)("B8+A · batalla REAL con el ARTEFACTO FIRMADO de dos 
         });
       expect(created.status).toBe(202);
       const decisionsBefore = env.decisions.length;
+      const workerDb = await h.as("s9_worker");
       const wired = await makeDefaultHandlers({
-        db: h.db,
+        db: workerDb,
         replaysDir: mkdtempSync(join(tmpdir(), "fcrev-replays-")),
         rulesetOverrides: { timeLimitTicks: 300, scoreToWin: 1 },
         agents: containerAgents({
           runner: new ProxyContainerRunner(env.proxyUrl),
-          provider: artifactLaunchProvider(h.db, env.advertiseHost, { publicKey: signer.publicKey }),
+          provider: artifactLaunchProvider(workerDb, env.advertiseHost, { publicKey: signer.publicKey }),
           network: "arena",
           engineHost: env.advertiseHost,
           tickIntervalMs: 12,
@@ -341,7 +344,7 @@ describe.skipIf(!ENABLED)("B8+A · batalla REAL con el ARTEFACTO FIRMADO de dos 
         }),
       });
       const worker = new TournamentWorker({
-        db: h.db,
+        db: workerDb,
         workerId: "fc-rev-e2e-neg",
         handlers: wired.handlers,
         onExhausted: (job, ctx) => wired.onExhausted(ctx.db, job),

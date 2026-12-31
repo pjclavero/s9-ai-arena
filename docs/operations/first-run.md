@@ -42,10 +42,10 @@ DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructur
 ## 1. Contenido base (`bootstrap`)
 
 ```bash
-$DC exec -w /app api npx tsx apps/api/src/db/cli.ts bootstrap
+$DC run --rm db-setup npx tsx apps/api/src/db/cli.ts bootstrap     # con postgres en marcha y antes que la API
 ```
 
-- Aplica todas las migraciones pendientes y siembra el contenido base: el ruleset `mvp-default`,
+- Aplica todas las migraciones pendientes, crea el rol de PostgreSQL de cada servicio y siembra el contenido base: el ruleset `mvp-default`,
   el catálogo de módulos y el mapa base. **No crea usuarios.**
 - Es idempotente: repetirlo no duplica nada.
 - La lista de roles (`visitor`, `user`, `developer`, `team_captain`, `organizer`, `moderator`,

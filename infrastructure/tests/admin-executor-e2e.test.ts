@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createDb, type Db } from "../../apps/api/src/db/connection.js";
 import { migrateToLatest } from "../../apps/api/src/db/migrations.js";
+import { applyServiceGrants, ensureServiceRoles, serviceRoleProblems } from "../../apps/api/src/db/service-roles.js";
+import { TEST_ROLE_PASSWORDS } from "../../apps/api/src/testing/test-db.js";
 import { seedDev, DEV_USERS } from "../../apps/api/src/db/seeds/dev.js";
 import {
   liveRestoreTarget,
@@ -140,6 +142,9 @@ beforeAll(async () => {
     }
   }
   await migrateToLatest(db);
+  // TD-033 (capa 2) · como en el stack: con los roles de servicio puestos ANTES de copiar y restaurar.
+  await ensureServiceRoles(db, TEST_ROLE_PASSWORDS);
+  await applyServiceGrants(db);
   await seedDev(db);
   adminId = (await db("users").where({ email: DEV_USERS.admin }).first()).id;
   await db("system_settings").insert({ key: "adm6e2e.marker_a", value: JSON.stringify(true) });
@@ -256,6 +261,8 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
     const audit = await db("audit_log").where({ target: `operation:${operation.id}` });
     expect(audit.map((a) => a.action)).toEqual(expect.arrayContaining(["admin.op.requested", "admin.op.confirmed"]));
     expect(audit.map((a) => a.action)).toContain("backup.restore.applied");
+    // TD-033 · recrear las tablas borra sus permisos: la misma transacción los vuelve a conceder.
+    expect(await serviceRoleProblems(db)).toEqual([]);
   }, 900_000);
   it("[ADM6_E2E_VUELTA_ATRAS] fallo a mitad con pg_restore REAL: vuelve a la copia previa (BD y volúmenes idénticos)", async () => {
     await db("system_settings").insert({ key: "adm6e2e.marker_c", value: JSON.stringify(true) });
@@ -278,5 +285,51 @@ describe.skipIf(!RUN)("ADM-6 · E2E con la imagen backup real", () => {
       target: `operation:${operation.id}`,
     });
     expect(audit.map((a) => a.detail.phase).sort()).toEqual(["precopy", "target"]);
+    expect(await serviceRoleProblems(db)).toEqual([]); // TD-033 · también tras la vuelta atrás
   }, 900_000);
+
+  it("[TD033_E2E_SERVIDOR_VACIO] el volcado se restaura en un servidor SIN roles y db-setup los deja como estaban", async () => {
+    const PG2 = `${PG}-vacio`;
+    let db2: Db | undefined;
+    try {
+      const run = ["run", "-d", "--name", PG2, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=arena"];
+      const env = ["-e", `POSTGRES_PASSWORD=${PG_PASSWORD}`, "-e", "POSTGRES_DB=arena"];
+      const up = d(...run, ...env, "postgres:16-alpine");
+      expect(up.status, up.stderr).toBe(0);
+      // Por TCP: el servidor temporal de la inicialización sólo escucha en el socket.
+      for (let i = 0; i < 120; i++) {
+        if (d("exec", PG2, "pg_isready", "-h", "127.0.0.1", "-U", "arena").status === 0) break;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      expect(d("exec", PG, "pg_dump", "-U", "arena", "-Fc", "-f", "/tmp/td033.dump", "arena").status).toBe(0);
+      const file = join(root, "td033.dump");
+      expect(d("cp", `${PG}:/tmp/td033.dump`, file).status).toBe(0);
+      expect(d("cp", file, `${PG2}:/tmp/td033.dump`).status).toBe(0);
+      const flags = [
+        "--clean",
+        "--if-exists",
+        "--no-owner",
+        "--no-acl",
+        "--exit-on-error",
+        "-U",
+        "arena",
+        "-d",
+        "arena",
+      ];
+      const restore = d("exec", PG2, "pg_restore", ...flags, "/tmp/td033.dump");
+      expect(restore.status, restore.stderr).toBe(0);
+      const port = d("port", PG2, "5432").stdout.trim().split("\n")[0]!.split(":").pop();
+      db2 = createDb(`postgres://arena:${PG_PASSWORD}@127.0.0.1:${port}/arena`);
+      expect(await serviceRoleProblems(db2)).toContain("s9_worker: no existe");
+      // Lo que hace db-setup: migrar (aquí, nada pendiente), roles y permisos.
+      await migrateToLatest(db2);
+      await ensureServiceRoles(db2, TEST_ROLE_PASSWORDS);
+      await applyServiceGrants(db2);
+      expect(await serviceRoleProblems(db2)).toEqual([]);
+      expect(await db2("users").count({ n: "*" }).first()).toEqual(await db("users").count({ n: "*" }).first());
+    } finally {
+      await db2?.destroy();
+      d("rm", "-f", PG2);
+    }
+  }, 300_000);
 });
