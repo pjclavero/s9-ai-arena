@@ -66,7 +66,7 @@ Detalle del modelo de permisos: [docs/technical/security.md](../technical/securi
 | Enviar el bot a validación y publicarlo | **FUNCIONA EN `main`**: el build ejecuta el bot en el sandbox y lo publica ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
 | Lanzar una batalla de práctica desde la web | **FUNCIONA EN `main`**: la web usa los rulesets que sirve `GET /rulesets` (uno por modo, sembrados por `bootstrap`; [TD-003](../roadmap/technical-debt.md#td-003), cerrada) |
 | Que la batalla ejecute el código del bot | **FUNCIONA EN `main`**: el worker lanza el artefacto firmado de cada bot en su contenedor ([TD-002](../roadmap/technical-debt.md#td-002), cerrada) |
-| Organizar un torneo y ver el bracket y el Elo | **FUNCIONA EN `main`**; lo que falta está en [TD-015](../roadmap/technical-debt.md#td-015) (PARCIAL) |
+| Organizar un torneo y ver el bracket y el Elo | **FUNCIONA**, en los seis formatos ([tournaments.md](../technical/tournaments.md)) |
 | Ver una batalla en directo o reproducir un replay | **FUNCIONA EN `main`**: lo ejerce el golden path de navegador ([TD-009](../roadmap/technical-debt.md#td-009) y [TD-028](../roadmap/technical-debt.md#td-028), cerradas) |
 | Crear un mapa en el editor y usarlo | **FUNCIONA EN `main`**: importar, guardar, reabrir y publicar ([TD-010](../roadmap/technical-debt.md#td-010), cerrada) |
 | Consultar el ranking | **FUNCIONA EN `main`** ([TD-029](../roadmap/technical-debt.md#td-029), cerrada) |

@@ -36,9 +36,9 @@ procedimiento que corresponde.
 |---|---|---|
 | `/api/healthz` responde 404 | la salud de la API es otra ruta | usar `/api/v1/healthz` |
 | `smoke.sh` sale en rojo | cada línea `FALLO` dice qué no contesta (gateway, API, base de datos o web) | diagnosticar ese servicio |
-| `/grafana/` → 502 | observabilidad no desplegada | esperado |
+| `/grafana/` → 404 | observabilidad no desplegada | esperado |
 | `/version` dice `unknown` o 404 | imagen sin `BUILD_COMMIT` o gateway sin la ruta | [upgrades.md](upgrades.md#alinear-todas-las-imágenes-con-un-mismo-build_commit) |
-| El panel Sistema muestra `commit: unknown` | lee `GIT_COMMIT`/`COMMIT_SHA` | esperado hoy ([TD-020](../roadmap/technical-debt.md#td-020)) |
+| El panel Sistema no muestra el commit | la imagen no lleva `BUILD_COMMIT` | usar una imagen publicada por la CI |
 | `docker compose ls` muestra dos `CONFIG FILES` | contenedores lanzados desde otro árbol | [upgrades.md](upgrades.md#un-solo-compose-canónico) |
 | Un servicio vuelve a una versión antigua tras un `up` | override pasado por CLI, no en `.env` | [upgrades.md](upgrades.md#override-de-versión-por-servicio) |
 | Todos los usuarios bloqueados en el login a la vez / cuota anónima compartida | `TRUST_PROXY_HOPS` menor que los saltos reales | `2` detrás de un proxy ([networking.md](networking.md#trust_proxy_hops)) |

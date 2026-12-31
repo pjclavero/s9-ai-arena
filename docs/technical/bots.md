@@ -238,7 +238,7 @@ Para las **batallas**, el contrato para arrancar una versión publicada es `reso
 
 El proceso que aloja el ProtocolServer ofrece el artefacto con `SandboxHost` y pasa su `wss` al ProtocolServer. El carril de batallas lo consume (ver [battles.md](battles.md#autoridad-única-de-ejecución)). Ojo: `battle-run-http-launcher.ts` usa `artifact_hash` como `imageDigest`, y eso no arranca nada.
 
-Antes de lanzar, el camino real comprueba que cada bot está `published|frozen` y tiene digest firmado (`409 bot_not_ready` / `bot_not_signed`). El worker de plataforma tiene una guarda de firma (`artifactGuard`) que **no está cableada** ([TD-015](../roadmap/technical-debt.md#td-015)).
+Antes de lanzar, el camino real comprueba que cada bot está `published|frozen` y tiene digest firmado (`409 bot_not_ready` / `bot_not_signed`). El worker de plataforma comprueba además la firma (`artifactGuard`): un artefacto manipulado queda descalificado.
 
 ## Persistencia
 

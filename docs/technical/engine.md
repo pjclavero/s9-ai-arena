@@ -130,7 +130,7 @@ El snapshot público para espectadores es otro objeto, con su propia lista cerra
 
 **Las minas no aparecen** hasta que explotan. La cubre el test de fugas `sensors-fog.test.ts`.
 
-Limitación conocida: la radio no aplica alcance ni filtra por equipo ([equipment.md](equipment.md#radio-radio_a), [TD-016](../roadmap/technical-debt.md#td-016)).
+La radio sólo llega al propio equipo y dentro de su alcance ([equipment.md](equipment.md#radio-radio_a)).
 
 ## Observaciones y comandos
 

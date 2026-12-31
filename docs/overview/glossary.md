@@ -15,7 +15,7 @@ reales. Cuando el uso habitual y el del código difieren, se indica.
 - **agentResolver.** Función que dice cómo se ejecuta el comportamiento de un bot.
   - En el **build**, lanza el bot en un sandbox de contenedor (`ContainerBuildSandbox`); sin sandbox configurado el build falla cerrado ([TD-001](../roadmap/technical-debt.md#td-001), cerrada).
   - En el **worker**, el motor se conduce con el código de cada bot en su contenedor (`containerAgents`); el stub `HunterBot` sólo existe en tests.
-- **arquetipo.** En el camino de ejecución real, el chasis del loadout se traduce a uno de 3 arquetipos (`scout`, `heavy`, `gunner`). Ver [TD-016](../roadmap/technical-debt.md#td-016).
+- **arquetipo.** Uno de los 3 vehículos predefinidos (`scout`, `heavy`, `gunner`) del lanzador HTTP antiguo, que ya no se usa ([TD-039](../roadmap/technical-debt.md#td-039)). Las batallas usan el loadout completo.
 - **artifact (artefacto).** Resultado firmado de un build aprobado. Fila de la tabla `artifacts`: `hash`, `signature`, `storage_ref`, `bytes`.
 - **audit_log.** Tabla de eventos auditados (por ejemplo `bot.version.submit` o `bot.version.rejected`).
 

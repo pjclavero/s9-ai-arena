@@ -43,8 +43,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   migración 036** (#384).
 
 ### Corregido
-- Un doble envío al registrarse, o al crear o renombrar un equipo, da el aviso de correo o nombre ya usado en vez de un
-  error interno (TD-013, #393).
+- Un doble envío ya no da un error interno: al registrarse, o al crear o renombrar un equipo, avisa de que el correo o el
+  nombre está en uso; al guardar un loadout o un mapa nuevo, se guardan los dos (TD-013, #393).
 - `smoke.sh` comprueba de verdad el gateway, la API, la base de datos y la web. `/api/healthz` responde 404 en vez de la
   página web con 200, y `/grafana/` sin Grafana, 404 en vez de 502 (TD-020, #393).
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).

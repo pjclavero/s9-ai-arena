@@ -38,7 +38,7 @@ Estados posibles:
 | [TD-003](#td-003) | Costura `rulesetId` web ↔ BD | P0 | Batallas | CERRADA |
 | [TD-004](#td-004) | Replays a anónimos por el gateway | P0 | Seguridad | CERRADA (PR #158) |
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
-| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | CERRADA (2026-12-31); el residuo es TD-017 |
+| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | PARCIAL (falta retirar `map-service` y pasar el escáner de deriva) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
 | [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | ABIERTA |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
@@ -88,7 +88,7 @@ Estados posibles:
 | [TD-054](#td-054) | `backup.sh` sin modo sin retención | P2 | Operación / backup | ABIERTA |
 | [TD-055](#td-055) | `deploy-contract.json` desfasado | P2 | Operación / despliegue | ABIERTA |
 | [TD-056](#td-056) | `Documentation=` de la unidad del proxy roto | P3 | Operación | CERRADA (PR #164, RC2) |
-| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | CERRADA (2026-12-31) |
+| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | MEJORADA (falta el preflight instalado) |
 | [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | ABIERTA (operador) |
 | [TD-059](#td-059) | `/healthz` de la API ciego al nivel de migraciones | P2 | Operación / API | ABIERTA |
 | [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | ABIERTA |
@@ -264,8 +264,8 @@ Estados posibles:
 <a id="td-006"></a>
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
-- **Estado:** CERRADA (2026-12-31)
-- **Cierre 2026-12-31:** el problema era no saber qué código corría y tener parches sin desplegar. Medido el 2026-12-30: cada servicio propio declara su commit, igual en la etiqueta de la imagen que en `BUILD_COMMIT`, y 10 de los 11 van en `94852bb9`. El otro es `map-service`, que no usa nadie: retirarlo o alinearlo es [TD-017](#td-017). **La condición de abajo no se cumple al pie de la letra** por ese servicio, y `runtime-drift-scan` no se ha vuelto a ejecutar.
+- **Estado:** PARCIAL
+- **Actualización 2026-12-31:** medido el 2026-12-30: cada servicio propio declara su commit, igual en la etiqueta de la imagen que en `BUILD_COMMIT`, y 10 de los 11 van en `94852bb9`. El otro es `map-service`, que no usa nadie: el operador aprobó retirarlo el 2026-12-31 (#394, [TD-017](#td-017)).
 - **Actualización 2026-12-30:** todas las imágenes propias corren en `94852bb9`, menos `map-service`, que sigue en `966ba1b3` a propósito: su código propio no cambia, sólo `semver` y código compartido que no usa.
 - **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** main tiene identidad de build (`/version` en `apps/api/src/server.ts:29`, ADR-016). La mezcla de commits que midió la auditoría de 2026-10-15 ya no describe producción: según el registro del operador, producción corre RC5.5 (`a1a6c4e`) tras varios despliegues completos. Este repositorio no puede comprobar el 12/12 de `/version` en producción; el cierre exige esa medición (`runtime-drift-scan`) y queda a cargo del operador.
@@ -287,7 +287,7 @@ Estados posibles:
   - Hay parches de seguridad sin desplegar.
   - Las garantías de main no aplican a producción.
 - **Solución prevista:** alinear el runtime a un único commit con `BUILD_COMMIT` y `/version`. La ventana tiene que respetar la regla de no reiniciar PostgreSQL sin ventana de BD y el gate de activación.
-- **Condición de cierre:** `/version` devuelve el commit esperado en 12/12 servicios y `runtime-drift-scan` sale limpio en producción.
+- **Condición de cierre (2026-12-31):** `map-service` retirado de producción (#394), todos los demás servicios propios en el mismo commit y `runtime-drift-scan` limpio en producción.
 
 <a id="td-007"></a>
 ## TD-007 — Copia de seguridad sin alertas, sin snapshots de VM y apagado no limpio
@@ -460,7 +460,7 @@ Estados posibles:
 ## TD-013 — Carreras de doble envío y reglas de integridad
 
 - **Estado:** CERRADA (PR #393), sin desplegar
-- **Cierre (#393):** registrar el mismo correo dos veces a la vez, y crear o renombrar un equipo con un nombre que otro está ocupando, dan el mismo 409 que sin carrera. Crear bot y `close-entries` ya lo hacían, con un cerrojo. Tests `td013-register-race.test.ts` y `td013-team-name-race.test.ts`, que fuerzan la carrera.
+- **Cierre (#393):** dos envíos a la vez dan lo mismo que uno detrás de otro, nunca un 500. Registrar el mismo correo, o crear o renombrar un equipo con un nombre ocupado: 409. Guardar el loadout de un bot: dos revisiones distintas. Guardar o importar por primera vez el mismo mapa: se añade al que ya existe, o 403 si es de otro. Crear bot, crear versiones y `close-entries` ya lo resolvían. Tests `td013-*-race.test.ts`, que fuerzan la carrera.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sin cambios verificados: solo hay reintento por colisión en la creación de bots (`apps/api/src/routes/bots.ts:132`, código 23505); no se ha encontrado el mapeo general de violaciones de unicidad a 409.
 - **Prioridad:** P1 (auditoría P1-5)
 - **Área:** API
@@ -1198,8 +1198,8 @@ Estados posibles:
 <a id="td-057"></a>
 ## TD-057 — Árbol de despliegue con `.git` y ficheros versionados propiedad de root
 
-- **Estado:** CERRADA (2026-12-31)
-- **Cierre 2026-12-31:** medido el 2026-12-30: `.git` y los ficheros versionados son del usuario de despliegue. **Sin comprobar:** el preflight instalado no se ha vuelto a ejecutar después del cambio de dueño; conviene hacerlo en el próximo despliegue.
+- **Estado:** MEJORADA (falta el preflight instalado)
+- **Actualización 2026-12-31:** medido el 2026-12-30: `.git` y los ficheros versionados son ya del usuario de despliegue. **Falta** ejecutar el preflight instalado después de ese cambio de dueño y que salga VERDE (rc 0): se hará en el próximo despliegue. Orden: `sudo /usr/local/sbin/s9-docker-proxy-preflight preflight; echo "rc=$?"`.
 - **Prioridad:** P2
 - **Área:** Operación
 - **Detectado:** 2026-10-20, RC1 (REVIEW)

@@ -11,10 +11,10 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    falta desplegar #393 (`api` y `gateway`); nada más funcional. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
+MAIN VS PROD:    falta desplegar #390 (dependencias) y #393 (`api` y `gateway`). map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.45.0 (180 operaciones) · migraciones hasta la 037, en main y en producción
-P0 / P1 / P2:    2 P0, 4 P1 y 9 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro
+P0 / P1 / P2:    3 P0, 4 P1 y 10 P2 abiertos en el registro de deuda
+P3 CONOCIDOS:    26 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -51,7 +51,7 @@ El despliegue del 2026-12-30 quitó las etiquetas propias de `api`, `web` y `str
 
 ## Diferencia entre main y producción
 
-El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. Desde entonces, `main` sólo añade #393: el 409 en los dobles envíos y los 404 del gateway, sin migración.
+El 2026-12-30 se desplegó `94852bb9`: todo lo integrado de #375 a #386, con las migraciones 036 y 037 y el compose de ese commit. Sin desplegar, y sin migración: #390 (dependencias) y #393 (los dobles envíos y los 404 del gateway).
 
 - **Comprobado al desplegar:** 13 servicios `healthy`, la versión de cada servicio, las migraciones por nombre, los mismos datos que antes (mismo número de cuentas, bots, versiones, batallas, torneos, inscripciones y trabajos), el latido de los dos workers y una copia nueva completa.
 - **Falta comprobar en uso:** una batalla de práctica con la versión nueva, las pantallas nuevas de administración y un ensayo de restauración con la copia nueva. Las copias anteriores tienen otro esquema y la web no las restaura.
@@ -99,10 +99,11 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-24, contando como abiertas las que no están CERRADAS: 2 P0, 4 P1, 9 P2, 25 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 4 P1, 10 P2, 26 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
+| [TD-006](technical-debt.md#td-006) | P0 | PARCIAL | retirar `map-service` (#394) y pasar el escáner de deriva en producción |
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |

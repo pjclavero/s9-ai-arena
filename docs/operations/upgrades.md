@@ -633,8 +633,8 @@ de recuperación de datos.
   - **Vuelta atrás:** los límites de uso vuelven a ser los fijos (lo guardado vale otra vez al volver a la versión nueva). **Las reglas de plataforma guardadas siguen valiendo**: si quieres las de fábrica, guárdalas antes (1000 créditos y ninguna categoría prohibida). Los torneos conservan el presupuesto que se les fijó, que el código anterior también aplica; las categorías prohibidas de un torneo, no. Los torneos creados con la versión anterior nacen sin presupuesto ni categorías propias. Al volver a la nueva, cierra sus inscripciones antes de guardar reglas; o, con la versión anterior, créalos con presupuesto explícito.
   - Si alguien puso categorías prohibidas por SQL antes de esta versión, los torneos abiertos de entonces no las llevan en su copia de reglas y no las comprueban.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
-  - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: hay que actualizar ese fichero y recrear el contenedor.
-  - **Después:** `bash infrastructure/scripts/smoke.sh <url>` debe salir con 0.
+  - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.
+  - **Después:** `bash infrastructure/scripts/smoke.sh <url>` debe salir con 0. Con el `smoke.sh` anterior sale siempre en rojo.
   - **Vuelta atrás:** la imagen anterior de `api` y el fichero anterior del gateway, recreándolo. No hay datos que deshacer.
 
 ## Errores / limitaciones

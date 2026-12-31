@@ -197,7 +197,7 @@ topología sin levantar la aplicación.
 
 | Síntoma | Causa | Remedio |
 |---|---|---|
-| 502 en `/grafana/` | perfil `observability` no desplegado | ignorar o no publicar la ruta en el proxy |
+| 404 en `/grafana/` | perfil `observability` no desplegado | ignorar o no publicar la ruta en el proxy |
 | `/api/healthz` da 404 | no es una ruta de la API | usar `/api/v1/healthz` |
 | Login bloqueado para todos tras unos fallos | `TRUST_PROXY_HOPS` menor que los saltos reales | ajustar a `2` en modo (b) |
 | Bucle de redirecciones | `nginx.conf` detrás de un proxy que ya termina TLS | usar `nginx-behind-proxy.conf` |
