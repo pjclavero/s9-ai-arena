@@ -19,7 +19,7 @@ export const INCOMPLETE_MARKER = ".export-incomplete";
  * `arena/1`) sabemos que es portable entre sí. Un export de un motor desconocido o un destino
  * desconocido se rechaza: mejor parar que importar a ciegas. Se amplía a mano al subir el motor.
  */
-export const SUPPORTED_ENGINE_VERSIONS = ["0.3.0", "0.4.0", "0.5.0"];
+export const SUPPORTED_ENGINE_VERSIONS = ["0.3.0", "0.4.0", "0.5.0", "0.6.0"];
 
 export class PortableError extends Error {
   constructor(code, message, details) {

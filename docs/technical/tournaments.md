@@ -165,7 +165,7 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 
 `STANDINGS_POLICY = official_played_not_reverted` (`apps/tournament-worker/src/standings.ts`): la clasificación de (temporada, modo) y su Elo dependen de resultados oficiales realmente disputados, no del estado administrativo del torneo. `seasonTable` parte de las **batallas**, no de las inscripciones ni de `matches.state`, y sólo cuenta las que son:
 
-- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo no `teams` de la temporada;
+- oficiales (`battles.official`), terminadas (`status = finished`), del modo y de un torneo de la temporada. La tabla es por bot: en uno `teams`, el resultado del enfrentamiento se anota una vez a cada bot que lo jugó;
 - de un torneo que no esté en `draft` (`open`, `closed`, `running`, `finished` y `cancelled` aportan lo ya disputado);
 - no detenidas por la salvaguarda técnica (`technical_limit`, ADR-022) ni por el tope de grabación (`recording_limit`, V1 REPLAYS PR-5): sin resultado deportivo;
 - no revertidas: `battles.reverted_at` (migración `018_battle_reverted`) o, además, una batalla cuyos eventos de `rating_events` están todos revertidos.

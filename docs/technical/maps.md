@@ -106,7 +106,7 @@ La API comprueba primero la **forma** (`assertMapShape`) y traduce cualquier exc
 | `GET /maps/{mapId}/versions/{v}/content` | anónimo | **Nuevo.** El InternalMap completo, para reabrir o exportar. Misma visibilidad |
 | `POST /maps` (multipart `file`) | `user` | Admite JSON de Tiled o InternalMap. El **formato de autoría antiguo** del editor (`id`/`width`/`walls`) da `400` con un mensaje que remite al editor. Si no es publicable, `422 map_invalid` |
 | `POST /maps/drafts` (JSON) | `user` | Ver la tabla de [versionado](#versionado-estados-y-normalización). `403` si el mapa es ajeno |
-| `POST /maps/generate` | `organizer` | Generador determinista. `403` si el `mapId` resultante es de otro |
+| `POST /maps/generate` | `organizer` | Generador determinista. `params.modes` (lista) o `params.mode` fijan los modos del mapa; sin ellos, captura de bandera. `400` si alguno no existe. `403` si el `mapId` resultante es de otro |
 | `POST /maps/{id}/versions/{v}/actions/publish` | `user` | Dueño u organizer+. `409` si ya está publicado o tiene errores (incluye los `checks`) |
 | `PUT /maps/{id}/versions/{v}` | `admin` | Siempre `409` |
 

@@ -28,7 +28,7 @@ import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { RedisSignal } from "./redis-signal.js";
 import { handleGenerateSchedule, handleTournamentDryRun } from "./scheduler.js";
 import { handleProcessResult, handleSettleTournament } from "./results.js";
-import { handleUpdateStandings } from "./standings.js";
+import { handleUpdateStandings, startTeamStandingsBackfill } from "./standings.js";
 import { TournamentWorker } from "./worker.js";
 import { buildLoadConfig, executorLoadOptions, workerLoadOptions } from "./load-config.js";
 import {
@@ -256,6 +256,11 @@ const stopRescue = startTournamentRescue(db, (touched, err) => {
   if (err) log("tournament_rescue_error", { err: String(err) });
   else if (touched.length) log("tournament_rescue", { tournaments: touched });
 });
+// V-04 · clasificación de los torneos por equipos jugados antes de que se escribiera: una vez por arranque.
+const stopBackfill = startTeamStandingsBackfill(db, (done, err) => {
+  if (err) log("team_standings_backfill_error", { err: String(err) });
+  else if (done.length) log("team_standings_backfill", { recomputed: done });
+});
 let stopReaper: (() => void) | undefined;
 // V1-P0 · barrido de batallas huérfanas (`running` con el lease vencido): reencola (si quedan intentos) o cierra
 // como terminal (`failed`/infraestructura). Una pasada ahora y otra cada 60 s.
@@ -321,6 +326,7 @@ async function shutdown(sig: string): Promise<void> {
   stopReaper?.();
   stopSweeper();
   stopRescue();
+  stopBackfill();
   // OLA2-MF · las batallas vivas se abortan (WORKER_ERROR): cada una pasa por su
   // teardown en el finally del handler y vuelve a `scheduled` para otro worker.
   const aborted = defaultBattleResources.abortAll("WORKER_ERROR", sig);

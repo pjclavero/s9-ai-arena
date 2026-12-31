@@ -43,6 +43,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   migración 036** (#384).
 
 ### Corregido
+- Batallas: un bando con todos sus bots descalificados pierde; antes podía empatar o ganar por puntos. Motor 0.6.0, que
+  sigue verificando los replays de 0.5.0 con su resultado original (ADR-036).
+- Ranking: Deathmatch por equipos ya tiene clasificación, también con los torneos ya jugados.
+- Mapas: el generador respeta los modos pedidos y rechaza los que no existen.
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).

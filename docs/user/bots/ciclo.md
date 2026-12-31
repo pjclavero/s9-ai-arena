@@ -35,7 +35,13 @@ Cada orden tiene un plazo (`welcome.timing.decisionDeadlineMs`, 80 ms como míni
 
 Cuando no llega una orden a tiempo, el vehículo aplica una **acción segura**: sigue con el **último movimiento** y la **última orden de torreta**, y **no dispara**.
 
-Si pierdes demasiadas decisiones **seguidas** (`maxConsecutiveTimeouts`, 20 por defecto, unos 2 s) quedas **descalificado**: tu bot pierde la batalla. Lo mismo si el bot se cae o se desconecta más de 2 segundos. Consejos:
+Si pierdes demasiadas decisiones **seguidas** (`maxConsecutiveTimeouts`, 20 por defecto, unos 2 s) quedas **descalificado**: tu bot pierde la batalla. Lo mismo si el bot se cae o se desconecta más de 2 segundos.
+
+- **Batalla individual:** pierdes en ese momento, aunque fueras ganando.
+- **Batalla por equipos:** tu equipo sigue con los bots que le queden y todavía puede ganar; pierde cuando todos están descalificados. Para tu rating, tu descalificación cuenta como derrota.
+- **Si todos los bandos que quedan caen a la vez,** la batalla es un empate.
+
+Consejos:
 
 - Tu `on_observation` tiene que ser **rápido** (milisegundos). Nada de bucles largos ni de leer ficheros en cada ciclo.
 - Haz los cálculos pesados una vez en `on_welcome`.

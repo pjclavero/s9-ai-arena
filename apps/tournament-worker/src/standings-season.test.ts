@@ -16,7 +16,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
 import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "../../api/src/db/seeds/dev.js";
 import { clearStandingsCache, getStandings } from "../../api/src/services/standings.js";
-import { handleUpdateStandings, recomputeSeasonStandings, revertOfficialBattle, seasonTable } from "./standings.js";
+import {
+  backfillTeamStandings,
+  handleUpdateStandings,
+  recomputeSeasonStandings,
+  revertOfficialBattle,
+  seasonTable,
+} from "./standings.js";
 import { applyBattleRating } from "./ratings.js";
 import { createBots, type TestBot } from "./testing/fixtures.js";
 import type { JobRow } from "./queue.js";
@@ -479,7 +485,7 @@ describe("EQ2c · H7: mutantes de seasonTable (puntos y orden)", () => {
     ]);
   });
 
-  it("H7.5 · un torneo de EQUIPOS de la misma temporada y modo no entra en la tabla por bot", async () => {
+  it("H7.5 · un torneo de EQUIPOS de la misma temporada y modo SUMA en la tabla por bot (V-04)", async () => {
     const [a, b, c] = await createBots(h.db, 3, "h75");
     const tt = await tournamentF({ season: "H75", format: "teams", bots: [a, b] });
     await scored(tt, a, b, 4, 0);
@@ -487,8 +493,9 @@ describe("EQ2c · H7: mutantes de seasonTable (puntos y orden)", () => {
     const tl = await tournamentF({ season: "H75", bots: [b, c] });
     await scored(tl, c, b, 1, 0);
     expect(await pts("H75", named({ a, b, c }))).toEqual([
+      ["a", 6, 2, 0, 0, 7],
       ["c", 3, 1, 0, 0, 1],
-      ["b", 0, 0, 1, 0, -1],
+      ["b", 0, 0, 3, 0, -8],
     ]);
   });
 });
@@ -589,5 +596,159 @@ describe("EQ2c · H3: Elo concurrente del mismo bot", () => {
       if (live.length !== 0) broken.push(`${season}: ${live.length} eventos vivos de una batalla revertida`);
     }
     expect(broken).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------
+// V-04 · torneos por equipos: el emparejamiento lleva ids de EQUIPO y la tabla es por bot.
+// ---------------------------------------------------------------------------------------
+describe("V-04 · clasificación de Deathmatch por equipos", () => {
+  type Team = { id: string; bots: TestBot[] };
+  const MODE = "team_deathmatch";
+
+  async function team(prefix: string, n = 2): Promise<Team> {
+    const [t] = await h.db("teams").insert({ name: `v04-${prefix}`, captain_id: adminId }).returning("id");
+    return { id: t.id as string, bots: await createBots(h.db, n, `v04${prefix}`) };
+  }
+
+  async function teamTournament(season: string, teams: Team[]): Promise<string> {
+    const [t] = await h
+      .db("tournaments")
+      .insert({
+        name: `v04-${season}`,
+        format: "teams",
+        mode: MODE,
+        ruleset_id: DEFAULT_RULESET_ID,
+        state: "running",
+        created_by: adminId,
+        season_id: season,
+      })
+      .returning("id");
+    for (const b of teams.flatMap((x) => x.bots)) {
+      await h
+        .db("entries")
+        .insert({ tournament_id: t.id, bot_id: b.botId, version: b.version, loadout_revision: 1, frozen: true });
+    }
+    return t.id as string;
+  }
+
+  /** Enfrentamiento de equipos; cada juego es [puntos de home, puntos de away]. El juego par cambia de lado. */
+  async function teamMatch(tid: string, home: Team, away: Team, games: [number, number][]): Promise<string[]> {
+    const slot = `T${Math.random().toString(36).slice(2, 8)}`;
+    const [m] = await h
+      .db("matches")
+      .insert({
+        tournament_id: tid,
+        round: 1,
+        slot,
+        state: "finished",
+        pairing: JSON.stringify({ slot, round: 1, bracket: "main", home: home.id, away: away.id }),
+      })
+      .returning("id");
+    const ids: string[] = [];
+    for (const [i, [hs, as]] of games.entries()) {
+      const [H, A] = i % 2 === 0 ? ["A", "B"] : ["B", "A"];
+      const winner = hs > as ? H : hs < as ? A : "draw";
+      const [b] = await h
+        .db("battles")
+        .insert({
+          tournament_id: tid,
+          match_id: m.id,
+          status: "finished",
+          official: true,
+          mode: MODE,
+          ruleset_id: DEFAULT_RULESET_ID,
+          map_id: "mvp-arena-01",
+          map_version: 1,
+          game_index: i + 1,
+          result: JSON.stringify({ winner, score: { [H]: hs, [A]: as }, endReason: "completed" }),
+        })
+        .returning("id");
+      const rows = [home, away].flatMap((t, side) =>
+        t.bots.map((x) => {
+          const letter = side === 0 ? H : A;
+          const outcome = winner === "draw" ? "draw" : winner === letter ? "win" : "loss";
+          return { battle_id: b.id, bot_id: x.botId, version: 1, team: letter, outcome };
+        }),
+      );
+      await h.db("participants").insert(rows);
+      await applyBattleRating(h.db, b.id);
+      ids.push(b.id as string);
+    }
+    return ids;
+  }
+
+  it("cada bot recibe UNA vez el resultado de su equipo, con su rating y sin duplicarse", async () => {
+    const [r, b, c] = [await team("r"), await team("b"), await team("c")];
+    const t = await teamTournament("V04A", [r, b, c]);
+    // r gana 2-1 en juegos a b (con cambio de lado); c y b empatan: UN enfrentamiento cada uno.
+    await teamMatch(t, r, b, [
+      [3, 0],
+      [1, 4],
+      [5, 2],
+    ]);
+    await teamMatch(t, c, b, [[1, 1]]);
+    await update(t);
+    const rows = await table("V04A", MODE);
+    expect(rows).toHaveLength(6);
+    expect(rows.map((x) => x.rank)).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const x of r.bots) expect(vde(rows, x)).toEqual([1, 0, 0]);
+    for (const x of c.bots) expect(vde(rows, x)).toEqual([0, 0, 1]);
+    for (const x of b.bots) expect(vde(rows, x)).toEqual([0, 1, 1]);
+    const place = (x: Team) => x.bots.map((y) => rows.find((z) => z.id === y.botId)!.rank).sort();
+    expect([place(r), place(c), place(b)]).toEqual([
+      [1, 2],
+      [3, 4],
+      [5, 6],
+    ]);
+    const ratings = await h.db("ratings").where({ season_id: "V04A", mode: MODE });
+    for (const x of rows) expect(x.rating).toBeCloseTo(Number(ratings.find((q) => q.bot_id === x.id)!.rating), 3);
+    // Recalcular no suma otra vez, y los equipos no aparecen como si fueran bots.
+    await update(t);
+    expect(await table("V04A", MODE)).toEqual(rows);
+    expect(rows.some((x) => [r.id, b.id, c.id].includes(x.id))).toBe(false);
+  });
+
+  it("puntos y diferencia por bot, contando el cambio de lado", async () => {
+    const [r, b] = [await team("p"), await team("q")];
+    const t = await teamTournament("V04B", [r, b]);
+    await teamMatch(t, r, b, [
+      [3, 0],
+      [1, 4],
+      [5, 2],
+    ]);
+    const rows = await seasonTable(h.db, "V04B", MODE);
+    const of = (x: TestBot) => rows.find((y) => y.id === x.botId)!;
+    for (const x of r.bots) expect([of(x).points, of(x).scoreDiff]).toEqual([3, 3]);
+    for (const x of b.bots) expect([of(x).points, of(x).scoreDiff]).toEqual([0, -3]);
+  });
+
+  it("anular la única batalla de equipos vacía la clasificación", async () => {
+    const [r, b] = [await team("s"), await team("u")];
+    const t = await teamTournament("V04C", [r, b]);
+    const [bid] = await teamMatch(t, r, b, [[2, 0]]);
+    await update(t);
+    expect(await table("V04C", MODE)).toHaveLength(4);
+    expect(await revertOfficialBattle(h.db, bid)).toBe("reverted");
+    expect(await table("V04C", MODE)).toEqual([]);
+  });
+
+  it("lo ya jugado se recalcula solo; en mantenimiento no escribe", async () => {
+    const [r, b] = [await team("v"), await team("w")];
+    const t = await teamTournament("V04D", [r, b]);
+    await teamMatch(t, r, b, [[2, 0]]);
+    expect(await table("V04D", MODE)).toEqual([]); // como en una instalación anterior
+    await h.db("maintenance_state").update({ active: true, reason: "manual", started_at: new Date() });
+    try {
+      expect(await backfillTeamStandings(h.db)).toBeNull();
+      expect(await table("V04D", MODE)).toEqual([]);
+    } finally {
+      await h.db("maintenance_state").update({ active: false, reason: null, started_at: null });
+    }
+    expect(await backfillTeamStandings(h.db)).toContain(`V04D|${MODE}`);
+    const rows = await table("V04D", MODE);
+    expect(rows).toHaveLength(4);
+    await backfillTeamStandings(h.db);
+    expect(await table("V04D", MODE)).toEqual(rows);
   });
 });
