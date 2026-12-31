@@ -277,6 +277,8 @@ export async function createLoadoutRevision(
 ): Promise<Record<string, unknown>> {
   const catalogVersion = input.catalogVersion ?? CATALOG_VERSION;
   return db.transaction(async (trx) => {
+    // TD-013 · dos guardados a la vez se ponen en fila: cada uno toma su número de revisión.
+    await trx("bots").where({ id: botId }).forUpdate().first("id");
     const max = await trx("bot_loadouts").where({ bot_id: botId }).max("revision as m").first();
     const revision = Number(max?.m ?? 0) + 1;
     const [loadout] = await trx("bot_loadouts")

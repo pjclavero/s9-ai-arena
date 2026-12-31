@@ -238,7 +238,7 @@ Para las **batallas**, el contrato para arrancar una versión publicada es `reso
 
 El proceso que aloja el ProtocolServer ofrece el artefacto con `SandboxHost` y pasa su `wss` al ProtocolServer. El carril de batallas lo consume (ver [battles.md](battles.md#autoridad-única-de-ejecución)). Ojo: `battle-run-http-launcher.ts` usa `artifact_hash` como `imageDigest`, y eso no arranca nada.
 
-Antes de lanzar, el camino real comprueba que cada bot está `published|frozen` y tiene digest firmado (`409 bot_not_ready` / `bot_not_signed`). El worker de plataforma tiene una guarda de firma (`artifactGuard`) que **no está cableada** ([TD-015](../roadmap/technical-debt.md#td-015)).
+Antes de lanzar, el camino real comprueba que cada bot está `published|frozen` y tiene digest firmado (`409 bot_not_ready` / `bot_not_signed`). El worker de plataforma comprueba además la firma (`artifactGuard`): un artefacto manipulado queda descalificado.
 
 ## Persistencia
 
@@ -262,7 +262,7 @@ Tablas `bots`, `bot_loadouts`, `loadout_modules`, `bot_versions`, `builds`, `art
 - El código subido se ejecuta en batallas de plataforma ([TD-002](../roadmap/technical-debt.md#td-002), PR #152), dentro del contenedor aislado.
 - Bot↔equipo: sólo se asigna con `teamId` al crear el bot por API. `PATCH /bots/{id}` sólo acepta `name` y `visibility` ([TD-011](../roadmap/technical-debt.md#td-011)).
 - No existe borrado de bots ni de versiones.
-- Doble clic en «Crear bot»: la carrera con `UNIQUE(owner_id,name)` puede dar `500` ([TD-013](../roadmap/technical-debt.md#td-013)).
+- Doble clic en «Crear bot»: el segundo envío recibe `409`, no un `500`.
 
 ## Estado actual
 

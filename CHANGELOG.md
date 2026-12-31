@@ -54,6 +54,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   sigue verificando los replays de 0.5.0 con su resultado original (ADR-036).
 - Ranking: Deathmatch por equipos ya tiene clasificación, también con los torneos ya jugados.
 - Mapas: el generador respeta los modos pedidos y rechaza los que no existen.
+- Un doble envío ya no da un error interno: al registrarse, o al crear o renombrar un equipo, avisa de que el correo o el
+  nombre está en uso; al guardar un loadout o un mapa nuevo, se guardan los dos (TD-013, #393).
+- `smoke.sh` comprueba de verdad el gateway, la API, la base de datos y la web. `/api/healthz` responde 404 en vez de la
+  página web con 200, y `/grafana/` sin Grafana, 404 en vez de 502 (TD-020, #393).
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).

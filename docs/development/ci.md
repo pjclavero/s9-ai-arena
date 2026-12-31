@@ -280,7 +280,7 @@ cuarto check obligatorio (`app_id` 15368), conservando los tres anteriores, `str
 - Si **está** definido: imprime «Desplegando…», **no ejecuta nada** (el `ssh` está comentado) y
   escribe `resultado=desplegado`. Es un **verde falso latente** ([TD-019](../roadmap/technical-debt.md#td-019)).
 - `smoke-and-promote` sólo actúa si el anterior dijo `desplegado`; ejecutaría `smoke.sh`, que
-  comprueba rutas que no reflejan la salud real ([TD-020](../roadmap/technical-debt.md#td-020)).
+  comprueba el gateway, la API, la base de datos y la web.
 - La CI no lee `STAGING_SSH_KEY` aunque documentos antiguos lo pidan.
 
 Conclusión: **la CI no despliega**. El despliegue es manual ([../operations/upgrades.md](../operations/upgrades.md)).

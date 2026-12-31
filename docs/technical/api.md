@@ -108,7 +108,7 @@ Forma única (`errors.ts`): `{error: <código>, message, correlationId, …extra
 | 413 | `source_too_large` | Código > 10 MB |
 | 422 | `loadout_invalid` (`violations`), `map_invalid` (`checks`) | Validadores del catálogo y de mapas |
 | 429 | `too_many_requests`, `too_many_running_battles` | Límites |
-| 500 | `internal` | «Error interno»: excepciones no previstas, p. ej. importar el JSON del editor ([TD-010](../roadmap/technical-debt.md#td-010)) o carreras de doble envío ([TD-013](../roadmap/technical-debt.md#td-013)) |
+| 500 | `internal` | «Error interno»: excepciones no previstas, p. ej. importar el JSON del editor ([TD-010](../roadmap/technical-debt.md#td-010)) |
 | 503 | `real_battle_runs_disabled`, `runner_unavailable` | `/battles/{id}/run` |
 
 ## Recursos por área
@@ -289,7 +289,7 @@ La lista vigente, con lo que falta y lo que no necesita pantalla, está en [pend
 ## Estado actual
 
 - **FUNCIONA ACTUALMENTE**: contrato con RBAC, autenticación con rotación de refresh, paginación y validaciones.
-- **PARCIAL**: no hay transporte de correo (decisión de producto: la recuperación usa un token que entrega el administrador). Hay carreras que devuelven 500 ([TD-013](../roadmap/technical-debt.md#td-013)).
+- **PARCIAL**: no hay transporte de correo (decisión de producto: la recuperación usa un token que entrega el administrador).
 - **PENDIENTE**: incorporar las extensiones al contrato. La costura `rulesetId` está cerrada ([TD-003](../roadmap/technical-debt.md#td-003)).
 
 ## Documentación relacionada

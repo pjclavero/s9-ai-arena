@@ -45,7 +45,7 @@ El camino `api → arena-engine /run` y la ingesta HTTP de replays son legado si
 | `api` → `arena-engine` `POST /run` | `apps/arena-engine/src/service.ts` | arena-engine (ejecución) | 401 sin secreto; 503 sin runner; la API devuelve `{status:"failed"}` | cabecera `x-arena-engine-auth` (secreto `arena_engine_internal_secret`), sólo red `platform` | **legado sin consumidor** ([TD-039](../roadmap/technical-debt.md#td-039)): la API ya no lo llama |
 | `api` → `replay-service` `POST /replays/:battleId` | **RETIRADA** (V1 REPLAYS PR-4b) | — | el replay-service ya no tiene la ruta (404); el lanzador HTTP apagado no hace la petición y devuelve siempre `replay.ingested: false` (estricto ⇒ `failed`) | — | RETIRADO: sólo el tournament-worker publica replays ([battles.md](battles.md#publicación-del-replay-sólo-el-worker)) |
 | `bot-build-worker` / `tournament-worker` → `s9-docker-proxy` | subconjunto de la API de Docker (create/start/stop/json/stats) | el proxy (allowlist de endpoints, de imágenes y propiedad por labels) | 403 fuera de la allowlist, con imagen ajena, sobre un contenedor ajeno o desde un cliente no admitido; 404 si el contenedor no existe | sin TLS; red dedicada `bot-control` (`docker-proxy.internal` → `10.89.250.1`, IP fija, nunca `host-gateway`), firewall de host y control de cliente por IP de origen ([docker-proxy.md](../operations/docker-proxy.md), [networking.md](../operations/networking.md)). `bot-manager` no lo consume | integrado en `main` (RC2) y cubierto por `functional-e2e / container-proxy-e2e`; sin desplegar |
-| `gateway` → `grafana` (`/grafana/`) | — | — | 502 sin el perfil | autenticación de Grafana | perfil no desplegado |
+| `gateway` → `grafana` (`/grafana/`) | — | — | 404 sin el perfil | autenticación de Grafana | perfil no desplegado |
 
 ## WebSocket
 
@@ -60,7 +60,7 @@ Detalle del protocolo: [websocket.md](websocket.md) y [bots.md](bots.md).
 
 | Productor → consumidor | Contrato | Autoridad | Errores | Seguridad |
 |---|---|---|---|---|
-| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Una violación de unicidad por carrera se convierte en 500 ([TD-013](../roadmap/technical-debt.md#td-013)) | red `data` (interna); rol único `arena`; contraseña por fichero |
+| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Un correo o un nombre repetido por carrera da 409 ([TD-013](../roadmap/technical-debt.md#td-013), cerrada) | red `data` (interna); rol único `arena`; contraseña por fichero |
 | `backup` → `postgres` (`pg_dump -U arena`) | volcado lógico | — | un fallo marca la ejecución como fallida en las métricas | sólo lectura de datos |
 
 Mapa de quién escribe y lee cada tabla: [database.md](database.md#quién-escribe-y-quién-lee).

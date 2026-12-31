@@ -127,8 +127,7 @@ Se indica el **proceso** que ejecuta el código. Por ejemplo, `battle_stats` lo 
 | `matches` (`tournament_id`, `slot`) único | `:540` |
 | `participants.cpu_ms` finito y ≥ 0 | `:664` |
 
-La unicidad `bots (owner_id, name)` es la que produce un 500 cuando se crea dos veces seguidas
-el mismo bot ([TD-013](../roadmap/technical-debt.md#td-013)).
+Crear dos veces a la vez el mismo bot, cuenta o equipo choca con su unicidad, y la API responde 409.
 
 ## Roles de PostgreSQL
 

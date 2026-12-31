@@ -5,7 +5,7 @@
  *   batallas con el MOTOR REAL en proceso → resultados → finalizar →
  *   clasificación, Elo y replays (API de lectura).
  *
- * Formatos: round robin, eliminación simple, suizo y Team Deathmatch por equipos 2v2.
+ * Formatos: round robin, liga, eliminación simple, doble eliminación, suizo y Team Deathmatch por equipos.
  *
  * REAL: API Express completa, PostgreSQL embebida con todas las migraciones, cola de trabajos,
  * worker, scheduler, motor determinista (Battle + replay en disco), mapas y catálogo, Elo.
@@ -32,7 +32,7 @@ import { createApp } from "../../api/src/app.js";
 import { FakeBotManager } from "../../api/src/services/bot-manager.js";
 import { clearStandingsCache } from "../../api/src/services/standings.js";
 import { TournamentWorker } from "./worker.js";
-import { sortTable, type TableRow } from "./results.js";
+import { leagueTable, sortTable, type TableRow } from "./results.js";
 import { makeDefaultHandlers, type AgentDriver } from "./engine-executor.js";
 import { IdleBot } from "../../arena-engine/src/stubs.js";
 import type { Battle, BotAgent } from "../../arena-engine/src/sim/battle.js";
@@ -56,6 +56,14 @@ let seq = 0;
  * HunterBot el motor termina siempre 0-0: no discrimina nada).
  */
 const strong = new Set<string>();
+/** Duelos con guion (liga y doble eliminación): por pareja, quién sale de artillero en cada cruce; el otro no dispara. */
+const script = new Map<string, string[]>();
+const pairKey = (ids: string[]) => [...ids].sort().join("|");
+const planDuels = (a: TestBot, b: TestBot, ...gunners: TestBot[]) =>
+  void script.set(
+    pairKey([a.botId, b.botId]),
+    gunners.map((g) => g.botId),
+  );
 
 /**
  * Artillero oráculo: quieto, apunta la torreta al enemigo vivo más cercano leyendo la pose del
@@ -97,6 +105,7 @@ function duelDriver(): AgentDriver {
     async run({ engine, vehicles, signal }) {
       const phys = engine.getPhysics();
       const perSide = new Map<string, number>();
+      const gunner = script.get(pairKey(vehicles.map((v) => v.botId)))?.shift();
       for (const v of vehicles) {
         // Sólo física inicial: cada bando en su fila, a 25 m, para que el duelo se decida pronto.
         const k = perSide.get(v.team) ?? 0;
@@ -104,7 +113,9 @@ function duelDriver(): AgentDriver {
         phys.get(v.vehicleId)!.rb.setTranslation({ x: v.team === "A" ? 71 : 96, y: 30 + 6 * k }, true);
         engine.attachBot(
           v.vehicleId,
-          strong.has(v.botId) ? new OracleGunner(v.botId, engine, v.vehicleId, v.team) : new IdleBot(v.botId),
+          (gunner ? gunner === v.botId : strong.has(v.botId))
+            ? new OracleGunner(v.botId, engine, v.vehicleId, v.team)
+            : new IdleBot(v.botId),
         );
       }
       while (!engine.isFinished() && engine.tick < 5000) {
@@ -402,6 +413,121 @@ describe("V1-C · round robin 4 bots de principio a fin", () => {
     const list = await request(app).get(`/tournaments/${tid}/battles`).set(as(organizer));
     expect(list.status).toBe(200);
     expect(list.body.items.length).toBe(6);
+  });
+});
+
+// ------------------------------------------------ liga y doble eliminación (TD-015)
+
+/** Clasificación publicada, del primero al último, tal como se espera: [bot, victorias, derrotas]. */
+async function expectFinalTable(tid: string, expected: [TestBot, number, number][]) {
+  const { rows } = await expectStandingsMatchOracle(
+    tid,
+    expected.map(([b]) => b.botId),
+    "deathmatch",
+  );
+  const table = [...rows].sort((a, b) => Number(a.rank) - Number(b.rank));
+  expect(table.map((r) => [r.botId, r.wins, r.losses, r.draws])).toEqual(
+    expected.map(([b, wins, losses]) => [b.botId, wins, losses, 0]),
+  );
+}
+
+const pairingOf = (m: Row) => (typeof m.pairing === "string" ? JSON.parse(m.pairing) : m.pairing) as Row;
+
+describe("V1-C · liga de 3 bots, ida y vuelta, de principio a fin", () => {
+  it("V1C_LG_cycle · 6 batallas, cada cruce una vez por lado, y campeón y tabla los esperados", async () => {
+    // Inscritos del peor al mejor. La vuelta cuenta: `last` gana un cruce y nadie termina invicto.
+    const [last, second, best] = await mkBots(3, "lg");
+    planDuels(best, second, best, best);
+    planDuels(best, last, best, last);
+    planDuels(second, last, second, second);
+    const tid = await createTournament({ name: `v1c-lg-${++seq}`, format: "league" });
+    await enter(tid, [last, second, best]);
+    await closeEntries(tid);
+    await drainAll();
+
+    const { t, matches, battles } = await expectFinishedCleanly(tid, 6);
+    const played = matches.map(pairingOf).filter((p) => !p.bye);
+    const ids = [last, second, best].map((b) => b.botId);
+    const everyPairBothWays = ids.flatMap((a) => ids.filter((b) => b !== a).map((b) => `${a}>${b}`));
+    expect(played.map((p) => `${p.home}>${p.away}`).sort()).toEqual(everyPairBothWays.sort());
+
+    expect(t.champion_bot_id).toBe(best.botId);
+    await expectFinalTable(tid, [
+      [best, 3, 1],
+      [second, 2, 2],
+      [last, 1, 3],
+    ]);
+    // Tabla del propio torneo: 3 puntos por victoria, y los dos descansos de cada uno no puntúan.
+    const own = await leagueTable(h.db, tid, false);
+    expect(own.map((r) => [r.id, r.points, r.byes])).toEqual([
+      [best.botId, 9, 2],
+      [second.botId, 6, 2],
+      [last.botId, 3, 2],
+    ]);
+    await expectEloLedgerCorrect(tid, ids, "deathmatch");
+    await expectReplaysServed(battles);
+  });
+});
+
+describe("V1-C · doble eliminación de principio a fin", () => {
+  it("V1C_DE_reset · 4 bots: el campeón viene del cuadro de perdedores y gana la segunda gran final", async () => {
+    // `c` pierde la final del cuadro de ganadores contra `a`, vuelve desde perdedores y le gana dos veces.
+    const [a, b, c, d] = await mkBots(4, "de");
+    planDuels(a, d, a);
+    planDuels(b, c, c, c);
+    planDuels(a, c, a, c, c);
+    planDuels(b, d, b);
+    const tid = await createTournament({ name: `v1c-de-${++seq}`, format: "double_elimination" });
+    await enter(tid, [a, b, c, d]);
+    await closeEntries(tid);
+    await drainAll();
+
+    const { t, matches, battles } = await expectFinishedCleanly(tid, 7);
+    const nameOf = new Map([a, b, c, d].map((x, i) => [x.botId, "abcd"[i]]));
+    const bracket = matches.map((m) => {
+      const p = pairingOf(m);
+      const [home, away, winner] = [p.home, p.away, m.winner_bot_id].map((id) => nameOf.get(id as string));
+      return `${m.slot}: ${[home, away].sort().join("-")} gana ${winner}`;
+    });
+    expect(bracket.sort()).toEqual([
+      "GF2: a-c gana c",
+      "GF: a-c gana c",
+      "L1M1: b-d gana b",
+      "L2M1: b-c gana c",
+      "W1M1: a-d gana a",
+      "W1M2: b-c gana c",
+      "W2M1: a-c gana a",
+    ]);
+    expect(t.champion_bot_id).toBe(c.botId);
+    await expectFinalTable(tid, [
+      [c, 4, 1],
+      [a, 2, 2],
+      [b, 1, 2],
+      [d, 0, 2],
+    ]);
+    await expectEloLedgerCorrect(
+      tid,
+      [a, b, c, d].map((x) => x.botId),
+      "deathmatch",
+    );
+    await expectReplaysServed(battles);
+  });
+
+  it("V1C_DE_no_reset · 2 bots: si el invicto gana la gran final, la segunda no se juega", async () => {
+    const [loser, winner] = await mkBots(2, "de2");
+    planDuels(loser, winner, winner, winner);
+    const tid = await createTournament({ name: `v1c-de2-${++seq}`, format: "double_elimination" });
+    await enter(tid, [loser, winner]);
+    await closeEntries(tid);
+    await drainAll();
+    const { t, matches } = await expectFinishedCleanly(tid, 2);
+    const reset = matches.find((m) => m.slot === "GF2")!;
+    expect(await h.db("battles").where({ match_id: reset.id })).toEqual([]);
+    expect(t.champion_bot_id).toBe(winner.botId);
+    await expectFinalTable(tid, [
+      [winner, 2, 0],
+      [loser, 0, 2],
+    ]);
   });
 });
 

@@ -38,24 +38,24 @@ Estados posibles:
 | [TD-003](#td-003) | Costura `rulesetId` web ↔ BD | P0 | Batallas | CERRADA |
 | [TD-004](#td-004) | Replays a anónimos por el gateway | P0 | Seguridad | CERRADA (PR #158) |
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
-| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | MEJORADA (dos commits en producción por despliegues parciales) |
+| [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | PARCIAL (falta retirar `map-service` y pasar el escáner de deriva) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
 | [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | ABIERTA |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
 | [TD-010](#td-010) | Editor de mapas sólo cliente | P1 | Mapas | CERRADA |
 | [TD-011](#td-011) | Equipos incompletos, listado anónimo | P1 | Equipos | CERRADA |
-| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | PARCIAL (falta la IP real del cliente) |
-| [TD-013](#td-013) | Carreras de doble envío e integridad | P1 | API | PARCIAL |
+| [TD-012](#td-012) | Autenticación incompleta | P1 | Seguridad | CERRADA (2026-12-31) |
+| [TD-013](#td-013) | Carreras de doble envío e integridad | P1 | API | CERRADA (PR #393) |
 | [TD-014](#td-014) | 301 a http en `/replays` | P1 | Gateway / web | CERRADA |
-| [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | PARCIAL (la batalla `failed` ya no bloquea el cierre, #299) |
-| [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | PARCIAL |
+| [TD-015](#td-015) | Torneos incompletos | P1 | Torneos | CERRADA (PR #393) |
+| [TD-016](#td-016) | Loadout con efecto parcial | P1 | Motor / equipamiento | CERRADA (2026-12-31) |
 | [TD-017](#td-017) | map-service sin uso | P2 | Arquitectura | CERRADA (ADR-034; sin desplegar) |
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
 | [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
-| [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | ABIERTA |
+| [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | CERRADA (PR #393) |
 | [TD-021](#td-021) | Código muerto | P4 | Motor / ratings | ABIERTA |
-| [TD-022](#td-022) | Errores y estados de la web | P2 | Web | MEJORADA |
-| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | PARCIAL (la mayor parte ya está en la web) |
+| [TD-022](#td-022) | Errores y estados de la web | P2 | Web | CERRADA (2026-12-31) |
+| [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | CERRADA (2026-12-31) |
 | [TD-024](#td-024) | Instalación no reproducible | P2 | Instalación | ABIERTA |
 | [TD-025](#td-025) | Restauración sin ensayo reciente | P1 | Operación | MEJORADA (ensayo real el 2026-12-04; sin periodicidad) |
 | [TD-026](#td-026) | Canal Redis sin productor | P4 | Cola | ABIERTA |
@@ -88,7 +88,7 @@ Estados posibles:
 | [TD-054](#td-054) | `backup.sh` sin modo sin retención | P2 | Operación / backup | ABIERTA |
 | [TD-055](#td-055) | `deploy-contract.json` desfasado | P2 | Operación / despliegue | ABIERTA |
 | [TD-056](#td-056) | `Documentation=` de la unidad del proxy roto | P3 | Operación | CERRADA (PR #164, RC2) |
-| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | ABIERTA (desbloqueada por TD-062: chown sólo tras migrar el proxy y con preflight VERDE) |
+| [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | MEJORADA (falta el preflight instalado) |
 | [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | ABIERTA (operador) |
 | [TD-059](#td-059) | `/healthz` de la API ciego al nivel de migraciones | P2 | Operación / API | ABIERTA |
 | [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389; sin desplegar) |
@@ -266,7 +266,8 @@ Estados posibles:
 <a id="td-006"></a>
 ## TD-006 — Runtime con versiones mezcladas y sin identidad de build
 
-- **Estado:** MEJORADA
+- **Estado:** PARCIAL
+- **Actualización 2026-12-31:** medido el 2026-12-30: cada servicio propio declara su commit, igual en la etiqueta de la imagen que en `BUILD_COMMIT`, y 10 de los 11 van en `94852bb9`. El otro es `map-service`, que no usa nadie: el operador aprobó retirarlo el 2026-12-31 (#394, [TD-017](#td-017)).
 - **Actualización 2026-12-30:** todas las imágenes propias corren en `94852bb9`, menos `map-service`, que sigue en `966ba1b3` a propósito: su código propio no cambia, sólo `semver` y código compartido que no usa.
 - **Actualización 2026-12-23 (main `4e2fe305`):** las 11 imágenes propias de producción llevan etiqueta `sha-<commit>`; `streamer` va en `dd93b003`, `api` y `web` en `4e2fe305` y las otras 8 en `966ba1b3`, a propósito (despliegues parciales de #370, #371 y #372). La condición de cierre pide un único commit, así que se cumplirá con el próximo despliegue completo, que debe retirar las etiquetas por servicio.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** main tiene identidad de build (`/version` en `apps/api/src/server.ts:29`, ADR-016). La mezcla de commits que midió la auditoría de 2026-10-15 ya no describe producción: según el registro del operador, producción corre RC5.5 (`a1a6c4e`) tras varios despliegues completos. Este repositorio no puede comprobar el 12/12 de `/version` en producción; el cierre exige esa medición (`runtime-drift-scan`) y queda a cargo del operador.
@@ -288,7 +289,7 @@ Estados posibles:
   - Hay parches de seguridad sin desplegar.
   - Las garantías de main no aplican a producción.
 - **Solución prevista:** alinear el runtime a un único commit con `BUILD_COMMIT` y `/version`. La ventana tiene que respetar la regla de no reiniciar PostgreSQL sin ventana de BD y el gate de activación.
-- **Condición de cierre:** `/version` devuelve el commit esperado en 12/12 servicios y `runtime-drift-scan` sale limpio en producción.
+- **Condición de cierre (2026-12-31):** `map-service` retirado de producción (#394), todos los demás servicios propios en el mismo commit y `runtime-drift-scan` limpio en producción.
 
 <a id="td-007"></a>
 ## TD-007 — Copia de seguridad sin alertas, sin snapshots de VM y apagado no limpio
@@ -425,7 +426,8 @@ Estados posibles:
 <a id="td-012"></a>
 ## TD-012 — Autenticación: registro abierto, IP de cliente colapsada y gestión de cuenta incompleta
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre 2026-12-31:** la IP real, lo último que faltaba, se comprobó en producción el 2026-12-30: las sesiones abiertas a través del proxy externo guardan la IP del cliente. `TRUST_PROXY_HOPS` sigue valiendo 1 por defecto, correcto sin proxy delante; con uno son 2 ([networking.md](../operations/networking.md)). Test: `apps/api/src/proxy-trust.test.ts`.
 - **Actualización 2026-12-27 (#385, desplegado el 2026-12-30):** el registro se abre y se cierra desde la web y un administrador crea cuentas con un enlace de activación ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)). Sólo queda abierta la IP real del cliente.
 - **Actualización 2026-12-23 (main `4e2fe305`):** ya existen el cambio de contraseña (#315), la recuperación con token emitido por un administrador (#347), la 2FA (#351) y la gestión de sesiones (#362), todo desde la web, y el primer administrador se crea en el navegador (#352). Sigue abierto: el registro no es configurable (siempre abierto, con límite por IP) y no se ha comprobado que las sesiones externas registren la IP real (`TRUST_PROXY_HOPS`).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA. Verificado: (corregido en ADM-3: `POST /auth/recover` se retiró y el token lo emite un admin) la recuperación de cuenta era inoperante, porque `POST /auth/recover` creaba el token y lo descartaba (`apps/api/src/routes/auth.ts:392`, `:440`) y no existe ningún transporte (`git grep -niE "nodemailer|smtp|sendMail" -- apps packages` vacío); no hay pantallas de 2FA (activar/desactivar), de sesiones ni de recuperación en la web (`git grep -nE "auth/(2fa|sessions|recover|reset)" -- apps/web/src` vacío). El login sí pide TOTP (`LoginPage.tsx:61-97`).
@@ -459,7 +461,8 @@ Estados posibles:
 <a id="td-013"></a>
 ## TD-013 — Carreras de doble envío y reglas de integridad
 
-- **Estado:** PARCIAL (parte batallas, DEV-B)
+- **Estado:** CERRADA (PR #393), sin desplegar
+- **Cierre (#393):** dos envíos a la vez dan lo mismo que uno detrás de otro, nunca un 500. Registrar el mismo correo, o crear o renombrar un equipo con un nombre ocupado: 409. Guardar el loadout de un bot: dos revisiones distintas. Guardar o importar por primera vez el mismo mapa: se añade al que ya existe, o 403 si es de otro. Crear bot, crear versiones y `close-entries` ya lo resolvían. Tests `td013-*-race.test.ts`, que fuerzan la carrera.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sin cambios verificados: solo hay reintento por colisión en la creación de bots (`apps/api/src/routes/bots.ts:132`, código 23505); no se ha encontrado el mapeo general de violaciones de unicidad a 409.
 - **Prioridad:** P1 (auditoría P1-5)
 - **Área:** API
@@ -503,7 +506,8 @@ Estados posibles:
 <a id="td-015"></a>
 ## TD-015 — Torneos: sin pool de mapas, cierre bloqueado por failed y guardas no cableadas
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA (PR #393)
+- **Cierre (#393):** liga y doble eliminación se juegan con el motor de la creación al campeón, también la segunda gran final (`V1C_LG_cycle`, `V1C_DE_reset` y `V1C_DE_no_reset` en `v1-tournament-cycle.e2e.test.ts`); sólo eran pruebas, sin defecto que corregir. La condición de abajo ya se cumplía: `tournament-lifecycle-failed.test.ts` y `r25-firma-lanzamiento.test.ts`.
 - **Actualización 2026-11-20 (main `80f4952`):** la batalla `failed` ya NO bloquea el cierre: la política definitiva (#299/#301, `apps/tournament-worker/src/results.ts`, `settleMatch`) cierra el match con todos los juegos terminales y el torneo llega siempre a `finished` (test `tournament-lifecycle-failed.test.ts`). El «Problema» y la «Evidencia» de abajo describen la medición original. Sigue abierto: `double_elimination` y `league` sin prueba de ciclo completo; el resto del registro de la política está en [TD-070](#td-070).
 - **Actualización 2026-12-24 (#382):** la web ya ofrece el selector de `mapPool` al crear un torneo; sin elegir mapas sigue enviándose vacío y se juega en `mvp-arena-01`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Cambios desde la medición: `artifactGuard` ya está cableado en el worker (`apps/tournament-worker/src/main.ts:75,90,129`); el pool de mapas funciona en el scheduler (`scheduler.ts:108-134,168`) y la API (`routes/tournaments.ts:155,191`). Sigue pendiente: el cierre de match/torneo exige batallas `finished` (`results.ts:378,408`, una `failed` bloquea) y la web no ofrece selector de `mapPool` (`git grep mapPool -- apps/web/src` vacío).
@@ -526,7 +530,8 @@ Estados posibles:
 <a id="td-016"></a>
 ## TD-016 — Loadout y catálogo con efecto parcial en batalla
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre 2026-12-31:** `effect-status.ts` ya no tiene ningún campo sin efecto: `weapon.rangeM` decide la vida del proyectil, `radio.rangeM` limita el alcance, y `terrain` y los efectos de utilidad se retiraron. Lo exige `apps/arena-engine/tests/contract-pending/catalog-effects.test.ts`. El lanzador que describe la evidencia ya no se usa ([TD-039](#td-039)).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Matiz: ya solo existe el camino del worker, que conduce con el artefacto del bot y su loadout; el texto sobre el lanzador HTTP legado describe código sin consumidor (TD-039). El catálogo sigue marcando campos como FUTURE (`packages/module-catalog/effect-status.ts:71,92,93,118-126`: `terrain`, `weapon.rangeM`, `turretArcRad`, efectos de utilidad). `radioReaches` sigue sin llamarse (TD-021).
 - **Prioridad:** P1
 - **Área:** Motor / equipamiento
@@ -615,7 +620,8 @@ Estados posibles:
 <a id="td-020"></a>
 ## TD-020 — Endpoints de salud e identidad engañosos
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #393), sin desplegar
+- **Cierre (#393):** `smoke.sh` exige el cuerpo de cada servicio (gateway, API, base de datos y web), no sólo un 200. En el gateway, `/api/healthz` responde 404, y `/grafana/` también si Grafana no está. `/healthz` no cambia. Tests `infrastructure/tests/smoke.test.ts` y `replay-gateway.test.ts`, éste con el nginx real y la API parada.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Matiz: main ya expone `/version` (`apps/api/src/server.ts:29`), pero `/healthz` sigue siendo estático (`server.ts:28`).
 - **Prioridad:** P2
 - **Área:** Operación / observabilidad
@@ -652,7 +658,8 @@ Estados posibles:
 <a id="td-022"></a>
 ## TD-022 — Errores y estados de la web sin resolver
 
-- **Estado:** MEJORADA
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre 2026-12-31:** los tres pendientes de FC-D están hechos: «Crear bot», Equipos y «Nueva batalla» muestran el error junto al formulario. La página 404 y la API caída se prueban en navegador (`ux.spec.ts`, `degraded.spec.ts`).
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** El onboarding existe (PR #175 y #210: portada, checklist de primeros pasos, plantillas Python/JavaScript, Centro de Ayuda; `tests/browser/specs/onboarding.spec.ts`). Los formularios ya se ocultan según el rol en Mapas (`apps/web/src/pages/MapsPage.tsx:65`); no se ha re-comprobado el resto de formularios («Crear torneo»).
 - **Prioridad:** P2
 - **Área:** Web
@@ -679,7 +686,8 @@ Estados posibles:
 <a id="td-023"></a>
 ## TD-023 — Administración operativa sólo por SSH
 
-- **Estado:** PARCIAL
+- **Estado:** CERRADA (2026-12-31)
+- **Cierre 2026-12-31:** la condición se cumple: copias, ensayo, migraciones, versiones y servicios se ven en la web en sólo lectura (tests `adm8-overview.test.ts` y `admin-web-lote-c.test.ts`). Siguen siendo de consola, y la pantalla lo dice, readiness, deriva y actualizar de versión.
 - **Actualización 2026-12-28 (#386, desplegado el 2026-12-30):** ya no queda ninguna operación funcional que sólo exista en consola; falta comprobarlo en uso.
 - **Actualización 2026-12-27 (#384, desplegado el 2026-12-30):** la web enseña versiones, copias, ensayo de restauración y migraciones en sólo lectura. El resultado de los scripts de readiness y de deriva sigue sin llegar a la web, y la pantalla lo dice.
 - **Actualización 2026-12-23 (main `4e2fe305`):** la administración funcional se hace desde la web: usuarios, 2FA y sesiones, ajustes del worker, batallas y cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo y mapas (#334, #347, #351, #354, #356, #357, #359, #361, #362, #364). Lo que aún exige consola está enumerado en [pending-features.md](pending-features.md#administración-desde-la-web).
@@ -1198,7 +1206,8 @@ Estados posibles:
 <a id="td-057"></a>
 ## TD-057 — Árbol de despliegue con `.git` y ficheros versionados propiedad de root
 
-- **Estado:** ABIERTA
+- **Estado:** MEJORADA (falta el preflight instalado)
+- **Actualización 2026-12-31:** medido el 2026-12-30: `.git` y los ficheros versionados son ya del usuario de despliegue. **Falta** ejecutar el preflight instalado después de ese cambio de dueño y que salga VERDE (rc 0): se hará en el próximo despliegue. Orden: `sudo /usr/local/sbin/s9-docker-proxy-preflight preflight; echo "rc=$?"`.
 - **Prioridad:** P2
 - **Área:** Operación
 - **Detectado:** 2026-10-20, RC1 (REVIEW)

@@ -283,8 +283,7 @@ $DC exec postgres psql -U arena -d arena -tAc "SELECT count(*) FROM users;"   # 
 rm -rf /tmp/restore-data                                                       # no dejar datos en claro
 ```
 
-`/api/v1/healthz` **no** informa de migraciones; no uses `/api/healthz` ni `smoke.sh` como
-criterio ([TD-020](../roadmap/technical-debt.md#td-020)). Lanza después una copia manual
+`/api/v1/healthz` **no** informa de migraciones; `smoke.sh` tampoco. Lanza después una copia manual
 ([backup.md](backup.md#copia-manual)) para comprobar que el nuevo host también copia.
 
 ## Ensayo

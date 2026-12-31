@@ -179,9 +179,7 @@ $DC restart web
 
 - `stop_grace_period` ausente → apagados que matan a PostgreSQL y Redis
   ([TD-007](../roadmap/technical-debt.md#td-007)).
-- 9 de las 12 imágenes desplegadas hoy no llevan identidad de build verificable
-  ([TD-006](../roadmap/technical-debt.md#td-006)).
-- El gateway publica `/grafana/` aunque la observabilidad no esté desplegada (responde 502).
+- El gateway publica `/grafana/` aunque la observabilidad no esté desplegada (responde 404).
 
 ## Documentación relacionada
 

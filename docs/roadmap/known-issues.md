@@ -29,7 +29,7 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Si un moderador suspende una versión de tu bot, no ves el motivo | el motivo queda en la auditoría, pero la web no se lo muestra al dueño | (P3, post-V1) |
 | El filtro «Abortada o con incidencia» de los replays no muestra las batallas detenidas por el límite técnico | el filtro no incluía `technical_limit`. Corregido (#388), sin desplegar | [TD-071](technical-debt.md#td-071) |
 | Un error de filtro al paginar se presenta como «cursor inválido» | el cursor se hacía responsable de cualquier error de conversión. Corregido (#388), sin desplegar | [TD-067](technical-debt.md#td-067) |
-| Un doble clic en «Crear bot» puede dar un error | carrera con `UNIQUE(owner_id, name)` (sin re-comprobar) | [TD-013](technical-debt.md#td-013) |
+| Un doble clic al registrarse, al crear o renombrar un equipo, o al guardar un loadout o un mapa nuevo, puede dar «Error interno» (no se duplica nada) | carrera entre dos envíos iguales. Corregido (#393), sin desplegar | [TD-013](technical-debt.md#td-013) |
 | Al añadir un miembro por email, el mensaje revela si la cuenta existe | alta inmediata sin invitación. Corregido en `main` (#395), sin desplegar | [TD-041](technical-debt.md#td-041) |
 | No se puede **borrar** un mapa ni una versión de mapa; un administrador sí puede **retirar** una versión publicada para que deje de elegirse | la plataforma no borra mapas (las batallas y replays que los usan seguirían apuntando a ellos) | [TD-042](technical-debt.md#td-042) |
 | Un replay que superó el tope de grabación (`recording_limit`) no se reproduce ni se verifica: el visor responde «sin replay» y `verify` da `matches:false` (`truncated`); sigue descargable para quien tenga acceso | la batalla superó `replays.limits.max_bytes_per_battle` (64 MiB por defecto) y el replay quedó truncado; reproducir un truncado queda fuera de V1 | (post-V1) |
@@ -55,9 +55,8 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Readiness y el escáner de deriva se ejecutan por consola, y su resultado no llega a la web: **Versiones y comprobaciones** (#384) enseña lo que la plataforma ve y marca el resto como no comprobable. Activar la ejecución de batallas, restaurar secretos o montar en un host nuevo también son de consola | administración de host fuera de la web | [TD-023](technical-debt.md#td-023) |
 | La pantalla de moderación no tiene búsqueda | P3 de la revisión de MOD-WEB | (post-V1) |
 | El replay-service ya no acepta replays y las variables `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |
-| `GET /api/healthz` responde 200 aunque la API esté caída | el gateway lo sirve con la SPA; la salud real es `/api/v1/healthz` | [TD-020](technical-debt.md#td-020) |
+| `GET /api/healthz` responde 200 aunque la API esté caída | lo contestaba la web; la salud real es `/api/v1/healthz`. Corregido (#393), sin desplegar | [TD-020](technical-debt.md#td-020) |
 | El worker tarda hasta ~1 s en tomar trabajo | el aviso por Redis nunca se emite (`notify()` sin llamadas) | [TD-026](technical-debt.md#td-026) |
-| Los logins externos quedan con la misma IP | `TRUST_PROXY_HOPS` no cuenta el proxy externo (sin re-comprobar) | [TD-012](technical-debt.md#td-012) |
 
 Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/diagnostics.md) y
 [docs/operations/troubleshooting.md](../operations/troubleshooting.md).

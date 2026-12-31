@@ -25,7 +25,7 @@ repositorio solo se puede comprobar la configuración.
 |---|---|
 | `prometheus` | recoge métricas y evalúa las reglas de `infrastructure/observability/prometheus/alerts.yml` |
 | `alertmanager` | envía los avisos al canal del operador |
-| `grafana` | paneles; el gateway lo publica en `/grafana/` solo si el servicio está levantado (si no, responde 502) |
+| `grafana` | paneles; el gateway lo publica en `/grafana/` solo si el servicio está levantado (si no, responde 404) |
 | `loki` y `promtail` | logs de los contenedores |
 | `cadvisor` y `node-exporter` | métricas de contenedores y de la máquina |
 | `postgres-exporter` | métricas de PostgreSQL |
