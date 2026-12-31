@@ -34,9 +34,9 @@ export interface LoadOptions {
   teamSize?: number;
   /** Batallas SIMULTÁNEAS en el mismo proceso. */
   battles?: number;
-  /** `fighter` deambula disparando sin parar; `runner` captura con el primer bot rojo y el resto quieto. */
+  /** `fighter` deambula disparando sin parar y se detiene si coge la bandera (nunca captura); `runner` captura con el primer bot rojo y el resto quieto. */
   bots?: "fighter" | "runner";
-  /** Límite de tiempo reglamentario; por defecto, 5 minutos (el preset de CTF). */
+  /** Límite de tiempo reglamentario; por defecto, el del conjunto oficial del modo. */
   timeLimitTicks?: number;
 }
 
@@ -70,7 +70,7 @@ export interface LoadResult {
   battles: LoadBattleResult[];
 }
 
-/** Deambula como HunterBot y dispara SIEMPRE, con la torreta girando: cada tick lleva una orden distinta. */
+/** Deambula como HunterBot y dispara SIEMPRE, con la torreta girando. Con la bandera encima se para: no captura. */
 class Fighter implements BotAgent {
   private readonly hunter: HunterBot;
 
@@ -83,6 +83,7 @@ class Fighter implements BotAgent {
     const angle = obs.tick * 0.02;
     return {
       ...this.hunter.decide(obs),
+      ...(obs.self.carryingFlag ? { move: { throttle: 0, steer: 0 } } : {}),
       turret: { targetPoint: { x: x + 20 * Math.cos(angle), y: y + 20 * Math.sin(angle) } },
       fire: ["turret_main"],
     };

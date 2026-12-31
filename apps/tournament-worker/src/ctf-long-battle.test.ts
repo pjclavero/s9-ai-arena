@@ -37,7 +37,7 @@ describe("V1-CTF · captura de bandera 4v4 completa con el heap acotado", () => 
   let ctf: LoadResult;
   let tdm: LoadResult;
   beforeAll(() => {
-    tdm = play({ mode: "tdm" });
+    tdm = play({ mode: "tdm", timeLimitTicks: 9000 });
     ctf = play({ mode: "ctf" });
   }, 900_000);
 
