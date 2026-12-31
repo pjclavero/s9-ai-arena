@@ -187,6 +187,8 @@ export function hasOwnRetryPolicy(code: FailureCode): boolean {
  *  · `read ECONNRESET` (RST sobre un socket abierto): `code`+`syscall:"read"`, SIN address ni port.
  *    Con una consulta de pg en vuelo la pila pasa por pg (se reconoce por pila); con knex el mensaje
  *    lleva el SQL delante (`select … - read ECONNRESET`) y la pila es sólo `node:internal`.
+ *  · el mismo `read ECONNRESET`, antes de terminar de conectar: ni SQL ni pila de pg. Lo delata la marca `dbConnect`
+ *    que pone `createDb`.
  *  · backend terminado: 57P01 (DatabaseError); servidor muerto: `Connection terminated unexpectedly`.
  *  · nombre que no resuelve: `ENOTFOUND` + `hostname`; en la red de Docker, pg da `timeout expired`.
  *  · `EHOSTUNREACH` (IP sin asignar en la subred) y `ENETUNREACH` (sin ruta, IPv4/IPv6): `syscall:"connect"`,
@@ -329,12 +331,14 @@ export function classifyDbError(err: unknown, endpoint: DbEndpoint = dbEndpointF
       address?: unknown;
       port?: unknown;
       hostname?: unknown;
+      dbConnect?: unknown;
     };
     if (e.name === "KnexTimeoutError") return true;
     if (typeof e.code === "string") {
       if (TRANSIENT_DB_SQLSTATES.has(e.code)) return true;
       if (e.code === QUERY_TIMEOUT_SQLSTATE) queryTimeout = true;
       if (NETWORK_CODES.has(e.code)) {
+        if (e.dbConnect === true) return true;
         if (pointsAtDb(e, endpoint)) return true;
         if (typeof e.stack === "string" && DB_LIBRARY_STACK.test(e.stack)) return true;
         if (typeof e.message === "string" && KNEX_SQL_PREFIXED_NET_ERROR.test(e.message)) return true;

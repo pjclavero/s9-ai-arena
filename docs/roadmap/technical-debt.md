@@ -1605,6 +1605,7 @@ Estados posibles:
   - El latido depende de que la base de datos conteste: tras más de 120 s caída, el servicio pasa a `unhealthy` y se recupera solo. SIGTERM llega al proceso y lo para limpio.
   - Tests `TD081_*` (`build-worker-db-outage.test.ts`, con PostgreSQL real y cortes reales, y `db-outage.test.ts`) y `BUILD_MUERTO`; mutantes de `scripts/td081-mutants.py`.
 - **Lo que no cubría:** la web no mostraba el estado de este worker, porque la tabla de latidos sólo admitía `tournament-worker`. Lo resuelve #384 con la migración 036. Si el corte cae entre guardar el resultado y anotar la auditoría, esa línea de auditoría se pierde, como antes.
+- **Hueco posterior, corregido y sin desplegar (2026-12-31):** si la base de datos aceptaba la conexión y la cortaba antes de terminar de conectar, el error (`read ECONNRESET`, sin dirección, SQL ni pila de pg) no se reconocía como suyo y el worker terminaba. En `tournament-worker` no terminaba el proceso, pero el fallo se atribuía al motor y no a la base de datos, con menos reintentos. `createDb` marca ahora los errores al conectar. Lo destapó un fallo intermitente de `TD081_PROCESO` en la CI. Tests en `db-connect-reset.test.ts`.
 
 <a id="td-082"></a>
 ## TD-082 — Enviar una versión a validación no es transaccional
