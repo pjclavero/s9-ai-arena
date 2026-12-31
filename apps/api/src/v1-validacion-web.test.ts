@@ -7,13 +7,23 @@
  *  V-12 · los avisos de nombre obligatorio se dicen en claro.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
 import { DEFAULT_RULESET_ID, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
+import { PUBLIC_PROJECTION_FORMAT } from "./replay-projection.js";
 import { FakeBotManager } from "./services/bot-manager.js";
+import { loadRuleset } from "../../../packages/game-rules/index.js";
+import { initPhysics } from "../../arena-engine/src/sim/physics.js";
+import { record } from "../../arena-engine/src/replay.js";
+import { gunnerLoadout, mvpArena, scoutLoadout } from "../../arena-engine/src/fixtures.js";
+import { HunterBot } from "../../arena-engine/src/stubs.js";
+import { registerS9rReplay, writeS9rReplay } from "../../replay-service/src/testing/s9r-fixture.js";
 import { createPublishedBot, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
 
 let h: TestDbHandle;
@@ -75,8 +85,9 @@ describe("V-01 · última versión publicada", () => {
 });
 
 describe("V-03 · el creador de una batalla de práctica la ve", () => {
-  it("con dos bots públicos ajenos: el creador sí; un tercero, un anónimo y quien pulsa /run, no", async () => {
-    const created = await request(app)
+  /** El usuario crea una batalla de práctica entre dos bots públicos que no son suyos. */
+  const createForeign = () =>
+    request(app)
       .post("/battles")
       .set(as("user"))
       .send({
@@ -88,6 +99,9 @@ describe("V-03 · el creador de una batalla de práctica la ve", () => {
           { botId: two.botId, version: 1, team: "blue" },
         ],
       });
+
+  it("con dos bots públicos ajenos: el creador sí; un tercero, un anónimo y quien pulsa /run, no", async () => {
+    const created = await createForeign();
     expect(created.status, JSON.stringify(created.body)).toBe(202);
     const id = created.body.id as string;
     await request(app).post(`/battles/${id}/run`).set(as("organizer")).send({});
@@ -112,6 +126,67 @@ describe("V-03 · el creador de una batalla de práctica la ve", () => {
       expect((await get(`/battles/${id}/stats`, who)).status, String(who)).toBe(404);
     }
     expect(await listed("organizer")).toBe(false);
+  });
+
+  it("del replay recibe el índice y los segmentos proyectados; el fichero y la exportación, 404", async () => {
+    const id = (await createForeign()).body.id as string;
+    const SEED = "vweb-semilla-7c1";
+    await initPhysics();
+    const replay = await record(
+      {
+        battleId: id,
+        seed: SEED,
+        ruleset: loadRuleset("dm_practice@1", { timeLimitTicks: 60 }),
+        map: mvpArena(),
+        participants: [
+          { id: "veh_1", botId: one.botId, team: "red", spec: gunnerLoadout() },
+          { id: "veh_2", botId: two.botId, team: "blue", spec: scoutLoadout() },
+        ],
+      },
+      (b) => {
+        b.attachBot("veh_1", new HunterBot(one.botId));
+        b.attachBot("veh_2", new HunterBot(two.botId));
+      },
+    );
+    const dir = mkdtempSync(join(tmpdir(), "vweb-replay-"));
+    try {
+      const stored = await writeS9rReplay(dir, replay);
+      await h
+        .db("battles")
+        .where({ id })
+        .update({
+          status: "finished",
+          seed: SEED,
+          replay_ref: stored.path,
+          replay_hash: stored.sha256,
+          final_state_hash: replay.result.finalStateHash,
+          result: JSON.stringify({ score: replay.result.score, ticks: replay.result.ticks }),
+          finished_at: h.db.fn.now(),
+        });
+      await registerS9rReplay(h.db, id, stored);
+
+      const segment = `/replays/${id}/segment?fromTick=0&toTick=30`;
+      const raw = await get(segment, "moderator");
+      expect(raw.status).toBe(200);
+      expect(raw.body.commands.length).toBeGreaterThan(0); // control: el crudo sí lleva las órdenes
+
+      const index = await get(`/replays/${id}/index`, "user");
+      const part = await get(segment, "user");
+      for (const r of [index, part]) {
+        expect(r.status, JSON.stringify(r.body).slice(0, 300)).toBe(200);
+        expect(JSON.stringify(r.body)).not.toContain(SEED);
+      }
+      expect([index.body.projection, part.body.projection]).toEqual([PUBLIC_PROJECTION_FORMAT, PUBLIC_PROJECTION_FORMAT]);
+      expect(part.body.snapshots.length).toBeGreaterThan(0);
+      expect(part.body.commands).toBeUndefined();
+
+      expect((await get(`/replays/${id}`, "user")).status).toBe(404);
+      expect((await get(`/replays/${id}/export`, "user")).status).toBe(404);
+      for (const who of ["organizer", undefined])
+        expect((await get(`/replays/${id}/index`, who)).status, String(who)).toBe(404);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("la batalla de otro sigue sin verse, aunque el solicitante haya creado una", async () => {

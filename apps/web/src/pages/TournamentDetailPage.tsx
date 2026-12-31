@@ -463,9 +463,11 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                     onEntered={reloadDetail}
                     onMessage={setEntryMsg}
                   />
-                  <button type="button" onClick={onCloseEntries}>
-                    Cerrar inscripciones
-                  </button>
+                  {t.viewerCanManage && (
+                    <button type="button" onClick={onCloseEntries} data-testid="close-entries">
+                      Cerrar inscripciones
+                    </button>
+                  )}
                 </>
               )}
               {((canEnter(t) && teamSizeOfTournament(t) === null) || replaceOnly(t)) && (

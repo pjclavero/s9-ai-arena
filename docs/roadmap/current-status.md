@@ -11,7 +11,7 @@ MAIN_SHA:        94852bb9cab1a15added0a97f3fddc580e46b433  (merge del PR #386)
 REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
-MAIN VS PROD:    sin diferencias funcionales. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
+MAIN VS PROD:    main lleva sin desplegar los arreglos de la validación de la V1 (#398, contrato 0.49.0): api, web y backup. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
 MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.49.0 (180 operaciones; en producción, 0.45.0) · migraciones hasta la 037, en main y en producción
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    25 P3 y 4 P4 abiertos en el registro

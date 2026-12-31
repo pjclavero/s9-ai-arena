@@ -30,7 +30,7 @@ function mockDetail(extra: Record<string, unknown>) {
     if (path === "/tournaments/t1")
       return { id: "t1", name: "Copa 291", format: "round_robin", mode: "deathmatch", state: "open", ...extra };
     if (path === "/tournaments/t1/battles") return { items: [] };
-    if (path.startsWith("/bots?ownerId=")) return { items: [] };
+    if (path.startsWith("/bots?ownerId=") || path.startsWith("/teams?")) return { items: [] };
     if (method === "POST" && path === "/tournaments/t1/actions/close-entries") return {};
     throw new Error(`inesperado: ${method} ${path}`);
   });
@@ -72,6 +72,15 @@ describe("#291 · Cerrar inscripciones según viewerCanManage", () => {
       expect(await screen.findByRole("button", { name: "Inscribir" })).toBeTruthy();
       expect(screen.queryByTestId("close-entries")).toBeNull();
       expect(screen.queryByRole("button", { name: "Cerrar inscripciones" })).toBeNull();
+    });
+  }
+
+  for (const viewerCanManage of [true, false]) {
+    it(`TW-291-3 torneo por equipos con viewerCanManage=${viewerCanManage}: el botón sólo sale a quien gestiona`, async () => {
+      mockDetail({ viewerCanManage, format: "teams", mode: "team_deathmatch", rules: { params: { teamSize: 2 } } });
+      render(<TournamentDetailPage id="t1" me={ME} />);
+      expect(await screen.findByTestId("team-entry-form")).toBeTruthy();
+      expect(screen.queryAllByRole("button", { name: "Cerrar inscripciones" })).toHaveLength(viewerCanManage ? 1 : 0);
     });
   }
 });

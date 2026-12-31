@@ -6,6 +6,7 @@
  *
  *  [ADM6_EXEC_BACKUP_RUN]              copia ahora ⇒ snapshot nuevo, orden `done` y lista publicada (sin rutas).
  *  [V10_TAMANO]                        el tamaño de cada copia consta aunque restic no guarde el resumen (< 0.17).
+ *  [V10_LATIDO]                        pedir los tamaños no deja caducar el latido ni se atasca en las que fallan.
  *  [ADM6_EXEC_ENSAYO_AISLADO]          el ensayo valida recuentos, migraciones y replays y NO toca la BD viva.
  *  [ADM6_EXEC_SIN_RESTOS]              tras cada orden (bien o mal) el directorio de trabajo queda vacío (REV359-F6).
  *  [ADM6_EXEC_SIN_COPIA_PREVIA]        sin copia previa verificada la restauración viva no toca nada.
@@ -282,7 +283,9 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
 
     // Si restic no lo dice, sigue sin constar: nunca un tamaño inventado, y la lista se publica igual.
     const old = { FAKE_RESTIC_NO_SUMMARY: "1" };
-    expect(runExec({ ...old, FAKE_RESTIC_STATS_FAIL: "1" }).status).toBe(0);
+    const failed = runExec({ ...old, FAKE_RESTIC_STATS_FAIL: "1" });
+    expect(failed.status).toBe(0);
+    expect(failed.stdout + failed.stderr).toContain(`restic stats falló o venció para el snapshot ${S1.slice(0, 8)}`);
     expect(await sizeOf()).toBeNull();
 
     // Dos publicaciones del mismo proceso: la segunda no vuelve a leer el repositorio.
@@ -295,6 +298,34 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(await sizeOf()).toBe(bySummary);
     expect(statsCalls() - before).toBe(Math.min(count, 5));
+  });
+
+  it("[V10_LATIDO] cada consulta de tamaño renueva el latido, y las copias que siempre vencen no tapan a las demás", () => {
+    // Las cinco más recientes vencen siempre (124 = timeout); la sexta contesta.
+    const list = JSON.stringify(["f1", "f2", "f3", "f4", "f5", "ok"].map((id) => ({ id, sizeBytes: null })));
+    const script = `S9_ADMIN_EXECUTOR_SOURCE_ONLY=1 source ${JSON.stringify(EXECUTOR)}
+exec 3>&2
+timeout() { local id="\${!#}"; echo "consulta $id" >&3; [ "$id" = ok ] || return 124; echo '{"total_size":7}'; }
+publish_heartbeat() { echo latido >&2; }
+log() { echo "$1" >&2; }
+for _ in 1 2; do fill_sizes '${list}'; echo "$FILLED"; done`;
+    const r = spawnSync(BASH, ["-c", script], { env: env(), encoding: "utf8", timeout: 60_000 });
+    expect(r.status, r.stderr).toBe(0);
+    const failure = (id: string) => [`consulta ${id}`, "latido", "warn"];
+    expect(r.stderr.trim().split("\n")).toEqual([
+      ...["f1", "f2", "f3", "f4", "f5"].flatMap(failure),
+      "consulta ok",
+      "latido",
+      ...["f1", "f2", "f3", "f4"].flatMap(failure),
+    ]);
+    const sizes = r.stdout
+      .trim()
+      .split("\n")
+      .map((l) => (JSON.parse(l) as { sizeBytes: number | null }[]).map((s) => s.sizeBytes));
+    expect(sizes).toEqual([
+      [null, null, null, null, null, null],
+      [null, null, null, null, null, 7],
+    ]);
   });
 
   it("[ADM6_EXEC_ENSAYO_AISLADO] el ensayo verifica recuentos, migraciones y replays y NO toca la BD viva ni los volúmenes", async () => {
