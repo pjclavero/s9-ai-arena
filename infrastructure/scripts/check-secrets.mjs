@@ -22,7 +22,7 @@ export class NotChecked extends Error {}
 
 const NAME = "[A-Za-z0-9_.-]+";
 const FILE = `file: *(?<q>["']?)(?<file>[A-Za-z0-9_./-]+)\\k<q>`;
-const TAIL = " *(?:#.*)?$";
+const TAIL = "(?: +#.*| *)$";
 const ENTRY = new RegExp(`^ {2}(${NAME}):${TAIL}`);
 const ENTRY_INLINE = new RegExp(`^ {2}(${NAME}): *\\{ *(?:${FILE}|external: *true) *\\}${TAIL}`);
 const VALUE = new RegExp(`^ {4}(?:${FILE}|external: *true)${TAIL}`);

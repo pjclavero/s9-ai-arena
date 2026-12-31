@@ -12,7 +12,7 @@ REVISADO:        2026-12-30
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los servicios propios en 94852bb9, salvo map-service, que sigue en 966ba1b3 (medido el 2026-12-30)
 MAIN VS PROD:    falta desplegar los defectos menores de #388 (`tournament-worker`, `api` y `web`); nada más funcional. map-service no cambia en su código propio, sólo en `semver` (#375) y en código compartido que no usa. La administración web está desplegada; falta comprobarla en uso
-MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.46.0 en main y 0.45.0 en producción (180 operaciones) · migraciones hasta la 037 en ambos
+MOTOR / API:     motor 0.5.0 · contrato OpenAPI 0.48.0 en main y 0.45.0 en producción (180 operaciones) · migraciones hasta la 037 en ambos
 P0 / P1 / P2:    3 P0, 8 P1 y 13 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    17 P3 y 4 P4 abiertos en el registro
 ```
@@ -99,7 +99,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 7 P1, 11 P2, 26 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, contando como abiertas las que no están CERRADAS: 3 P0, 7 P1, 11 P2, 16 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
@@ -150,5 +150,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | Producción: 13 de 13 `healthy`, imágenes y `BUILD_COMMIT` por servicio, 36 migraciones hasta la 037, cuatro trabajos en `needs_review`, copia posterior correcta | RUNTIME_VERIFIED (2026-12-30) | `docker inspect`, `/version`, consultas `SELECT` y registro del servicio de copias |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 180 operaciones, contrato 0.46.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 180 operaciones, contrato 0.48.0, motor 0.5.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

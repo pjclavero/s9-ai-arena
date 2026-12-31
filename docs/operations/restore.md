@@ -184,8 +184,8 @@ bash infrastructure/scripts/init-secrets.sh; echo rc=$?      # crea sólo lo que
 node infrastructure/scripts/check-secrets.mjs; echo rc=$?    # rc 0: están todos los que declara el compose
 ```
 
-Si el primero avisa de que no pudo dar un fichero nuevo al uid 1000 (lo normal sin privilegios), sólo sobre cada fichero
-que haya anunciado como `generado:`; por ejemplo:
+Si el primero avisa de que no pudo dar un fichero nuevo al uid 1000 (lo normal sin privilegios), sobre cada fichero
+del que avise (si la carpeta se copió sin root, pueden ser todos); por ejemplo:
 
 ```bash
 sudo chown -h 1000:1000 infrastructure/secrets/spectate_ticket_secret.txt

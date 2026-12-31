@@ -172,6 +172,8 @@ describe("registro de ajustes: construcción", () => {
       "replays.retention.tournament_days",
       "replays.retention.trash_days",
       "streaming.rate_control",
+      "tournaments.max_battles",
+      "tournaments.max_rounds_per_pairing",
       "worker.battle.guard_factor",
       "worker.bots.cpus",
       "worker.bots.memory_mib",
@@ -188,6 +190,8 @@ describe("registro de ajustes: construcción", () => {
       "limits.logins_per_minute": "api",
       "limits.registrations_per_minute": "api",
       "streaming.rate_control": "streamer",
+      "tournaments.max_battles": "api",
+      "tournaments.max_rounds_per_pairing": "api",
       "backup.daily_time_utc": "backup",
       "backup.replay_retention_days": "backup",
     };

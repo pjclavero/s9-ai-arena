@@ -9,6 +9,8 @@ import { modeName } from "../battle-result.js";
 import { categoryName } from "../help/names.js";
 import { useResource } from "../resource.js";
 import { Button, Field } from "../ui/primitives.js";
+import { maxParticipantsWithin, type TournamentFormat } from "../../../../packages/game-rules/tournament-size.js";
+import { TournamentSizePreview, battlesText, type CreationLimits } from "./TournamentSizePreview.js";
 
 export interface TournamentOptions {
   mapPool: string[];
@@ -22,6 +24,7 @@ export const EMPTY_TOURNAMENT_OPTIONS: TournamentOptions = { mapPool: [], budget
 /** Los mismos límites que `createTournament` en la API. */
 export const BUDGET_MIN = 200;
 export const BUDGET_MAX = 5000;
+/** Sólo si la API no dice su límite (`creationLimits`): el máximo que cabe en la base de datos. */
 const ROUNDS_MAX = 2_147_483_647;
 
 export type TournamentOptionField = "budget" | "rounds" | "closesAt";
@@ -38,9 +41,10 @@ export interface TournamentOptionsBody {
 
 const integer = (s: string): number => (/^\d+$/.test(s) ? Number(s) : NaN);
 
-/** Valida como la API y devuelve sólo los campos rellenados. */
+/** Valida como la API y devuelve sólo los campos rellenados. `size`: el formato y los límites que ha dado la API. */
 export function tournamentOptionsBody(
   o: TournamentOptions,
+  size?: { format: string; limits?: CreationLimits },
 ): { body: TournamentOptionsBody; error?: undefined } | { error: TournamentOptionsError; body?: undefined } {
   const body: TournamentOptionsBody = {};
   if (o.mapPool.length > 0) body.mapPool = o.mapPool;
@@ -55,10 +59,19 @@ export function tournamentOptionsBody(
   }
   if (o.rounds.trim()) {
     const n = integer(o.rounds.trim());
-    if (!(n >= 1 && n <= ROUNDS_MAX)) {
-      return { error: { field: "rounds", message: "Las partidas por enfrentamiento deben ser un entero de 1 o más." } };
+    const max = size?.limits?.maxRoundsPerPairing;
+    if (!(n >= 1 && n <= (max ?? ROUNDS_MAX))) {
+      const range = max === undefined ? "de 1 o más" : `entre 1 y ${max}`;
+      return { error: { field: "rounds", message: `Las partidas por enfrentamiento deben ser un entero ${range}.` } };
     }
     body.roundsPerPairing = n;
+  }
+  if (size?.limits) {
+    const { maxBattles } = size.limits;
+    if (maxParticipantsWithin(size.format as TournamentFormat, body.roundsPerPairing ?? 1, maxBattles) === 0) {
+      const message = `Ni con 2 participantes cabría en el límite de ${maxBattles} batallas: baja las partidas.`;
+      return { error: { field: "rounds", message } };
+    }
   }
   if (o.closesAt) {
     const d = new Date(o.closesAt);
@@ -107,10 +120,14 @@ async function loadMaps(): Promise<MapRow[]> {
 export function TournamentOptionsFields(props: {
   value: TournamentOptions;
   mode: string;
+  format: string;
+  /** Límites vigentes; sin ellos (aún cargando, o una API anterior) valida la API. */
+  limits?: CreationLimits;
   error: TournamentOptionsError | null;
   onChange: (v: TournamentOptions) => void;
 }) {
-  const { value, error, onChange } = props;
+  const { value, error, onChange, limits } = props;
+  const roundsRange = limits ? `Entre 1 y ${limits.maxRoundsPerPairing}` : "Un entero de 1 o más";
   const [maps, reloadMaps] = useResource(loadMaps, []);
   const inputs = useRef<Partial<Record<TournamentOptionField, HTMLInputElement | null>>>({});
   const keep = useCallback(
@@ -191,7 +208,7 @@ export function TournamentOptionsFields(props: {
       </Field>
       <Field
         label="Partidas por enfrentamiento"
-        hint="Un entero de 1 o más. Los bandos se alternan en cada partida. Vacío: 1."
+        hint={`${roundsRange}. Los bandos se alternan en cada partida. Vacío: 1.`}
         error={errorOf("rounds")}
       >
         {(c) => (
@@ -206,6 +223,7 @@ export function TournamentOptionsFields(props: {
           />
         )}
       </Field>
+      <TournamentSizePreview format={props.format} mode={props.mode} rounds={value.rounds} limits={limits} />
       <Field
         label="Cierre de inscripciones previsto"
         hint="En tu hora local. Es la fecha que verán los jugadores: las inscripciones no se cierran solas, se cierran con «Cerrar inscripciones» en la ficha."
@@ -226,6 +244,19 @@ export function TournamentOptionsFields(props: {
   );
 }
 
+/** TD-085 · tamaño con lo inscrito ahora, calculado por la API; `limit` es el que el torneo fijó al crearse. */
+export interface BattlePlan {
+  participants: number;
+  minBattles: number;
+  maxBattles: number;
+  limit: number;
+}
+
+function battlePlanText(p: BattlePlan): string {
+  if (p.participants < 2) return `se sabrá con 2 inscritos o más (límite: ${p.limit})`;
+  return `${battlesText(p.minBattles, p.maxBattles)} con ${p.participants} inscritos (límite: ${p.limit})`;
+}
+
 /** W-21 · lo que el torneo guardó, en su ficha; lo que no se fijó dice qué se aplica. */
 export function TournamentSettings(props: {
   tournament: {
@@ -234,6 +265,7 @@ export function TournamentSettings(props: {
     roundsPerPairing?: number;
     entriesCloseAt?: string;
     rules?: { forbiddenCategories?: string[] } | null;
+    battlePlan?: BattlePlan;
   };
 }) {
   const t = props.tournament;
@@ -257,6 +289,12 @@ export function TournamentSettings(props: {
       )}
       <dt>Partidas por enfrentamiento</dt>
       <dd data-testid="tournament-settings-rounds">{t.roundsPerPairing ?? "1 (predeterminado)"}</dd>
+      {t.battlePlan && (
+        <>
+          <dt>Batallas del torneo</dt>
+          <dd data-testid="tournament-settings-battles">{battlePlanText(t.battlePlan)}</dd>
+        </>
+      )}
       <dt>Cierre de inscripciones previsto</dt>
       <dd data-testid="tournament-settings-closes-at">
         {t.entriesCloseAt ? new Date(t.entriesCloseAt).toLocaleString() : "sin fecha"}

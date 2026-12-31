@@ -95,7 +95,6 @@ Congelaciones de la máquina de producción por presión de memoria del hipervis
 
 | Prioridad | Qué | Referencias |
 |---|---|---|
-| Baja | Las partidas por enfrentamiento de un torneo no tienen límite práctico (decisión del operador) | TD-085 |
 | Baja | Coste de la auditoría y de las comprobaciones si crece el uso | TD-086 |
 
 Corregidos en #388, sin desplegar: el envío a validación (TD-082), los cortes de la base de datos en el worker de batallas (TD-083), el filtro de replays abortados (TD-071), los errores de cursor (TD-067), los empates en círculo (TD-069), la ayuda de Streaming y las pruebas inestables o con puntos ciegos (TD-072, TD-078, TD-087, #94 y #254).
@@ -211,4 +210,4 @@ Comprobado contra `main` (`4e2fe305`, 2026-12-23) antes de clasificarlos como fu
 | CTF y zona se rechazan al crear un torneo | CODE_VERIFIED | `apps/tournament-worker/src/tournament-modes.ts` |
 | Reencolar una batalla CTF se rechaza mientras el modo esté deshabilitado (#376) | CODE_VERIFIED | `apps/api/src/services/admin-battle-queue.ts` (`requeueJob`) |
 | Memoria en reposo de `map-service`, `bot-manager` y `arena-engine` | RUNTIME_VERIFIED (una lectura, 2026-12-23) | `docker stats` en producción |
-| Contrato 0.46.0 con 180 operaciones, motor 0.5.0, migraciones hasta la 037 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |
+| Contrato 0.48.0 con 180 operaciones, motor 0.5.0, migraciones hasta la 037 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts`, `apps/api/src/db/migrations.ts` |

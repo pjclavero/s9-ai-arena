@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El 2026-12-31, cierre de TD-085 (#391). El resto conserva la fecha de su última comprobación.
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -116,7 +116,7 @@ Estados posibles:
 | [TD-082](#td-082) | Enviar una versión a validación no es transaccional | P3 | API / builds | CERRADA (PR #388) |
 | [TD-083](#td-083) | `tournament-worker` calla los cortes de la base de datos y late aunque esté parado | P3 | Batallas / operación | CERRADA (PR #388) |
 | [TD-084](#td-084) | El cursor de `GET /admin/replays` puede saltarse filas | P3 | API / replays | CERRADA |
-| [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | ABIERTA |
+| [TD-085](#td-085) | `roundsPerPairing` no tiene límite práctico | P3 | Torneos | CERRADA |
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | CERRADA (PR #388) |
 
@@ -1573,7 +1573,7 @@ Estados posibles:
 
 - **Estado:** CERRADA (#389)
 - **Solución aplicada:** `container-proxy-e2e` mide desde la posición de un bot en la red `arena` del stack real, con lista cerrada (R14), y en cada ejecución conecta `postgres` y `api` a `arena` y exige que salga rojo. También mide la IP que el host tiene en `arena`, con y sin `s9-firewall`. `run-escape-suite.sh` sigue en su red vacía, con los nombres reales: prueba el sandbox, no la red.
-- **Límite de la medida:** en la IP del host sólo se prueban los puertos que usa la plataforma (17, `sshd` y proxy incluidos), en el runner de CI y con el cortafuegos puesto. En cada servidor depende de que `s9-firewall` esté aplicado y cubra el puerto real de `sshd` (`S9FW_SSH_PORTS`); otro servicio que el host abra en todas las interfaces no lo ve esta prueba. UDP no se mide.
+- **Límite de la medida:** en la IP del host sólo se prueban los puertos que usa la plataforma (16, `sshd` y proxy incluidos), en el runner de CI y con el cortafuegos puesto. En cada servidor depende de que `s9-firewall` esté aplicado y cubra el puerto real de `sshd` (`S9FW_SSH_PORTS`); otro servicio que el host abra en todas las interfaces no lo ve esta prueba. UDP no se mide.
 - **Prioridad:** P1 (la fijada en la auditoría de #302)
 - **Área:** Pruebas / seguridad (`tests/sandbox-escape`)
 - **Detectado:** auditoría del PR #302 (REV-01); confirmado por lectura el 2026-12-23
@@ -1664,7 +1664,7 @@ Estados posibles:
 <a id="td-085"></a>
 ## TD-085 — `roundsPerPairing` no tiene límite práctico
 
-- **Estado:** ABIERTA (el límite lo decide el operador)
+- **Estado:** CERRADA (PR #391), sin desplegar
 - **Prioridad:** P3
 - **Área:** torneos (`createTournament` en `apps/api/src/routes/tournaments.ts`, `materializeBattles` en `apps/tournament-worker/src/scheduler.ts`)
 - **Detectado:** 2026-12-24, revisión independiente de #382 (lectura de código; no observado)
@@ -1673,6 +1673,7 @@ Estados posibles:
 - **Mitigación:** sólo un organizador o un administrador crea torneos.
 - **Solución prevista:** la que decida el operador.
 - **Condición de cierre:** hay una decisión registrada y, si fija un límite, la API lo aplica con su prueba.
+- **Cierre (#391):** el operador fijó 10 partidas por enfrentamiento y un máximo de batallas por torneo (150), configurables en Ajustes. Lo aplican la web, la API y el worker con la misma fórmula, y cada torneo conserva el límite con el que nació ([ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)). Tests `TD085_*` en `apps/tournament-worker/src/tournament-size.test.ts`, `tournament-size-worker.test.ts`, `apps/api/src/tournament-size.test.ts` y `apps/web/tests/tournament-size.test.tsx`.
 
 <a id="td-086"></a>
 ## TD-086 — Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso

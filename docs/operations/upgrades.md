@@ -694,6 +694,34 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
   - **Empates en círculo:** la [regla nueva](../technical/tournaments.md#empates-en-círculo) vale para todos los torneos desde el despliegue. Donde haya un círculo, la tabla de un torneo por equipos, aunque esté terminado, se recalcula al leerla, y la clasificación de la temporada, en su siguiente recálculo. Los puntos, el rating y los campeones ya guardados no cambian.
   - **Lo que se nota:** el `tournament-worker` pasa a `unhealthy` si la base de datos no contesta más de 120 s, y vuelve solo. Una consulta suya que tarde más de 60 s se cancela y se reintenta.
   - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Las tablas con un círculo volverían a mostrar el orden anterior; un campeón ya guardado no cambia.
+- **Tamaño de los torneos (contrato 0.48.0, #391):** sin migración ni variables nuevas.
+  - **Orden:** `tournament-worker` primero; después `api` y `web`, juntos. Otro orden tampoco rompe nada: la API ya rechaza los torneos excesivos sin el worker nuevo.
+  - **Antes de desplegar:** mira con esta consulta, de sólo lectura, si hay torneos abiertos o cerrados sin calendario que pasen de 500 batallas con lo inscrito. Uno abierto no se podrá cerrar; en uno cerrado, el calendario fallará y quedará en revisión. En los dos casos se cancela. Los demás torneos ya creados siguen igual.
+
+    ```sql
+    WITH pendientes AS (
+      SELECT t.id, t.name, t.state, t.format,
+             COALESCE(t.rounds_per_pairing, 1)::numeric AS partidas,
+             (SELECT CASE WHEN t.format = 'teams' THEN count(DISTINCT COALESCE(e.team_id, b.team_id)) ELSE count(*) END
+                FROM entries e JOIN bots b ON b.id = e.bot_id WHERE e.tournament_id = t.id) AS n
+        FROM tournaments t
+       WHERE t.state IN ('open', 'closed')
+         AND NOT EXISTS (SELECT 1 FROM matches m WHERE m.tournament_id = t.id)
+    ), total AS (
+      SELECT p.*, p.partidas * CASE
+               WHEN n < 2 THEN 0
+               WHEN format IN ('round_robin', 'teams') THEN n * (n - 1) / 2
+               WHEN format = 'league' THEN n * (n - 1)
+               WHEN format = 'single_elimination' THEN n - 1
+               WHEN format = 'double_elimination' THEN 2 * n - 1
+               WHEN format = 'swiss' THEN (n / 2) * (SELECT min(k) FROM generate_series(1, 30) k WHERE (1::bigint << k) >= n)
+             END AS batallas
+        FROM pendientes p
+    )
+    SELECT id, name, state, format, n AS participantes, partidas, batallas FROM total WHERE batallas > 500 ORDER BY batallas DESC;
+    ```
+
+  - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Deja de haber límite, y lo guardado en Ajustes vuelve a valer con la versión nueva. Los torneos que se creen mientras tanto nacen sin límite propio: al volver a la versión nueva se les aplica el techo de 500, así que repite la consulta antes.
 
 ## Errores / limitaciones
 
