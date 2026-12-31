@@ -102,7 +102,11 @@ test.describe("@fase1 #255 Bots, Equipos y Batallas", () => {
     TEAM_ID.solo = (await api.ok("POST", "/teams", { name: TEAM_SOLO })).id;
     // Crear un equipo da el rol team_captain: el token nuevo lo lleva.
     await api.login();
-    for (const who of [M, N]) await api.ok("POST", `/teams/${TEAM_ID.main}/members`, { email: who.creds.email });
+    // TD-041 · se entra aceptando la invitación con su código.
+    for (const who of [M, N]) {
+      const r = await api.ok("POST", `/teams/${TEAM_ID.main}/invitations`, { email: who.creds.email });
+      await who.api.ok("POST", `/users/me/team-invitations/${r.invitation.id}/accept`, { code: r.code });
+    }
     // Un bot pertenece como mucho a un equipo: A y B (de U) y MB (de M) en «main»; C en «solo».
     for (const n of [A, B]) await api.ok("POST", `/teams/${TEAM_ID.main}/bots`, { botId: ID[n] });
     await M.api.ok("POST", `/teams/${TEAM_ID.main}/bots`, { botId: ID[MB] });

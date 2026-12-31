@@ -257,6 +257,7 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 | Runtime con versiones anteriores a parches de seguridad y a los gates I/J | MEJORADO (V1 0.5.0 en producción, en dos commits por despliegues parciales) | [TD-006](../roadmap/technical-debt.md#td-006) |
 | Registro abierto con rol de desarrollador; límites por IP debilitados | PARCIAL: el registro ya se puede cerrar desde la web; falta la IP real | [TD-012](../roadmap/technical-debt.md#td-012) |
 | Listado anónimo de equipos con identificadores de usuarios | CERRADO | [TD-011](../roadmap/technical-debt.md#td-011) |
+| Alta de miembros por correo: revelaba cuentas y no pedía consentimiento | CERRADO en `main`, sin desplegar | [TD-041](../roadmap/technical-debt.md#td-041) |
 | Información de infraestructura en el repositorio público | ABIERTO | [TD-008](../roadmap/technical-debt.md#td-008) |
 | Garantías documentadas no cableadas (verificación de firma y suspensiones) | PARCIAL: `artifactGuard` cableado en el worker (`apps/tournament-worker/src/main.ts:90`) | [TD-015](../roadmap/technical-debt.md#td-015) |
 | Pruebas que no detectan regresiones de seguridad | ABIERTO | [TD-018](../roadmap/technical-debt.md#td-018) |

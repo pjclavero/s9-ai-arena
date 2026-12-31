@@ -47,6 +47,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `026_tournament_invitations` | `tournaments.enrollment` (`open` por defecto) y `tournament_invitations` (sólo el sha256 del token; una activa por torneo). Va detrás de la 025 (ADM-3, #347). Ver [tournament-invitations.md](tournament-invitations.md) |
 | `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
+| `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 
 ## Cómo se aplican
 
@@ -70,7 +71,7 @@ Los procedimientos de operación, con sus advertencias, están en
 | Área | Tablas |
 |---|---|
 | Identidad | `users`, `roles`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`, `pending_accounts` |
-| Equipos | `teams`, `team_members` |
+| Equipos | `teams`, `team_members`, `team_invitations` |
 | Contenido | `catalog_versions`, `module_definitions`, `rulesets`, `maps`, `map_versions` |
 | Bots | `bots`, `bot_loadouts`, `loadout_modules`, `bot_versions`, `builds`, `artifacts` |
 | Competición | `tournaments`, `entries`, `matches`, `battles`, `participants` |
@@ -87,7 +88,7 @@ Se indica el **proceso** que ejecuta el código. Por ejemplo, `battle_stats` lo 
 |---|---|---|
 | `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`, `pending_accounts` | api | api |
 | `roles` | sólo la migración (valores fijos) | api |
-| `teams`, `team_members` | api; CLI `demo-teams` | api |
+| `teams`, `team_members`, `team_invitations` | api; CLI `demo-teams` | api |
 | `catalog_versions`, `module_definitions` | api; `bootstrap` | api, tournament-worker |
 | `rulesets` | `bootstrap`/`seed` crean las filas; la **api** cambia presupuesto, categorías prohibidas y `config.legacyBudgetCredits` (`PUT /admin/platform-rules`), y ninguna ruta crea ni borra | api, tournament-worker |
 | `maps`, `map_versions` | **api** (import, borrador, generación, publicación); `bootstrap` | api, tournament-worker |

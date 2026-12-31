@@ -387,11 +387,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat` y `037_pending_accounts`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts` y `038_team_invitations`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (037 → 036 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (038 → 037 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -728,6 +728,11 @@ La carpeta en 0700 y el `.env` en 0640 también valen con la versión anterior.
     ```
 
   - **Vuelta atrás:** volver a las imágenes anteriores; no hay datos que deshacer. Deja de haber límite, y lo guardado en Ajustes vuelve a valer con la versión nueva. Los torneos que se creen mientras tanto nacen sin límite propio: al volver a la versión nueva se les aplica el techo de 500, así que repite la consulta antes.
+- **Invitaciones a equipos (contrato 0.47.0, migración 038, `038_team_invitations`):**
+  - **Migración 038:** crea la tabla `team_invitations`. No cambia `teams` ni `users`, pero sus referencias **bloquean un instante las escrituras en las dos**: aplícala sin actividad, como la 037. Probada en `apps/api/src/db/migration-038.test.ts`.
+  - **Orden:** la 038 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 038, fallan las invitaciones y nada más. Con la API nueva y la web anterior, «Añadir miembro» responde 404. Los demás servicios no cambian.
+  - **Después, una copia nueva**, por lo mismo que con la 036.
+  - **Vuelta atrás:** el código anterior funciona con la 038 aplicada: **no hace falta deshacerla**. Las invitaciones quedan guardadas sin efecto y **vuelve el alta directa por correo**. Mientras siga aplicada, **el reset previo a V1 del código anterior se niega**, porque no conoce esa tabla: para usarlo, deshaz antes la 038. Quien ya aceptó sigue en su equipo, y las inscripciones retiradas al salir alguien no vuelven solas. `rollback:name 038_team_invitations` borra las pendientes.
 
 ## Errores / limitaciones
 

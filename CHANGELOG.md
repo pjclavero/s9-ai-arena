@@ -44,6 +44,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   inscrito. Un torneo que llega a su máximo no admite más inscripciones. Los ya creados no cambian (#391).
 - Estado y avisos: el worker que valida los bots, con su señal, el trabajo en curso y la espera de la cola. **Trae la
   migración 036** (#384).
+- Equipos: invitar desde la web. La persona ve un aviso al entrar y acepta, con el código que le da quien la invita, o
+  rechaza; el capitán puede cancelar. También abandonar un equipo y nombrar a otro capitán, y el administrador gestiona
+  cualquier equipo. **Trae la migración 038** (#395).
 
 ### Corregido
 - Torneos: ya no se crea uno con un ruleset de otro modo, cuyas batallas fallaban todas (#391).
@@ -92,6 +95,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Ayuda de Streaming: explica que el bitrate recomendado se puede cambiar; decía que se ajusta solo (#388).
 
 ### Cambiado
+- Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
+  además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#395).
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
 - Contrato de API (OpenAPI) 0.40.0: `enterTournament` responde 404 a un bot inexistente, con id mal formado o que
   quien pide no puede ver (antes 400 o 403) (#377).
@@ -107,6 +112,7 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Contrato de API (OpenAPI) 0.48.0: límites de tamaño de los torneos, `creationLimits` y `battlePlan` (#391).
 
 ### Seguridad
+- Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
 - La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
   veían con batallas por jugar. El compromiso sigue siendo público, y la web explica por qué falta la semilla (#264).

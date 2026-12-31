@@ -9,7 +9,7 @@ nunca se implementaron van en [pending-features.md](pending-features.md). Los s�
 usuario o el operador van en [known-issues.md](known-issues.md).
 
 - **MAIN_SHA auditado:** `e3bf2fa83650559267ef269994c667fabfb29e46` (origin/main, 2026-11-02). Las 31 entradas con una línea «Auditoría 2026-11-02» se han vuelto a comprobar contra ese commit; en las demás, el campo «Evidencia» sigue siendo el de la medición original (auditoría de 2026-10-15 sobre `27f70bb`, o la de su fecha de detección) y no se ha vuelto a medir.
-- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El 2026-12-31, cierre de TD-085 (#391). El resto conserva la fecha de su última comprobación.
+- **Repaso parcial 2026-12-23 (main `4e2fe305`):** TD-006, TD-012, TD-019, TD-023, TD-025, TD-066 y TD-068, y altas de TD-064 (rescatada de #308), TD-076, TD-077, TD-078, TD-079, TD-080, TD-081 y TD-082; cierre de TD-076 y TD-077 (#376). El 2026-12-24, cierre de TD-081 y alta de TD-083 (#381), y altas de TD-084 y TD-085 (#382). El 2026-12-27, cierre de TD-084 y alta de TD-086 (#384), y TD-012 (#385). El 2026-12-29, alta de TD-087 (#386). El 2026-12-30, cierre de TD-067, TD-069 (con TD-073, duplicada), TD-071, TD-072, TD-078, TD-082, TD-083 y TD-087 (#388). El 2026-12-31, cierre de TD-085 (#391). El resto conserva la fecha de su última comprobación. El 2026-12-31, cierre de TD-041, parte de TD-042 y alta de TD-090 (#395).
 - **LAST VERIFIED:** 2026-11-02 (auditoría documental DOC-B contra `e3bf2fa`). Antes: 2026-10-21 (RC2), 2026-10-18 (cierre funcional) y 2026-10-15 (auditoría original).
 - **Origen:** auditoría del 2026-10-15 ([resumen público](../audits/2026-10-15/README.md),
   [delta](../audits/2026-10-15/AUDIT-DELTA-2026-10.md)). Las excepciones son TD-026, TD-028,
@@ -73,8 +73,8 @@ Estados posibles:
 | [TD-038](#td-038) | Una batalla en vivo no se reproduce por semilla | P3 | Motor | ABIERTA |
 | [TD-039](#td-039) | Camino legado `/run` sin consumidor | P3 | Código muerto | ABIERTA |
 | [TD-040](#td-040) | Contenedores de bots parados sin borrar | P3 | Operación | CERRADA |
-| [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | ABIERTA |
-| [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | ABIERTA |
+| [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | CERRADA (PR #395) |
+| [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | PARCIAL (la cesión, hecha en #395) |
 | [TD-043](#td-043) | El worker recibe el secreto de sesión raíz para verificar tickets | P2 | Seguridad / espectador | CERRADA (#389; sin desplegar) |
 | [TD-044](#td-044) | `SPECTATE_WS_URL` inservible para el navegador | P1 | Configuración / espectador | CERRADA |
 | [TD-045](#td-045) | E2E de navegador y E2E con Docker fuera de CI | P1 | CI | CERRADA (2026-10-19): `functional-e2e` obligatorio por protección de rama en `main` |
@@ -120,6 +120,7 @@ Estados posibles:
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | CERRADA (PR #388) |
 | [TD-088](#td-088) | Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero | P3 | Batallas | ABIERTA |
+| [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
 
 ---
 
@@ -990,7 +991,7 @@ Estados posibles:
 <a id="td-041"></a>
 ## TD-041 — Altas de miembros por email: oráculo de cuentas y sin consentimiento
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #395, 2026-12-31; integrada, sin desplegar)
 - **Prioridad:** P2
 - **Área:** Seguridad / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -998,11 +999,13 @@ Estados posibles:
 - **Problema:** Enumeración de emails registrados creando un equipo propio; incorporar a terceros sin su consentimiento.
 - **Solución prevista:** Invitaciones que el invitado acepta; respuesta indistinguible exista o no la cuenta.
 - **Condición de cierre:** Test: misma respuesta para email existente e inexistente; sin acceso hasta aceptar.
+- **Cierre:** el alta directa desaparece y se entra aceptando una invitación ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)). Pruebas en `apps/api/src/v1-team-invitations.test.ts`: `TD041_NO_ORACLE` compara respuestas, listado y consultas con y sin cuenta, y `TD041_CONSENT`, que nadie entra sin aceptar.
+- **Queda fuera:** el registro público sigue diciendo si un correo está en uso, y crear un bot dentro de un equipo (`createBot`) comprueba la membresía sin bloquearla: si coincide con la salida de su dueño, el bot podría quedarse en el equipo.
 
 <a id="td-042"></a>
 ## TD-042 — Sin borrado de mapas ni versiones, ni cesión de capitanía
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: la capitanía ya se cede desde la web (#395); falta el borrado
 - **Prioridad:** P3
 - **Área:** Mapas / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1717,3 +1720,16 @@ Estados posibles:
 - **Mitigación:** está dicho en la guía de los bots.
 - **Solución prevista:** decidir con el operador si el equipo sigue con los que arrancan, y tratar como empate el fallo de los dos bandos.
 - **Condición de cierre:** regla decidida y probada en los dos casos.
+
+<a id="td-090"></a>
+## TD-090 — Un capitán solo no puede dejar un equipo que ya ha competido
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** equipos (`apps/api/src/services/team-membership.ts`, `deleteTeam` en `apps/api/src/routes/teams.ts`)
+- **Detectado:** 2026-12-31, revisión independiente de #395 (lectura de código)
+- **Evidencia:** salir responde 409 `captain_required`, y borrar el equipo, 409 `team_in_use` si alguna inscripción de torneo lo referencia (`entries.team_id`), también de torneos terminados.
+- **Problema:** si no hay nadie más en el equipo, la persona no tiene forma de dejarlo por sí sola.
+- **Mitigación:** invitar a alguien y cederle la capitanía. La web y la guía lo dicen.
+- **Solución prevista:** archivar el equipo sin perder el historial de sus torneos.
+- **Condición de cierre:** un capitán solo puede dejar un equipo con torneos terminados y las clasificaciones no cambian.
