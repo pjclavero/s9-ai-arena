@@ -860,8 +860,9 @@ Estados posibles:
   - etapa final con `npm ci --omit=dev` y sin el CLI de npm;
   - un gate que escanee las imágenes de servicio construidas (como `runtime-vuln-scan` con los runtimes), probado con un control negativo.
 - **Avance 2026-12-31:** bases renovadas y fijadas por digest, npm fuera de las imágenes finales y escaneo de cada imagen
-  en `build-images` (`infrastructure/scripts/scan-service-image.sh`), con la base antigua como control en rojo. Quedan
-  las dependencias de desarrollo (`npm ci --omit=dev`).
+  en `build-images` (`infrastructure/scripts/scan-service-image.sh`), con la base antigua como control en rojo. Las
+  imágenes Node se instalan con `npm ci --omit=dev`; `runtime-deps.test.ts` comprueba que ningún servicio
+  importe algo de desarrollo.
 - **Condición de cierre:** el gate nuevo escanea las imágenes de servicio de la CI y da CLEAN, y se pone rojo si se reintroduce una base vulnerable.
 
 <a id="td-032"></a>

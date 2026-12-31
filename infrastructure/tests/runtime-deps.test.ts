@@ -1,10 +1,8 @@
 /**
  * CLASIFICACIÓN DE DEPENDENCIAS DE RUNTIME.
  *
- * Un paquete que el código de producción importa tiene que estar en `dependencies`. Hoy da
- * igual —la imagen se construye con `npm ci` sin `--omit=dev` y se instala todo—, y por eso
- * precisamente hace falta el guard: el error es invisible hasta que alguien reduce la imagen
- * y el servicio no arranca. Cuando se destapó por `multer`, eran DIEZ los paquetes en esa
+ * Un paquete que el código de producción importa tiene que estar en `dependencies`: las
+ * imágenes se construyen con `npm ci --omit=dev` (TD-031) y sin él el servicio no arranca. Cuando se destapó por `multer`, eran DIEZ los paquetes en esa
  * situación, con `express` y `knex` entre ellos.
  *
  * El alcance se calcula siguiendo imports desde los entrypoints que el compose declara, no
@@ -42,8 +40,7 @@ describe("clasificación de dependencias de runtime", () => {
     expect(
       nombres,
       `en devDependencies pero importados desde código de producción: ${nombres.join(", ")}. ` +
-        "Hoy funciona porque la imagen instala también las dev; con `npm ci --omit=dev` el " +
-        "servicio no arrancaría.",
+        "La imagen se instala con `npm ci --omit=dev`: el servicio no arrancaría.",
     ).toEqual([]);
   });
 
@@ -55,10 +52,19 @@ describe("clasificación de dependencias de runtime", () => {
 
   it("los paquetes de runtime conocidos están en dependencies", () => {
     // Lista explícita: si alguien mueve uno de vuelta a dev, esto falla nombrándolo,
-    // sin depender de que el recorrido lo alcance ese día.
-    for (const p of ["express", "knex", "multer", "argon2", "jsonwebtoken", "otplib", "ajv", "yaml", "acorn"]) {
+    // sin depender de que el recorrido lo alcance ese día. `pg` y `tsx` no los ve el recorrido:
+    // el primero lo carga knex por su nombre y el segundo, el CMD de las imágenes.
+    const conocidos = ["express", "knex", "multer", "argon2", "jsonwebtoken", "otplib", "ajv", "yaml", "acorn"];
+    for (const p of [...conocidos, "pg", "tsx"]) {
       expect(Object.keys(PKG.dependencies ?? {}), `${p} debe estar en dependencies`).toContain(p);
       expect(Object.keys(PKG.devDependencies ?? {}), `${p} no debe seguir en devDependencies`).not.toContain(p);
+    }
+  });
+
+  it("las imágenes Node se instalan sin las dependencias de desarrollo", () => {
+    for (const d of ["arena-engine", "bot-manager", "node-service"]) {
+      const df = readFileSync(join(RAIZ, "infrastructure", "docker", d, "Dockerfile"), "utf8");
+      expect(df, d).toMatch(/^RUN npm ci --omit=dev --ignore-scripts /m);
     }
   });
 

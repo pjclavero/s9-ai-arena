@@ -4,9 +4,8 @@
  * Pregunta que responde: ¿qué paquetes externos alcanza de verdad el código que se
  * ejecuta en producción, y están declarados donde deben?
  *
- * Importa porque hoy la imagen se construye con `npm ci` SIN `--omit=dev`, así que un
- * paquete de runtime declarado en `devDependencies` funciona igual — hasta el día que
- * alguien reduzca la imagen y el servicio deje de arrancar. Cuando se destapó el caso de
+ * Importa porque las imágenes se construyen con `npm ci --omit=dev` (TD-031): un paquete
+ * de runtime declarado en `devDependencies` no estaría dentro. Cuando se destapó el caso de
  * `multer` (importado desde las rutas de subida y declarado como dev), el recuento real
  * era de DIEZ paquetes en esa situación, `express` y `knex` incluidos.
  *
@@ -25,7 +24,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, normalize } from "node:path";
 
-/** Entrypoints productivos: los `SERVICE_ENTRY` por defecto del compose. */
+/** Entrypoints productivos: los `SERVICE_ENTRY` por defecto del compose y las CLI que se ejecutan dentro de la imagen. */
 export const ENTRYPOINTS = Object.freeze([
   "apps/api/src/server.ts",
   "apps/arena-engine/src/service.ts",
@@ -34,6 +33,9 @@ export const ENTRYPOINTS = Object.freeze([
   "apps/bot-manager/src/build-worker-main.ts",
   "apps/map-service/src/main.ts",
   "apps/replay-service/src/main.ts",
+  "apps/api/src/db/cli.ts",
+  "apps/arena-engine/src/cli.ts",
+  "apps/replay-service/src/cli.ts",
 ]);
 
 const IMPORT_RE =
