@@ -100,8 +100,7 @@ Todo desde la web con la cuenta del administrador, salvo lo indicado:
 5. **Nunca `down` sobre el stack productivo** salvo que se quiera eliminar contenedores, y nunca
    `down -v` (borra volúmenes con los datos).
 6. **Comprobar con lo que de verdad responde**: `/healthz` del gateway y `/api/v1/healthz` de la API.
-   `/api/healthz` y `infrastructure/scripts/smoke.sh` dan resultados engañosos
-   ([TD-020](../roadmap/technical-debt.md#td-020)).
+   `infrastructure/scripts/smoke.sh` mira las dos, más la base de datos y la web.
 
 ## Convenciones de este manual
 

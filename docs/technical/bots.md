@@ -262,7 +262,7 @@ Tablas `bots`, `bot_loadouts`, `loadout_modules`, `bot_versions`, `builds`, `art
 - El código subido se ejecuta en batallas de plataforma ([TD-002](../roadmap/technical-debt.md#td-002), PR #152), dentro del contenedor aislado.
 - Bot↔equipo: sólo se asigna con `teamId` al crear el bot por API. `PATCH /bots/{id}` sólo acepta `name` y `visibility` ([TD-011](../roadmap/technical-debt.md#td-011)).
 - No existe borrado de bots ni de versiones.
-- Doble clic en «Crear bot»: la carrera con `UNIQUE(owner_id,name)` puede dar `500` ([TD-013](../roadmap/technical-debt.md#td-013)).
+- Doble clic en «Crear bot»: el segundo envío recibe `409`, no un `500`.
 
 ## Estado actual
 

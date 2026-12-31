@@ -43,6 +43,10 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   migración 036** (#384).
 
 ### Corregido
+- Un doble envío al registrarse, o al crear o renombrar un equipo, da el aviso de correo o nombre ya usado en vez de un
+  error interno (TD-013, #393).
+- `smoke.sh` comprueba de verdad el gateway, la API, la base de datos y la web. `/api/healthz` responde 404 en vez de la
+  página web con 200, y `/grafana/` sin Grafana, 404 en vez de 502 (TD-020, #393).
 - Cambiar el nombre de un bot por uno que ya tienes da un aviso claro en vez de un error interno (#386).
 - Auditoría y Replays: al pasar de página ya no se repite la primera (auditoría) ni se saltan filas creadas en el mismo
   milisegundo (replays, TD-084) (#384).

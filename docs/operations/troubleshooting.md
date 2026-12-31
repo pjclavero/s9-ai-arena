@@ -34,8 +34,8 @@ procedimiento que corresponde.
 
 | Síntoma | Causa probable | Remedio |
 |---|---|---|
-| `/api/healthz` responde 200 pero la API está caída | esa ruta la sirve la web | usar `/api/v1/healthz` ([TD-020](../roadmap/technical-debt.md#td-020)) |
-| `smoke.sh` falla en `/replays/healthz` | la ruta no existe | no usar `smoke.sh` como criterio |
+| `/api/healthz` responde 404 | la salud de la API es otra ruta | usar `/api/v1/healthz` |
+| `smoke.sh` sale en rojo | cada línea `FALLO` dice qué no contesta (gateway, API, base de datos o web) | diagnosticar ese servicio |
 | `/grafana/` → 502 | observabilidad no desplegada | esperado |
 | `/version` dice `unknown` o 404 | imagen sin `BUILD_COMMIT` o gateway sin la ruta | [upgrades.md](upgrades.md#alinear-todas-las-imágenes-con-un-mismo-build_commit) |
 | El panel Sistema muestra `commit: unknown` | lee `GIT_COMMIT`/`COMMIT_SHA` | esperado hoy ([TD-020](../roadmap/technical-debt.md#td-020)) |

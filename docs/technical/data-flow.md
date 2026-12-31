@@ -60,7 +60,7 @@ Detalle del protocolo: [websocket.md](websocket.md) y [bots.md](bots.md).
 
 | Productor → consumidor | Contrato | Autoridad | Errores | Seguridad |
 |---|---|---|---|---|
-| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Una violación de unicidad por carrera se convierte en 500 ([TD-013](../roadmap/technical-debt.md#td-013)) | red `data` (interna); rol único `arena`; contraseña por fichero |
+| `api`, `tournament-worker`, `bot-build-worker` ↔ `postgres` | esquema de `apps/api/src/db/migrations.ts` (Knex) | **PostgreSQL es la autoridad** de todo el estado de negocio y de la cola (`jobs`) | constraints (CHECK, UNIQUE). Un correo o un nombre repetido por carrera da 409 ([TD-013](../roadmap/technical-debt.md#td-013), cerrada) | red `data` (interna); rol único `arena`; contraseña por fichero |
 | `backup` → `postgres` (`pg_dump -U arena`) | volcado lógico | — | un fallo marca la ejecución como fallida en las métricas | sólo lectura de datos |
 
 Mapa de quién escribe y lee cada tabla: [database.md](database.md#quién-escribe-y-quién-lee).
