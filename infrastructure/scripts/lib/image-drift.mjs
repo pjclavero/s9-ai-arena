@@ -13,7 +13,7 @@
  *   IMAGE_MISSING         el contenedor corre una image ID ya inexistente
  *                         (incidente 2: estado no reproducible tras restart).
  *   TAG_MOVED             la image ID que corre es válida, pero la referencia
- *                         declarada resuelve HOY a otra (incidente 3, VM108:
+ *                         declarada resuelve HOY a otra (incidente 3, producción:
  *                         upstream republicó `postgres:16-alpine`; un restart
  *                         cambiaría de versión sin decisión de nadie).
  *   RUNTIME_MATCH         la image ID en ejecución es la esperada/pinchada.
@@ -26,7 +26,7 @@
  *
  * REGLA DURA: la EXISTENCIA de (a) se comprueba con `docker image inspect <id>`,
  * NUNCA con `docker images -q`. Ese listado omite las imágenes sin etiqueta de
- * nivel superior; medido en VM108, `postgres` corre una image ID que existe y
+ * nivel superior; medido en producción, `postgres` corre una image ID que existe y
  * que `docker image inspect` resuelve, pero que NO aparece en `docker images -q`
  * por haberse quedado sin RepoTags. Usar ese listado como prueba de existencia
  * produce a la vez un DRIFT CRÍTICO falso y la ceguera al drift verdadero.

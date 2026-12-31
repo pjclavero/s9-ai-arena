@@ -1,6 +1,6 @@
 /**
  * R1.8 · ERR-SEC-05: confianza de proxy ACOTADA para que `req.ip` sea la IP
- * real del cliente detrás del gateway (1 salto) o de VM104 + gateway (2 saltos).
+ * real del cliente detrás del gateway (1 salto) o del proxy externo + gateway (2 saltos).
  *
  * DoD:
  *  - Dos peticiones desde IPs distintas tras el gateway ⇒ cubos de cuota
@@ -74,7 +74,7 @@ describe("R1.8 resolveTrustProxyHops (configuración acotada, falla cerrado)", (
     expect(resolveTrustProxyHops("  ")).toBe(0);
   });
 
-  it("acepta solo enteros acotados: 1 (gateway) y 2 (VM104 + gateway)", () => {
+  it("acepta solo enteros acotados: 1 (gateway) y 2 (proxy externo + gateway)", () => {
     expect(resolveTrustProxyHops("0")).toBe(0);
     expect(resolveTrustProxyHops("1")).toBe(1);
     expect(resolveTrustProxyHops("2")).toBe(2);
@@ -143,11 +143,11 @@ describe("R1.8 sin proxy declarado (0 saltos): la XFF externa se descarta entera
   });
 });
 
-describe("R1.8 dos saltos (detrás del proxy de VM104)", () => {
-  it("req.ip es la IP que añadió VM104 (cliente real), ignorando lo inyectado antes", async () => {
+describe("R1.8 dos saltos (detrás de un proxy externo)", () => {
+  it("req.ip es la IP que añadió el proxy externo (cliente real), ignorando lo inyectado antes", async () => {
     await clearUsage();
     const app = quotaApp(2);
-    // Cadena real en modo (b): [falsificado por el cliente,] cliente real (VM104), VM104 (gateway).
+    // Cadena real en modo (b): [falsificado por el cliente,] cliente real (proxy externo), proxy externo (gateway).
     const r1 = await request(app)
       .post(`/battles/${battleId}/spectate-ticket`)
       .set("X-Forwarded-For", "6.6.6.6, 203.0.113.60, 10.0.0.4");

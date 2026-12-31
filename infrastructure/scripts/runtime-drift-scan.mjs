@@ -16,7 +16,7 @@
  * ── Defectos reales que este escáner existe para no repetir ─────────────────
  *
  * 1. `docker images -q` NO LISTA LAS IMÁGENES SIN ETIQUETA DE NIVEL SUPERIOR.
- *    En VM108, la imagen de postgres en marcha (`57c72fd2a128`) existe pero se
+ *    En producción, la imagen de postgres en marcha (`57c72fd2a128`) existe pero se
  *    quedó sin etiquetas cuando `postgres:16-alpine` se movió a otra imagen.
  *    `docker images --no-trunc -q | grep 57c72fd2a128` devuelve 0 coincidencias;
  *    `docker image inspect 57c72fd2a128` la encuentra sin problema. Comprobar

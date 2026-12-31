@@ -28,7 +28,7 @@ falla (exit 1) si algún bot imprime un marcador de escape (`ESCAPE-OK`,
 
 ## Estado en esta máquina
 
-`ia02` **no está en el grupo docker** (sin sudo). La suite está **escrita y lista** pero
+El usuario de desarrollo **no está en el grupo docker** (sin sudo). La suite está **escrita y lista** pero
 **no se ha ejecutado aquí**. La lógica que SÍ es verificable sin Docker —los flags
 generados, el parser de `docker inspect` y el escáner del Compose— tiene tests reales en
 `apps/bot-manager/tests/container-runner.test.ts` y `compose-scan.test.ts`. Ver

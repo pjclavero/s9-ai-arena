@@ -4,7 +4,7 @@
  *
  * ── El incidente que existe para no repetir ─────────────────────────────────
  *
- * En VM108, los 12 contenedores del MISMO proyecto Compose (`infrastructure`)
+ * En producción, los 12 contenedores del MISMO proyecto Compose (`infrastructure`)
  * declaran TRES `com.docker.compose.project.config_files` distintos: dos árboles
  * de construcción temporales, ya divergentes entre sí, y el directorio de
  * producción. Cada servicio se desplegó desde el árbol de SU versión con

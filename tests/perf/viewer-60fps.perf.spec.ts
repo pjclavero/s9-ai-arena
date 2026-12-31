@@ -2,7 +2,7 @@
  * R3.3 · ERR-VIS-11 — Prueba de RENDIMIENTO del visor (Playwright headless).
  *
  * ┌─────────────────────────────────────────────────────────────────────────┐
- * │ NO EJECUTADA en el entorno de desarrollo (ia-server VM102): sin navegador,│
+ * │ NO EJECUTADA en el entorno de desarrollo: sin navegador,                │
  * │ sin docker, sin sudo. Escrita, bien formada, PARA LA CI REAL. Ver el      │
  * │ informe/PR de R3.3: figura como NO EJECUTADA por falta de infraestructura.│
  * └─────────────────────────────────────────────────────────────────────────┘

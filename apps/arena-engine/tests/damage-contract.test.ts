@@ -3,7 +3,7 @@
  *
  * Fija el contrato de daño explícito (packages/game-rules/damage-contract.ts) y la puerta
  * única (src/sim/damage.ts). Cada bloque nombra el MUTANTE que lo pone en rojo (se
- * ejecutan en serie en VM112 y se anotan en el informe MB):
+ * ejecutan en serie en el laboratorio y se anotan en el informe MB):
  *
  *  - CHAR   caracterización: con los perfiles por defecto, la puerta nueva reproduce la
  *           fórmula D6 histórica número a número (oráculo independiente, abajo).

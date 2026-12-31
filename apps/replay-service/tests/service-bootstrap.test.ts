@@ -10,7 +10,7 @@
  *   2. QUEDA ESCRITO EN DISCO en ese directorio,
  *   3. se vuelve a leer por GET /replays/:id byte a byte.
  *
- * Y el caso que estuvo diez días roto en VM108: con el directorio de datos NO
+ * Y el caso que estuvo diez días roto en producción: con el directorio de datos NO
  * escribible, el servicio debe NEGARSE A ARRANCAR (exit 1 + diagnóstico), en
  * vez de quedarse "healthy" tragándose cada ingesta con EACCES.
  */
@@ -179,7 +179,7 @@ describe("B7 · despliegue desde cero: el replay se escribe y se lee de verdad",
   );
 
   it(
-    "con el directorio de datos NO escribible (el caso VM108) el servicio se niega a arrancar",
+    "con el directorio de datos NO escribible (el caso real) el servicio se niega a arrancar",
     { timeout: 120_000 },
     async () => {
       const base = mkdtempSync(join(tmpdir(), "b7-boot-ro-"));

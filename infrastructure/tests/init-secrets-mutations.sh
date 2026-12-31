@@ -2,11 +2,11 @@
 # TD-064 · mutantes de init-secrets.sh. Cada mutante rompe UNA defensa del
 # script y debe ser MATADO por un test concreto y nombrado de
 # init-secrets-nofollow.test.ts (INIT_SECRETS_UNDER_TEST apunta al mutante).
-# Línea base: el script real en verde. Uso (desde la raíz del repo, en VM111):
+# Línea base: el script real en verde. Uso (desde la raíz del repo, en el laboratorio):
 #   bash infrastructure/tests/init-secrets-mutations.sh
 # Commitea antes de lanzarlo; no modifica el árbol (trabaja en un directorio temporal).
 set -uo pipefail
-case "$(hostname)" in ia-server) echo "STOP: sólo en VM111"; exit 1 ;; esac
+case "$(hostname)" in ia-server) echo "STOP: sólo en el laboratorio"; exit 1 ;; esac
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SRC="$REPO/infrastructure/scripts/init-secrets.sh"
 TEST=infrastructure/tests/init-secrets-nofollow.test.ts
@@ -15,8 +15,8 @@ trap 'rm -rf "$W"' EXIT
 WORKERS=${MAXWORKERS:-1}
 
 # ROOT_CONTAINER=1: los escenarios de root se ejecutan con root REAL en un contenedor
-# desechable sin red (VM111 no tiene user namespaces) y el test consume su salida.
-# Sin eso, los mutantes que sólo mueren con root real sobreviven en VM111 (test omitido).
+# desechable sin red (el laboratorio no tiene user namespaces) y el test consume su salida.
+# Sin eso, los mutantes que sólo mueren con root real sobreviven en el laboratorio (test omitido).
 runtest() { # $1 = script bajo prueba -> JSON en $2
   local rootenv=()
   if [ "${ROOT_CONTAINER:-0}" = 1 ]; then

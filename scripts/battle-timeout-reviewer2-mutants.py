@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Mutantes del REVISOR, ronda 2 (PR A #298), commiteados por el autor en la ronda 3 con las anclas de
 # errors.ts adaptadas al refactor (N2: el 57014 pasa a su propia clase; N12: `hostname` se lee en pointsAtDb).
-# Ejecutar en VM111 en el worktree, árbol limpio y commiteado.
+# Ejecutar en el laboratorio en el worktree, árbol limpio y commiteado.
 import subprocess, sys, os
 SUITES = ["apps/tournament-worker/src/battle-timeout-classification.test.ts",
           "apps/tournament-worker/src/battle-retry-classification.test.ts",

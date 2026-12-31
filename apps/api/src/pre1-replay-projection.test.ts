@@ -69,7 +69,7 @@ class RadioHunter extends HunterBot {
  */
 // Integración OLA2 (M0, MB+MC+MD): con el motor integrado y la MISMA semilla, la partida sin minas acaba
 // por eliminación en el tick 782 (primer evento público en 614: v_red destruido; v_blue vive hasta 782;
-// medido en VM112). El umbral va entre ambos, cerca del final: los eventos de 614 son idénticos por
+// medido en el laboratorio). El umbral va entre ambos, cerca del final: los eventos de 614 son idénticos por
 // causalidad y el minador sigue vivo para sembrar de verdad (se comprueba con una mina viva en un snapshot crudo).
 // Con 2980 (la cifra de las notas, pensada para una partida que llegara al límite de 3000) no se
 // sembraba nada: la partida termina antes.
@@ -189,7 +189,7 @@ beforeAll(async () => {
       // del visor y la de la lista blanca no probarían nada.
       // OLA2-MB · antes 900: con el contrato de daño (orden de candidatos por slot, torreta de la
       // montura, hp de blindaje = hp de módulo) la trayectoria cambia y en 900 ticks no cae nadie
-      // (0 eventos públicos; medido en VM112: 900 → {}, 3000 → 2 destrucciones + 2 cambios de marcador).
+      // (0 eventos públicos; medido en el laboratorio: 900 → {}, 3000 → 2 destrucciones + 2 cambios de marcador).
       // Se alarga el límite de tiempo, NO se busca otra semilla: la semilla sigue siendo SEED.
       ruleset: loadRuleset("dm_practice@1", { timeLimitTicks: 3000 }),
       map: emptyArena(40, 30),

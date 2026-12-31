@@ -12,7 +12,7 @@
 //   · El renderizador se calibra contra la salida REAL de
 //     `docker compose config --services` por perfil (fixture medida): si el
 //     renderizador se apartara de lo que Docker hace, el gate compararía el
-//     stack contra una ficción. Re-medido sobre VM108 el 2026-09-04 con el
+//     stack contra una ficción. Re-medido sobre producción el 2026-09-04 con el
 //     árbol en ad0a42b: development 11, production 12, external-db 11, sin
 //     perfil 0; y en la CI sin map-service (ADR-034): 10, 11, 10 y 0.
 import { describe, expect, it } from "vitest";
@@ -259,7 +259,7 @@ describe("la envoltura: dos invocaciones, no una", () => {
 });
 
 describe("calibración: la variable propia del bloque de copia, contra Docker real", () => {
-  // Medido en VM108 (fixture `interpolacion_medida`) sobre un compose mínimo con
+  // Medido en producción (fixture `interpolacion_medida`) sobre un compose mínimo con
   // las dos formas de etiqueta. Sin esta calibración, G6 estaría comprobando la
   // semántica que el renderizador offline CREE, no la que Docker aplica.
   const casos = JSON.parse(readFileSync(join(here, "fixtures", "compose-profiles-medido.json"), "utf8"))

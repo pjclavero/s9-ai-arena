@@ -9,7 +9,7 @@
  * acababa en un 403). Un rechazo
  * de la API se ANUNCIA con role="alert" (nunca se traga), igual que el resto del
  * panel (R3.7). La ejecución real de batallas (mapa publicado ⇒ jugable) vive en
- * el pipeline de VM108 y NO se dispara desde aquí.
+ * el pipeline de producción y NO se dispara desde aquí.
  *
  * R16: Panel / LoadingState / ErrorState / EmptyState / StatusBadge adoptan las
  * primitivas de ui/primitives.tsx. El `stateClass` local se reemplaza por

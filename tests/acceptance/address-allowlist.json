@@ -1,0 +1,397 @@
+[
+  {
+    "ficheros": [
+      "*"
+    ],
+    "rangos": [
+      "10.89.250.0/24"
+    ],
+    "motivo": "Subred fija de la red Docker `bot-control` del compose (ADR y docs/operations/firewall.md): constante de diseño igual en toda instalación. Funcional."
+  },
+  {
+    "ficheros": [
+      "infrastructure/scripts/install-docker-proxy.sh"
+    ],
+    "literales": [
+      "172.17.0.0/16"
+    ],
+    "motivo": "Red por defecto de Docker, citada por el instalador del proxy. No identifica a ninguna instalación."
+  },
+  {
+    "ficheros": [
+      "infrastructure/tests/docker-proxy-env.test.ts"
+    ],
+    "literales": [
+      "10.89.251.1",
+      "172.17.0.1",
+      "172.17.0.1/16",
+      "172.17.0.0/16",
+      "fd00::1"
+    ],
+    "motivo": "Valores por defecto de Docker y sintéticos con los que se prueba la configuración del proxy."
+  },
+  {
+    "ficheros": [
+      "infrastructure/tests/bot-control-network.test.ts"
+    ],
+    "literales": [
+      "10.89.0.0/16",
+      "10.89.251.0/24",
+      "172.16.0.0/12",
+      "172.17.0.0/16",
+      "192.168.0.0/16"
+    ],
+    "motivo": "Rangos por defecto de Docker contra los que se comprueba que la subred fija no choca."
+  },
+  {
+    "ficheros": [
+      "infrastructure/tests/container-proxy-e2e-gate.test.ts"
+    ],
+    "literales": [
+      "172.17.0.1",
+      "172.30.0.0/16"
+    ],
+    "rangos": [
+      "172.20.0.0/24",
+      "172.21.0.0/24",
+      "172.22.0.0/24",
+      "172.23.0.0/24"
+    ],
+    "motivo": "Redes de Docker simuladas en los casos del gate de container-proxy-e2e."
+  },
+  {
+    "ficheros": [
+      "infrastructure/firewall/firewall.test.ts",
+      "tests/sandbox-escape/bots/05_internal_network_scan.py"
+    ],
+    "literales": [
+      "172.17.0.1"
+    ],
+    "motivo": "Pasarela por defecto de Docker (docker0): es lo que se prueba que no se alcanza."
+  },
+  {
+    "ficheros": [
+      "infrastructure/firewall/tests/netns-harness.sh"
+    ],
+    "literales": [
+      "172.17.0.1"
+    ],
+    "rangos": [
+      "172.30.99.0/24",
+      "172.31.99.0/24"
+    ],
+    "motivo": "Espacios de red desechables del arnés del firewall, más la pasarela por defecto de Docker."
+  },
+  {
+    "ficheros": [
+      "tests/container-proxy-e2e/run.sh"
+    ],
+    "literales": [
+      "1.1.1.1",
+      "172.17.0.1"
+    ],
+    "motivo": "Destinos públicos y de docker0 que el aislamiento debe bloquear."
+  },
+  {
+    "ficheros": [
+      "tests/sandbox-escape/bots/01_internet_connect.py"
+    ],
+    "literales": [
+      "1.1.1.1",
+      "8.8.8.8"
+    ],
+    "motivo": "Resolutores públicos conocidos: el bot hostil intenta salir a Internet y no debe poder."
+  },
+  {
+    "ficheros": [
+      "tests/streaming-e2e/network.sh"
+    ],
+    "literales": [
+      "fd5e:9a1:0:1::",
+      "fd5e:9a1:0:2::200c"
+    ],
+    "motivo": "Redes IPv6 desechables que crea el propio arnés de streaming."
+  },
+  {
+    "ficheros": [
+      "apps/bot-manager/tests/container-runner.test.ts"
+    ],
+    "literales": [
+      "8.8.8.8"
+    ],
+    "motivo": "Resolutor público conocido, como valor de prueba de DNS."
+  },
+  {
+    "ficheros": [
+      "apps/bot-manager/tests/docker-proxy-docker.test.ts"
+    ],
+    "literales": [
+      "10.89.245.0/24",
+      "10.89.246.0/24"
+    ],
+    "motivo": "Redes de Docker desechables que crea la prueba."
+  },
+  {
+    "ficheros": [
+      "apps/bot-manager/tests/docker-proxy.test.ts"
+    ],
+    "literales": [
+      "1.1.1.1",
+      "1.2.3.4/24",
+      "10.0.0.0/8",
+      "10.0.0.9",
+      "10.89.247.0/24",
+      "10.89.251.7",
+      "172.17.0.1",
+      "172.20.0.5",
+      "fe80::1"
+    ],
+    "motivo": "Orígenes y subredes sintéticos que el proxy debe aceptar o rechazar."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/services/streaming.ts"
+    ],
+    "literales": [
+      "169.254.169.254",
+      "2001::",
+      "2002::",
+      "fc00::",
+      "fe80::",
+      "fec0::"
+    ],
+    "motivo": "Protección contra SSRF: rangos reservados y dirección de metadatos de nube que se bloquean. Funcional."
+  },
+  {
+    "ficheros": [
+      "docs/adr/ADR-023-streaming-rele-rtmp-y-credenciales-selladas.md"
+    ],
+    "literales": [
+      "2002::",
+      "fec0::"
+    ],
+    "motivo": "Prefijos reservados de la protección contra SSRF que describe la decisión."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/eq5c-streaming-correcciones.test.ts"
+    ],
+    "literales": [
+      "10.0.0.5",
+      "100.64.0.1",
+      "172.20.0.3",
+      "192.168.0.10",
+      "fd00::1",
+      "fe80::1"
+    ],
+    "motivo": "Una dirección sintética por rango reservado: la prueba exige que se rechace por su clase."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/eq5d-ssrf.test.ts"
+    ],
+    "literales": [
+      "10.0.0.1",
+      "100.64.0.1",
+      "169.254.169.254",
+      "172.16.0.1",
+      "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "2001::1",
+      "2002::",
+      "2002:7f00:1:1::1",
+      "2002:a00:1::",
+      "2002:a9fe:a9fe::",
+      "2002:c0a8:1::1",
+      "2002:c633:6401::",
+      "2002:cb00:7107::1",
+      "fc00::1",
+      "fdff::1",
+      "fe80::1",
+      "febf::1",
+      "fec0::1",
+      "fedc:1::1",
+      "feff::1"
+    ],
+    "motivo": "Una dirección sintética por rango reservado o de transición: la prueba exige que se rechace por su clase."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/eq6b-streaming-break.test.ts"
+    ],
+    "literales": [
+      "169.254.169.254"
+    ],
+    "motivo": "Dirección de metadatos de nube, conocida y común a todos los proveedores: debe rechazarse."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/eq6c-ssrf.test.ts"
+    ],
+    "literales": [
+      "1.1.1.1",
+      "10.0.0.1",
+      "100.64.0.1",
+      "169.254.169.254",
+      "172.16.0.1",
+      "192.168.0.10",
+      "2002::",
+      "2002:7f00:1::",
+      "37.0.0.1",
+      "fd00::1",
+      "fe80::1",
+      "fec0::",
+      "fec0::1"
+    ],
+    "motivo": "Direcciones sintéticas por rango reservado, y públicas de control que sí deben pasar."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/proxy-trust.test.ts"
+    ],
+    "literales": [
+      "10.0.0.4",
+      "6.6.6.6",
+      "7.7.7.7",
+      "8.8.8.8",
+      "9.9.9.9",
+      "99.99.99.99"
+    ],
+    "motivo": "Clientes y saltos sintéticos de X-Forwarded-For."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/admin-web-lote-c.test.ts"
+    ],
+    "literales": [
+      "10.9.8.7"
+    ],
+    "motivo": "Dato sintético que no debe salir en la respuesta."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/services/audit-detail.test.ts"
+    ],
+    "literales": [
+      "10.0.0.9",
+      "10.1.2.3"
+    ],
+    "motivo": "Datos sintéticos que la auditoría debe ocultar."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/v1-mod-sessions.test.ts"
+    ],
+    "literales": [
+      "10.1.2.3"
+    ],
+    "motivo": "Sesión sintética: se prueba cómo se enmascara su dirección."
+  },
+  {
+    "ficheros": [
+      "apps/api/src/auth/common-passwords.ts"
+    ],
+    "literales": [
+      "46.17.97.235",
+      "5.254.105.20"
+    ],
+    "motivo": "No son direcciones de nadie del proyecto: son entradas de la lista pública de contraseñas filtradas."
+  },
+  {
+    "ficheros": [
+      "apps/map-service/src/canonical.ts"
+    ],
+    "literales": [
+      "7.1.12.1"
+    ],
+    "motivo": "No es una dirección: es el número de una sección de la especificación de ECMAScript."
+  },
+  {
+    "ficheros": [
+      "apps/tournament-worker/src/adm4-battles-queue.test.ts"
+    ],
+    "literales": [
+      "10.0.0.5",
+      "10.20.30.40",
+      "fd00::",
+      "fd00::12",
+      "fe80::",
+      "fe80::1",
+      "fe80::1ff:fe23:4567:890a"
+    ],
+    "motivo": "Errores sintéticos: se prueba que la dirección no llega a la respuesta."
+  },
+  {
+    "ficheros": [
+      "apps/tournament-worker/src/battle-retry-classification.test.ts"
+    ],
+    "literales": [
+      "10.9.0.5",
+      "10.9.0.8"
+    ],
+    "motivo": "Direcciones sintéticas de errores de conexión."
+  },
+  {
+    "ficheros": [
+      "apps/tournament-worker/src/battle-timeout-classification.test.ts"
+    ],
+    "literales": [
+      "10.0.0.9",
+      "10.9.0.5",
+      "172.19.0.2"
+    ],
+    "rangos": [
+      "172.20.0.0/24"
+    ],
+    "motivo": "Errores de conexión sintéticos o con la dirección que Docker asignó a un contenedor desechable."
+  },
+  {
+    "ficheros": [
+      "apps/tournament-worker/src/testing/fixtures/real-db-errors.json"
+    ],
+    "literales": [
+      "10.99.0.5",
+      "172.19.0.2",
+      "172.29.73.77",
+      "fd00:dead:beef::5",
+      "fd00:dead:beef::5:5432"
+    ],
+    "motivo": "Errores capturados contra contenedores desechables y destinos inventados por scripts/capture-pg-errors.mjs."
+  },
+  {
+    "ficheros": [
+      "scripts/capture-pg-errors.mjs"
+    ],
+    "literales": [
+      "10.99.0.5",
+      "172.29.73.0/24",
+      "172.29.73.77",
+      "fd00:dead:beef::5"
+    ],
+    "motivo": "Red de Docker desechable y destinos inventados que crea el propio script."
+  },
+  {
+    "ficheros": [
+      "tests/acceptance/address-scan.ts"
+    ],
+    "literales": [
+      "10.0.0.0/8",
+      "10.0.0.1",
+      "100.64.0.0/10",
+      "169.254.0.0/16",
+      "172.16.0.0/12",
+      "192.168.0.0/16"
+    ],
+    "motivo": "Rangos reservados con los que el propio gate clasifica."
+  },
+  {
+    "ficheros": [
+      "tests/acceptance/doc-b-roadmap-docs.test.ts"
+    ],
+    "literales": [
+      "172.16.0.0/12",
+      "172.17.0.0/16",
+      "192.168.0.0/16"
+    ],
+    "motivo": "Redes por defecto de Docker que esa prueba admite en los documentos."
+  }
+]

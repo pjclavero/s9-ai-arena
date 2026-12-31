@@ -55,7 +55,7 @@ RUN chmod +x /entrypoint.sh && adduser -D -u 1000 streamer
 # B7 · Siembra del directorio de datos con la propiedad correcta: si el
 # streamer fuera el primer contenedor en montar `arena_replays`, sin esto el
 # volumen nacería root:root y el replay-service no podría escribir (defecto
-# real de VM108).
+# real de producción).
 RUN mkdir -p /data/replays/video && chown -R streamer:streamer /data
 
 # B13 · El drop de privilegios ya no lo hace `USER streamer` sino

@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # TD-064 · ejecuta el fixture de escenarios de root con root REAL en un contenedor
-# desechable SIN RED (para runners sin user namespaces, como VM111). Escribe la
+# desechable SIN RED (para runners sin user namespaces, como el laboratorio). Escribe la
 # salida del fixture en <salida>; después el test la consume:
 #   bash infrastructure/tests/init-secrets-root-container.sh <script-bajo-prueba> <salida>
 #   INIT_SECRETS_ROOT_OUTPUT=<salida> npx vitest run infrastructure/tests/init-secrets-nofollow.test.ts
 # La imagen es debian:stable-slim con openssl y ssh-keygen del host montados en sólo lectura
-# (sin instalar nada y sin red). Sólo en VM111, nunca en ia02.
+# (sin instalar nada y sin red). Sólo en el laboratorio, nunca en la máquina de desarrollo.
 # REV352-14 · init-secrets.sh fija PATH=/usr/sbin:/usr/bin:/sbin:/bin: openssl y ssh-keygen se montan en
 # /usr/bin del contenedor (las bibliotecas siguen saliendo de /hostusr por LD_LIBRARY_PATH).
 set -uo pipefail
-case "$(hostname)" in ia-server) echo "STOP: sólo en VM111"; exit 1 ;; esac
+case "$(hostname)" in ia-server) echo "STOP: sólo en el laboratorio"; exit 1 ;; esac
 SUT=$(readlink -f "$1"); OUT=$2
 FIX=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/fixtures/init-secrets-root-scenarios.sh
 docker run --rm --network none --cap-drop ALL \

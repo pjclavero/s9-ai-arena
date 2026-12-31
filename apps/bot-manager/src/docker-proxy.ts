@@ -110,7 +110,7 @@ import type { SecurityPosture } from "./container-runner.js";
  * contenido JSON del perfil (el CLI `docker run --security-opt seccomp=<file>` es
  * quien lee el fichero). Pasar la ruta hace que el daemon intente parsearla como
  * JSON y falle ("Decoding seccomp profile failed: invalid character '/'"), que es
- * justo lo que rompió el arranque del runner en VM108. Falla ANTES de llamar a
+ * justo lo que rompió el arranque del runner en producción. Falla ANTES de llamar a
  * Docker si el fichero no existe o no es JSON válido; nunca desactiva seccomp.
  */
 export function inlineSeccompProfile(path: string): string {

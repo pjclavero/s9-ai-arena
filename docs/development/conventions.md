@@ -95,7 +95,8 @@ El repositorio es **público**. Nunca escribir IPs reales (LAN, Tailscale, WAN),
 máquinas virtuales, nombres de hipervisor u hosts internos, usuarios de sistema reales, rutas de
 secretos reales, tokens, contraseñas ni emails. Usar `192.0.2.x`, `198.51.100.x`, `203.0.113.x`,
 `<host-arena>`, `<backup-host>`, `example.internal`, `<operador>`. Lo que necesite datos reales de una
-instalación va al repositorio privado de infraestructura del operador, no aquí.
+instalación va al repositorio privado de infraestructura del operador, no aquí. La CI parsea las direcciones de
+todo el árbol (`tests/acceptance/no-real-addresses.test.ts`) y se para con cualquiera que no esté justificada.
 
 ## Documentación relacionada
 

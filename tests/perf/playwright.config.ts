@@ -1,7 +1,7 @@
 /**
  * R3.3 · ERR-VIS-11 — Configuración Playwright de la prueba de RENDIMIENTO.
  *
- * NO se ejecuta en el entorno de desarrollo (ia-server VM102): no hay navegador,
+ * NO se ejecuta en el entorno de desarrollo: no hay navegador,
  * ni docker, ni sudo. Esta configuración y el test asociado están escritos para
  * la CI real (runner con navegadores instalados). El pipeline arranca el visor
  * (o usa la URL desplegada) y corre `playwright test` con este config.

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 /**
- * R6.2 · Arnés de la batalla E2E REAL con contenedores (opt-in, VM108).
+ * R6.2 · Arnés de la batalla E2E REAL con contenedores (opt-in, en producción).
  *
  * A diferencia de `apps/bot-manager/tests/container-battle.test.ts` (runner MOCK en
  * proceso, para CI sin Docker), este arnés usa `ProxyContainerRunner` para lanzar los
@@ -11,7 +11,7 @@
  * corre en el CI normal: exige `S9_RUN_REAL_DOCKER_E2E=1`. La lógica (parseo de
  * config y orquestación) es testeable con un runner inyectado (ver
  * `tests/e2e/e2e-real-battle-smoke.test.ts`), pero la ejecución con Docker real es un
- * paso de VM108, tras instalar y validar el docker-proxy.
+ * paso en producción, tras instalar y validar el docker-proxy.
  *
  * Variables de entorno:
  *   S9_RUN_REAL_DOCKER_E2E  "1" para ejecutar de verdad (si no, NO-OP).
@@ -129,7 +129,7 @@ if (isMain) {
   if (process.env.S9_RUN_REAL_DOCKER_E2E !== "1") {
     console.error(
       "e2e-real-battle-smoke: NO-OP. Ejecuta CÓDIGO NO CONFIABLE en contenedores reales.\n" +
-        "Exige S9_RUN_REAL_DOCKER_E2E=1 (paso de VM108, tras instalar y validar el docker-proxy).\n" +
+        "Exige S9_RUN_REAL_DOCKER_E2E=1 (paso en producción, tras instalar y validar el docker-proxy).\n" +
         "No se ejecuta en el CI normal.",
     );
     process.exit(0);

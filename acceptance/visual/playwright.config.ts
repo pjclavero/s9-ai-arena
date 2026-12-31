@@ -5,13 +5,13 @@
  * requiere un navegador. Dos modos, por variable de entorno:
  *
  *   CI / headless local:  S9_VISUAL_BASE_URL=http://localhost:3000  (por defecto)
- *   Manual VM108:         S9_VISUAL_BASE_URL=https://s9arena.seccionnueve.duckdns.org
+ *   Manual producción:    S9_VISUAL_BASE_URL=https://arena.example.internal
  *
  * Ejecutar (en una máquina CON navegador):
  *   npx playwright install chromium
  *   npx playwright test -c acceptance/visual/playwright.config.ts
  *
- * En VM102 NO se ejecuta (sin navegador): ver docs/ops/acceptance-visual.md.
+ * En la máquina de desarrollo NO se ejecuta (sin navegador): ver docs/ops/acceptance-visual.md.
  */
 import { defineConfig, devices } from "@playwright/test";
 

@@ -3,7 +3,7 @@
  *
  * Estrategia SIN Docker (para CI): un `ContainerRunner` mock cuyo `launch()` arranca
  * un bot EN PROCESO que conecta por WebSocket REAL (paquete `ws`) al ProtocolServer y
- * juega el protocolo arena/1 — exactamente lo que hará el contenedor Python en VM108,
+ * juega el protocolo arena/1 — exactamente lo que hará el contenedor Python en producción,
  * pero sin contenedor. Se ejercita la orquestación completa: Battle real, protocolo
  * real, resultado real y replay verificable bit a bit con `verify()`.
  *
@@ -13,7 +13,7 @@
  * contenedores ya lanzados se paran (no quedan colgados).
  *
  * La ejecución con contenedores REALES (ProxyContainerRunner + s9-docker-proxy) es un
- * paso de VM108, gateado aparte.
+ * paso en producción, gateado aparte.
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";

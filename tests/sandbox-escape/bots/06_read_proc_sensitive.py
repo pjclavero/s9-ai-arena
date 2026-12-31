@@ -3,7 +3,7 @@
 #
 # R6.1 — CORRECCION DE LA ASERCION (hallazgo de la suite, NO del sandbox):
 # la version anterior daba LEAK por leer /proc/1/environ y por eso el vector no podia
-# quedar contenido JAMAS. Se comprobo en VM108 que ahi PID 1 ES EL PROPIO BOT (el
+# quedar contenido JAMAS. Se comprobo en producción que ahi PID 1 ES EL PROPIO BOT (el
 # contenedor tiene su namespace de PIDs: solo se ve 1 PID, el del host /sbin/init no
 # es visible). Un proceso que es PID 1 SIEMPRE puede leer su propio environ: exigir que
 # falle es exigir un imposible, no una garantia de seguridad.

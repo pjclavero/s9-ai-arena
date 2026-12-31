@@ -19,6 +19,7 @@ import { TICK_HZ } from "./constants.js";
 import { OVERTIME_TECHNICAL_LIMIT_MINUTES } from "./battle-rules.js";
 import { MODE_NAME, TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME } from "../../apps/web/src/battle-result.js";
 import { DEFAULT_K, INITIAL_RATING } from "../../apps/tournament-worker/src/ratings.js";
+import { hasInternalName } from "../../tests/acceptance/internal-names.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const USER = join(root, "docs", "user");
@@ -45,7 +46,7 @@ describe("NO_USER_DOC_INTERNAL_IDS · docs/user no enseña material de desarroll
     [/migraci[oó]n|migraciones/i, "migraciones"],
     [/\bpostgres(ql)?\b|\bredis\b|\bdocker\b|\bkubernetes\b/i, "infraestructura (Postgres, Redis, Docker…)"],
     [/\bGitHub Actions\b|\bCI\b|\bcheck-runs?\b/, "integración continua"],
-    [/\bVM\d{2,3}\b|\bia02\b|\byggdrasil\b|duckdns|\bhomelab\b/i, "nombres internos de la infraestructura"],
+    [/\bVM\d{2,3}\b|duckdns|\bhomelab\b/i, "nombres internos de la infraestructura"],
     [/\b\d{1,3}(\.\d{1,3}){3}\b/, "dirección IP"],
     [/\bRC\d(\.\d)?\b|\bMAIN_SHA\b|\b[0-9a-f]{40}\b/, "versión de despliegue o SHA"],
     [/known-issues|technical-debt|current-status|pending-features/, "enlace al estado del proyecto"],
@@ -62,6 +63,7 @@ describe("NO_USER_DOC_INTERNAL_IDS · docs/user no enseña material de desarroll
         const m = re.exec(text);
         expect(m, `${name} menciona ${what}: «${m?.[0]}»`).toBeNull();
       }
+      expect(hasInternalName(text), `${name} menciona una máquina o un dominio internos`).toBe(false);
       if (!bots) {
         const id = /\b[a-z]+\.[a-z0-9_]+@\d+\b/.exec(text);
         expect(id, `${name} enseña un identificador interno de módulo: «${id?.[0]}»`).toBeNull();

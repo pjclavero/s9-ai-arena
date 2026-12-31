@@ -105,7 +105,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 |---|---|---|---|
 | [TD-006](technical-debt.md#td-006) | P0 | PARCIAL | retirar `map-service` (#394) y pasar el escáner de deriva en producción |
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
-| [TD-008](technical-debt.md#td-008) | P0 | ABIERTA | nombres internos en código, tests, CI y configuración |
+| [TD-008](technical-debt.md#td-008) | P0 | PARCIAL | fusionar en `main` el árbol sin direcciones reales, con su gate en verde |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
 | [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
@@ -125,7 +125,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2026-12-31, con
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
 | Registro abierto por defecto, con límite por IP; se cierra en Administración → Ajustes (#385) | la IP real del cliente se registra desde el 2026-12-30 | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
-| Nombres internos en código, tests, CI y configuración | ABIERTO | [TD-008](technical-debt.md#td-008) |
+| Topología interna en el repositorio público | PARCIAL (falta fusionar) | [TD-008](technical-debt.md#td-008) |
 | Permisos de `.env` y `secrets/` en el host | CERRADO en código (#389); en el host, al aplicar el paso previo | [TD-060](technical-debt.md#td-060) |
 | Rol `organizer` con visibilidad global | CERRADO (#311) | issue #306 |
 

@@ -4,7 +4,7 @@
 # regex del mensaje «Timeout acquiring a connection»): se espera que SOBREVIVA. La profundidad de
 # `cause` (antes R12, con un ancla que contenía `|`) pasa a M12 de battle-timeout-mutants.sh.
 # El mutante de salto del `else if` del worker no se usa (lo cubre M3b).
-# Uso: bash scripts/battle-timeout-reviewer-mutants.sh   (en VM111, árbol limpio y commiteado)
+# Uso: bash scripts/battle-timeout-reviewer-mutants.sh   (en el laboratorio, árbol limpio y commiteado)
 set -u
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" || exit 2
 SUITES=(apps/tournament-worker/src/battle-timeout-classification.test.ts apps/tournament-worker/src/battle-retry-classification.test.ts apps/tournament-worker/src/mf-battle-teardown.test.ts)

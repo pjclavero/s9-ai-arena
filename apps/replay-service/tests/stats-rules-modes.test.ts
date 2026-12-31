@@ -19,7 +19,7 @@ beforeAll(async () => {
 
 /**
  * `byConstruction`: el escenario TERMINA POR CONSTRUCCIÓN, sin depender de la trayectoria ni de la semilla:
- * rojo caza con munición sobrada y azul está inmóvil (IdleBot). Motivo (MB, VM112): la munición es por
+ * rojo caza con munición sobrada y azul está inmóvil (IdleBot). Motivo (MB, laboratorio): la munición es por
  * vehículo y sólo se repone al reaparecer, de modo que con la dotación de serie los cazadores agotan los
  * disparos y la batalla puede estancarse con un bando vivo (decisión de juego pendiente; ver informe MB).
  */

@@ -158,7 +158,7 @@ describe("respawn limitado", () => {
 
   it("2v2 con 1 respawn: la batalla no acaba mientras un bando conserve vidas, y acaba al agotarlas", () => {
     // Termina POR CONSTRUCCIÓN: rojo caza, azul está inmóvil (IdleBot) y rojo parte con munición
-    // sobrada. Diagnóstico (MB, VM112): con la dotación de serie, el artillero rojo gasta sus 40 AP
+    // sobrada. Diagnóstico (MB, laboratorio): con la dotación de serie, el artillero rojo gasta sus 40 AP
     // hacia el tick 1392 y la munición SÓLO se repone al reaparecer (regla de juego, no hay
     // reabastecimiento de supervivientes), y el explorador rojo no lleva radar (HunterBot nunca ve
     // contactos): el combate se estanca con azul vivo. Eso es idéntico en f07ff6f (previo a MB).

@@ -203,7 +203,7 @@ Edita **como mínimo** (detalle de cada variable en [configuration.md](configura
 |---|---|---|
 | `TAG` | `sha-<commit>` o `v<X.Y.Z>` publicada | el ejemplo la trae **vacía a propósito** (`latest` no existe en el registro); `check-env.mjs` falla si sigue vacía |
 | `BACKUP_TAG` | `sha-<commit>` o `v<X.Y.Z>` publicada | `backup` no sigue a `TAG`; el ejemplo la trae vacía y `check-env.mjs` la exige |
-| `S9_DOMAIN` | p. ej. `arena.example.internal` | sustituye el valor del ejemplo, que es de otra instalación |
+| `S9_DOMAIN` | p. ej. `arena.example.internal` | sustituye el valor del ejemplo, que es sólo de documentación |
 | `GATEWAY_CONF` | `nginx.conf` (TLS en el gateway) o `nginx-behind-proxy.conf` (detrás de proxy) | ver [networking.md](networking.md) |
 | `HTTP_PORT` / `HTTPS_PORT` | p. ej. `8080` sólo HTTP si hay proxy delante | el gateway es el único servicio con puertos publicados |
 | `TRUST_PROXY_HOPS` | `1` standalone, `2` detrás de un proxy | el ejemplo lo deja comentado (= `1` en el compose) |

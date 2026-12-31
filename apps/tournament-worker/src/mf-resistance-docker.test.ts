@@ -1,5 +1,5 @@
 /**
- * OLA2-MF · RESISTENCIA con Docker REAL (opt-in, banco VM112; NUNCA producción).
+ * OLA2-MF · RESISTENCIA con Docker REAL (opt-in, banco del laboratorio; NUNCA producción).
  *
  * N batallas seguidas (S9_MF_BATTLES, def. 40; el criterio sólo es válido con N>=40 y `node --expose-gc`) con las piezas REALES del camino de
  * producción: containerAgents → ProxyContainerRunner → s9-docker-proxy (real, en

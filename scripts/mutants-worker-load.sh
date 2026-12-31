@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # PR C · mutantes de la carga del worker (ronda 1 + ronda 2 + los N1-N13 del revisor).
 # Cada mutante debe morir por un test NOMBRADO. Requisitos: árbol LIMPIO y commiteado
-# (el harness hace git checkout al final); ejecutar SÓLO en VM111 (npm ci hecho).
+# (el harness hace git checkout al final); ejecutar SÓLO en el laboratorio (npm ci hecho).
 # Uso: bash scripts/mutants-worker-load.sh
 set -u
-case "$(hostname)" in ia-server) echo "STOP: sólo en VM111"; exit 1;; esac
+case "$(hostname)" in ia-server) echo "STOP: sólo en el laboratorio"; exit 1;; esac
 cd "$(dirname "$0")/.."
 D=apps/tournament-worker/src
 FILES="$D/worker-load.test.ts $D/load-config.test.ts $D/container-agents-load.test.ts"

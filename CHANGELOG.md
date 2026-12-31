@@ -123,6 +123,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   que quitar su contenedor una vez (TD-017, ADR-034).
 
 ### Seguridad
+- El repositorio ya no contiene direcciones reales ni el dominio de la instalación, y la CI se para si entra una dirección
+  sin justificar (TD-008).
 - Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
 - La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se

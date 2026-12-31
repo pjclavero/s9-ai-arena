@@ -341,7 +341,7 @@ jobs:
             dockerfile: infrastructure/docker/node-service/Dockerfile
             build_args: APP_PATH=apps/replay-service
           # B13 · Las tres que NINGÚN job construía. `streamer` y `backup` se
-          # despliegan en VM108 (perfiles streaming/production) y sus cambios
+          # despliegan en producción (perfiles streaming/production) y sus cambios
           # solo se descubrían en el `docker compose build` de producción;
           # `bot-runtime` es la plantilla de contenedor de bot del perfil bots.
           - service: streamer

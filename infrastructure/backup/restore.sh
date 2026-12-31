@@ -55,7 +55,7 @@
 #
 # RIESGO DE CUSTODIA (documentado, NO resuelto aquí — ver docs/recuperacion.md
 # "Riesgos conocidos"): este script recibe la clave privada, nunca la genera
-# ni la custodia. Si esa clave viviera ÚNICAMENTE dentro de VM108 (o del host
+# ni la custodia. Si esa clave viviera ÚNICAMENTE dentro del host de producción (o del host
 # que sea, en cada despliegue), un desastre que se lleve por delante esa
 # máquina se lleva también el único medio de alcanzar el backup — "el backup
 # existe" y "el backup es alcanzable" dejan de ser la misma afirmación. La

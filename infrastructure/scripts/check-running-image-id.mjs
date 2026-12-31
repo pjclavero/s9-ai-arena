@@ -5,7 +5,7 @@
  * Este script tenía un DEFECTO que lo volvía inútil justo donde importaba:
  * decidía la existencia de la image ID en ejecución mirando si aparecía en
  * `docker images --no-trunc -q`. Ese listado NO incluye las imágenes sin
- * etiqueta de nivel superior. Medido en VM108: `infrastructure-postgres-1`
+ * etiqueta de nivel superior. Medido en producción: `infrastructure-postgres-1`
  * corre la image ID 57c72fd2a128, que existe y que `docker image inspect`
  * resuelve perfectamente, pero que no sale en `docker images -q` porque se
  * quedó con `RepoTags=[]`. Consecuencia doble: DRIFT CRÍTICO falso ("la imagen
@@ -197,7 +197,7 @@ function autoprueba() {
   // Control específico del defecto corregido: una imagen SIN etiquetas de nivel
   // superior (la que `docker images -q` omite) es resoluble y NO es huérfana.
   const sinRepoTags = clasificarDrift({
-    nombre: "postgres-como-en-VM108",
+    nombre: "postgres-como-en-prod",
     runningImageId: idA,
     referencia: "postgres:16-alpine",
     imagenResoluble: true, // `docker image inspect` la resuelve
@@ -205,7 +205,7 @@ function autoprueba() {
   });
   if (sinRepoTags.runtimeImageExists !== true || sinRepoTags.estado !== TAG_MOVED) {
     console.error(
-      "autoprueba: el caso real de VM108 (imagen sin RepoTags, etiqueta movida) no se clasifica como TAG_MOVED " +
+      "autoprueba: el caso real de producción (imagen sin RepoTags, etiqueta movida) no se clasifica como TAG_MOVED " +
         "con la imagen existente — el defecto de `docker images -q` ha vuelto",
     );
     return 1;

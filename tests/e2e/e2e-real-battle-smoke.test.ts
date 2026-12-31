@@ -1,7 +1,7 @@
 /**
  * DoD del arnés `scripts/e2e-real-battle-smoke.ts` SIN Docker real.
  *
- * Ejercita el mismo camino que usará VM108 (parseo de config + `runSmokeHarness` +
+ * Ejercita el mismo camino que se usará en producción (parseo de config + `runSmokeHarness` +
  * escritura del replay a disco) pero con un `ContainerRunner` MOCK que arranca el bot
  * EN PROCESO por WebSocket real. Confirma que el arnés produce resultado + replay
  * verificable y que la config falla cerrado sin `SMOKE_BOT_DIGEST`.

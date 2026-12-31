@@ -1,7 +1,7 @@
 /**
  * SEMÁNTICA DE LA SEÑAL — «no hay trabajo» NO es «Redis no disponible».
  *
- * MEDIDO EN PRODUCCIÓN (VM108, worker `82c74a8`, arreglo de #142 ya desplegado):
+ * MEDIDO EN PRODUCCIÓN (worker `82c74a8`, arreglo de #142 ya desplegado):
  * el worker consumía por BLPOP y despachaba trabajo (jobs done=22), Redis sano
  * todo el tiempo (`cmd=blpop`, 1.305.260 BLPOP acumulados)… y aun así escupía
  *
@@ -250,7 +250,7 @@ describe("CONTRATO · desenlaces de la espera contra un servidor RESP real", () 
     expect(r.tipo).toBe("REDIS_UNAVAILABLE");
   });
 
-  it("varias esperas concurrentes NO se apilan en la conexión (el generador del ruido de VM108)", async () => {
+  it("varias esperas concurrentes NO se apilan en la conexión (el generador del ruido de producción)", async () => {
     const redis = new RedisFalsoPeroReal();
     await redis.levantar();
     const signal = new RedisSignal(redis.url);

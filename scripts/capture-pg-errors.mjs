@@ -14,7 +14,7 @@
 //   · ENETUNREACH: IP sin ruta desde un contenedor con `--network none` (IPv4 e IPv6)
 //   · ECONNABORTED: NO se captura (no hay forma segura de provocarlo en conexión); sigue construido en el test
 //
-// Necesita Docker (postgres:16-alpine ya descargada) y se ejecuta en VM111:
+// Necesita Docker (postgres:16-alpine ya descargada) y se ejecuta en el laboratorio:
 //   node scripts/capture-pg-errors.mjs <salida.json>
 // Las partes «por nombre» corren DENTRO de una red de Docker (el nombre `postgres` lo resuelve el
 // DNS del propio Docker, igual que en producción): se lanza este mismo script en un contenedor con

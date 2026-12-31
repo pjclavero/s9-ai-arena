@@ -154,7 +154,7 @@ function parseKeyValueList(json: string): Record<string, string> {
  * La presencia se decide con `docker image inspect <id>`, NO con
  * `docker images -q`: ese listado omite las imágenes sin etiqueta de nivel
  * superior, así que un contenedor perfectamente reproducible aparecería como
- * huérfano (falso positivo observado en VM108 con postgres).
+ * huérfano (falso positivo observado en producción con postgres).
  */
 export function observarImagen(contenedor: string, run: EjecutorComando = ejecutorRealDocker()): ObservacionImagen {
   const vacio = Object.create(null) as Record<string, string>;

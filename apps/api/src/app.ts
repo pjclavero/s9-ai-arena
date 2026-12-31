@@ -99,7 +99,7 @@ export interface AppConfig {
   /**
    * R6.2/R9-B · Config de ejecución containerizada REAL. Por defecto se resuelve del
    * entorno (apagado salvo S9_ENABLE_REAL_BATTLE_RUNS=1) y SIN runner cableado (→ 503
-   * runner_unavailable hasta el paso VM108). El launcher se inyecta aquí; la API nunca
+   * runner_unavailable hasta el paso en producción). El launcher se inyecta aquí; la API nunca
    * llama a Docker. En tests se inyecta un launcher fake.
    */
   realBattleRuns?: BattleRunConfig;
@@ -201,7 +201,7 @@ export function createApp(cfg: AppConfig): express.Express {
   const replaysOn = () => visibility().publicReplays;
   app.disable("x-powered-by");
   // R1.8 · ERR-SEC-05: confianza de proxy ACOTADA al número de saltos reales
-  // (gateway del stack = 1; VM104 + gateway = 2). Con esto `req.ip` es la IP
+  // (gateway del stack = 1; proxy externo + gateway = 2). Con esto `req.ip` es la IP
   // real del cliente para la cuota anónima y la clave `${ip}|${email}` del
   // bloqueo de login, y una X-Forwarded-For inyectada desde fuera se descarta.
   app.set("trust proxy", cfg.trustProxyHops ?? resolveTrustProxyHops());

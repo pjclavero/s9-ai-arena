@@ -1,7 +1,7 @@
 /**
  * R8.6/R8.9 · Sistema/operaciones: estado agregado y matriz RBAC, ambos SOLO
  * LECTURA y solo admin (x-min-role del contrato). No dispara acciones, no toca el
- * runner real ni VM108, y NUNCA expone secretos: de S9_RUN_REAL_DOCKER_E2E y
+ * runner real ni el host de producción, y NUNCA expone secretos: de S9_RUN_REAL_DOCKER_E2E y
  * SMOKE_BOT_DIGEST solo se publica un booleano, jamás su valor.
  *
  * DIAG-1 · Cuatro cosas distintas que el panel NO debe mezclar:

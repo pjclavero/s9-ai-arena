@@ -47,7 +47,7 @@ ENV APP_PATH=${APP_PATH}
 # Cuando Docker monta un volumen VACÍO sobre una ruta que SÍ existe en la
 # imagen, copia su contenido y su propiedad al volumen; si la ruta no existe en
 # la imagen, el volumen nace root:root (eso es lo que rompió `arena_replays` en
-# VM108). Sembrarlo aquí hace que un despliegue desde cero nazca bien aunque el
+# producción). Sembrarlo aquí hace que un despliegue desde cero nazca bien aunque el
 # primer contenedor en montar el volumen sea otro servicio.
 RUN mkdir -p /data/replays && chown node:node /data /data/replays
 

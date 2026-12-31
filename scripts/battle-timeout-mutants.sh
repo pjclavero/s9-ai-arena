@@ -12,7 +12,7 @@
 #   · El árbol se comprueba limpio ANTES y DESPUÉS (git status --porcelain).
 #   · Ancla perdida = fallo (el mutante habría que actualizarlo), nunca «supervivencia».
 #
-# Uso (en VM111, con node en el PATH):  bash scripts/battle-timeout-mutants.sh
+# Uso (en el laboratorio, con node en el PATH):  bash scripts/battle-timeout-mutants.sh
 set -u
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$RAIZ" || exit 2

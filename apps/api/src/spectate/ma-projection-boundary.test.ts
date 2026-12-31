@@ -10,7 +10,7 @@
  *  - mapper e historial por audiencia (mappingId distinto);
  *  - la proyección no toca la simulación: mismo finalStateHash con y sin gateway (F3:
  *    el visibilityEpoch vive en la proyección, nunca en el hash).
- * Calibración (mutantes en VM112): saltarse projectFrame en el pump ⇒ rojo; id público =
+ * Calibración (mutantes en el laboratorio): saltarse projectFrame en el pump ⇒ rojo; id público =
  * interno ⇒ rojo; epoch en el hash ⇒ rojo.
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";

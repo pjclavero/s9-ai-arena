@@ -6,7 +6,7 @@
  * proceso aparte y se observa su comportamiento contra un directorio real.
  *
  * El defecto que cierra (mismo patrón que dejó `arena_replays` vacío diez días
- * en VM108, comprobado en producción el 2026-07-27): en modo `record` quien
+ * en producción, comprobado el 2026-07-27): en modo `record` quien
  * escribe el .mp4 es FFmpeg, no Node. Si el volumen no es escribible, ffmpeg
  * muere al abrir el fichero, el supervisor reintenta... y GET /healthz sigue
  * respondiendo 200 porque no toca el disco. El servicio parece sano y no graba
@@ -45,7 +45,7 @@ function dirEscribible(): string {
   return mkdtempSync(join(tmpdir(), "b13-record-"));
 }
 
-/** Directorio REAL sin permiso de escritura: el caso VM108. */
+/** Directorio REAL sin permiso de escritura: el caso de producción. */
 function dirNoEscribible(): string {
   const base = mkdtempSync(join(tmpdir(), "b13-record-ro-"));
   const dir = join(base, "video");

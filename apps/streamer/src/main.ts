@@ -102,7 +102,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): void {
   // escribible, ffmpeg muere al abrir el fichero, el supervisor reintenta hasta
   // maxRetries... y /healthz de la API de control sigue respondiendo "ok"
   // porque no toca el disco. Es EXACTAMENTE el fallo silencioso que dejó
-  // `arena_replays` vacío diez días en VM108, solo que aquí el que se pierde es
+  // `arena_replays` vacío diez días en producción, solo que aquí el que se pierde es
   // el vídeo. Con el preflight el contenedor muere al arrancar (bucle de
   // reinicio VISIBLE) en vez de fingir que emite.
   //

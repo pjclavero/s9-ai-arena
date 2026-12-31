@@ -261,7 +261,7 @@ const worker = new TournamentWorker({
   // sería la latencia.
   //
   // Este aviso sale SÓLO en las transiciones de estado del canal. Que la cola
-  // esté vacía (BLPOP vencido) no llega aquí: medido en VM108, clasificar ese
+  // esté vacía (BLPOP vencido) no llega aquí: medido en producción, clasificar ese
   // vencimiento como caída producía 379 «Redis no disponible» en media hora con
   // Redis sano, y una alarma que grita siempre no distingue la caída real.
   // `degradaciones`/`recuperaciones` cuentan transiciones, no intentos: una

@@ -40,7 +40,7 @@ Estados posibles:
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
 | [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | PARCIAL (falta retirar `map-service` y pasar el escáner de deriva) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
-| [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | ABIERTA |
+| [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | PARCIAL (0 direcciones reales y gate; se cierra al llegar a `main`) |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
 | [TD-010](#td-010) | Editor de mapas sólo cliente | P1 | Mapas | CERRADA |
 | [TD-011](#td-011) | Equipos incompletos, listado anónimo | P1 | Equipos | CERRADA |
@@ -329,8 +329,15 @@ Estados posibles:
 <a id="td-008"></a>
 ## TD-008 — Topología de infraestructura en el repositorio público
 
-- **Estado:** ABIERTA
-- **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA. Los documentos vigentes de `docs/` (fuera de `docs/history/`) no contienen topología: lo vigila el test `NO_INTERNAL_TOPOLOGY` (`tests/acceptance/doc-b-roadmap-docs.test.ts`). Quedan 122 líneas con nombres internos (hosts, VM, dominios) en código, tests, CI y configuración fuera de la historia (búsqueda por nombres de host, de máquina virtual y de dominio sobre todo el árbol salvo `docs/history/`), p. ej. `infrastructure/gateway/nginx-behind-proxy.conf:3`, `infrastructure/.env.example`, `.github/workflows/ci.yml:317`. El PR #225 limpió dos comentarios. No hay gate de CI que parsee direcciones.
+- **Estado:** PARCIAL. Condición cumplida en la rama `chore/v1-td008-topologia`; se cierra cuando esté en `main` con el gate en verde.
+- **Medida 2026-12-31 (por parseo de todo lo que sigue git, `docs/history/` incluido):**
+  - Antes: 1 dirección real, en un comentario de `nginx-behind-proxy.conf`, y 1 de prueba con forma de red doméstica (2 usos). Ahora, 0 y 0.
+  - Nombres de máquinas, identificadores de VM y dominio propio: fuera de comentarios, mensajes, pruebas y del dominio de `infrastructure/.env.example`. No cambia ninguna configuración efectiva.
+  - Gate: `tests/acceptance/no-real-addresses.test.ts`, en el job `unit`. Toda dirección que no sea de documentación o loopback necesita una entrada con motivo en `address-allowlist.json`.
+  - `NO_INTERNAL_TOPOLOGY` guarda ahora como hash los nombres que busca.
+- **Qué queda y por qué:** la subred fija `bot-control` del compose, las rutas `/opt/s9-ai-arena` y el prefijo de imagen `s9arena` son funcionales. El nombre del equipo de desarrollo sigue en cinco guardas que impiden lanzar allí pruebas pesadas. Un identificador de VM sigue en comentarios de `docker-compose.demo.yml` (legado), `runtimes/DIGESTS.lock` e `install-docker-proxy.sh` (cambiarlos haría diferir las copias instaladas).
+- **Fuera de alcance:** el historial de git no se reescribe (decisión del operador). El gate no abre binarios ni comprimidos; se revisaron a mano el dosier `.docx` y el `.zip` de la raíz.
+- **Auditoría 2026-11-02 (main `e3bf2fa`):** Los documentos vigentes de `docs/` (fuera de `docs/history/`) no contienen topología: lo vigila el test `NO_INTERNAL_TOPOLOGY` (`tests/acceptance/doc-b-roadmap-docs.test.ts`). Quedan 122 líneas con nombres internos (hosts, VM, dominios) en código, tests, CI y configuración fuera de la historia (búsqueda por nombres de host, de máquina virtual y de dominio sobre todo el árbol salvo `docs/history/`), p. ej. `infrastructure/gateway/nginx-behind-proxy.conf:3`, `infrastructure/.env.example`, `.github/workflows/ci.yml:317`. El PR #225 limpió dos comentarios. No hay gate de CI que parsee direcciones.
 - **Prioridad:** P0 (auditoría P0-8)
 - **Área:** Seguridad / repositorio
 - **Detectado:** 2026-10-15

@@ -156,7 +156,7 @@ describe("sonda de versión desplegada · controles NEGATIVOS (se pone ROJA)", (
   });
 
   it("incidente 3 · la etiqueta se movió y resuelve a otra imagen distinta de la que corre", async () => {
-    // Caso REAL observado en VM108: la etiqueta se repobló con una imagen nueva
+    // Caso REAL observado en producción: la etiqueta se repobló con una imagen nueva
     // y el contenedor sigue sobre la vieja. Un restart cambiaría de versión.
     const run = daemon({ imageId: ID_VIVA, idDeLaEtiqueta: ID_BORRADA });
     const r = interpretarVersionDesplegada(observarImagen("c", run));
@@ -179,7 +179,7 @@ describe("sonda de versión desplegada · controles NEGATIVOS (se pone ROJA)", (
   });
 
   it("una imagen sin identidad embebida no puede AFIRMAR procedencia: no ejercida", async () => {
-    // Caso REAL de VM108 hoy: imágenes construidas antes del ADR-016. La image
+    // Caso REAL de producción hoy: imágenes construidas antes del ADR-016. La image
     // ID existe y el contenedor está sano, pero nadie ha observado de qué árbol
     // salió. Aprobar esto sería leer la etiqueta como versión desplegada.
     const run = daemon({ env: [], labels: {} });

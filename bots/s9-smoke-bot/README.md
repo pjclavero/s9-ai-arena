@@ -32,7 +32,7 @@ Conecta con `arena_sdk.ArenaBot.run(WS_URL, BATTLE_TOKEN)`.
 - `Dockerfile` — imagen del bot: `FROM` el runtime fijado **por digest**, `COPY main.py /bot/main.py`.
 - `build.sh` — construye (y con `--push` publica en GHCR e imprime el **digest real** para `SMOKE_BOT_DIGEST`).
 
-## Cómo se ejecuta de verdad (VM108, gateado)
+## Cómo se ejecuta de verdad (producción, gateado)
 
 1. El `bot-build-worker` construye la imagen del bot **FROM** el runtime fijado por
    digest, copiando `main.py` a `/bot/main.py`, y firma el artefacto (digest real).
@@ -43,4 +43,4 @@ Conecta con `arena_sdk.ArenaBot.run(WS_URL, BATTLE_TOKEN)`.
 
 En CI la orquestación se prueba con un runner mock que arranca el bot en proceso por
 WebSocket (ver `apps/bot-manager/tests/container-battle.test.ts`); la ejecución con
-Docker real es un paso de VM108.
+Docker real es un paso en producción.

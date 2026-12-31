@@ -79,7 +79,7 @@ describe("ADR-016 · /version sirve el commit EMBEBIDO en la imagen", () => {
 
   it("NO expone secretos, hostname, IP ni rutas: el cuerpo tiene exactamente las claves del contrato", () => {
     const cuerpo = versionPayload(
-      { SERVICE_NAME: "api", BUILD_COMMIT: COMMIT, HOSTNAME: "vm108", JWT_SECRET: "x", PGPASSWORD: "y", HOME: "/root" },
+      { SERVICE_NAME: "api", BUILD_COMMIT: COMMIT, HOSTNAME: "host1", JWT_SECRET: "x", PGPASSWORD: "y", HOME: "/root" },
       "api",
     );
     expect(Object.keys(cuerpo).sort()).toEqual(["commit", "service"]);
@@ -113,7 +113,7 @@ describe("ADR-016 · el verificador se pone ROJO (controles negativos)", () => {
 
   it("un /version que filtrara entorno → rojo (el contrato prohíbe esos campos)", () => {
     const fallos = comprobarCoherencia(
-      coherente({ runtime: { service: "replay-service", commit: COMMIT, hostname: "vm108" } }),
+      coherente({ runtime: { service: "replay-service", commit: COMMIT, hostname: "host1" } }),
     );
     expect(fallos.join(" ")).toMatch(/expone el campo "hostname"/);
   });

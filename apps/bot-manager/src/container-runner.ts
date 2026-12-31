@@ -1,7 +1,7 @@
 /**
  * E6 · bot-manager — sandbox de ejecución de bots (T6.2, tabla 18.2).
  *
- * DOS CAPAS (honestidad de entorno, ia02 SIN grupo docker):
+ * DOS CAPAS (honestidad de entorno, el usuario de desarrollo SIN grupo docker):
  *   - DockerContainerRunner: implementación REAL con los flags EXACTOS de la tabla 18.2.
  *     `buildRunArgs()` es una función PURA (probada con tests reales sobre el array de
  *     flags) y `analyzeInspect()` interpreta la salida real de `docker inspect` (probada
@@ -327,7 +327,7 @@ export class DockerContainerRunner implements ContainerRunner {
     // placeholder (000…0) el bot-manager se niega a lanzar bots.
     assertRealDigest(_spec.imageDigest, `imagen de runtime para ${_spec.botId} v${_spec.version}`);
     throw new Error(
-      "DockerContainerRunner.launch: requiere un entorno con Docker (ia02 no está en el grupo docker). " +
+      "DockerContainerRunner.launch: requiere un entorno con Docker (el usuario de desarrollo no está en el grupo docker). " +
         "Usa buildRunArgs()/analyzeInspect() para inspección, o SandboxProcessRunner en tests.",
     );
   }

@@ -204,7 +204,7 @@ describe("El gate no puede contradecirse · incidente del 'intercambio puro' baj
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe("Ámbito · el invariante es del stack, no del host compartido", () => {
-  // Inventario tomado de VM108: 12 contenedores del proyecto "infrastructure"
+  // Inventario tomado de producción: 12 contenedores del proyecto "infrastructure"
   // conviviendo con un contenedor efímero de OTRO carril, sin proyecto Compose.
   const host = [
     { nombre: "infrastructure-api-1", proyecto: "infrastructure" },
@@ -245,7 +245,7 @@ describe("Ámbito · el invariante es del stack, no del host compartido", () => 
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe("Un solo compose canónico · hallazgo de VM108 (tres orígenes para el mismo stack)", () => {
+describe("Un solo compose canónico · hallazgo de producción (tres orígenes para el mismo stack)", () => {
   it("MUTACIÓN · tres config_files distintos en el mismo proyecto se rechazan", () => {
     const fallos: string[] = composeCanonicoUnico([
       { nombre: "api", configFiles: "/tmp/build-4d469dc/infrastructure/docker-compose.yml" },

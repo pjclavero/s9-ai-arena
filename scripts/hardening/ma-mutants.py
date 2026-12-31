@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OLA 2 · MA · Calibración por mutantes (se ejecuta EN VM112, dentro de flock, en serie).
+"""OLA 2 · MA · Calibración por mutantes (se ejecuta EN EL LABORATORIO, dentro de flock, en serie).
 
 Uso: python3 scripts/hardening/ma-mutants.py <worktree> <salida.json> [M1,N7,...]
 La matriz completa (M*, MP_*, MW_*, N1-N17 y N18-N29 de la revisión 3) está definida aquí con su
