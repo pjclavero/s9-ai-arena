@@ -85,10 +85,12 @@ async function teamToJson(db: Db, team: Record<string, unknown>, auth: Auth): Pr
   return base;
 }
 
+const NAME_INVALID = "Escribe un nombre para el equipo, de hasta 48 caracteres";
+
 function validName(name: unknown): string {
-  if (typeof name !== "string") throw badRequest("name obligatorio (máx. 48)");
+  if (typeof name !== "string") throw badRequest(NAME_INVALID);
   const n = name.trim();
-  if (!n || n.length > 48) throw badRequest("name obligatorio (máx. 48)");
+  if (!n || n.length > 48) throw badRequest(NAME_INVALID);
   return n;
 }
 

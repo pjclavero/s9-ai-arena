@@ -99,7 +99,7 @@ En la ficha del torneo, **«Simular el torneo»** comprueba que el calendario se
 
 ## Cerrar inscripciones (organizadores)
 
-El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas fijadas. Se publicarán al terminar el torneo.».
+El botón **«Cerrar inscripciones»** sólo lo ve quien creó el torneo y el equipo de moderación: un organizador no puede cerrar el torneo de otro. Pide confirmación, porque no se puede deshacer. Al cerrar verás «Inscripciones cerradas: versiones congeladas y semillas fijadas. Se publicarán al terminar el torneo.».
 
 La **semilla** de cada batalla se ve en su detalle cuando la batalla termina, no antes. Desde el cierre sí se ve el **compromiso**: una huella de todas las semillas del torneo que permite comprobar al final que nadie las cambió. La prueba completa sale al terminar el torneo.
 

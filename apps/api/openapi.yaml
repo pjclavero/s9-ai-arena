@@ -249,7 +249,11 @@ info:
   # la última simulación), y getPlatformRules, previewPlatformRules y updatePlatformRules (admin). getBotRatingHistory
   # gana `seasons`. updateBot trata el nombre como createBot: lo recorta, y responde 409 `bot_name_taken` si el dueño ya
   # tiene otro bot con ese nombre (antes, 500). updateSystemSettings admite cinco claves `limits.*`. Sin migración.
-  version: 0.45.0
+  # 0.49.0 · validación de la V1 (aditivo, sin operaciones nuevas). listBots admite `q`, y a moderación le da `ownerName`.
+  # `latestPublishedVersion` cuenta también las versiones congeladas por un torneo. importMap y createBotVersion responden
+  # 400 a un formulario mal formado, e importMap 413 a un archivo demasiado grande (antes, 500). Quien crea una batalla de
+  # práctica puede verla siempre. Sin migración.
+  version: 0.49.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -927,9 +931,13 @@ paths:
           in: query
           description: 'EQ4 · con `true` y `ownerId` igual al usuario autenticado, añade `counts` (total/activos/retirados de TODOS sus bots, no sólo de la página). Con otro ownerId se ignora.'
           schema: { type: string, enum: ['true', 'false'] }
+        - name: q
+          in: query
+          description: 'Filtra los bots visibles cuyo nombre contiene el texto, sin distinguir mayúsculas; para moderator y admin, también por el nombre visible del dueño. Repetido o de más de 100 caracteres, 400.'
+          schema: { type: string, maxLength: 100 }
       responses:
         '200': { description: Bots, content: { application/json: { schema: { $ref: '#/components/schemas/BotPage' } } } }
-        '400': { description: 'ownerId no es un uuid (vacío, repetido o con otra forma) o cursor inválido', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '400': { description: 'ownerId no es un uuid (vacío, repetido o con otra forma), q no válido o cursor inválido', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
     post:
       tags: [bots]
       operationId: createBot
@@ -1035,6 +1043,7 @@ paths:
                 parentVersion: { type: integer, description: 'DEV-A · A9.13: versión de la que parte (nueva versión desde X); queda registrada' }
       responses:
         '201': { description: Versión creada, content: { application/json: { schema: { $ref: '#/components/schemas/BotVersion' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '413': { description: Código demasiado grande, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/LoadoutInvalid' }
 
@@ -1332,6 +1341,8 @@ paths:
                 file: { type: string, format: binary }
       responses:
         '201': { description: Mapa en borrador, content: { application/json: { schema: { $ref: '#/components/schemas/MapVersion' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '413': { description: 'file_too_large: el archivo supera el tamaño máximo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '422': { $ref: '#/components/responses/MapInvalid' }
 
   /maps/drafts:
@@ -4417,9 +4428,10 @@ components:
         id: { type: string }
         name: { type: string }
         ownerId: { type: string }
+        ownerName: { type: string, description: 'Nombre visible del dueño. Sólo en listBots y sólo para moderator y admin.' }
         teamId: { type: string }
         visibility: { $ref: '#/components/schemas/Visibility' }
-        latestPublishedVersion: { type: integer }
+        latestPublishedVersion: { type: integer, description: 'La versión más reciente publicada, también si un torneo la congeló (`frozen`).' }
         rating: { type: number }
         createdAt: { type: string, format: date-time }
         retiredAt: { type: string, format: date-time, nullable: true, description: 'EQ4 · el dueño lo retiró de su lista principal (organizativo: no borra versiones ni historial ni cambia qué versiones juegan). null = activo.' }

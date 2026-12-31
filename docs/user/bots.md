@@ -11,7 +11,7 @@ Cómo se **programa** un bot (ciclo, observaciones, órdenes, sensores, radio) e
 
 Pulsa el nombre del bot para abrirlo a la derecha de la lista (ver [Navegación del bot](#navegación-del-bot)). Un bot recién creado se abre directamente en **Equipamiento**, que es el siguiente paso.
 
-**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. Para retirar sólo una versión, ver [Retirar una versión](#retirar-una-versión). No hay forma de borrar un bot ni de cambiar su nombre desde la web. La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
+**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. Para retirar sólo una versión, ver [Retirar una versión](#retirar-una-versión). No hay forma de borrar un bot; su nombre sí se puede [cambiar](#cambiar-el-nombre). La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
 
 ## Navegación del bot
 

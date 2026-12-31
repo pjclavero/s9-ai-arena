@@ -18,6 +18,8 @@
  *     participante cuya visibilidad NO sea `private` (`team` o `public`). Mismo
  *     criterio que TD-005 (`POST /battles`, `rating-history`): un bot `private`
  *     no se comparte ni con su equipo.
+ *  3b. CREADOR (V-03): quien creó la batalla de práctica B, aunque ningún bot sea suyo. Consta en su trabajo
+ *     `run_battle` (`requestedBy`, routes/battles.ts); las anteriores a ese dato no lo tienen.
  *  4. PÚBLICO (anónimos y ajenos): SÓLO si `S9_PUBLIC_REPLAYS_ENABLED` está
  *     activada explícitamente Y B está `finished` Y B es MOSTRABLE EN PÚBLICO
  *     (`wherePubliclyShowable`): NINGÚN bot participante es no-público
@@ -79,7 +81,7 @@ export async function organizerCreatedTournament(db: Knexish, auth: Auth, tourna
 
 /**
  * Restringe una consulta sobre `battles` a las que el solicitante puede leer
- * por las vías 2-4 (la 1, staff, no filtra). Una sola definición para el
+ * por las vías 1b-4 (la 1, staff, no filtra). Una sola definición para el
  * listado y para el acceso por id: imposible que diverjan.
  */
 export function whereReplayReadable(db: Knexish, q: any, auth: Auth, publicEnabled: boolean): any {
@@ -119,6 +121,12 @@ export function whereReplayReadable(db: Knexish, q: any, auth: Auth, publicEnabl
       if (any) w.orWhere(own);
       else w.where(own);
       any = true;
+      // V-03 · su creador, por el trabajo que la encoló (clave única: una fila por batalla).
+      w.orWhereExists(
+        db("jobs")
+          .whereRaw("jobs.dedupe_key = 'run_battle:' || battles.id::text")
+          .whereRaw("jobs.payload->>'requestedBy' = ?", [userId]),
+      );
     }
     if (publicEnabled) {
       const pub = (x: any) => wherePublicReplay(db, x);

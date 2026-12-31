@@ -5,6 +5,7 @@
  * API (services/admin-backups.ts), igual que desde la web. Cada caso tiene su mutante en scripts/adm6-mutants.py.
  *
  *  [ADM6_EXEC_BACKUP_RUN]              copia ahora ⇒ snapshot nuevo, orden `done` y lista publicada (sin rutas).
+ *  [V10_TAMANO]                        el tamaño de cada copia consta aunque restic no guarde el resumen (< 0.17).
  *  [ADM6_EXEC_ENSAYO_AISLADO]          el ensayo valida recuentos, migraciones y replays y NO toca la BD viva.
  *  [ADM6_EXEC_SIN_RESTOS]              tras cada orden (bien o mal) el directorio de trabajo queda vacío (REV359-F6).
  *  [ADM6_EXEC_SIN_COPIA_PREVIA]        sin copia previa verificada la restauración viva no toca nada.
@@ -262,6 +263,38 @@ describe("ADM-6 · admin-executor.sh contra PG real y dobles fieles", () => {
         .orderBy("id")
     ).map((a) => a.action);
     expect(acts).toEqual(["admin.op.requested", "admin.op.started", "admin.op.succeeded"]);
+  });
+
+  it("[V10_TAMANO] con un restic que no guarda el resumen, el tamaño de cada copia sale de `restic stats`, una vez", async () => {
+    const statsCalls = () =>
+      readFileSync(join(fakebin, "restic.args"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith('["stats"')).length;
+    const sizeOf = async () => {
+      const st = await h.db("backup_executor_state").first();
+      const snap = (st.snapshots as { id: string; sizeBytes: number | null }[]).find((s) => s.id === S1);
+      expect(snap).toBeTruthy();
+      return snap!.sizeBytes;
+    };
+    const bySummary = await sizeOf();
+    expect(bySummary).toBeGreaterThan(0);
+    expect(statsCalls()).toBe(0); // con resumen no se pregunta nada más
+
+    // Si restic no lo dice, sigue sin constar: nunca un tamaño inventado, y la lista se publica igual.
+    const old = { FAKE_RESTIC_NO_SUMMARY: "1" };
+    expect(runExec({ ...old, FAKE_RESTIC_STATS_FAIL: "1" }).status).toBe(0);
+    expect(await sizeOf()).toBeNull();
+
+    // Dos publicaciones del mismo proceso: la segunda no vuelve a leer el repositorio.
+    const before = statsCalls();
+    const count = (await h.db("backup_executor_state").first()).snapshots.length;
+    const r = runExecWith(
+      `eval "real_$(declare -f publish_snapshots)"; publish_snapshots() { real_publish_snapshots; real_publish_snapshots; }`,
+      old,
+    );
+    expect(r.status, r.stderr).toBe(0);
+    expect(await sizeOf()).toBe(bySummary);
+    expect(statsCalls() - before).toBe(Math.min(count, 5));
   });
 
   it("[ADM6_EXEC_ENSAYO_AISLADO] el ensayo verifica recuentos, migraciones y replays y NO toca la BD viva ni los volúmenes", async () => {

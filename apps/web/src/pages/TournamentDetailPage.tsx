@@ -10,6 +10,7 @@ import { BroadcastButton } from "../broadcast/BroadcastButton.js";
 import { useResource, ResourceView, type Resource } from "../resource.js";
 import type { Tournament } from "./TournamentsPage.js";
 import {
+  BATTLE_STATUS_NAME,
   TOURNAMENT_FORMAT_NAME,
   TOURNAMENT_STATE_NAME,
   botVersionLabel,
@@ -98,6 +99,11 @@ export function cancelBlockedReason(state: string): string | null {
 export const CANCEL_CONFIRM_TEXT =
   "¿Cancelar el torneo? No se generará calendario ni se jugará ninguna batalla y no se podrá reabrir. " +
   "No se borra nada: las inscripciones y el historial se conservan.";
+
+/** V-07 · Texto de la confirmación: cerrar no se puede deshacer. */
+export const CLOSE_CONFIRM_TEXT =
+  "¿Cerrar las inscripciones? Las versiones inscritas quedan congeladas, se fijan las semillas y se genera el " +
+  "calendario. No se puede deshacer ni volver a abrir.";
 
 /** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). */
 function battleLabel(b: TournamentBattle): string {
@@ -308,6 +314,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
   /** El último cierre se rechazó por inscripciones que no compiten: se anuncia que la lista está en la ficha. */
   const [closeBlocked, setCloseBlocked] = useState(false);
   async function onCloseEntries() {
+    if (!window.confirm(CLOSE_CONFIRM_TEXT)) return;
     setEntryMsg(null);
     setCloseBlocked(false);
     try {
@@ -636,7 +643,7 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
                         {battleLabel(b)}
                         <br />
                         <small>
-                          {b.status} — <BattleLink battle={b} />
+                          {labelOf(BATTLE_STATUS_NAME, b.status)} — <BattleLink battle={b} />
                         </small>
                       </li>
                     ))}

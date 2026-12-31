@@ -272,7 +272,8 @@ export function tournamentRoutes(
       broadcast,
       enrollment,
     } = req.body ?? {};
-    if (typeof name !== "string" || !name || name.length > 64) throw badRequest("name obligatorio (máx. 64)");
+    if (typeof name !== "string" || !name || name.length > 64)
+      throw badRequest("Escribe un nombre para el torneo, de hasta 64 caracteres");
     if (!FORMATS.includes(format)) throw badRequest(`format debe ser uno de ${FORMATS.join(", ")}`);
     if (!MODES.includes(mode)) throw badRequest(`mode debe ser uno de ${TOURNAMENT_ALLOWED_MODES.join(", ")}`);
     // B3 (V1, D-OP-9) · CTF y control de zona quedan FUERA de los torneos: 400 estable, antes de

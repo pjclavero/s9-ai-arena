@@ -44,7 +44,7 @@ Si aún no se ha jugado ningún torneo en ese modo, verás «Todavía no hay cla
 ## Lo que todavía no hay
 
 - La clasificación de un torneo individual concreto (sí se ve su cuadro). La de un torneo **por equipos** está en su ficha: [Torneos](tournaments.md#seguir-el-torneo).
-- Un ranking general por equipos, un historial gráfico del rating de cada bot y elegir temporada. El historial de rating de un bot existe en la plataforma pero no tiene pantalla.
+- Un ranking general por equipos, un gráfico del rating y elegir temporada en esta página. La evolución de un bot, por temporada y modo, está en la sección **Puntuación** de su ficha ([Mis bots](bots.md#navegación-del-bot)).
 
 ## Para quien quiera la fórmula
 

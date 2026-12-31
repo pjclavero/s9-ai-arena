@@ -6,7 +6,8 @@ import { Router } from "express";
 import multer from "multer";
 import type { Db } from "../db/connection.js";
 import { defineOperation, defineExtension } from "../registry.js";
-import { pathParam, queryUuid } from "../params.js";
+import { pathParam, querySearch, queryUuid } from "../params.js";
+import { asUploadError } from "../middleware/upload-error.js";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "../errors.js";
 import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
 import {
@@ -28,7 +29,7 @@ import { decodePackage, PackageValidationError } from "../services/source-packag
 import { diffFiles } from "../services/bot-version-diff.js";
 import { findVersionArtifact } from "../../../bot-manager/src/launch-verify.js";
 import type { Auth } from "../services/bots.js";
-import { battleEligibilityOf } from "../services/version-eligibility.js";
+import { battleEligibilityOf, COMPETITION_STATES } from "../services/version-eligibility.js";
 import { audit } from "../audit.js";
 import { assertCatalogSelectable } from "../services/moderation.js";
 
@@ -67,6 +68,8 @@ export function botToJson(bot: Record<string, unknown>, latestPublished?: number
     id: bot.id,
     name: bot.name,
     ownerId: bot.owner_id,
+    // V-11 · sólo llega en los listados del staff (listBots).
+    ownerName: bot.owner_name ?? undefined,
     teamId: bot.team_id ?? undefined,
     visibility: bot.visibility,
     latestPublishedVersion: latestPublished,
@@ -209,8 +212,13 @@ export function buildToJson(b: Record<string, unknown>, opts: { includeLogs: boo
   };
 }
 
+/** V-01 · la versión más reciente que puede jugar: congelada por un torneo (`frozen`) sigue publicada. */
 async function latestPublishedVersion(db: Db, botId: string): Promise<number | undefined> {
-  const r = await db("bot_versions").where({ bot_id: botId, state: "published" }).max("version as m").first();
+  const r = await db("bot_versions")
+    .where({ bot_id: botId })
+    .whereIn("state", [...COMPETITION_STATES])
+    .max("version as m")
+    .first();
   return r?.m ?? undefined;
 }
 
@@ -239,12 +247,24 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
     const limit = parseLimit(req.query.limit);
     const cursor = decodeCursor(req.query.cursor as string | undefined);
     const ownerId = queryUuid(req, "ownerId");
+    const search = querySearch(req, "q");
+    const staff = isStaff(req.auth);
     // TD-068 / D-OP-6 · la visibilidad se filtra EN SQL (`whereBotVisible`, misma regla que `canSeeBot`):
     // nunca se leen filas que el solicitante no puede ver, así que no hay bucle por bloques, ni páginas
     // cortas o vacías con cursor, ni id/instante ajeno en el cursor (el cursor es siempre el del último
     // elemento VISIBLE de la página). Coste O(limit) por petición.
     let q = db("bots")
       .select("bots.*", db.raw(cursorTsSql("bots.created_at")))
+      .modify((b: any) => {
+        // V-11 · el nombre del dueño, y buscar por él, sólo para el staff.
+        const owner = "(SELECT u.display_name FROM users u WHERE u.id = bots.owner_id)";
+        if (staff) b.select(db.raw(`${owner} AS owner_name`));
+        if (search === undefined) return;
+        b.where((w: any) => {
+          w.whereRaw("strpos(lower(bots.name), lower(?)) > 0", [search]);
+          if (staff) w.orWhereRaw(`strpos(lower(${owner}), lower(?)) > 0`, [search]);
+        });
+      })
       .orderBy([
         { column: "created_at", order: "desc" },
         { column: "id", order: "desc" },
@@ -479,7 +499,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
         if (err && (err as { code?: string }).code === "LIMIT_FILE_SIZE") {
           return next(new ApiError(413, "source_too_large", "El código supera el límite de 10 MB (E6.M)"));
         }
-        next(err);
+        next(err && asUploadError(err));
       });
     },
   );

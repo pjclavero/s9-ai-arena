@@ -18,7 +18,7 @@ vi.mock("../src/api.js", () => ({
 }));
 
 import { api } from "../src/api.js";
-import { TournamentDetailPage } from "../src/pages/TournamentDetailPage.js";
+import { CLOSE_CONFIRM_TEXT, TournamentDetailPage } from "../src/pages/TournamentDetailPage.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 const ME = { id: "u1", displayName: "Ana", email: "a@a.es", roles: ["user", "organizer"], twoFactorEnabled: false };
@@ -47,7 +47,14 @@ describe("#291 · Cerrar inscripciones según viewerCanManage", () => {
     mockDetail({ viewerCanManage: true });
     render(<TournamentDetailPage id="t1" me={ME} />);
     const btn = await screen.findByTestId("close-entries");
+    // V-07 · sin confirmar no se cierra: no se puede deshacer.
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await userEvent.click(btn);
+    expect(confirm).toHaveBeenCalledWith(CLOSE_CONFIRM_TEXT);
+    expect(calls.filter((c) => c.method === "POST")).toEqual([]);
+    confirm.mockReturnValue(true);
+    await userEvent.click(btn);
+    confirm.mockRestore();
     await waitFor(() =>
       expect(calls).toContainEqual({ method: "POST", path: "/tournaments/t1/actions/close-entries" }),
     );

@@ -305,6 +305,25 @@ UPDATE backup_executor_state
 SQL
 }
 
+# V-10 · Tamaño de los snapshots que no lo traen: restic < 0.17 no guarda `summary`. Se pide a `restic stats` una sola vez
+# por snapshot (no cambian) y como mucho 5 por publicación, los más recientes primero: lee sus índices. Sin cerrojo,
+# para no estorbar a la copia programada. Al primer fallo se deja: el tamaño sigue sin constar hasta la siguiente.
+declare -A SNAP_BYTES=()
+fill_sizes() { # $1 lista JSON, de la más reciente a la más antigua. Deja FILLED.
+  local id n asked=0
+  FILLED="$1"
+  while IFS= read -r id; do
+    if [ -z "${SNAP_BYTES[$id]:-}" ]; then
+      [ "$asked" -lt 5 ] || continue
+      asked=$((asked + 1))
+      n="$(timeout 30 restic stats --no-lock --json --mode restore-size "$id" 2>/dev/null </dev/null | jq -r '.total_size // empty' 2>/dev/null)"
+      [[ "$n" =~ ^[0-9]+$ ]] || { asked=5; continue; }
+      SNAP_BYTES[$id]="$n"
+    fi
+    FILLED="$(jq -c --arg id "$id" --argjson n "${SNAP_BYTES[$id]}" 'map(if .id == $id then .sizeBytes = $n else . end)' <<<"$FILLED")"
+  done < <(jq -r '.[] | select(.sizeBytes == null) | .id' <<<"$1")
+}
+
 # Lista de snapshots (sin rutas) y salud del repositorio: `restic snapshots --json` + jq.
 publish_snapshots() {
   local raw snaps repo
@@ -313,6 +332,8 @@ publish_snapshots() {
           | {id, shortId: .short_id, time, tags: (.tags // []), host: .hostname,
              sizeBytes: (.summary.total_bytes_processed // null), files: (.summary.total_files_processed // null)} ]
         | sort_by(.time) | reverse | .[:60]' 2>/dev/null)"; then
+    fill_sizes "$snaps"
+    snaps="$FILLED"
     repo="$(jq -cn --arg t "$(date -u +%FT%TZ)" '{ok:true, checkedAt:$t, error:null}')"
   else
     snaps=""
