@@ -748,10 +748,7 @@ describe("C2 · assert-container-proxy-e2e: el veredicto no se deja engañar", (
       "las métricas no escuchan en platform",
       (d) => patch(d, "listen.json", (v) => v.filter((l: any) => l.addr !== hexAddr("172.20.0.4", 8086))),
     ],
-    [
-      "métricas en todas las interfaces (IPv6 ::)",
-      (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`),
-    ],
+    ["métricas en todas las interfaces (IPv6 ::)", (d) => listenAlso(d, "tournament-worker", `${"0".repeat(32)}:1F96`)],
     // ── R14 · TD-079: alcance de un bot ──
     ["sin medir la IP del host en arena", (d) => writeFileSync(join(d, "bot-host-gateway.json"), "[]")],
     [

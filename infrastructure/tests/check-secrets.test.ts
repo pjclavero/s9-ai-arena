@@ -118,6 +118,8 @@ describe("check-secrets", () => {
   const raros: [string, string][] = [
     ["una clave desconocida", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b:\n    environment: B\n"],
     ["una ruta con variable", "secrets:\n  a:\n    file: ${DIR}/a.txt\n"],
+    ["un nombre entre comillas", 'secrets:\n  a:\n    file: ./secrets/a.txt\n  "b":\n    file: ./secrets/b.txt\n'],
+    ["una clave de más", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b: { file: ./secrets/b.txt, name: x }\n"],
     ["otro sangrado", "secrets:\n    a:\n        file: ./secrets/a.txt\n"],
     ["un secreto sin origen", "secrets:\n  a:\n    file: ./secrets/a.txt\n  b:\n"],
     ["el bloque en una línea", "secrets: { a: { file: ./secrets/a.txt } }\n"],
