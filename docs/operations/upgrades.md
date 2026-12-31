@@ -319,7 +319,7 @@ Los pasos 1 y 2 y la construcción del bundle no tocan nada en marcha: hazlos **
 
    ```bash
    L=/root/s9-td062/DIGESTS.transicion.lock
-   : "${SHA:?}" "${ANTERIOR:?}"   # vacíos, la lista saldría sin el digest anterior y sin avisar
+   : "${SHA:?}" "${ANTERIOR:?}" &&   # vacíos, la lista saldría sin el digest anterior y sin avisar
    { git -C "$S" show "$SHA:runtimes/DIGESTS.lock"; git -C "$S" show "$ANTERIOR:runtimes/DIGESTS.lock"; } \
      | grep -E '^(python|node) ' | sort -u >"$L"
    cat "$L"   # una línea por imagen: la que cambia sale dos veces, con dos digests
@@ -342,7 +342,8 @@ Los pasos 1 y 2 y la construcción del bundle no tocan nada en marcha: hazlos **
    ```bash
    cd /opt/s9-ai-arena   # el clon del despliegue
    DC="docker compose -f infrastructure/docker-compose.yml --env-file infrastructure/.env --profile production --profile streaming"
-   $DC stop -t 45 tournament-worker bot-build-worker &&
+   : "${S:?}" "${L:?}" "${EXPECTED:?}" && test -s "$L" &&   # en otra shell hay que definirlas otra vez
+     $DC stop -t 45 tournament-worker bot-build-worker &&
      S9PX_LOCK_SRC="$L" S9PX_EXPECT_SHA256="$EXPECTED" bash "$S/infrastructure/scripts/install-docker-proxy.sh" install &&
      /usr/local/sbin/s9-docker-proxy-preflight validate; echo rc=$?     # 0
    ```
@@ -561,6 +562,7 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
    [Vuelta atrás](#vuelta-atrás): los torneos que devuelva no podrán jugarse; decide qué hacer con ellos antes de seguir.
    Adelanta también lo que no toca nada en marcha: los pasos 1 y 2 de [Cambiar una imagen de runtime](#runtime-digest) y
    la construcción del bundle, con `ANTERIOR` en el SHA completo de `94852bb9`. Necesitan la CI de `main` terminada.
+   Después vuelve al clon del despliegue y define ahí `$DC`: todo lo que sigue usa rutas relativas.
 2. **Sin batallas, builds ni emisión.** Activa el **modo mantenimiento** en Administración → Mantenimiento, con duración
    de sobra, espera a que termine lo que esté en curso y comprueba con `sudo bash infrastructure/scripts/preflight-apagado.sh`
    (rc 0).
@@ -594,7 +596,7 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
    ```
 
    Cuando esté `healthy`, haz otra copia como en el paso 3. La imagen trae un OpenSSH más nuevo: si no se entiende con tu
-   servidor SFTP, se ve ahora, con todo lo demás sin tocar. Si falla, vuelve a poner el `BACKUP_TAG` anterior y para aquí.
+   servidor SFTP, se ve ahora, con todo lo demás sin tocar. Si falla, vuelve a poner el `BACKUP_TAG` anterior, repite la orden y para aquí.
 
 7. **Migraciones, roles y permisos**, desde un contenedor efímero. Aplica la 038 (la 039 no existe: los roles no son una
    migración), crea los cuatro roles y da los permisos. Se puede repetir:
@@ -636,7 +638,8 @@ Las secciones y notas de cada PR explican el porqué; si alguna da otro orden, m
 14. **Comprobaciones.** Sal del modo mantenimiento y mira:
     - `sudo $DC ps`: 12 servicios (11 de `production` y `streamer`), todos `healthy`, y `/version` con el commit nuevo;
       `sudo node infrastructure/scripts/check-running-image-id.mjs` da rc 0;
-    - `bash infrastructure/scripts/smoke.sh <url>` en rc 0;
+    - `bash infrastructure/scripts/smoke.sh <url>` en rc 0; si da `000` porque el servidor no resuelve su propio nombre
+      público, usa la dirección local del gateway;
     - un build, una batalla de práctica vista en directo y su replay; un mapa generado y publicado; una invitación a un
       equipo;
     - Administración → Backups: el servicio de copias da señal y las copias enseñan su tamaño;

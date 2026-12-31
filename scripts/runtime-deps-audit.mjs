@@ -38,7 +38,7 @@ export const ENTRYPOINTS = Object.freeze([
 ]);
 
 const IMPORT_RE =
-  /(?:^|\n)\s*(?:import|export)[^;]*?from\s*["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:^|\n)\s*(?:import|export)[^;]*?from\s*["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\(\s*["']([^"']+)["']\s*\)|(?:^|\n)\s*import\s+["']([^"']+)["']/g;
 
 /** `./app.js` → `./app.ts`; también index y extensión omitida. */
 function resolverRelativo(desde, mod) {
@@ -98,7 +98,7 @@ export function recorrer(entrypoints = ENTRYPOINTS) {
     IMPORT_RE.lastIndex = 0;
     let m;
     while ((m = IMPORT_RE.exec(texto)) !== null) {
-      const mod = m[1] ?? m[2] ?? m[3];
+      const mod = m[1] ?? m[2] ?? m[3] ?? m[4];
       if (!mod) continue;
       if (mod.startsWith(".") || mod.startsWith("/")) {
         const r = resolverRelativo(f, mod);

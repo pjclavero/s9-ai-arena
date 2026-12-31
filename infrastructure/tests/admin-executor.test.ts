@@ -646,7 +646,7 @@ for _ in 1 2; do fill_sizes '${list}'; echo "$FILLED"; done`;
       expect(r.status, r.stderr).toBe(0);
       const row = await opRow(op.id);
       expect(row.status).toBe("failed");
-      expect(row.result.error).toMatch(/cerrojo/);
+      expect(row.result.error).toBe("el cerrojo de copias no se liberó a tiempo");
       expect(readdirSync(join(root, "repo", "snapshots")).length).toBe(before);
     } finally {
       try {

@@ -147,6 +147,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   tratan con bots no alcanzan contraseñas, sesiones, tokens ni claves de streaming. Hay que crear cuatro secretos con
   `init-secrets.sh` y ejecutar `docker compose run --rm db-setup`, que ahora también es quien migra (TD-033, capa 2,
   #392).
+- Las imágenes de servicio parten de bases al día, sin npm ni dependencias de desarrollo: la de la API baja de 690 a unos
+  215 MB. La CI bloquea las que tengan una vulnerabilidad crítica con arreglo. Ya no se pueden lanzar pruebas dentro de
+  ellas (TD-031, #397, #401).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.
