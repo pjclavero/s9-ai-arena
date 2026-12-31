@@ -76,8 +76,7 @@ const enter = (id: string, botId: string) =>
 async function fill(id: string, count: number): Promise<void> {
   for (const b of bots.slice(0, count)) expect((await enter(id, b)).status).toBe(201);
 }
-const close = (id: string) =>
-  request(app).post(`/tournaments/${id}/actions/close-entries`).set(as(organizer)).send({});
+const close = (id: string) => request(app).post(`/tournaments/${id}/actions/close-entries`).set(as(organizer)).send({});
 const plan = async (id: string) => (await request(app).get(`/tournaments/${id}`)).body.battlePlan;
 const entryCount = async (id: string) => (await h.db("entries").where({ tournament_id: id })).length;
 const rowsOf = async (table: string) => Number((await h.db(table).count({ n: "*" }))[0].n);

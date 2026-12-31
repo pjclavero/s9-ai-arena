@@ -27,7 +27,10 @@ beforeAll(async () => {
   bots = await createBots(h.db, 9, "size");
   teams = [];
   for (let i = 0; i < 4; i++) {
-    const [t] = await h.db("teams").insert({ name: `size-${i}`, captain_id: organizerId }).returning("id");
+    const [t] = await h
+      .db("teams")
+      .insert({ name: `size-${i}`, captain_id: organizerId })
+      .returning("id");
     teams.push(t.id);
   }
 }, 180_000);

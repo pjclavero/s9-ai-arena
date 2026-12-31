@@ -104,9 +104,7 @@ export async function assertBattlesWithinLimit(db: Db, t: Row, when: "entry" | "
   const plan = await battlePlanOf(db, t, entries);
   if (plan.maxBattles <= plan.limit) return;
   const unit = t.format === "teams" ? "equipos" : "participantes";
-  const size =
-    `con ${plan.participants} ${unit} el torneo tendría ${plan.maxBattles} batallas ` +
-    `y su límite es ${plan.limit}`;
+  const size = `con ${plan.participants} ${unit} tendría ${plan.maxBattles} batallas y su límite es ${plan.limit}`;
   throw conflict(
     "tournament_too_many_battles",
     when === "entry"

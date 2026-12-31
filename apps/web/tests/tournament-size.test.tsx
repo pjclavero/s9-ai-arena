@@ -33,8 +33,7 @@ function serve(creationLimits?: { maxRoundsPerPairing: number; maxBattles: numbe
 const LIMITS = { maxRoundsPerPairing: 10, maxBattles: 150 };
 const text = (id: string) => screen.getByTestId(id).textContent ?? "";
 const fill = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
-const choose = (label: string, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = () => {
   fireEvent.change(screen.getByLabelText("nombre del torneo"), { target: { value: "Copa" } });
   fireEvent.click(screen.getByTestId("create-tournament"));
