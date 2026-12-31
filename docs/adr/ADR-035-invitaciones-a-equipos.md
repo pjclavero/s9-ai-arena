@@ -1,4 +1,4 @@
-# ADR-032 · A un equipo se entra aceptando, y quien invita no averigua nada
+# ADR-035 · A un equipo se entra aceptando, y quien invita no averigua nada
 
 **Estado:** propuesto (2026-12-31; [TD-041](../roadmap/technical-debt.md#td-041), decidido por el operador el 2026-12-31) · **Ámbito:** `apps/api/src/services/{team-invitations,team-membership}.ts`, `apps/api/src/routes/teams.ts`, `apps/api/src/db/migrations.ts` (038), `apps/web/src/pages/{TeamsPage,TeamInvitations}.tsx` y `apps/api/openapi.yaml` (0.47.0)
 

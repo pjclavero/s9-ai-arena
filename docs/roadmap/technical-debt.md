@@ -995,7 +995,7 @@ Estados posibles:
 - **Problema:** Enumeración de emails registrados creando un equipo propio; incorporar a terceros sin su consentimiento.
 - **Solución prevista:** Invitaciones que el invitado acepta; respuesta indistinguible exista o no la cuenta.
 - **Condición de cierre:** Test: misma respuesta para email existente e inexistente; sin acceso hasta aceptar.
-- **Cierre:** el alta directa desaparece y se entra aceptando una invitación ([ADR-032](../adr/ADR-032-invitaciones-a-equipos.md)). Pruebas en `apps/api/src/v1-team-invitations.test.ts`: `TD041_NO_ORACLE` compara respuestas, listado y consultas con y sin cuenta, y `TD041_CONSENT`, que nadie entra sin aceptar.
+- **Cierre:** el alta directa desaparece y se entra aceptando una invitación ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)). Pruebas en `apps/api/src/v1-team-invitations.test.ts`: `TD041_NO_ORACLE` compara respuestas, listado y consultas con y sin cuenta, y `TD041_CONSENT`, que nadie entra sin aceptar.
 - **Queda fuera:** el registro público sigue diciendo si un correo está en uso, y crear un bot dentro de un equipo (`createBot`) comprueba la membresía sin bloquearla: si coincide con la salida de su dueño, el bot podría quedarse en el equipo.
 
 <a id="td-042"></a>

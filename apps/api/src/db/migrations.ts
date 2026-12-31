@@ -2019,7 +2019,7 @@ const m037_pending_accounts: Migration = {
   },
 };
 
-// TD-041 · Invitaciones a un equipo, por correo y sin mirar si tiene cuenta (services/team-invitations.ts, ADR-032).
+// TD-041 · Invitaciones a un equipo, por correo y sin mirar si tiene cuenta (services/team-invitations.ts, ADR-035).
 //  - Una fila = una invitación viva. Aceptar o cancelar la BORRA; caducada, no vale y se borra con la siguiente.
 //  - `declined_at` la oculta a la persona invitada, no al capitán: para él sigue pendiente, como si no hubiera cuenta.
 //  - No referencia a `users` por el correo a propósito: la cuenta puede no existir todavía.

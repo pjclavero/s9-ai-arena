@@ -1,5 +1,5 @@
 /**
- * TD-041 · Invitaciones a un equipo (ADR-032). Nadie entra en un equipo sin aceptar.
+ * TD-041 · Invitaciones a un equipo (ADR-035). Nadie entra en un equipo sin aceptar.
  *
  *  - SIN ORÁCULO. Invitar no consulta `users`: hace lo mismo, tarda lo mismo y responde lo mismo tenga el correo cuenta
  *    o no, esté bloqueada o ya sea miembro. Lo que el capitán ve después tampoco cambia solo: que alguien la rechace

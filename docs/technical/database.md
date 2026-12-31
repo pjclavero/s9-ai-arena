@@ -47,7 +47,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `026_tournament_invitations` | `tournaments.enrollment` (`open` por defecto) y `tournament_invitations` (sólo el sha256 del token; una activa por torneo). Va detrás de la 025 (ADM-3, #347). Ver [tournament-invitations.md](tournament-invitations.md) |
 | `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
-| `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-032](../adr/ADR-032-invitaciones-a-equipos.md)) |
+| `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 
 ## Cómo se aplican
 

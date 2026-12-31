@@ -1,5 +1,5 @@
 /**
- * TD-041 · Entrar y salir de un equipo sin estados a medias (ADR-032).
+ * TD-041 · Entrar y salir de un equipo sin estados a medias (ADR-035).
  *
  * ORDEN DE BLOQUEO: equipo → torneos abiertos (por id) → bots (por id) → membresía. Es el de la inscripción de equipo y
  * el del cierre (torneo → bots), con el equipo delante. El equipo se bloquea `FOR NO KEY UPDATE`: dos cambios de
