@@ -669,7 +669,7 @@ describe.skipIf(SKIP_LOCALLY_WITHOUT_DOCKER)(
       const snapshots = await dockerExec(BACKUP_CONTAINER, [
         "sh",
         "-c",
-        `RESTIC_REPOSITORY="sftp:${SFTP_USER}@${SFTP_CONTAINER}:${CHROOT_PATH}" RESTIC_PASSWORD_FILE=/run/secrets/restic_password restic snapshots --tag s9-arena-data --json`,
+        `RESTIC_REPOSITORY="sftp:${SFTP_USER}@${SFTP_CONTAINER}:${CHROOT_PATH}" RESTIC_PASSWORD_FILE=/run/secrets/restic_password restic snapshots --tag s9-arena-data --json 2>/dev/null`,
       ]);
       expect(snapshots.code).toBe(0);
       const parsed = JSON.parse(snapshots.out);
