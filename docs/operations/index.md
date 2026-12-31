@@ -66,6 +66,7 @@ nuevo ([TD-023](../roadmap/technical-debt.md#td-023)).
 | Borrar el historial competitivo anterior a V1 (reset previo a V1, irreversible, en modo mantenimiento) | [v1-reset.md](v1-reset.md) | web (Administración → Mantenimiento); CLI sólo como último recurso |
 | Llevar bots y equipos a una instalación nueva (export/import portable) | [portable-export.md](portable-export.md) | cualquier host con Node y acceso a las dos APIs |
 | Saber si la instalación está lista | [readiness.md](readiness.md) | host |
+| Validar la captura de bandera antes de habilitarla | [ctf-validation.md](ctf-validation.md) | web + host |
 | Diagnosticar | [diagnostics.md](diagnostics.md) · [troubleshooting.md](troubleshooting.md) | host |
 | Actualizar o cambiar la versión de un servicio | [upgrades.md](upgrades.md) | host de build + host productivo |
 | Detectar deriva entre lo declarado y lo que corre | [runtime-drift-scanner.md](runtime-drift-scanner.md) | host |
