@@ -54,8 +54,7 @@ import { InfrastructureFailure, toInfrastructureFailure } from "./errors.js";
 import type { AgentsKind, BattleContext, BattleExecution, BattleExecutor } from "./battle-runner.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
 import { BattleResourceRegistry, defaultBattleResources } from "./battle-resources.js";
-import type { MemoryOffer } from "../../../packages/competition/memory.js";
-import type { CollectedMemory } from "../../arena-engine/src/protocol-server.js";
+import type { CollectedMemory, MemoryOffer } from "../../../packages/competition/memory.js";
 import { defaultReplayLimits, type ReplayLimitsConfig } from "./replay-limits.js";
 import { workerMetrics } from "./worker-metrics.js";
 
