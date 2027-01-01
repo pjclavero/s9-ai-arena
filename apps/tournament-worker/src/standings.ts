@@ -120,8 +120,7 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
       "battles.id",
       "battles.match_id",
       "battles.game_index",
-      // Por el nombre de la clave: así vale también antes de la migración que añade la columna.
-      db.raw("to_jsonb(battles)->>'home_team' AS home_team"),
+      "battles.home_team",
       "battles.result",
       "battles.official",
       "battles.status",

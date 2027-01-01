@@ -228,6 +228,7 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
         decisionDeadlineMs: Math.max(80, tickIntervalMs * 6),
         // Conexión → HELLO: tramo del bot (TD-034).
         handshakeTimeoutMs: timeouts.botExecutionMs,
+        ...(input.memory ? { memory: memoryByVehicle(vehicles, input.memory) } : {}),
       });
       // Parar el ProtocolServer = dejar de generar ticks/observaciones y cerrar
       // las conexiones de los bots (fase 1 del teardown).
@@ -546,6 +547,8 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
         ]);
         // V1 REPLAYS PR-3 · el replay ya no se recoge del motor: lo grabó el ReplayRecorder (sink) del ejecutor.
         offDisconnect();
+        // v1x:F · acotado por el propio servidor; sin bots con memoria resuelve al momento. Un aborto lo corta `stop()`.
+        const saved = input.memory ? await untilAborted(server.collectMemory(), signal) : {};
 
         // Última muestra (por si el contenedor aún vive) y se fija la medida.
         cpuSamplerImpl.stop();
@@ -581,6 +584,13 @@ export function containerAgents(opts: ContainerAgentsOptions): AgentDriver {
           result,
           cpuMsByBot: Object.fromEntries(cpuMsByBot),
           diagnosticsByBot: Object.fromEntries(diagnosticsByBot),
+          ...(input.memory
+            ? {
+                memoryByBot: Object.fromEntries(
+                  vehicles.filter((v) => Object.hasOwn(saved, v.vehicleId)).map((v) => [v.botId, saved[v.vehicleId]]),
+                ),
+              }
+            : {}),
         };
       } finally {
         if (guard) clearTimeout(guard);
@@ -610,6 +620,13 @@ export function battleGuardFailure(overallMs: number, tick: number, maxTicks: nu
         "engine_start_failure",
         `timeout global de la batalla tras ${overallMs} ms sin ningún tick jugado`,
       );
+}
+
+/** v1x:F · de botId (BD) a vehículo (motor). */
+function memoryByVehicle(vehicles: AgentDriverInput["vehicles"], memory: NonNullable<AgentDriverInput["memory"]>) {
+  return Object.fromEntries(
+    vehicles.filter((v) => Object.hasOwn(memory, v.botId)).map((v) => [v.vehicleId, memory[v.botId]]),
+  );
 }
 
 /** `p`, o rechazo con `signal.reason` en cuanto la batalla se aborta (sin esperar a `p`). */

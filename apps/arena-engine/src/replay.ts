@@ -13,7 +13,8 @@
  * determinista, o el replay fue manipulado. Ambas cosas son graves y hay que detectarlas.
  */
 import { createHash } from "node:crypto";
-import { Battle, type BattleConfig, type BattleResult, type BotAgent } from "./sim/battle.js";
+import { Battle, initialPosesProblem, type BattleConfig, type BattleResult, type BotAgent } from "./sim/battle.js";
+import type { InitialPose } from "../../../packages/competition/contracts.js";
 import type { ReplaySink } from "./sim/replay-sink.js";
 import { nowIso } from "./wall-clock.js";
 import deps from "./engine-deps.json" with { type: "json" };
@@ -38,6 +39,11 @@ import { respawnRearmPolicyOf, respawnRearmPolicyProblems } from "../../../packa
  * (paquete de MA), y este módulo no lo construye ni lo toca.
  */
 export const REPLAY_FORMAT_VERSION = 2 as const;
+/**
+ * Cabecera con despliegue (`initialPoses`). Una batalla sin él se sigue grabando como 2, idéntica byte a byte. Lleva
+ * número propio para que un motor que no conoce el despliegue diga «formato no soportado» y no «manipulado».
+ */
+export const REPLAY_FORMAT_DEPLOYMENT = 3 as const;
 /** Esquema de ids internos de entidades (proj_<seq>/mine_<seq> de un contador único). */
 export const REPLAY_ID_SCHEME = "entitySeq/v1";
 /** Cadencia por defecto de checkpoints (ticks). */
@@ -67,7 +73,7 @@ export interface ReplayCheckpointRecord {
 }
 
 export interface ReplayHeader {
-  formatVersion: 2;
+  formatVersion: typeof REPLAY_FORMAT_VERSION | typeof REPLAY_FORMAT_DEPLOYMENT;
   battleId: string;
   seed: string;
   rulesetId: string;
@@ -97,6 +103,8 @@ export interface ReplayHeader {
    * decisión con comando aceptado, y verify() divergiría desde el tick 0.
    */
   simulatedLatency?: { minCycles: number; maxCycles: number };
+  /** Salida real de cada bot. Presente si y sólo si `formatVersion` es 3. */
+  initialPoses?: InitialPose[];
 }
 
 export interface Replay {
@@ -208,7 +216,7 @@ export function headerRearmPolicyProblem(ruleset: any): string | null {
 /** Cabecera v2 de una config (la comparten replay y checkpoint). */
 export function buildHeaderV2(config: BattleConfig, versions: Record<string, string>): ReplayHeader {
   return {
-    formatVersion: REPLAY_FORMAT_VERSION,
+    formatVersion: config.initialPoses ? REPLAY_FORMAT_DEPLOYMENT : REPLAY_FORMAT_VERSION,
     battleId: config.battleId,
     seed: config.seed,
     rulesetId: config.ruleset.rulesetId,
@@ -230,7 +238,24 @@ export function buildHeaderV2(config: BattleConfig, versions: Record<string, str
     // N2 · imprescindible para que verify()/resimulateWithEvents() reconstruyan la
     // misma BattleConfig (ver comentario en ReplayHeader).
     simulatedLatency: config.simulatedLatency,
+    ...(config.initialPoses ? { initialPoses: config.initialPoses } : {}),
   };
+}
+
+/** ¿Formato que este motor entiende, con su despliegue presente sólo cuando toca y bien formado? `null` = sí. */
+export function headerFormatProblem(h: ReplayHeader | null | undefined): string | null {
+  const v = h?.formatVersion;
+  if (v !== REPLAY_FORMAT_VERSION && v !== REPLAY_FORMAT_DEPLOYMENT) {
+    return (
+      `unsupported_format: replay=${JSON.stringify(v)}, ` +
+      `soportada=${REPLAY_FORMAT_VERSION} (con despliegue, ${REPLAY_FORMAT_DEPLOYMENT})`
+    );
+  }
+  if ((v === REPLAY_FORMAT_DEPLOYMENT) !== (h!.initialPoses !== undefined)) {
+    return `deployment_mismatch: formatVersion=${v}, initialPoses=${h!.initialPoses === undefined ? "ausente" : "presente"}`;
+  }
+  const bad = initialPosesProblem(h!);
+  return bad ? `deployment_invalid: ${bad}` : null;
 }
 
 /** BattleConfig de re-simulación desde una cabecera v2 (cadencias incluidas: cierra P3-2). */
@@ -247,6 +272,7 @@ export function configFromHeader(h: ReplayHeader, recordReplay = false): BattleC
     participants: h.participants,
     recordReplay,
     simulatedLatency: h.simulatedLatency,
+    ...(h.initialPoses ? { initialPoses: h.initialPoses } : {}),
     // Motor 0.6.0 (ADR-036) · las reglas del motor que la grabó, si este sabe repetirlas.
     ...(isReproducedEngine(h.versions?.engine) ? { reproduceEngine: h.versions.engine } : {}),
     hashEveryNTicks: h.cadences?.hashEveryNTicks,
@@ -274,10 +300,8 @@ export function resumeIncompatibility(h: ReplayHeader): string | null {
 
 /** Por qué ESTE motor no puede verificar la cabecera (motivo explícito), o null si puede. */
 export function headerIncompatibility(h: ReplayHeader): string | null {
-  if (!h || h.formatVersion !== REPLAY_FORMAT_VERSION) {
-    // PR-4b · motivo único para un contenido que este motor no entiende (sin rama «formato anterior»).
-    return `unsupported_format: replay=${JSON.stringify(h?.formatVersion)}, soportada=${REPLAY_FORMAT_VERSION}`;
-  }
+  const format = headerFormatProblem(h);
+  if (format) return format;
   const cur = runningVersions(h.rulesetId);
   for (const k of ["engine", "physics", "protocol"] as const) {
     if (k === "engine" && isReproducedEngine(h.versions?.engine)) continue;

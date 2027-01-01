@@ -59,9 +59,10 @@ interface DetailParticipant extends ParticipantLike {
 interface BattleDetail extends BattleLike {
   mode: string;
   rulesetId?: string;
-  mapId: string;
+  /** Sin mapa: es secreto hasta que empiece. */
+  mapId?: string;
   mapName?: string;
-  mapVersion: number;
+  mapVersion?: number;
   tournamentId?: string;
   official?: boolean;
   /** v1x:A · un administrador anuló el resultado. */
@@ -392,7 +393,11 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
         )}
         <dt>Mapa</dt>
         <dd>
-          {b.mapName ?? b.mapId} (versión {b.mapVersion})
+          {b.mapId
+            ? `${b.mapName ?? b.mapId} (versión ${b.mapVersion})`
+            : b.status === "failed"
+              ? "Era secreto, y la batalla no llegó a empezar"
+              : "Secreto hasta que empiece la batalla"}
         </dd>
         <dt>Duración</dt>
         <dd data-testid="battle-duration">

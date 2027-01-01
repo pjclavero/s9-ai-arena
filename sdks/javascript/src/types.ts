@@ -11,6 +11,7 @@ export type {
   COMMANDBotMotor as CommandPayload,
   EVENTMotorBot as EventPayload,
   SHUTDOWNMotorBot as ShutdownPayload,
+  MEMORYBotMotor as MemoryPayload,
   Vec2,
 } from "./generated-types.js";
 

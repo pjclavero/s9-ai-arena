@@ -37,6 +37,7 @@ crear bot → programarlo → equiparlo → publicar una versión → batallas �
 | Lanzar una batalla | [Batallas](battles.md) |
 | Competir en un torneo | [Torneos](tournaments.md) |
 | Elegir cómo se puntúa un torneo que organizo | [Reglas de puntos](scoring-rules.md) |
+| Inscribir suplentes y elegir quién juega | [Alineaciones](lineups.md) |
 | Entender el ranking | [Ranking](rankings.md) |
 | Ver el Elo de bots, versiones y equipos | [Elo](elo.md) |
 | Crear o editar mapas | [Mapas](maps.md) |
@@ -44,6 +45,7 @@ crear bot → programarlo → equiparlo → publicar una versión → batallas �
 | Ver una batalla en directo | [Visor y espectador](viewer.md) |
 | Revisar una batalla terminada | [Replays](replays.md) |
 | Medir cómo juega mi bot | [Estadísticas](statistics.md) |
+| Que mi bot recuerde entre batallas, y probar caminos distintos | [Memoria](memory.md) |
 | Gestionar la plataforma (administradores) | [Administración](administration.md) |
 
 ## La ayuda está también dentro de la web

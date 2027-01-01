@@ -150,7 +150,7 @@ async function expectedBattles(trx: Knex.Transaction, seasonId: string, mode: st
       "b.id",
       "b.mode",
       "b.game_index",
-      trx.raw("to_jsonb(b)->>'home_team' AS home_team"),
+      "b.home_team",
       "b.status",
       "b.official",
       "b.result",

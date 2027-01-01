@@ -18,7 +18,9 @@ export function completenessProblems(c: ReplayContent): string[] {
   const problems: string[] = [];
   const h = c.header as Record<string, any> | null | undefined;
   if (!h || typeof h !== "object") return ["sin cabecera"];
-  if (h.formatVersion !== 2) problems.push(`formatVersion no soportada: ${String(h.formatVersion)}`);
+  // 3 = 2 con despliegue (`initialPoses`): uno sin el otro no se podría volver a simular.
+  if (h.formatVersion !== (h.initialPoses === undefined ? 2 : 3))
+    problems.push(`formatVersion no soportada: ${String(h.formatVersion)}`);
   if (!h.battleId) problems.push("cabecera sin battleId");
   if (!h.seed) problems.push("cabecera sin seed");
   if (!h.ruleset || !h.rulesetId) problems.push("cabecera sin ruleset");

@@ -265,6 +265,21 @@ async function seed(db: Db): Promise<void> {
   await db("streaming_ingests").insert({ platform: "youtube", primary_ingest_url: "rtmps://a.example.test/live2" });
   await db("streaming_settings").where({ id: 1 }).update({ enabled: true, version: 3 });
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });
+  // v1x:D · alineaciones (042): una fila en cada tabla.
+  const LINEUP = { starters: JSON.stringify([{ slot: 1, bot: { botId: B1, version: 1 } }]) };
+  await db("tournament_roster_policies").insert({ tournament_id: T1, policy: JSON.stringify({ policy: "closed" }) });
+  await db("tournament_reserves").insert({ tournament_id: T1, team_id: TEAM, bot_id: B3, version: 1, position: 1 });
+  await db("tournament_bot_versions").insert({ tournament_id: T1, team_id: TEAM, bot_id: B2, version: 2 });
+  await db("match_lineup_windows").insert({
+    match_id: M1,
+    tournament_id: T1,
+    starts_at: new Date(0),
+    lock_at: new Date(0),
+  });
+  await db("team_lineups").insert({ tournament_id: T1, team_id: TEAM, match_id: M1, ...LINEUP });
+  await db("battle_lineups").insert({ battle_id: BA1, team_id: TEAM, ...LINEUP });
+  await db("team_lineup_presets").insert({ team_id: TEAM, name: "Defensiva", starters: JSON.stringify([B1]) });
+  await db("lineup_history").insert({ tournament_id: T1, team_id: TEAM, actor_id: U1, action: "default_saved" });
   // 023-035 (V1): una fila en cada tabla nueva (las de una fila ya las crea su migración).
   await db("tournament_invitations").insert({ tournament_id: T2, token_sha256: "ab".repeat(32), created_by: U1 });
   // v1x:B · reglas de puntos de un torneo (las plantillas las siembra la 040).
@@ -296,8 +311,58 @@ async function seed(db: Db): Promise<void> {
     total: 1,
     bytes: 10,
   });
+  // v1x:F · memoria (044): lo aprendido en BA1 sobrevive al reset aunque su batalla se borre.
+  await db("memory_tournament_policies").insert({ tournament_id: T2, policy: JSON.stringify({ enabled: true }) });
+  await db("memory_battles").insert({
+    battle_id: BA1,
+    context: `official:${T1}`,
+    policy: JSON.stringify({}),
+    bots: JSON.stringify([]),
+  });
+  const [space] = await db("memory_spaces")
+    .insert({
+      scope: "bot_version",
+      subject_id: `${B1}@1`,
+      context: `official:${T1}`,
+      owner_id: U1,
+      bot_id: B1,
+      bot_version: 1,
+      last_n: 1,
+    })
+    .returning("id");
+  await db("memory_snapshots").insert({
+    space_id: space.id,
+    n: 1,
+    kind: "battle",
+    memory_schema: "v1",
+    data: Buffer.from("x"),
+    ops: Buffer.from("x"),
+    bytes: 2,
+    stored_bytes: 2,
+    sha256: "0".repeat(64),
+    battle_id: BA1,
+  });
+  await db("memory_journal").insert({
+    battle_id: BA1,
+    bot_id: B1,
+    version: 1,
+    owner_id: U1,
+    context: `official:${T1}`,
+    individual: "saved",
+  });
   await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
   await db("service_heartbeats").insert({ service: "tournament-worker" });
+  // v1x:E (043) · mapas y despliegue.
+  await db("formations").insert({ owner_id: U1, name: "F", shape: "line", slots: "[]" });
+  await db("tournament_map_policies").insert({
+    tournament_id: T1,
+    config: "{}",
+    nonce: "12".repeat(32),
+    commitment: "34".repeat(32),
+  });
+  await db("tournament_setups").insert({ tournament_id: T1, participant_id: B1, preferences: "{}", formations: "{}" });
+  await db("map_decisions").insert({ match_id: M1, game_index: 1, decision: "{}" });
+  await db("battle_deployments").insert({ battle_id: BA1, deployment: "{}" });
   await db("streaming_sessions").insert([
     {
       state: "stopped",
@@ -391,12 +456,27 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "scoped_rating_events",
       "battle_stats",
       "participants",
+      // v1x:D · alineaciones (042): antes que sus batallas, enfrentamientos y torneos.
+      "battle_lineups",
+      // v1x:E (043)
+      "lineup_history",
+      "team_lineups",
+      "match_lineup_windows",
+      "battle_deployments",
+      "memory_battles",
       "battles",
+      "map_decisions",
       "matches",
+      "tournament_bot_versions",
+      "tournament_reserves",
+      "tournament_roster_policies",
       "team_entry_consents",
       "tournament_invitations",
+      "tournament_setups",
+      "tournament_map_policies",
       "entries",
       "tournament_rules",
+      "memory_tournament_policies",
       "tournaments",
       "ratings",
       "scoped_ratings",

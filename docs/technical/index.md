@@ -154,14 +154,14 @@ qué efecto tiene de verdad cada campo en el motor (algunos no lo tienen).
 Formato, versionado, validación, generador procedural e importación Tiled. Dónde se guardan (en la
 API) y cómo guarda y reabre el editor visual.
 
-→ [maps.md](maps.md)
+→ [maps.md](maps.md) · mapa, bando y salida de cada batalla de torneo: [deployment.md](deployment.md)
 
 ### Torneos
 
 Inscripción, congelación de versiones, formatos, calendario, cuadro, series, rating Elo y
 clasificación.
 
-→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
+→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md) · suplentes y alineaciones: [lineups.md](lineups.md)
 → Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
 → Elo de versión y de equipo, en desarrollo: [rating-scopes.md](rating-scopes.md)
 

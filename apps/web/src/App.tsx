@@ -60,6 +60,8 @@ import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Adm
 import { ChampionshipsPage } from "./pages/competition/ChampionshipsPage.js"; // v1x:A · #/championships, también sin sesión
 import { SeasonsPage } from "./pages/competition/SeasonsPage.js"; // v1x:A · Administración → Temporadas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
+import { FormationsPage } from "./pages/competition/FormationsPage.js";
+import { TournamentMapsPage } from "./pages/competition/TournamentMapsPage.js";
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
 import { ReplaysPage } from "./pages/ReplaysPage.js"; // R7-A · listado global de replays
@@ -81,6 +83,8 @@ import { captureInvitationFromLocation, clearAllInvitations, pendingInvitation }
 // V1 ADM-SETUP (D-OP-44) · asistente de primer arranque y kit de recuperación del admin.
 import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
+import { LineupsPage } from "./pages/competition/LineupsPage.js"; // v1x:D · #/lineups
+import { MemoryPage } from "./pages/competition/MemoryPage.js";
 
 /** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
 const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
@@ -135,6 +139,7 @@ export function matchPanelRoute(
   route: string,
 ):
   | { kind: "tournamentBracket"; id: string }
+  | { kind: "tournamentMaps"; id: string }
   | { kind: "tournament"; id: string }
   | { kind: "battles"; botFilter?: string }
   | { kind: "battle-new" }
@@ -144,6 +149,8 @@ export function matchPanelRoute(
   // lo captura el patrón de detalle (que solo mira el primer segmento tras el id).
   const bracket = /^#\/tournaments\/([^/?]+)\/bracket(?:[/?]|$)/.exec(route);
   if (bracket) return { kind: "tournamentBracket", id: decodeURIComponent(bracket[1]) };
+  const maps = /^#\/tournaments\/([^/?]+)\/maps(?:[/?]|$)/.exec(route);
+  if (maps) return { kind: "tournamentMaps", id: decodeURIComponent(maps[1]) };
   const detail = /^#\/tournaments\/([^/?]+)/.exec(route);
   if (detail) return { kind: "tournament", id: decodeURIComponent(detail[1]) };
   if (/^#\/battles\/new/.test(route)) return { kind: "battle-new" }; // R9 (antes del match general de #/battles)
@@ -202,8 +209,11 @@ export type StaticPanelRoute =
   | "ratings"
   | "ratingProfiles"
   // v1x:D · alineaciones
+  | "lineups"
   // v1x:E · mapas y despliegue
+  | "formations"
   // v1x:F · memoria
+  | "memory"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -250,8 +260,11 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "ratings", pattern: /^#\/ratings\/?(?:\?.*)?$/ },
   { name: "ratingProfiles", pattern: /^#\/rating-profiles\/?(?:\?.*)?$/ },
   // v1x:D · alineaciones
+  { name: "lineups", pattern: /^#\/lineups\/?(?:\?.*)?$/ },
   // v1x:E · mapas y despliegue
+  { name: "formations", pattern: /^#\/formations(?:[/?].*)?$/ },
   // v1x:F · memoria
+  { name: "memory", pattern: /^#\/memory(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -595,8 +608,14 @@ export function App() {
       case "ratingProfiles":
         return admin(<RatingProfilesPage />);
       // v1x:D · alineaciones
+      case "lineups":
+        return <LineupsPage route={route} />;
       // v1x:E · mapas y despliegue
+      case "formations":
+        return <FormationsPage />;
       // v1x:F · memoria
+      case "memory":
+        return <MemoryPage me={me!} route={route} />;
       case "account":
         return (
           <AccountPage
@@ -631,6 +650,8 @@ export function App() {
   return shell(
     panelRoute?.kind === "tournamentBracket" ? (
       <BracketPage id={panelRoute.id} />
+    ) : panelRoute?.kind === "tournamentMaps" ? (
+      <TournamentMapsPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "tournament" ? (
       <TournamentDetailPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "battle-new" ? ( // R9
@@ -734,7 +755,10 @@ function ShellNav(props: {
               </span>
               {link("#/bots", "Mis bots")}
               {link("#/teams", "Equipos")}
+              {/* v1x:D */}
+              {link("#/lineups", "Alineaciones")}
             </span>
+            {link("#/memory", "Memoria")}
             {link("#/tournaments", "Torneos")}
             {link("#/battles", "Batallas")}
             {link("#/replays", "Replays")}

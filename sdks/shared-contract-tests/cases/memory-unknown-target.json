@@ -1,0 +1,17 @@
+{
+  "name": "memory-unknown-target",
+  "kind": "invalid",
+  "why": "un bot sólo escribe en su memoria o en la de su equipo",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "MEMORY",
+    "seq": 1,
+    "payload": {
+      "rival": {
+        "set": {
+          "plan": 1
+        }
+      }
+    }
+  }
+}

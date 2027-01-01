@@ -44,6 +44,7 @@ async function columns(table: string): Promise<string[]> {
 // V1 · INVITACIÓN · y `tournaments.enrollment` (026_tournament_invitations).
 // v1x:A · y las tres de la 039_seasons (su valor sobre datos de V1 lo comprueba migration-039.test.ts) y
 // `champion_team_id`, de la 040_rule_templates (lo mismo, en migration-040.test.ts), y `champion_status`, de la 045.
+// v1x:E · y `battles.home_team` (043_deployment).
 const LATER_COLUMNS = [
   "broadcast",
   "enrollment",
@@ -52,6 +53,7 @@ const LATER_COLUMNS = [
   "stage",
   "champion_team_id",
   "champion_status",
+  "home_team",
 ];
 async function dump() {
   const out: Record<string, unknown[]> = {};

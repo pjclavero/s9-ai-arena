@@ -34,6 +34,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
     const group = nav.getByRole("group", { name: "Bots y equipos" });
     await expect(group.getByRole("link", { name: "Mis bots", exact: true })).toBeVisible();
     await expect(group.getByRole("link", { name: "Equipos", exact: true })).toBeVisible();
+    await expect(group.getByRole("link", { name: "Alineaciones", exact: true })).toBeVisible(); // v1x:D
     await expect(nav.getByRole("link", { name: "Administración" })).toHaveCount(0);
     await shot(page, info, "eq4-nav-usuario-1366");
 

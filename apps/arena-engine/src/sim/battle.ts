@@ -60,6 +60,7 @@ import {
   ZONE_DAMAGE_TYPE,
 } from "../../../../packages/game-rules/damage-contract.js";
 import type { DamageSourceKind } from "../../../../packages/module-catalog/contracts/engine-v2.js";
+import type { InitialPose } from "../../../../packages/competition/contracts.js";
 
 const MAX_MINES_PER_VEHICLE = 3;
 /** Tope de avisos de `utility` por orden (= `maxItems` del esquema COMMAND; un agente en proceso no pasa por él). */
@@ -122,6 +123,11 @@ export interface BattleConfig {
    * con cuyas reglas se repite la batalla. Ausente = motor en ejecución.
    */
   reproduceEngine?: string;
+  /**
+   * Despliegue: salida de CADA participante, por `botId`. Ausente = salidas del mapa, como siempre. Sólo cambia dónde
+   * nace cada vehículo en el tick 0; las reapariciones siguen usando el mapa. Viaja en la cabecera del replay.
+   */
+  initialPoses?: InitialPose[];
 }
 
 export interface BattleResult {
@@ -178,6 +184,26 @@ export function addArenaBoundary(physics: PhysicsWorld, widthM: number, heightM:
   physics.addWall(`${ARENA_BOUNDARY_ID_PREFIX}n`, { x: widthM / 2, y: heightM + half }, widthM / 2 + t, half);
   physics.addWall(`${ARENA_BOUNDARY_ID_PREFIX}w`, { x: -half, y: heightM / 2 }, half, heightM / 2);
   physics.addWall(`${ARENA_BOUNDARY_ID_PREFIX}e`, { x: widthM + half, y: heightM / 2 }, half, heightM / 2);
+}
+
+/** Por qué un despliegue no vale para esta batalla, o `null`. El motor no corrige nada: falla cerrado. */
+export function initialPosesProblem(
+  config: Pick<BattleConfig, "initialPoses" | "participants" | "map">,
+): string | null {
+  const poses = config.initialPoses;
+  if (poses === undefined) return null;
+  if (!Array.isArray(poses)) return "no es una lista";
+  const bots = new Set(config.participants.map((p) => p.botId));
+  if (bots.size !== config.participants.length) return "hay un bot repetido en la batalla";
+  if (poses.length !== bots.size || new Set(poses.map((p) => p?.botId)).size !== poses.length)
+    return "tiene que haber una salida por bot";
+  for (const p of poses) {
+    if (!bots.has(p.botId)) return `el bot ${p.botId} no participa`;
+    if (![p.x, p.y, p.heading, p.turretHeading].every((n) => typeof n === "number" && Number.isFinite(n)))
+      return `la salida de ${p.botId} no es numérica`;
+    if (!insideArena(p, config.map)) return `la salida de ${p.botId} está fuera de la arena`;
+  }
+  return null;
 }
 
 function insideArena(p: Vec2, map: Pick<ArenaMap, "widthM" | "heightM">): boolean {
@@ -301,6 +327,8 @@ export class Battle {
   private pendingLatencyCommands: { readyAtTick: number; vehicleId: string; command: any }[] = [];
 
   constructor(config: BattleConfig) {
+    const badPoses = initialPosesProblem(config);
+    if (badPoses) throw new Error(`despliegue no válido: ${badPoses}`);
     this.config = config;
     this.frames = new WindowLog<any>(config.frameWindow ?? DEFAULT_FRAME_WINDOW);
     this.events = new WindowLog<any>(DEFAULT_EVENT_WINDOW);
@@ -346,13 +374,15 @@ export class Battle {
 
     // --- Vehículos. Orden estable: por id, siempre.
     const sorted = [...config.participants].sort((a, b) => a.id.localeCompare(b.id));
+    const poses = config.initialPoses && new Map(config.initialPoses.map((p) => [p.botId, p]));
     for (const p of sorted) {
       const v = new Vehicle(p.id, p.team, p.botId, p.spec);
       this.vehicles.push(v);
-      const spawn = this.spawnFor(v);
+      const pose = poses?.get(p.botId);
+      const spawn = pose ? { position: { x: pose.x, y: pose.y }, heading: pose.heading } : this.spawnFor(v);
       this.physics.addVehicle(p.id, spawn.position, spawn.heading, p.spec.radiusM, p.spec.massKg);
       v.heading = spawn.heading;
-      v.turretHeading = spawn.heading;
+      v.turretHeading = pose ? pose.turretHeading : spawn.heading;
       this.pendingEvents.set(p.id, []);
     }
   }
@@ -360,6 +390,29 @@ export class Battle {
   static async create(config: BattleConfig): Promise<Battle> {
     await initPhysics();
     return new Battle(config);
+  }
+
+  /**
+   * Dónde nacería cada bot sin despliegue y cuánto gira su torreta. Lo pregunta quien prepara el despliegue, para no
+   * repetir fuera del motor la colocación de salidas.
+   */
+  static async defaultStarts(config: BattleConfig): Promise<(InitialPose & { turretArcRad: number })[]> {
+    const b = await Battle.create({ ...config, initialPoses: undefined, replaySink: undefined, recordReplay: false });
+    try {
+      return b.vehicles.map((v) => {
+        const p = b.physics.pose(v.id)!;
+        return {
+          botId: v.botId,
+          x: p.position.x,
+          y: p.position.y,
+          heading: v.heading,
+          turretHeading: v.turretHeading,
+          turretArcRad: v.turretArc(),
+        };
+      });
+    } finally {
+      b.free();
+    }
   }
 
   attachBot(vehicleId: string, agent: BotAgent): void {

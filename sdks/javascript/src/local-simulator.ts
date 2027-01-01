@@ -17,7 +17,9 @@ import { ctfArena, emptyArena, mvpArena } from "../../../apps/arena-engine/src/f
 import { CircleBot, ForwardBot, HunterBot, IdleBot } from "../../../apps/arena-engine/src/stubs.js";
 import { ProtocolServer, type ExpectedBot } from "../../../apps/arena-engine/src/protocol-server.js";
 
-export type { BattleResult };
+import { learnLocally, localOffer, type LocalMemory } from "../../../apps/arena-engine/src/local-memory.js";
+
+export type { BattleResult, LocalMemory };
 
 export const MAPS: Record<string, () => any> = { empty: emptyArena, mvp: mvpArena, ctf: ctfArena };
 
@@ -36,6 +38,8 @@ export interface LocalBattleHandle {
   port: number;
   battleTokenFor: Map<string, string>;
   waitForResult: () => Promise<BattleResult>;
+  /** Con `memory` en las opciones: la memoria de cada bot tras la batalla, para pasarla a la siguiente. */
+  waitForMemory: () => Promise<Record<string, LocalMemory>>;
   /** Para el servidor y libera la física de Rapier. Llamar al terminar cada batalla
    * en un bucle (p. ej. un test de winrate de 20 iteraciones) para no acumular
    * WebSocketServers ni mundos de físicas abiertos. */
@@ -53,6 +57,8 @@ export interface LocalBattleOptions {
   tickIntervalMs?: number;
   /** Deadline de decisión en ms reales. Sin especificar, el del motor (80 ms). */
   decisionDeadlineMs?: number;
+  /** Memoria de partida por botId. `{}` para un bot = tiene memoria, pero vacía. Sin esto, batalla sin memoria. */
+  memory?: Record<string, LocalMemory>;
 }
 
 export async function startLocalBattle(opts: LocalBattleOptions): Promise<LocalBattleHandle> {
@@ -104,8 +110,13 @@ export async function startLocalBattle(opts: LocalBattleOptions): Promise<LocalB
     return { botId: s.botId, vehicleId: `veh_${i + 1}`, battleToken: token };
   });
 
+  const memory = opts.memory;
+  const withMemory = expected.filter((e) => memory && Object.hasOwn(memory, e.botId));
   const server = new ProtocolServer({
     battle,
+    ...(memory
+      ? { memory: Object.fromEntries(withMemory.map((e) => [e.vehicleId, localOffer(memory[e.botId])])) }
+      : {}),
     catalogVersion: CATALOG_VERSION,
     expected,
     port: 0,
@@ -119,6 +130,18 @@ export async function startLocalBattle(opts: LocalBattleOptions): Promise<LocalB
     port: server.port,
     battleTokenFor,
     waitForResult: () => server.waitForResult(),
+    waitForMemory: async () => {
+      await server.waitForResult();
+      const saved = await server.collectMemory();
+      const after: Record<string, LocalMemory> = { ...memory };
+      for (const e of withMemory) {
+        if (!Object.hasOwn(saved, e.vehicleId)) continue;
+        const learned = learnLocally(after[e.botId], saved[e.vehicleId]);
+        after[e.botId] = learned.memory;
+        if (learned.problem) console.warn(`Memoria de ${e.botId}: ${learned.problem}`);
+      }
+      return after;
+    },
     free: () => {
       server.stop();
       battle.free();

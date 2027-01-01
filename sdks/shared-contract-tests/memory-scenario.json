@@ -1,0 +1,104 @@
+{
+  "_about": "Un mismo bot, escrito en Python y en JavaScript, juega estas batallas seguidas. Los dos tienen que recibir y dejar exactamente lo mismo. Lo usan sdks/python/tests/test_memory.py y sdks/javascript/tests/memory.test.ts.",
+  "memorySchema": "tactica-1",
+  "start": {
+    "team": null
+  },
+  "battles": [
+    {
+      "receives": {
+        "individual": null,
+        "team": null
+      },
+      "saves": {
+        "individual": {
+          "set": {
+            "plan": {
+              "zonas": [
+                "a",
+                "ñandú €",
+                null,
+                true
+              ]
+            },
+            "peso": 1.0,
+            "pequeño": 1e-07
+          },
+          "add": {
+            "batallas": 1
+          }
+        },
+        "team": {
+          "add": {
+            "victorias": 1
+          }
+        },
+        "log": [
+          "Primera batalla"
+        ]
+      },
+      "leaves": {
+        "individual": {
+          "plan": {
+            "zonas": [
+              "a",
+              "ñandú €",
+              null,
+              true
+            ]
+          },
+          "peso": 1,
+          "pequeño": 1e-07,
+          "batallas": 1
+        },
+        "team": {
+          "victorias": 1
+        }
+      }
+    },
+    {
+      "receives": {
+        "individual": {
+          "plan": {
+            "zonas": [
+              "a",
+              "ñandú €",
+              null,
+              true
+            ]
+          },
+          "peso": 1,
+          "pequeño": 1e-07,
+          "batallas": 1
+        },
+        "team": {
+          "victorias": 1
+        }
+      },
+      "saves": {
+        "individual": {
+          "remove": [
+            "plan",
+            "no-existe"
+          ],
+          "set": {
+            "peso": 0.5
+          },
+          "add": {
+            "batallas": 1
+          }
+        }
+      },
+      "leaves": {
+        "individual": {
+          "peso": 0.5,
+          "pequeño": 1e-07,
+          "batallas": 2
+        },
+        "team": {
+          "victorias": 1
+        }
+      }
+    }
+  ]
+}

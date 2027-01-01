@@ -27,7 +27,7 @@ bot                                    motor
 4. **Todo mensaje se valida contra el esquema.** Un mensaje inválido se trata como *ausente*: se descarta, se registra, y la simulación no diverge. Un bot no puede tumbar el motor con basura.
 5. **Ignora lo que no conoces.** Un campo desconocido en un mensaje entrante nunca debe hacer fallar a un SDK. Es lo que permite que un bot antiguo siga jugando tras un release minor.
 
-## Los seis mensajes
+## Los siete mensajes
 
 | Mensaje | Dirección | Esquema |
 |---|---|---|
@@ -37,6 +37,9 @@ bot                                    motor
 | `COMMAND` | bot → motor | [`command.schema.json`](schemas/command.schema.json) |
 | `EVENT` | motor → bot | [`event.schema.json`](schemas/event.schema.json) |
 | `SHUTDOWN` | motor → bot | [`shutdown.schema.json`](schemas/shutdown.schema.json) |
+| `MEMORY` | bot → motor | [`memory.schema.json`](schemas/memory.schema.json) |
+
+`MEMORY` es opcional y sólo se admite después de `SHUTDOWN`. Un bot que no declara `memorySchema` en `HELLO` no recibe ni envía nada nuevo: ver [memoria de los bots](../../docs/technical/bot-memory.md).
 
 Todos viajan dentro del [envelope](schemas/envelope.schema.json):
 
@@ -47,7 +50,7 @@ Todos viajan dentro del [envelope](schemas/envelope.schema.json):
 ## Uso
 
 ```bash
-# Suite completa: 18 ejemplos válidos deben pasar, 21 inválidos deben ser rechazados
+# Suite completa: 24 ejemplos válidos deben pasar, 27 inválidos deben ser rechazados
 node scripts/validate.js
 
 # Validar un documento concreto

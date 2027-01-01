@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canonicalHashInput, countsForOfficial, V1_DEFAULTS, versionSubject } from "./contracts.js";
+import { canonicalHashInput, COMPETITION_ERRORS, countsForOfficial, V1_DEFAULTS, versionSubject } from "./contracts.js";
 import { EXAMPLES, IDS, V1_SCORING } from "./examples.js";
+import { parseRosterPolicy } from "./lineup.js";
 
 describe("contratos de competición", () => {
   it("sólo un torneo oficial, con batalla oficial y fuera de borrador, mueve clasificaciones", () => {
@@ -27,6 +28,14 @@ describe("contratos de competición", () => {
     expect(await V1_DEFAULTS.frozenRules(null, IDS.tournament1)).toBeNull();
     expect(await V1_DEFAULTS.lockedLineup(null, IDS.match, IDS.teamRed)).toBeNull();
     expect(await V1_DEFAULTS.memoryPolicy(null, IDS.tournament1)).toBeNull();
+  });
+
+  it("la política de plantilla del contrato es la que se guarda, con todos sus campos", () => {
+    expect(parseRosterPolicy(EXAMPLES.roster as unknown as Record<string, unknown>, 4)).toEqual({
+      policy: EXAMPLES.roster,
+      errors: [],
+    });
+    expect(COMPETITION_ERRORS).toMatchObject({ version_conflict: 409, lineup_presets_limit: 409 });
   });
 
   it("los ejemplos encajan entre sí y conservan los valores de V1", () => {

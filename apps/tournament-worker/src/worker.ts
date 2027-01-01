@@ -17,6 +17,7 @@ import type { Knex } from "knex";
 import {
   claimJob,
   completeJob,
+  deferJob,
   failJobInfrastructure,
   failJobUnclassified,
   fenceOf,
@@ -24,7 +25,13 @@ import {
   type JobKind,
   type JobRow,
 } from "./queue.js";
-import { InfrastructureFailure, SportingFailure, classifyDbError, type RetryOverrides } from "./errors.js";
+import {
+  BattleNotDue,
+  InfrastructureFailure,
+  SportingFailure,
+  classifyDbError,
+  type RetryOverrides,
+} from "./errors.js";
 import type { RedisSignal } from "./redis-signal.js";
 import {
   DbOutageGuard,
@@ -303,6 +310,8 @@ export class TournamentWorker {
         // Derrota deportiva (19.2): el handler ya la registró como resultado.
         // El trabajo está COMPLETO: no hay nada que reintentar.
         await completeJob(db, job.id, { sportingFailure: err.code, fence });
+      } else if (err instanceof BattleNotDue) {
+        await deferJob(db, job, err.waitMs, now); // v1x:D
       } else if (err instanceof InfrastructureFailure) {
         const { parked } = await failJobInfrastructure(db, job, err.code, err.message, {
           now,

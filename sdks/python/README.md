@@ -83,8 +83,8 @@ class MiBot(ArenaBot):
 
     def on_shutdown(self, shutdown):
         """Último mensaje. shutdown['result'] trae outcome/score/ticks si la razón
-        es 'battle_finished'. Dispones de shutdown['gracePeriodMs'] (500 ms por
-        defecto) para persistir algo antes de que el proceso se corte."""
+        es 'battle_finished'. Aquí, y sólo aquí, puedes llamar a self.save_memory(...)
+        para recordar algo en la próxima batalla (docs/user/bots/memoria.md)."""
 ```
 
 Conectar contra una batalla real (fuera del simulador local, p. ej. la plataforma):

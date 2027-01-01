@@ -1,0 +1,17 @@
+{
+  "name": "memory-add-text",
+  "kind": "invalid",
+  "why": "add suma números: un texto no es un contador",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "MEMORY",
+    "seq": 1,
+    "payload": {
+      "individual": {
+        "add": {
+          "batallas": "1"
+        }
+      }
+    }
+  }
+}

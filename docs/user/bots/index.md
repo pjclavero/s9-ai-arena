@@ -45,6 +45,7 @@ Pégalo en «Mis bots» → el bot → «Código» → «Nueva versión» y el v
 9. [Eventos](eventos.md): impactos, rechazos y avisos.
 10. [Probar tu bot](probar.md): simulador local y errores típicos al validar.
 11. [Ejemplos](ejemplos.md): mínimo, patrulla, atacante, sensores, radio y equipo, todos verificados.
+12. [Memoria entre batallas](memoria.md): recordar lo aprendido y usarlo en la siguiente.
 
 ## Lenguajes disponibles
 

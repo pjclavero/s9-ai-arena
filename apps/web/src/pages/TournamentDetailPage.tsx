@@ -17,6 +17,7 @@ import {
   labelOf,
   modeName,
   sidesTitle,
+  emptySidesText,
   type ParticipantLike,
 } from "../battle-result.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../tournament-entry.js";
 import { TeamStandings } from "./TeamStandings.js";
 import { TournamentRulesPanel } from "./competition/TournamentRulesPanel.js";
+import { TournamentMemory } from "./competition/TournamentMemory.js";
 import { TournamentDryRun } from "./TournamentDryRun.js";
 import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
@@ -111,7 +113,7 @@ export const CLOSE_CONFIRM_TEXT =
 
 /** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). Con varios bots por equipo, agrupados. */
 function battleLabel(b: TournamentBattle): string {
-  return sidesTitle(b.participants, botVersionLabel) || "batalla sin participantes";
+  return sidesTitle(b.participants, botVersionLabel) || emptySidesText(b.status, true);
 }
 
 export function BattleLink({ battle }: { battle: TournamentBattle }) {
@@ -377,6 +379,13 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
           <>
             {" · "}
             <a href={`#/tournaments/${encodeURIComponent(props.id)}/bracket`}>Ver cuadro</a>
+            {/* v1x:D · sólo los torneos por equipos con tamaño fijado admiten alineaciones. */}
+            {detail.status === "ready" && teamSizeOfTournament(detail.data) !== null && (
+              <>
+                {" · "}
+                <a href={`#/lineups?tournament=${encodeURIComponent(props.id)}`}>Alineaciones</a>
+              </>
+            )}
           </>
         )}
       </p>
@@ -409,6 +418,9 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
               <TournamentCompetitionLine tournament={t} onChanged={reloadDetail} />
               <ChampionLine review={t.championReview} />
               <TournamentSettings tournament={t} />
+              <p>
+                <a href={`#/tournaments/${encodeURIComponent(props.id)}/maps`}>Mapas, bandos y salida</a>
+              </p>
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (
                 <TournamentInvitationPanel
@@ -586,6 +598,8 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       </div>
 
       {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
+
+      {detail.status === "ready" && <TournamentMemory tournamentId={props.id} />}
 
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
 

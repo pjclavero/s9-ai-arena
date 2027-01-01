@@ -111,6 +111,23 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   tournament_rules: { klass: "RESET", reason: "reglas de puntos de torneos borrados (040, FK CASCADE)" },
   // v1x:A · sin paso propio: ningún servicio tiene permiso para borrar en él.
   tournament_champion_events: { klass: "RESET", reason: "historial del campeón de torneos borrados (045, FK CASCADE)" },
+  // v1x:D · alineaciones (042)
+  tournament_roster_policies: { klass: "RESET", reason: "política de plantilla de torneos borrados (FK CASCADE)" },
+  tournament_reserves: { klass: "RESET", reason: "suplentes inscritos en torneos borrados (FK CASCADE)" },
+  tournament_bot_versions: { klass: "RESET", reason: "versiones admitidas en torneos borrados (FK CASCADE)" },
+  match_lineup_windows: { klass: "RESET", reason: "plazos de enfrentamientos borrados (FK CASCADE)" },
+  team_lineups: { klass: "RESET", reason: "alineaciones de torneos borrados (FK CASCADE)" },
+  battle_lineups: { klass: "RESET", reason: "quién jugó cada batalla borrada (FK CASCADE)" },
+  lineup_history: { klass: "RESET", reason: "historial de alineaciones de torneos borrados (FK CASCADE)" },
+  // v1x:E · mapas y despliegue (043)
+  tournament_map_policies: { klass: "RESET", reason: "política de mapas de torneos borrados (043, FK CASCADE)" },
+  tournament_setups: { klass: "RESET", reason: "preferencias y formaciones por torneo borrado (043, FK CASCADE)" },
+  map_decisions: { klass: "RESET", reason: "mapa y bando por enfrentamiento borrado (043, FK CASCADE)" },
+  battle_deployments: { klass: "RESET", reason: "salida de cada batalla borrada (043, FK CASCADE)" },
+  formations: { klass: "PRESERVE", reason: "formaciones guardadas de personas y equipos (043)" },
+  // v1x:F · memoria (044): lo aprendido y su registro son de su dueño y se conservan más abajo.
+  memory_battles: { klass: "RESET", reason: "de qué memoria partió cada batalla borrada (044, FK CASCADE)" },
+  memory_tournament_policies: { klass: "RESET", reason: "política de memoria de torneos borrados (044, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -150,6 +167,7 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "PRESERVE",
     reason: "invitaciones a equipos sin aceptar (038, sólo la huella del código)",
   },
+  team_lineup_presets: { klass: "PRESERVE", reason: "configuraciones de alineación del equipo (042, v1x:D)" },
   catalog_versions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   module_definitions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   rulesets: { klass: "PRESERVE", reason: "rulesets" },
@@ -202,6 +220,11 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   // v1x:C · 041
   rating_profiles: { klass: "PRESERVE", reason: "perfiles de Elo (041): configuración" },
   rating_season_profiles: { klass: "PRESERVE", reason: "perfil de Elo de cada temporada (041): configuración" },
+  // v1x:F · memoria (044): sin FK a batallas ni a torneos.
+  memory_settings: { klass: "PRESERVE", reason: "memoria de prácticas y cuota por cuenta (044)" },
+  memory_spaces: { klass: "PRESERVE", reason: "espacios de memoria de cada cuenta (044)" },
+  memory_snapshots: { klass: "PRESERVE", reason: "instantáneas de memoria (044)" },
+  memory_journal: { klass: "PRESERVE", reason: "registro legible de aprendizaje (044)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -222,13 +245,26 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "scoped_rating_events", sql: "DELETE FROM scoped_rating_events" },
   { table: "battle_stats", sql: "DELETE FROM battle_stats" },
   { table: "participants", sql: "DELETE FROM participants" },
+  { table: "battle_lineups", sql: "DELETE FROM battle_lineups" },
+  { table: "lineup_history", sql: "DELETE FROM lineup_history" },
+  { table: "team_lineups", sql: "DELETE FROM team_lineups" },
+  { table: "match_lineup_windows", sql: "DELETE FROM match_lineup_windows" },
+  { table: "battle_deployments", sql: "DELETE FROM battle_deployments" },
+  { table: "memory_battles", sql: "DELETE FROM memory_battles" },
   { table: "battles", sql: "DELETE FROM battles" },
+  { table: "map_decisions", sql: "DELETE FROM map_decisions" },
   { table: "matches", sql: "DELETE FROM matches" },
+  { table: "tournament_bot_versions", sql: "DELETE FROM tournament_bot_versions" },
+  { table: "tournament_reserves", sql: "DELETE FROM tournament_reserves" },
+  { table: "tournament_roster_policies", sql: "DELETE FROM tournament_roster_policies" },
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
   { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
+  { table: "tournament_setups", sql: "DELETE FROM tournament_setups" },
+  { table: "tournament_map_policies", sql: "DELETE FROM tournament_map_policies" },
   { table: "entries", sql: "DELETE FROM entries" },
   // v1x:B · reglamento
   { table: "tournament_rules", sql: "DELETE FROM tournament_rules" },
+  { table: "memory_tournament_policies", sql: "DELETE FROM memory_tournament_policies" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
   { table: "scoped_ratings", sql: "DELETE FROM scoped_ratings" },

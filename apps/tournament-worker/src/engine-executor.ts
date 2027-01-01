@@ -28,6 +28,7 @@ import { resolveVehicle } from "../../../packages/module-catalog/resolve/index.j
 import type { LoadoutInput, ModuleDefinition } from "../../../packages/module-catalog/types.js";
 import { getCatalog, latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { toEngineMap } from "../../map-service/src/to-engine-map.js";
+import { deployBattle } from "./deployment.js";
 import type { InternalMap } from "../../map-service/src/types.js";
 import { buildHeaderV2, runningVersions } from "../../arena-engine/src/replay.js";
 import {
@@ -54,6 +55,7 @@ import { InfrastructureFailure, toInfrastructureFailure } from "./errors.js";
 import type { AgentsKind, BattleContext, BattleExecution, BattleExecutor } from "./battle-runner.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
 import { BattleResourceRegistry, defaultBattleResources } from "./battle-resources.js";
+import type { CollectedMemory, MemoryOffer } from "../../../packages/competition/memory.js";
 import { defaultReplayLimits, type ReplayLimitsConfig } from "./replay-limits.js";
 import { workerMetrics } from "./worker-metrics.js";
 
@@ -83,6 +85,8 @@ export interface AgentDriverInput {
   signal?: AbortSignal;
   /** OLA2-MF · titular de la reserva (`battles.claimed_by`): va en la label del contenedor. */
   owner?: string | null;
+  /** v1x:F · memoria de cada bot en esta batalla, por botId. Ausente = sin memoria. */
+  memory?: Readonly<Record<string, MemoryOffer>>;
 }
 
 export interface AgentDriverOutput {
@@ -91,6 +95,8 @@ export interface AgentDriverOutput {
   cpuMsByBot?: Record<string, number | null>;
   /** UX-06 · diagnóstico de arranque/transporte/contenedor por botId; ausente si el driver no lo sabe. */
   diagnosticsByBot?: Record<string, BotRunDiagnostics>;
+  /** v1x:F · lo que cada bot pidió guardar al acabar, por botId y sin validar. */
+  memoryByBot?: Record<string, CollectedMemory>;
 }
 
 /** Engancha agentes a los vehículos y hace avanzar la batalla hasta su final. */
@@ -330,7 +336,10 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       if (ctx.adminDisqualified.includes(p.bot_id)) continue; // DQ E6: no se lanza
       let loadoutRevision = null as number | null;
       if (battle.tournament_id) {
-        const entry = await db("entries").where({ tournament_id: battle.tournament_id, bot_id: p.bot_id }).first();
+        // v1x:D · sólo si juega la versión inscrita: una añadida después usa su propia revisión, no la de la inscripción.
+        const entry = await db("entries")
+          .where({ tournament_id: battle.tournament_id, bot_id: p.bot_id, version: p.version })
+          .first();
         loadoutRevision = (entry?.loadout_revision as number) ?? null;
       }
       if (loadoutRevision === null) {
@@ -381,6 +390,9 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       participants: engineParticipants,
       recordReplay: true,
     };
+    // Formaciones del torneo. Sin ellas `initialPoses` no existe y la batalla es la de siempre.
+    const deployment = await deployBattle(db, battle, config);
+    if (deployment) config.initialPoses = deployment.poses;
     // V1 REPLAYS PR-3 · grabador S9R/1 por intento (parciales identificados por batalla, intento y
     // titular). Si no se puede crear (disco), la batalla no arranca: fallo técnico, sin contenedores.
     let recorder: ReplayRecorder | null = null;
@@ -503,6 +515,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
           catalogVersion: effectiveCatalogVersion,
           signal: ctx.signal,
           owner: battle.claimed_by ?? null,
+          ...(ctx.memory ? { memory: ctx.memory } : {}),
           ...(recorder ? { recordingDrain: () => recorder.drain() } : {}),
         });
         ok = true;
@@ -584,6 +597,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
         ...(recording ? { recording } : {}),
         ...(out.cpuMsByBot ? { cpuMsByBot: out.cpuMsByBot } : {}),
         ...(out.diagnosticsByBot ? { diagnosticsByBot: out.diagnosticsByBot } : {}),
+        ...(out.memoryByBot ? { memoryByBot: out.memoryByBot } : {}),
         agents: driver.kind,
       };
     } catch (err) {

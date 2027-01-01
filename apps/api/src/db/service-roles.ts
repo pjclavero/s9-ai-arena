@@ -57,13 +57,14 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   streaming_ingests: { s9_api: RIU },
   streaming_sessions: { s9_api: RW },
   // ── Equipos, mapas y catálogo ──
-  teams: { s9_api: RW },
+  // v1x:F · el worker sólo lee quién es el capitán: a su cuenta le cuenta la memoria del equipo.
+  teams: { s9_api: RW, s9_worker: "SELECT (id, captain_id)" },
   team_members: { s9_api: RW },
   team_entry_consents: { s9_api: RW },
   team_invitations: { s9_api: RW },
   tournament_invitations: { s9_api: RW },
-  maps: { s9_api: RIU },
-  map_versions: { s9_api: RIU, s9_worker: R },
+  maps: { s9_api: RIU, s9_worker: RI },
+  map_versions: { s9_api: RIU, s9_worker: RI },
   catalog_versions: { s9_api: RIU, s9_worker: R },
   module_definitions: { s9_api: RI, s9_worker: R },
   loadout_modules: { s9_api: RI },
@@ -85,7 +86,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   battles: {
     s9_api: RW,
     s9_worker:
-      "SELECT, INSERT, UPDATE (status, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
+      "SELECT, INSERT, UPDATE (status, map_id, map_version, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
       "failure_kind, result, final_state_hash, engine_versions, replay_ref, replay_hash)",
     s9_replay: "SELECT, UPDATE (replay_ref, replay_hash)",
   },
@@ -152,9 +153,33 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   scoped_rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (reverted)" },
   rating_profiles: { s9_api: RW },
   rating_season_profiles: { s9_api: RW, s9_worker: R },
-  // v1x:D · alineaciones
+  // v1x:D · alineaciones. El worker bloquea y fija quién juega; no cambia políticas ni plantillas. El DELETE de la API en
+  // las tablas que no borra es para el LOCK TABLE del reset previo a V1.
+  tournament_roster_policies: { s9_api: RW, s9_worker: R },
+  tournament_reserves: { s9_api: RW, s9_worker: R },
+  tournament_bot_versions: { s9_api: "SELECT, INSERT, DELETE", s9_worker: R },
+  match_lineup_windows: {
+    s9_api: "SELECT, UPDATE, DELETE",
+    s9_worker: "SELECT, INSERT, UPDATE (locked_at, started_at)",
+  },
+  team_lineups: { s9_api: RW, s9_worker: RIU },
+  battle_lineups: { s9_api: RD, s9_worker: RI },
+  team_lineup_presets: { s9_api: RW },
+  lineup_history: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "INSERT" },
   // v1x:E · mapas y despliegue
+  formations: { s9_api: RW, s9_worker: R },
+  tournament_map_policies: { s9_api: RW, s9_worker: R },
+  tournament_setups: { s9_api: RW, s9_worker: R },
+  map_decisions: { s9_api: RD, s9_worker: RI },
+  battle_deployments: { s9_api: RD, s9_worker: RIU },
   // v1x:F · memoria
+  memory_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
+  memory_tournament_policies: { s9_api: RW, s9_worker: R },
+  memory_spaces: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (last_n, owner_id)" },
+  memory_snapshots: { s9_api: RW, s9_worker: "SELECT, INSERT" },
+  // El DELETE de la API es el del reset previo a V1.
+  memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },
+  memory_journal: { s9_api: "SELECT, UPDATE (lines, bytes)", s9_worker: "SELECT, INSERT, UPDATE (individual, team)" },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });

@@ -42,6 +42,14 @@ import { projectWelcomeModule } from "../../../packages/projection/equipment.js"
 import { BotIdBook } from "../../../packages/projection/bot-ids.js";
 import deps from "./engine-deps.json" with { type: "json" };
 import { assertBotIdDelCable } from "../../../packages/protocol/bot-handle.js";
+import {
+  MEMORY_SAVE_WINDOW_MS,
+  MemoryCollector,
+  welcomeMemory,
+  type CollectedMemory,
+  type MemoryOffer,
+} from "../../../packages/competition/memory.js";
+import { MAX_BOT_MESSAGE_BYTES } from "../../../packages/protocol/limits.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_DIR = join(__dirname, "..", "..", "..", "packages", "protocol", "schemas");
@@ -124,6 +132,8 @@ export interface ProtocolServerOptions {
    * de verdad depurando un botId con un carácter no permitido (T5.4).
    */
   handshakeTimeoutMs?: number;
+  /** v1x:F · memoria que puede recibir cada vehículo. Ausente = batalla sin memoria, como siempre. */
+  memory?: Readonly<Record<string, MemoryOffer>>;
 }
 
 /**
@@ -346,6 +356,13 @@ export class ProtocolServer {
   private readonly disconnectListeners = new Set<(vehicleId: string) => void>();
   /** UX-06 · diagnóstico de transporte por vehículo esperado. */
   private readonly diagByVehicle = new Map<string, BotProtocolDiagnostics>();
+  // v1x:F · memoria
+  private readonly memoryOffers: ReadonlyMap<string, MemoryOffer>;
+  /** Sólo los vehículos cuyo bot declaró `memorySchema` y a los que se les entregó memoria. */
+  private readonly memoryByVehicle = new Map<string, MemoryCollector>();
+  /** Se aceptan mensajes MEMORY: sólo entre SHUTDOWN y el final de la ventana. */
+  private memoryWindow: ReturnType<typeof setTimeout> | null = null;
+  private memoryResolvers: (() => void)[] = [];
 
   constructor(opts: ProtocolServerOptions) {
     this.battle = opts.battle;
@@ -353,6 +370,7 @@ export class ProtocolServer {
     this.tickIntervalMs = opts.tickIntervalMs ?? TICK_DT * 1000;
     this.decisionDeadlineMs = opts.decisionDeadlineMs ?? DECISION_DEADLINE_MS;
     this.handshakeTimeoutMs = opts.handshakeTimeoutMs ?? 5000;
+    this.memoryOffers = new Map(Object.entries(opts.memory ?? {}));
 
     for (const e of opts.expected) {
       // issue #92 · Falla RUIDOSAMENTE aquí si el botId no puede viajar por el
@@ -369,7 +387,7 @@ export class ProtocolServer {
       this.wss = opts.wss;
       this.ownsWss = false;
     } else {
-      this.wss = new WebSocketServer({ port: opts.port ?? 0 });
+      this.wss = new WebSocketServer({ port: opts.port ?? 0, maxPayload: MAX_BOT_MESSAGE_BYTES });
       this.ownsWss = true;
     }
     this.wss.on("connection", (ws) => this.handleConnection(ws));
@@ -418,6 +436,7 @@ export class ProtocolServer {
   }
 
   private handleRawMessage(ws: WebSocket, raw: unknown): void {
+    if (this.ignoreAfterBattle(ws, raw)) return;
     let msg: any;
     try {
       msg = JSON.parse(String(raw));
@@ -437,6 +456,11 @@ export class ProtocolServer {
 
     const validate = envelopeValidator();
     const state = this.states.get(ws);
+    if (msg.type === "MEMORY") {
+      // No pasa por el esquema: uno mal hecho tiene que constar como inválido, no desaparecer.
+      if (state === "connected") this.collectorOf(ws)?.add(msg.payload);
+      return;
+    }
     if (!validate(msg)) {
       // Forma inválida: se descarta (regla 4). Si es el COMMAND de un bot ya
       // conectado, además se cuenta y se le dice por qué (UX-06 / G-13).
@@ -496,7 +520,7 @@ export class ProtocolServer {
     }
 
     this.states.set(ws, "connected");
-    safeSend(ws, envelope("WELCOME", this.buildWelcome(expected)));
+    safeSend(ws, envelope("WELCOME", { ...this.buildWelcome(expected), ...this.memoryFor(expected, hello) }));
     if (!this.helloAtByVehicle.has(expected.vehicleId)) {
       this.helloAtByVehicle.set(expected.vehicleId, performance.now());
       for (const l of [...this.helloListeners]) l(expected.vehicleId);
@@ -598,7 +622,48 @@ export class ProtocolServer {
     });
   }
 
-  private buildWelcome(expected: ExpectedBot): unknown {
+  // v1x:F · memoria persistente (docs/technical/bot-memory.md)
+  /** Campo `memory` del WELCOME. Vacío si el bot no la declara o no hay memoria en esta batalla. */
+  private memoryFor(expected: ExpectedBot, hello: { memorySchema?: string }): { memory?: unknown } {
+    const offer = this.memoryOffers.get(expected.vehicleId);
+    if (!offer || hello.memorySchema === undefined) return {};
+    this.memoryByVehicle.set(
+      expected.vehicleId,
+      new MemoryCollector(hello.memorySchema, offer, this.memoryOffers.size),
+    );
+    return { memory: welcomeMemory(offer, hello.memorySchema) };
+  }
+
+  /** Dónde se recoge lo de este bot, o `undefined` si ahora no puede guardar: antes de SHUTDOWN o fuera de plazo. */
+  private collectorOf(ws: WebSocket): MemoryCollector | undefined {
+    if (this.memoryWindow === null) return undefined;
+    return [...this.memoryByVehicle].find(([vehicleId]) => this.agents.get(vehicleId)?.ws === ws)?.[1];
+  }
+
+  /** Con la batalla acabada sólo interesa la memoria: lo que no cabe o ya no cuenta se descarta sin interpretarlo. */
+  private ignoreAfterBattle(ws: WebSocket, raw: unknown): boolean {
+    const collector = this.collectorOf(ws);
+    if (!collector) return false;
+    if ((Buffer.isBuffer(raw) ? raw.length : Buffer.byteLength(String(raw))) > collector.maxMessageBytes) {
+      collector.reject("too_big");
+    }
+    return collector.closed;
+  }
+
+  private closeMemoryWindow(): void {
+    if (this.memoryWindow === null) return;
+    clearTimeout(this.memoryWindow);
+    this.memoryWindow = null;
+    for (const resolve of this.memoryResolvers.splice(0)) resolve();
+  }
+
+  /** Lo que aportó cada bot, por vehículo. Resuelve al cerrarse la ventana: MEMORY_SAVE_WINDOW_MS tras el final. */
+  async collectMemory(): Promise<Record<string, CollectedMemory>> {
+    if (this.memoryWindow !== null) await new Promise<void>((resolve) => this.memoryResolvers.push(resolve));
+    return Object.fromEntries([...this.memoryByVehicle].map(([id, c]) => [id, c.collected]));
+  }
+
+  private buildWelcome(expected: ExpectedBot): Record<string, unknown> {
     const vehicle = this.battle.getVehicle(expected.vehicleId)!;
     const ruleset = this.battle.config.ruleset;
     const map = this.battle.config.map;
@@ -707,6 +772,10 @@ export class ProtocolServer {
 
   private finish(): void {
     const result = this.battle.getResult()!;
+    // Dura siempre lo mismo, use alguien la memoria o no: el rival no puede deducir nada de cuándo se cierra.
+    if (this.memoryOffers.size > 0) {
+      this.memoryWindow = setTimeout(() => this.closeMemoryWindow(), MEMORY_SAVE_WINDOW_MS);
+    }
     for (const agent of this.agents.values()) {
       const outcome: string = result.disqualified.includes(this.vehicleIdOf(agent))
         ? "disqualified"
@@ -720,7 +789,7 @@ export class ProtocolServer {
         envelope("SHUTDOWN", {
           reason: "battle_finished",
           result: { outcome, score: result.score, ticks: result.ticks },
-          gracePeriodMs: 500,
+          gracePeriodMs: this.memoryByVehicle.has(this.vehicleIdOf(agent)) ? MEMORY_SAVE_WINDOW_MS : 500,
         }),
       );
     }
@@ -764,6 +833,7 @@ export class ProtocolServer {
   stop(): void {
     if (this.loopTimer) clearTimeout(this.loopTimer);
     this.loopTimer = null;
+    this.closeMemoryWindow();
     for (const timer of this.handshakeTimers.values()) clearTimeout(timer);
     this.handshakeTimers.clear();
     for (const ws of this.states.keys()) ws.close();
