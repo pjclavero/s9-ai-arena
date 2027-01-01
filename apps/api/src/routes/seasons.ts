@@ -10,13 +10,14 @@ import { isUuid, pathParam } from "../params.js";
 import { ROLE_RANK } from "../openapi.js";
 import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import { requireStrongReauth } from "./auth.js";
-import { tournamentToJson } from "./tournaments.js";
+import { tournamentsFor } from "./tournaments.js";
 import {
   createSeason,
   listAdminSeasons,
   listSeasons,
   previewSeason,
   runSeasonAction,
+  seasonIdOf,
   setTournamentSeason,
   updateSeason,
   type SeasonAction,
@@ -43,12 +44,12 @@ export function seasonRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): 
   });
 
   defineOperation(router, "updateSeason", async (req, res) => {
-    res.json(await updateSeason(db, ctx(req), pathParam(req, "seasonId"), body(req)));
+    res.json(await updateSeason(db, ctx(req), seasonIdOf(pathParam(req, "seasonId")), body(req)));
   });
 
   defineOperation(router, "previewSeasonAction", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json(await previewSeason(db, pathParam(req, "seasonId"), body(req).action));
+    res.json(await previewSeason(db, seasonIdOf(pathParam(req, "seasonId")), body(req).action));
   });
 
   const action = (operationId: string, kind: SeasonAction) =>
@@ -58,7 +59,7 @@ export function seasonRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): 
       const me = await db("users").where({ id: req.auth!.userId }).first();
       if (!me) throw notFound();
       await requireStrongReauth(db, me, { password: body(req).password, totp: body(req).totp });
-      res.json(await runSeasonAction(db, ctx(req), pathParam(req, "seasonId"), kind, body(req)));
+      res.json(await runSeasonAction(db, ctx(req), seasonIdOf(pathParam(req, "seasonId")), kind, body(req)));
     });
   action("activateSeason", "activate");
   action("closeSeason", "close");
@@ -68,7 +69,7 @@ export function seasonRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): 
     const id = pathParam(req, "tournamentId");
     const t = isUuid(id) ? await setTournamentSeason(db, ctx(req), req.auth, id, body(req).seasonId) : null;
     if (!t) throw notFound();
-    res.json(tournamentToJson(t));
+    res.json((await tournamentsFor(db, req.auth, [t]))[0]);
   });
 
   return router;

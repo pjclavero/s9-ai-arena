@@ -30,6 +30,8 @@ export interface SeasonPlan {
     state: string;
     battles: number;
   }[];
+  /** Al pasar a pruebas: lo que sigue sin terminar en ella. No lo impide. */
+  unfinished: Pick<SeasonPlan["blockers"][number], "kind" | "id" | "name" | "state">[];
   closes: Season | null;
   tournaments: number;
   battles: number;
@@ -64,16 +66,16 @@ export function planSummary(p: SeasonPlan): string {
   );
 }
 
+const blockerHref = (b: { kind: string; id: string }) =>
+  b.kind === "championship" ? "#/championships" : `#/tournaments/${encodeURIComponent(b.id)}`;
+
 function Blockers(props: { plan: SeasonPlan }) {
   if (props.plan.blockers.length === 0) return null;
   return (
     <ul data-testid="season-blockers">
       {props.plan.blockers.map((b) => (
         <li key={`${b.kind}-${b.id}`}>
-          <a href={b.kind === "championship" ? "#/championships" : `#/tournaments/${encodeURIComponent(b.id)}`}>
-            {b.name}
-          </a>
-          :{" "}
+          <a href={blockerHref(b)}>{b.name}</a>:{" "}
           {b.kind === "championship" ? (
             "campeonato en juego. Ciérralo o cancélalo antes."
           ) : b.kind === "tournament" ? (
@@ -286,6 +288,21 @@ export function SeasonsPage(props: { me: Me }) {
             setError(null);
           }}
         >
+          {plan.unfinished.length > 0 && (
+            <div data-testid="season-unfinished">
+              <p>Siguen sin terminar. Continuarán en ella, y lo que jueguen ya no contará para el ranking oficial:</p>
+              <ul>
+                {plan.unfinished.map((u) => (
+                  <li key={`${u.kind}-${u.id}`}>
+                    <a href={blockerHref(u)}>{u.name}</a>:{" "}
+                    {u.kind === "championship"
+                      ? `campeonato ${u.state === "draft" ? "en borrador" : "en juego"}`
+                      : labelOf(TOURNAMENT_STATE_NAME, u.state).toLowerCase()}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {plan.action === "convert" && (
             <p>
               <label>

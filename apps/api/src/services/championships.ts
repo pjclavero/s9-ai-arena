@@ -16,7 +16,7 @@ import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
 import { V1_RULES } from "../../../../packages/competition/templates.js";
 import { buildFrozenRules, championshipTable, verifyFrozenRules } from "../../../tournament-worker/src/frozen-rules.js";
 import { championshipTemplate, pointsRowToJson, type Actor } from "./rule-templates.js";
-import { fail, openSeasonFor, seasonNotFound, type SeasonCtx } from "./seasons.js";
+import { fail, openSeasonFor, renamed, seasonIdOf, seasonNotFound, type SeasonCtx } from "./seasons.js";
 import {
   CHAMPIONSHIP_STATES,
   type Championship,
@@ -97,7 +97,7 @@ async function visible(db: Db, id: string, o: { admin: boolean }): Promise<Row> 
 }
 
 function nameOf(v: unknown): string {
-  if (typeof v !== "string" || !v.trim() || v.trim().length > 64)
+  if (typeof v !== "string" || !v.trim() || v.trim().length > 64 || v.includes("\0"))
     throw badRequest("Escribe un nombre para el campeonato, de hasta 64 caracteres");
   return v.trim();
 }
@@ -152,7 +152,12 @@ export async function renameChampionship(db: Db, ctx: SeasonCtx, id: string, bod
     const c = await lock(trx, id, body.version);
     assertOpen(c);
     const u = await save(trx, c, { name });
-    await audit(trx, { ...ctx, action: "championship.updated", target: `championship:${id}` });
+    await audit(trx, {
+      ...ctx,
+      action: "championship.updated",
+      target: `championship:${id}`,
+      detail: renamed(c.name, name),
+    });
     return one(trx, u);
   });
 }
@@ -369,5 +374,10 @@ export async function setChampionshipTournaments(
 
 /** Comprueba el filtro de la lista: una temporada que no existe no es una lista vacía. */
 export async function assertSeasonExists(db: Db, id: string): Promise<void> {
-  if (!(await db("seasons").where({ id }).first("id"))) throw seasonNotFound();
+  if (
+    !(await db("seasons")
+      .where({ id: seasonIdOf(id) })
+      .first("id"))
+  )
+    throw seasonNotFound();
 }

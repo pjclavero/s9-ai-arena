@@ -5270,7 +5270,7 @@ components:
             closeReason: { type: string, nullable: true }
     SeasonPlan:
       type: object
-      required: [action, season, allowed, problem, blockers, closes, tournaments, battles, rankedBots, leavesNoOfficial, confirmPhrase]
+      required: [action, season, allowed, problem, blockers, unfinished, closes, tournaments, battles, rankedBots, leavesNoOfficial, confirmPhrase]
       properties:
         action: { enum: [activate, close, convert] }
         season: { $ref: '#/components/schemas/Season' }
@@ -5291,6 +5291,10 @@ components:
               name: { type: string }
               state: { type: string }
               battles: { type: integer }
+        unfinished:
+          type: array
+          description: 'Al pasar a pruebas: torneos y campeonatos sin terminar, que siguen en ella. Informativo: no lo impiden'
+          items: { type: object, required: [kind, id, name, state, battles], properties: { kind: { enum: [tournament, championship] }, id: { type: string }, name: { type: string }, state: { type: string }, battles: { type: integer } } }
         closes: { allOf: [{ $ref: '#/components/schemas/Season' }], nullable: true }
         tournaments: { type: integer }
         battles: { type: integer }
@@ -6186,7 +6190,7 @@ components:
             seedsRevealed: { type: array, items: { type: string }, description: '#264 · lote de semillas; sólo con el torneo `finished` o `cancelled`. Antes sale su compromiso (`seedCommitment`), que se fija como muy tarde al cerrar inscripciones.' }
             rules: { $ref: '#/components/schemas/BattleRules' }
             # v1x:A · temporadas (`seasonId` y `purpose` están en TournamentInput)
-            championshipId: { type: string, nullable: true }
+            championshipId: { type: string, nullable: true, description: 'null también si el campeonato es un borrador y quien pregunta no es administrador' }
             stage: { type: integer, nullable: true, description: 'Orden dentro del campeonato, desde 1' }
             season: { allOf: [{ $ref: '#/components/schemas/SeasonRef' }], description: 'Sólo en getTournament' }
             championship: { type: object, nullable: true, description: 'Sólo en getTournament', properties: { id: { type: string }, name: { type: string } } }

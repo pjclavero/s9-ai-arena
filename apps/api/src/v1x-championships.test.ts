@@ -127,6 +127,36 @@ describe("v1x:A · campeonatos", () => {
     expect(moved.body.error).toBe("tournament_season_locked");
   });
 
+  it("nadie más sabe que un torneo está en un campeonato en borrador; abierto, lo dice la ficha", async () => {
+    const t = await tournament();
+    let c = (await put(await create({ name: "Secreta" }), [t])).body;
+    const seen = async (who: string) => {
+      const one = (await call("get", `/tournaments/${t}`, undefined, who)).body;
+      const row = (await call("get", "/tournaments?limit=100", undefined, who)).body.items.find(
+        (x: Body) => x.id === t,
+      );
+      expect([row.championshipId, row.stage]).toEqual([one.championshipId, one.stage]);
+      return [one.championshipId, one.stage, one.championship];
+    };
+    for (const who of ["anon", "organizer"]) expect(await seen(who)).toEqual([null, null, null]);
+    expect(await seen("admin")).toEqual([c.id, 1, null]);
+    c = (await state(c, "active")).body;
+    for (const who of ["anon", "admin"]) expect(await seen(who)).toEqual([c.id, 1, { id: c.id, name: "Secreta" }]);
+    await h.db("tournaments").where({ id: t }).update({ state: "finished" });
+    expect((await state(c, "closed")).status).toBe(200);
+  });
+
+  it("al cambiarle el nombre, la auditoría guarda el anterior y el nuevo", async () => {
+    const c = await create({ name: "Antes" });
+    const r = await call("patch", `/championships/${c.id}`, { version: c.version, name: "Después" });
+    expect([r.status, r.body.name]).toEqual([200, "Después"]);
+    const row = await h
+      .db("audit_log")
+      .where({ target: `championship:${c.id}`, action: "championship.updated" })
+      .first();
+    expect(row.detail).toEqual({ previousName: "Antes", newName: "Después" });
+  });
+
   it("de dos cambios a la vez sólo vale uno", async () => {
     const c = await create();
     const [a, b] = [await tournament(), await tournament()];
@@ -143,7 +173,7 @@ describe("v1x:A · campeonatos", () => {
     let c = (await put(await create({ name: "Liga" }), [a])).body;
     c = (await state(c, "active")).body;
     expect(c.state).toBe("active");
-    expect((await call("get", "/championships", undefined, "anon")).body.items.map((x: Body) => x.id)).toEqual([c.id]);
+    expect((await call("get", "/championships", undefined, "anon")).body.items.map((x: Body) => x.id)).toContain(c.id);
     const live = await state(c, "closed");
     expect([live.status, live.body.blockers]).toMatchObject([409, [{ id: a, state: "open" }]]);
     await h.db("tournaments").update({ state: "finished" });

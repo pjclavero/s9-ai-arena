@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { seedDev, DEFAULT_RULESET_ID } from "./seeds/dev.js";
-import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
+import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed, rollbackOne } from "./migrations.js";
 import { clearStandingsCache, getStandings } from "../services/standings.js";
 import { activeSeasonId, tournamentCompetition, V1_SEASON_ID } from "../../../tournament-worker/src/season.js";
 import { recomputeSeasonStandings } from "../../../tournament-worker/src/standings.js";
@@ -152,6 +152,36 @@ describe("migración 039_seasons", () => {
       championshipId: c.id,
       stage: 1,
     });
+  });
+
+  it("[MIG039_SIN_VUELTA] se niega si al reaplicarla reabriría temporadas o contarían amistosos", async () => {
+    const t = await h.db("tournaments").where({ season_id: V1_SEASON_ID }).whereNull("championship_id").first("id");
+    const v1 = h.db("seasons").where({ id: V1_SEASON_ID });
+    const friendly = (purpose: string) => h.db("tournaments").where({ id: t.id }).update({ purpose });
+    const refusal = () =>
+      rollbackNamed(h.db, NAME).then(
+        () => "deshecha",
+        (e: Error) => e.message,
+      );
+    // Las de las pruebas anteriores: «2025», las de prueba y un campeonato.
+    expect(await refusal()).toMatch(/ya no se puede revertir: hay 3 temporadas.* 0 torneos.* 1 campeonatos.*Restaura/);
+    await h.db("tournaments").update({ championship_id: null, stage: null });
+    await h.db("championships").delete();
+    await h.db("tournaments").whereNot({ season_id: V1_SEASON_ID }).delete();
+    await h.db("seasons").whereNot({ id: V1_SEASON_ID }).delete();
+
+    await friendly("friendly");
+    expect(await refusal()).toContain("1 torneos amistosos");
+    await friendly("official");
+    await v1.clone().update({ state: "closed", closed_at: new Date() });
+    expect(await refusal()).toContain("1 temporadas");
+    await v1.clone().update({ state: "active", closed_at: null, kind: "test" });
+    expect(await refusal()).toContain("1 temporadas");
+    // `rollback:1` llega a la 039 cuando es la última: la misma negativa.
+    const later = await h.db("knex_migrations").where("name", ">", NAME);
+    if (later.length === 0) await expect(rollbackOne(h.db)).rejects.toThrow("ya no se puede revertir");
+    expect(await h.db.schema.hasTable("seasons")).toBe(true);
+    await v1.clone().update({ kind: "official" });
   });
 
   it("[MIG039_VUELTA_ATRAS] se deshace por nombre sin tocar lo jugado, y se reaplica", async () => {
