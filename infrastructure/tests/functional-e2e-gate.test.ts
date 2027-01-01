@@ -189,7 +189,10 @@ describe("G3 · functional-e2e.yml ejecuta el E2E completo y activa el opt-in", 
 // ── G4 · veredicto independiente ────────────────────────────────────────────
 function fixtureOut(mut: (dir: string) => void = () => {}): string {
   const dir = mkdtempSync(join(tmpdir(), "fe2e-"));
-  writeFileSync(join(dir, "summary.txt"), "[run.sh] BROWSER_E2E_RC=0 (golden=0 fase1=0 fase2=0 fase3=0 sonda=0)\n");
+  writeFileSync(
+    join(dir, "summary.txt"),
+    "[run.sh] BROWSER_E2E_RC=0 (golden=0 fase1=0 escenario=0 fase2=0 fase3=0 sonda=0)\n",
+  );
   for (const f of FASES) {
     mkdirSync(join(dir, f), { recursive: true });
     writeFileSync(
@@ -241,6 +244,7 @@ describe("G4 · assert-functional-e2e (browser): skipped no es verde", () => {
       "fase1 con 1 skipped además de los pasados",
       (d) => rep(d, "fase1", { expected: 13, unexpected: 0, flaky: 0, skipped: 1 }),
     ],
+    ["escenario de competición sin ejecutar", (d) => writeFileSync(join(d, "escenario", "report.json"), "")],
     ["fase2 flaky", (d) => rep(d, "fase2", { expected: 1, unexpected: 0, flaky: 1, skipped: 0 })],
     ["fase3 sin report.json (no llegó a correr)", (d) => writeFileSync(join(d, "fase3", "report.json"), "{")],
     ["summary con rc≠0", (d) => writeFileSync(join(d, "summary.txt"), "BROWSER_E2E_RC=1 (golden=1)\n")],

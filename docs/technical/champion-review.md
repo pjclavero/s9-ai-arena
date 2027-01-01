@@ -25,6 +25,8 @@ Sólo una batalla **oficial, terminada, con resultado deportivo y de un torneo**
 
 Hasta que termina el segundo paso, la temporada no se puede cerrar: lo impide cualquier batalla anulada con apuntes de Elo sin devolver, siga o no su trabajo en la cola. Si se descartó, la ficha de la batalla ofrece **«Reintentar la devolución del Elo»**. Los cruces que salieron de ese resultado no se rehacen: la vista previa los enumera.
 
+**Qué se conserva.** Anular quita el resultado, no la batalla: quedan su replay, quién jugó (con sus suplentes), el mapa, los bandos, la salida y [lo que los bots aprendieron](bot-memory.md#límites-conocidos). El enfrentamiento se decide con los juegos válidos que queden.
+
 **Devolver no es recalcular.** Se resta a cada uno el cambio exacto que le dio esa batalla. Las que jugó después se puntuaron con el Elo que tenía entonces y no se tocan, así que el resultado puede diferir en algún punto del que saldría de volver a jugar la temporada entera sin ella.
 
 La vista previa anula de verdad dentro de una transacción y la deshace, así que no hay otra cuenta que pueda equivocarse. La excepción es el Elo, que calcula a partir de los apuntes: si entre medias se juega otra batalla, el de partida será otro, pero lo que se devuelve es lo mismo.
@@ -69,6 +71,7 @@ Las cinco son de administrador. `annulBattle` y `decideChampion` piden motivo, l
 
 - `apps/api/src/v1x-champion.test.ts`, con el rol de cada servicio
 - `apps/api/src/db/migration-045.test.ts`
+- `apps/tournament-worker/src/v1x-integration.e2e.test.ts`: con alineaciones, mapas secretos, cambio de bando y memoria
 - `apps/web/tests/v1x-champion-review.test.tsx`
 
 ## Documentación relacionada

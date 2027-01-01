@@ -132,7 +132,12 @@ export const m044_bot_memory: Migration = {
       CREATE INDEX memory_journal_owner_idx ON memory_journal (owner_id, created_at DESC);
     `);
   },
-  // Vuelta atrás: se pierde todo lo aprendido y su configuración. Batallas, torneos y Elo no cambian.
+  // Lo aprendido no se puede reconstruir: las batallas ya no se repiten.
+  async rollbackLoss(db) {
+    const { n } = (await db("memory_snapshots").count("* as n").first())!;
+    return Number(n) === 0 ? null : `hay ${n} memorias guardadas de bots y equipos`;
+  },
+  // Vuelta atrás: sólo sin nada aprendido. Se pierde la configuración; batallas, torneos y Elo no cambian.
   async down(db) {
     await db.raw(`
       DROP TABLE IF EXISTS memory_journal, memory_battles, memory_snapshots, memory_spaces, memory_tournament_policies,

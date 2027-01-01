@@ -476,7 +476,7 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (045 → 041 → 040 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -1052,6 +1052,21 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Orden:** después de la 040. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos: con el worker anterior, una batalla anulada no devuelve su Elo. Probada en `apps/api/src/db/migration-045.test.ts`.
   - **Vuelta atrás:** el código anterior funciona con ella aplicada, pero no devuelve el Elo de lo que se acabe de anular: espera a que no queden trabajos `update_standings`. `rollback:name 045_champion_review` se niega si ya hay historial, porque lo borraría.
   - **En las cuatro:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
+- **Competición completa (migraciones 039 a 045):** se aplican juntas, en un solo despliegue y sin actividad: `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory` y `045_champion_review`. Después los roles, y por último `api`, `tournament-worker` y `web` a la vez. No rellenan ni cambian resultados anteriores, y la memoria nace apagada.
+  - **Vuelta atrás:** en orden inverso, de la 045 a la 039, con `rollback:1`. Cada una se niega, sin tocar nada, en estos casos:
+
+    | Migración | Se niega si |
+    |---|---|
+    | `045_champion_review` | Hay historial de campeones revisados |
+    | `044_bot_memory` | Algún bot ha aprendido algo o se ha importado memoria |
+    | `043_deployment` | Hubo un reparto de bandos distinto del de la V1, o queda una secreta por jugar con mapa generado |
+    | `042_lineups` | Quedan por jugar batallas de un torneo con alineaciones |
+    | `041_scoped_ratings` | Hay Elo de versión o de equipo, o perfiles |
+    | `040_rule_templates` | Hay reglas elegidas, plantillas cambiadas o campeones por equipos |
+    | `039_seasons` | Hay otra temporada, campeonatos, o torneos amistosos o de prueba |
+
+  - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
+  - **Lo que no se niega y se pierde:** en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

@@ -109,7 +109,7 @@ Límite: una anulación no guarda cuándo ocurrió. Si un sujeto tiene alguna, n
 
 ## Permisos
 
-El worker lee la copia congelada, añade apuntes y actualiza la valoración vigente. No puede modificar un apunte, cambiar una base ni leer los perfiles editables. Anular exige el rol dueño, como en V1.
+El worker lee la copia congelada, añade apuntes y actualiza la valoración vigente. No puede modificar un apunte, cambiar una base ni leer los perfiles editables. Anular lo marca la API y el worker devuelve los apuntes: ninguno de los dos puede hacer la parte del otro ([detalle](champion-review.md#para-quien-desarrolla)).
 
 Un equipo con apuntes no se puede borrar: la API responde `team_in_use`.
 

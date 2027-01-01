@@ -2,7 +2,7 @@
  * MB-201 · Migración 044_bot_memory contra PostgreSQL REAL:
  *  [MIG044_DATOS_V1]     sobre una base de V1 con torneo y batalla: no cambia nada suyo y la memoria nace apagada;
  *  [MIG044_APLICADA]     restricciones que protegen el aislamiento y la idempotencia;
- *  [MIG044_VUELTA_ATRAS] se deshace por nombre sin tocar lo jugado, y se reaplica.
+ *  [MIG044_VUELTA_ATRAS] con algo aprendido se niega; sin nada, se deshace sin tocar lo jugado, y se reaplica.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
@@ -164,6 +164,11 @@ describe("migración 044_bot_memory", () => {
   it("[MIG044_VUELTA_ATRAS] se deshace por nombre, lo jugado sigue, y se reaplica vacía y apagada", async () => {
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
     const before = await v1State();
+    const learned = await h.db("memory_snapshots").select("id");
+    expect(learned.length).toBeGreaterThan(0);
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/memorias guardadas/);
+    expect(await h.db("memory_snapshots").select("id")).toEqual(learned);
+    await h.db("memory_snapshots").delete();
     await rollbackNamed(h.db, NAME);
     expect(await h.db.schema.hasTable("memory_spaces")).toBe(false);
     expect(await v1State()).toEqual(before);

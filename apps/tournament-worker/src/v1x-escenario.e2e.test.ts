@@ -178,7 +178,16 @@ async function startWorker() {
   });
 }
 async function drain() {
-  for (let i = 0; i < 60; i++) if ((await worker.drain()) === 0) return;
+  for (let i = 0; i < 60; i++) {
+    const n = await worker.drain();
+    // Con memoria, cada juego de una serie espera unos segundos al anterior: aquí no se espera.
+    const waiting = await h
+      .db("jobs")
+      .where({ status: "queued" })
+      .whereRaw("run_after > now() AND run_after <= now() + interval '1 minute'")
+      .update({ run_after: h.db.fn.now() });
+    if (n === 0 && waiting === 0) return;
+  }
   throw new Error("la cola no se vacía");
 }
 /** El reloj se adelanta moviendo los plazos del torneo, nunca esperando. */
@@ -742,6 +751,47 @@ describe("escenario integral de competición", () => {
     return out;
   });
 
+  // Antes del 16: con la temporada cerrada ya no se puede anular.
+  paso(19, "anular un resultado y ratificar al campeón provisional", [...UNION, "045"], async () => {
+    const [final] = await battlesOf(t2);
+    const before = await published();
+    const plan = await ok("post", `/admin/battles/${final!.id}/annul/preview`, "admin");
+    expect(await published()).toEqual(before);
+    const decide = { reason: "escenario", password: DEV_PASSWORD };
+    const annul = { ...decide, confirmPhrase: plan.confirmPhrase };
+    expect((await refused(call("post", `/admin/battles/${final!.id}/annul`, "organizer", annul)))[0]).toBe(403);
+    const learned = (await effects()).memory_snapshots;
+    expect(await ok("post", `/admin/battles/${final!.id}/annul`, "admin", annul)).toMatchObject({
+      annulled: true,
+      championStatus: "provisional",
+    });
+    await drain();
+    // Lo que queda es lo que se anunció: la tabla del campeonato y el Elo.
+    const after = await published();
+    const row = (rows: Row[], id: string) => rows.find((r) => r.participantId === id)!;
+    expect(plan.championship.changes.length).toBeGreaterThan(0);
+    for (const c of plan.championship.changes) expect(row(after.table.rows, c.id).total).toBe(c.after.total);
+    const ladder = after.elo[2]!.rows as Row[];
+    for (const r of plan.ratings.filter((x: Row) => x.scope === "team"))
+      expect(ladder.some((x) => Math.abs(x.rating - r.to) < 1e-6)).toBe(true);
+    expect((await effects()).memory_snapshots).toEqual(learned);
+
+    const path = `/admin/tournaments/${t2}/champion`;
+    const review = await ok("get", path, "admin");
+    expect(review).toMatchObject({ status: "provisional", champion: { id: team.azul }, computed: null });
+    await ok("post", path, "admin", {
+      ...decide,
+      decision: "ratify",
+      version: review.version,
+      confirmPhrase: review.confirmPhrases.ratify,
+    });
+    const shown = (await ok("get", `/tournaments/${t2}`, null)).championReview;
+    expect(shown).toMatchObject({ status: "ratified", champion: { id: team.azul } });
+    // Ratificar no da puntos.
+    expect((await published()).table).toEqual(after.table);
+    return { plan, shown };
+  });
+
   paso(16, "editar las plantillas y cerrar la temporada no cambia el histórico", UNION, async () => {
     history = await published();
     for (const kind of ["teams", "championship"]) {
@@ -792,8 +842,4 @@ describe("escenario integral de competición", () => {
     expect(used.rssMaxMB).toBeLessThan(2048);
     return used;
   });
-
-  it.todo(
-    "paso 16 bis · anular un resultado y ratificar o rectificar el campeón desde la web (equipo A, migración 045)",
-  );
 });

@@ -11,6 +11,7 @@ import type { MapDecision, ResolvedDeployment } from "../../../packages/competit
 import { presetSlots } from "../../../packages/competition/formation.js";
 import { MEMORY_OFF } from "../../../packages/competition/memory.js";
 import { migrateNamed, rollbackNamed } from "../../api/src/db/migrations.js";
+import { DEV_PASSWORD } from "../../api/src/db/seeds/dev.js";
 import { competitionPorts } from "../../api/src/services/competition-ports.js";
 import { battleStarters } from "../../api/src/services/lineups.js";
 import { unpackJson } from "../../api/src/services/memory-battles.js";
@@ -135,6 +136,39 @@ async function drain(w = worker) {
 }
 const battlesOf = (t: string): Promise<Row[]> =>
   f.h.db("battles").where({ tournament_id: t }).orderBy("game_index").select("*");
+
+const admin = (path: string, body?: object) => f.call("post", path, f.tokens.admin, body);
+async function annul(battleId: string) {
+  const plan = await ok(admin(`/admin/battles/${battleId}/annul/preview`));
+  const { championStatus } = await ok(
+    admin(`/admin/battles/${battleId}/annul`, {
+      reason: "prueba",
+      confirmPhrase: plan.confirmPhrase,
+      password: DEV_PASSWORD,
+    }),
+  );
+  return { plan, championStatus };
+}
+/** Todo lo aprendido y su registro, tal cual está guardado. */
+const memory = async () =>
+  Object.fromEntries(
+    await Promise.all(
+      ["memory_spaces", "memory_snapshots", "memory_battles", "memory_journal"].map(async (table) => [
+        table,
+        (await f.h.db(table).select("*")).map((r: Row) => JSON.stringify(r)).sort(),
+      ]),
+    ),
+  );
+/** Apuntes vigentes de una batalla en los tres Elo. */
+const liveRatings = async (battleId: string) => {
+  const where = { battle_id: battleId, reverted: false };
+  const scoped: Row[] = await f.h.db("scoped_rating_events").where(where).select("*");
+  return {
+    bot: (await f.h.db("rating_events").where(where).pluck("bot_id")) as string[],
+    version: scoped.filter((e) => e.scope === "bot_version").map((e) => e.bot_id as string),
+    team: new Map(scoped.filter((e) => e.scope === "team").map((e) => [e.team_id as string, Number(e.delta)])),
+  };
+};
 
 describe("mejor de tres 4v4 con todo activado", () => {
   let t: string;
@@ -286,14 +320,157 @@ describe("mejor de tres 4v4 con todo activado", () => {
     expect(last.size).toBe(10);
   });
 
-  it("los puertos devuelven lo real, y los que aún no están, lo de la V1", async () => {
+  it("los puertos devuelven lo real de cada equipo", async () => {
     const db = f.h.db;
     expect(await competitionPorts.lockedLineup(db, matchId, f.red.id)).toMatchObject({ state: "locked" });
     expect(await competitionPorts.mapDecision(db, matchId, 1)).toMatchObject({ mapId: battles[0].map_id });
     expect((await competitionPorts.deployment(db, battles[0].id))!.poses).toHaveLength(8);
     expect(await competitionPorts.memoryPolicy(db, t)).toMatchObject({ enabled: true });
+    expect(await competitionPorts.tournamentCompetition(db, t)).toMatchObject({
+      purpose: "official",
+      seasonId: "season-1",
+    });
+    // Sin plantilla ni perfil rigen las reglas de la V1.
     expect(await competitionPorts.frozenRules(db, t)).toBeNull();
+    expect(await competitionPorts.ratingProfile(db, "season-1")).toBeNull();
   });
+
+  it("campeón y Elo son del equipo que ganó, también con el bando cambiado y con el suplente", async () => {
+    const { h, red, blue } = f;
+    expect(await h.db("tournaments").where({ id: t }).first("state", "champion_team_id", "champion_status")).toEqual({
+      state: "finished",
+      champion_team_id: red.id,
+      champion_status: "firm",
+    });
+    // Sin esto no se probaría el cambio de bando.
+    expect(new Set(battles.map((b) => b.home_team)).size).toBe(2);
+    for (const b of battles) {
+      const live = await liveRatings(b.id);
+      expect(live.team.get(red.id)).toBeGreaterThan(0);
+      expect(live.team.get(blue.id)).toBeCloseTo(-live.team.get(red.id)!, 9);
+      for (const list of [live.bot, live.version]) {
+        expect(list).toHaveLength(8);
+        expect(list).toContain(red.bots[4]);
+        expect(list).not.toContain(red.bots[2]);
+      }
+    }
+  });
+
+  it("anular un juego devuelve su Elo, también el del suplente, y no toca lo jugado ni lo aprendido", async () => {
+    const { h, red } = f;
+    const learned = await memory();
+    const kept = async () => ({
+      lineups: await h.db("battle_lineups").orderBy(["battle_id", "team_id"]).select("*"),
+      decisions: await h.db("map_decisions").orderBy(["match_id", "game_index"]).select("*"),
+      poses: await h.db("battle_deployments").orderBy("battle_id").select("*"),
+      played: await h.db("participants").orderBy(["battle_id", "bot_id"]).select("*"),
+    });
+    const before = await kept();
+    const first = battles.find((b) => b.home_team === "B")!;
+    const rating = async (): Promise<number> =>
+      Number((await h.db("scoped_ratings").where({ scope: "team", team_id: red.id }).first("rating")).rating);
+    const was = await rating();
+    const delta = (await liveRatings(first.id)).team.get(red.id)!;
+
+    const { plan, championStatus } = await annul(first.id);
+    expect(plan.ratings).toHaveLength(8 + 8 + 2);
+    await drain();
+    expect(championStatus).toBe("firm");
+    expect(await rating()).toBeCloseTo(was - delta, 9);
+    const live = await liveRatings(first.id);
+    expect([live.bot, live.version, live.team.size]).toEqual([[], [], 0]);
+    expect((await h.db("matches").where({ id: matchId }).first()).winner_team_id).toBe(red.id);
+    expect(await kept()).toEqual(before);
+    expect(await memory()).toEqual(learned);
+
+    // Sin ningún juego válido no sale campeón: el que constaba sigue, como provisional, y un administrador lo ratifica.
+    for (const b of battles.filter((x) => x.id !== first.id)) await annul(b.id);
+    await drain();
+    const path = `/admin/tournaments/${t}/champion`;
+    const review = await ok(f.call("get", path, f.tokens.admin));
+    expect(review).toMatchObject({ status: "provisional", champion: { id: red.id }, computed: null });
+    const decided = await ok(
+      admin(path, {
+        decision: "ratify",
+        version: review.version,
+        reason: "prueba",
+        confirmPhrase: review.confirmPhrases.ratify,
+        password: DEV_PASSWORD,
+      }),
+    );
+    expect(decided).toMatchObject({ status: "ratified", champion: { id: red.id } });
+    expect(await rating()).toBeCloseTo(1000, 9);
+    expect(await memory()).toEqual(learned);
+  }, 120_000);
+});
+
+describe("temporada de pruebas, con memoria oficial y mapas secretos", () => {
+  it("anulado el primer juego, los demás siguen secretos, parten de lo aprendido y deciden; la oficial no se mueve", async () => {
+    const { h, red, blue, call, tokens } = f;
+    await h.db("bot_versions").where({ state: "suspended" }).update({ state: "published" });
+    await h.db("bots").where({ id: red.bots[4] }).update({ team_id: red.id });
+    const draft = await ok(admin("/admin/seasons", { name: "Ensayo", kind: "test" }), 201);
+    const plan = await ok(admin(`/admin/seasons/${draft.id}/preview`, { action: "activate" }));
+    await ok(
+      admin(`/admin/seasons/${draft.id}/activate`, {
+        version: plan.season.version,
+        closesSeasonId: plan.closes?.id ?? null,
+        reason: "prueba",
+        confirmPhrase: plan.confirmPhrase,
+        password: DEV_PASSWORD,
+      }),
+    );
+    const t = await f.openTournament(null, { games: 3, maps: MAPS });
+    await ok(call("put", `/tournaments/${t}/season`, tokens.organizer, { seasonId: draft.id }));
+    const config = { schema: 1, policy: "veto", sidePolicy: "opponent_of_map_choice", secret: true };
+    await ok(call("put", `/tournaments/${t}/map-policy`, tokens.organizer, { version: 0, config }));
+    const policy = { ...MEMORY_OFF, enabled: true, start: "previous" };
+    await ok(call("put", `/tournaments/${t}/memory-policy`, tokens.organizer, { policy, version: 0 }));
+    const official = async () => [
+      await h.db("ratings").where({ season_id: "season-1" }).orderBy(["bot_id", "mode"]).select("*"),
+      await h.db("scoped_ratings").where({ season_id: "season-1" }).orderBy(["scope", "subject_id"]).select("*"),
+      await h.db("standings").where({ season_id: "season-1" }).orderBy(["bot_id", "mode"]).select("*"),
+    ];
+    const before = await official();
+    await ok(call("post", `/tournaments/${t}/actions/close-entries`, tokens.organizer, {}));
+    await drain(scheduler);
+    const [first, ...rest] = await battlesOf(t);
+    const later = h
+      .db("jobs")
+      .where({ kind: "run_battle" })
+      .whereRaw("payload->>'battleId' = ANY(?)", [rest.map((b) => b.id)]);
+    await later.clone().update({ run_after: h.db.raw("now() + interval '1 day'") });
+    await drain();
+    expect((await battlesOf(t)).map((b) => b.status)).toEqual(["finished", "scheduled", "scheduled"]);
+
+    const { plan: preview } = await annul(first.id);
+    await drain();
+    // Anularlo no descubre los mapas que faltan, tampoco a quien administra.
+    expect(JSON.stringify(preview)).not.toMatch(/i-(uno|dos|tres|cuatro|cinco)/);
+    for (const who of [blue.captain, tokens.organizer, tokens.admin]) {
+      const { items } = await ok(call("get", `/tournaments/${t}/map-decisions`, who));
+      expect(items.map((i: Row) => [i.map !== null, i.trace])).toEqual([
+        [true, null],
+        [false, null],
+        [false, null],
+      ]);
+    }
+
+    const from = runner.launches.length;
+    await later.clone().update({ run_after: h.db.fn.now() });
+    await drain();
+    expect((await battlesOf(t)).map((b) => b.status)).toEqual(Array(3).fill("finished"));
+    // El segundo juego parte de lo aprendido en el anulado.
+    const seen = (i: number) => (runner.launches[from + i]!.welcomeMemory as Row).individual?.jugadas;
+    expect([seen(0), seen(8)]).toEqual([1, 2]);
+    expect(await h.db("matches").where({ tournament_id: t }).first("winner_team_id")).toEqual({
+      winner_team_id: red.id,
+    });
+    // La de pruebas lleva su propia cuenta, sin el anulado, y la oficial sigue igual.
+    const mine = await h.db("scoped_rating_events").where({ season_id: draft.id, scope: "team", reverted: false });
+    expect(new Set(mine.map((e: Row) => e.battle_id))).toEqual(new Set(rest.map((b) => b.id)));
+    expect(await official()).toEqual(before);
+  }, 300_000);
 });
 
 describe("sin ninguna política", () => {
@@ -390,6 +567,11 @@ describe("vuelta atrás", () => {
       return out;
     };
     const before = await state();
+    // Con algo aprendido se niega: no se podría recuperar.
+    const learned = await memory();
+    await expect(rollbackNamed(db, DROPPED[0])).rejects.toThrow(/memorias guardadas/);
+    expect(await memory()).toEqual(learned);
+    await db("memory_snapshots").delete();
     await rollbackNamed(db, DROPPED[0]);
     // Un bando que no es el de la paridad no cabe en la V1: se niega, y nada cambia.
     const sided = () => db("battles").whereNotNull("home_team");

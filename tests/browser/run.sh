@@ -20,6 +20,7 @@
 #               que usan después la fase 1 (replay) y la sonda TD-028 (sustituye al
 #               atajo seed-replay de DEV-D).
 #   1 · @fase1  todo vivo: UX, navegación, 404, replay, visor
+#   E · @escenario  competición completa a 360 px y en escritorio. Va la última con todo vivo: cambia la temporada
 #   2 · @fase2  replay-service PARADO de verdad ⇒ 502 real del gateway
 #   3 · @fase3  API PARADA de verdad ⇒ arranque con la API caída
 # Además, sonda TD-028 (ticket → TLS → gateway → worker): 4404 con el secreto
@@ -301,6 +302,9 @@ GREP1="@fase1${S9_E2E_GREP:+.*$S9_E2E_GREP}"
 RC1=$(pw fase1 "$GREP1")
 log "PLAYWRIGHT_FASE1_RC=$RC1 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase1/playwright.log" | tr '\n' ' '))"
 
+RCE=$(pw escenario "@escenario")
+log "PLAYWRIGHT_ESCENARIO_RC=$RCE ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/escenario/playwright.log" | tr '\n' ' '))"
+
 kill -TERM -- "-$REPLAY_PID" 2>/dev/null
 for _ in $(seq 1 20); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_REPLAY/replays/" || break; sleep 0.5; done
 RC2=$(pw fase2 "@fase2")
@@ -313,6 +317,6 @@ log "PLAYWRIGHT_FASE3_RC=$RC3 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)'
 
 docker logs "$TAG-gw" >"$STATE/logs/gw.log" 2>&1
 docker logs "$TAG-tls" >"$STATE/logs/tls.log" 2>&1
-TOTAL=$((RCG | RC1 | RC2 | RC3 | PROBE_RC))
-log "BROWSER_E2E_RC=$TOTAL (golden=$RCG fase1=$RC1 fase2=$RC2 fase3=$RC3 sonda=$PROBE_RC) · capturas en $OUT/shots"
+TOTAL=$((RCG | RC1 | RCE | RC2 | RC3 | PROBE_RC))
+log "BROWSER_E2E_RC=$TOTAL (golden=$RCG fase1=$RC1 escenario=$RCE fase2=$RC2 fase3=$RC3 sonda=$PROBE_RC) · capturas en $OUT/shots"
 exit $TOTAL

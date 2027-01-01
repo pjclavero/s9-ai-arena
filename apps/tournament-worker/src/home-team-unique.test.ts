@@ -17,7 +17,9 @@ describe("bando local", () => {
         .map((f) => join(top, f)),
     );
     expect(sources.length).toBeGreaterThan(200);
-    expect(sources.filter((f) => PARITY.test(readFileSync(join(ROOT, f), "utf8")))).toEqual([
+    expect(sources.filter((f) => PARITY.test(readFileSync(join(ROOT, f), "utf8"))).sort()).toEqual([
+      // No decide un bando: se niega a volver a la V1 si alguno no es el de la paridad.
+      "apps/api/src/db/migration-043.ts",
       "packages/competition/sides.ts",
     ]);
   });
