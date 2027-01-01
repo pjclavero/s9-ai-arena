@@ -4,11 +4,12 @@
 
 Qué tiene que demostrar cada equipo (A a F) para dar por buena su parte, qué pruebas vigilan que la V1 no cambia y el guion del escenario integral de cierre.
 
-**Estado:** las pruebas de la V1 existen y se ejecutan. Las filas de la matriz y los pasos del escenario están **pendientes** salvo que digan otra cosa. Un pendiente es una prueba que no existe todavía: no hay ninguna prueba saltada que aparente estar en verde.
+**Estado:** las pruebas de la V1 existen y se ejecutan. El escenario de cierre es una prueba automática: en una rama sin todos los equipos, los pasos que no se pueden probar salen **saltados** y con el motivo, y un paso saltado no cuenta como probado. Las filas de la matriz están **pendientes** salvo que digan otra cosa.
 
 ## Índice
 
 - [Lo que no puede cambiar](#lo-que-no-puede-cambiar)
+- [Resultados anulados](#resultados-anulados)
 - [La instalación ficticia de la V1](#la-instalación-ficticia-de-la-v1)
 - [Cómo se acepta una entrega](#cómo-se-acepta-una-entrega)
 - [Comprobaciones comunes](#comprobaciones-comunes)
@@ -57,6 +58,16 @@ Sólo hay dos. El fichero de valores esperados no se ha tocado, y cualquier otro
 El orden no cambia. En la V1, s1 y s4 empatan a puntos y a diferencia y decide la cabeza de serie. Sin la anulada, s4 y s2 empatan a cero y decide la diferencia.
 
 La prueba exige la tabla nueva si el esquema tiene temporadas (`seasons`) **y** reglas de torneo (`tournament_rules`), es decir, en el producto integrado. En cualquier otra rama exige la de la V1. Nunca acepta las dos.
+
+## Resultados anulados
+
+`apps/tournament-worker/src/v1x-anuladas.test.ts` guarda los casos que salieron al revisar la unión de temporadas, reglas y Elo. Se ejecutan cuando existen las migraciones 039 y 040. Sin ellas se saltan, porque rige la regla de la V1.
+
+| Etiqueta | Qué afirma | En la unión `8fdca95c` |
+|---|---|---|
+| `V1X_ANULADA_SIMPLE` | Anulada la final de una eliminatoria, `championDiffers` avisa y el campeón guardado no cambia | Verde |
+| `V1X_ANULADA_DOBLE` | Lo mismo en doble eliminación cuando la segunda final no llegó a jugarse | **Roja**: no avisa. Es un fallo real, pendiente de corregir en las reglas de torneo |
+| `V1X_ANULADA_SERIE` | Anulado un juego con la serie abierta, decide el que queda | Verde. Cubre una regla que ninguna prueba vigilaba: se pone roja al quitar `b.reverted_at` de la cuenta de la serie |
 
 ## La instalación ficticia de la V1
 
@@ -196,28 +207,69 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 ## Escenario integral de cierre
 
-Se ejecuta sobre la rama de integración, en un entorno aislado y con datos ficticios. Cada paso guarda su evidencia: respuesta de la API, captura o consulta.
+| Parte | Fichero | Estado |
+|---|---|---|
+| Reglas, permisos, cálculos y repeticiones | `apps/tournament-worker/src/v1x-escenario.e2e.test.ts` | Los 18 pasos pasan en una unión de prueba, local y sin publicar, de `8fdca95c` (temporadas, reglas y Elo) y `96385712` (alineaciones, mapas y memoria). **Hay que repetirlo en la rama de integración** |
+| Pantallas a 360 px y en escritorio, con capturas | `tests/browser/specs/v1x-escenario.spec.ts` | Escrito y **sin ejecutar nunca** |
 
-| Paso | Qué se hace | Qué se comprueba | Estado |
-|---|---|---|---|
-| 1 | Instalar la V1 ficticia y guardar la foto | Coincide con los valores esperados | Ejecutable |
-| 2 | Migrar a la última versión | La foto no cambia | Ejecutable; repetir con cada migración |
-| 3 | Crear desde la web la temporada de prueba y la oficial | El histórico se consulta y la oficial está vacía | Pendiente de A |
-| 4 | Crear un campeonato con dos torneos y un amistoso suelto | Cada uno cuenta donde debe | Pendiente de A y B |
-| 5 | Elegir plantilla y congelar las reglas | Queda la versión y la huella | Pendiente de B |
-| 6 | Inscribir dos equipos con cuatro titulares y reservas | Propiedad, presupuesto y versión válidos | Pendiente de D |
-| 7 | Preparar mapas, alineaciones y una formación genérica | El rival y el público no ven nada | Pendiente de D y E |
-| 8 | Autorizar el aprendizaje en un torneo y dejarlo apagado en el otro | Política visible en la web | Pendiente de F |
-| 9 | Cerrar todas las sesiones y ejecutar el calendario | Termina sin intervención | Pendiente de A, D y E |
-| 10 | Retirar un titular antes de un enfrentamiento | Entra la reserva prevista y queda el motivo | Pendiente de D |
-| 11 | Revisar los resultados | Puntos calculados a mano, tres Elo independientes, amistoso sin efecto | Pendiente de B y C |
-| 12 | Repetir un trabajo de cada clase, también a la vez | Ningún duplicado en puntos, Elo ni memoria | Pendiente de B, C y F |
-| 13 | Buscar fugas antes y después de cada revelación | Rival, público y emisión ven sólo lo permitido | Pendiente de D y E |
-| 14 | Exportar la memoria e importarla en dos ramas | El original queda intacto | Pendiente de F |
-| 15 | Verificar los replays | Se reproducen y conservan la salida real | Pendiente de E |
-| 16 | Editar la plantilla y cerrar la temporada | El histórico no cambia | Pendiente de A y B |
-| 17 | Comparar de nuevo la foto de la V1 | Idéntica a la del paso 1 | Pendiente de los pasos anteriores |
-| 18 | Medir memoria, CPU, disco y duración | Cabe en 6 vCPU y 6,84 GB | Pendiente |
+### Qué es real y qué no
+
+- **Real:** PostgreSQL; la API y el worker, cada uno con su rol de base de datos; la cola, el motor, los replays y el protocolo de los bots.
+- **Simulado:** el contenedor, que aquí es un cliente que habla el mismo protocolo, y el ganador de cada batalla. El ganador lo fija la prueba para calcular los puntos a mano.
+- **El reloj** se adelanta moviendo los plazos del torneo en la base de datos.
+- **El navegador** sí usa builds, contenedores y batalla reales, pero los bots publicados todavía no usan la memoria.
+
+### Los pasos
+
+Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migraciones 039 a 044 y, con todas presentes, no se salta ninguno. El 8 se ejecuta antes del 7 y el 10 antes del 9: la política de memoria se fija con la inscripción abierta, y el titular se retira antes de jugar.
+
+| Paso | Qué se hace | Qué se comprueba |
+|---|---|---|
+| 1 | Instalar la V1 ficticia y guardar la foto | La foto tiene los diez torneos y el historial |
+| 2 | Migrar a la última versión | La foto no cambia |
+| 3 | Pasar la temporada de la V1 a pruebas y abrir la oficial | El histórico se consulta igual y la oficial está vacía |
+| 4 | Crear un campeonato con dos torneos y un amistoso suelto | El campeonato no admite el amistoso |
+| 5 | Elegir plantilla y congelar las reglas | Queda la versión y la huella |
+| 6 | Inscribir dos equipos con cuatro titulares y dos reservas | Se rechazan el bot ajeno, el equipo ajeno, el bot repetido y tres titulares |
+| 7 | Preparar mapas secretos, alineación y una formación genérica | Rival, público, moderación y emisión reciben lo mismo con alineación y sin ella |
+| 8 | Autorizar el aprendizaje en un torneo y dejarlo apagado en el otro | La política se consulta y un capitán no puede cambiarla |
+| 9 | Cerrar todas las sesiones y ejecutar el calendario | Termina sin intervención y sin trabajos pendientes |
+| 10 | Retirar un titular pasado el plazo | Entra la primera reserva y el motivo queda en el historial del equipo |
+| 11 | Revisar los resultados | Puntos y Elo de equipo calculados a mano, tres Elo independientes, amistoso sin efecto |
+| 12 | Repetir cada trabajo dos veces a la vez | Ninguna tabla de puntos, Elo, alineaciones, mapas ni memoria cambia |
+| 13 | Buscar fugas después de empezar | Se ve quién jugó, pero no los motivos, la formación guardada ni la memoria |
+| 14 | Exportar la memoria, importarla en dos ramas y practicar con una | Sólo aprende esa rama; el original y el Elo no cambian |
+| 15 | Verificar los replays | Son válidos y guardan la salida que enseña la API |
+| 16 | Editar las plantillas y cerrar la temporada | Tablas, reglas y Elo no cambian, tampoco con un trabajo que llega tarde |
+| 17 | Comparar de nuevo con la foto de la V1 | Cada fila de la V1 sigue igual; las añadidas después no cuentan |
+| 18 | Medir memoria, CPU, disco y duración | Queda registrado |
+
+En el paso 12, al reprocesar a la vez una batalla terminada, uno de los dos trabajos puede chocar al guardar las estadísticas. Ya pasaba en la V1: la cola lo reintenta. La prueba admite un choque como mucho y exige que el reintento termine bien.
+
+### Qué falta
+
+- **Paso 18 en la máquina de referencia** (6 vCPU y 6,84 GB). La prueba mide la API, el worker y los clientes en un solo proceso, sin contenedores. En la unión de prueba fueron 19 s, 476 MB de memoria, 43 KB de replays y 13 MB de base de datos. Esas cifras no demuestran que quepa.
+- **Anular un resultado y ratificar o rectificar el campeón desde la web.** Figura como prueba por escribir (`todo`) hasta que exista la migración 045.
+- **El navegador.** Lleva la etiqueta `@escenario`, que ninguna fase de `tests/browser/run.sh` elige. Al unir a todos los equipos hay que darle una fase propia, la última antes de parar servicios, porque cambia la temporada de la base que comparten las demás.
+
+### Cómo se ejecuta
+
+```bash
+S9_ESCENARIO_OUT=/tmp/escenario npx vitest run apps/tournament-worker/src/v1x-escenario.e2e.test.ts
+```
+
+Cada paso deja su evidencia en JSON en ese directorio. Si un paso falla, los siguientes fallan también y dicen cuál fue.
+
+### Defectos que lo ponen en rojo
+
+Comprobados uno a uno en la unión de prueba:
+
+| Defecto | Paso |
+|---|---|
+| La alineación se da por revelada antes de empezar | 7 |
+| El mapa secreto se guarda en la batalla al decidirlo | 7 |
+| El multiplicador del torneo no se aplica | 11 |
+| El amistoso mueve el Elo | 11 |
 
 ## Documentación relacionada
 
