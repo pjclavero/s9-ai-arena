@@ -20,7 +20,7 @@ Este documento dice el orden y el porqué. El detalle de cada tarea está en el 
 | [V1.5](#v15) | Evolución visual y visor | 10 | 0 | 0 |
 | [V1.6](#v16) | Streaming V2 y realización automática | 8 | 0 | 0 |
 
-Otras 7 ideas no tienen versión asignada.
+Otras 7 ideas no tienen versión asignada. La tabla es la de la auditoría: de la V1.1 ya se han completado dos (MB-007 y MB-060), y quedan 65, con 4 P1 y 33 P2.
 
 ## Cambios respecto al orden inicial
 

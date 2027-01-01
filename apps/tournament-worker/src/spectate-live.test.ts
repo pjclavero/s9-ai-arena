@@ -141,11 +141,13 @@ describe("H2 · el worker cablea el espectador en vivo y las stats ricas de E8",
     let notYetRunning = 0;
     const deadline = Date.now() + 60_000;
     while (!ws && Date.now() < deadline) {
+      // El estado se lee ANTES de pedir el ticket: leído después, la batalla podía haber empezado entre el 404
+      // (correcto) y la lectura, y la prueba caía sin que hubiera fallo.
+      const before = (await h.db("battles").where({ id: battleId }).first("status")).status;
       // Ticket de UN SOLO USO: uno nuevo por intento (el jti se quema al conectar).
       const tk = await request(app).post(`/battles/${battleId}/spectate-ticket`);
       if (tk.status === 404) {
-        const st = (await h.db("battles").where({ id: battleId }).first("status")).status;
-        expect(st, "404 del ticket anónimo con la batalla ya en curso").toBe("scheduled");
+        expect(before, "404 del ticket anónimo con la batalla ya en curso").toBe("scheduled");
         notYetRunning++;
         drained ??= worker.drain();
         await new Promise((r) => setTimeout(r, 10));

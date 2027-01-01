@@ -164,4 +164,4 @@ El 1 de enero de 2027, desde la web y sin borrar nada (los bots los retiró su p
 
 Los diez replays oficiales de prueba se conservan: son la prueba de resultados que siguen en la clasificación.
 
-Queda por decidir qué cuentas de noviembre se tratan como de prueba.
+Las tres cuentas de prueba de noviembre están bloqueadas, sin borrar sus datos.
