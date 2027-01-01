@@ -82,7 +82,8 @@ async function until(cond: () => boolean, ms: number): Promise<boolean> {
 
 /** Frames del MP4 (4 por segundo) en gris a la resolución de análisis; vacío si no se puede decodificar. */
 function mp4Frames(file: string): Uint8Array[] {
-  const args = ["-nostdin", "-loglevel", "error", "-i", file, "-vf", `fps=4,${GRAY_FILTER}`, "-f", "rawvideo", "pipe:1"];
+  const filter = `fps=4,${GRAY_FILTER}`;
+  const args = ["-nostdin", "-loglevel", "error", "-i", file, "-vf", filter, "-f", "rawvideo", "pipe:1"];
   try {
     return splitGrayFrames(execFileSync(FFMPEG, args, { maxBuffer: 64 * 1024 * 1024 }));
   } catch (e) {
