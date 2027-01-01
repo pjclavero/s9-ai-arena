@@ -154,7 +154,7 @@ qué efecto tiene de verdad cada campo en el motor (algunos no lo tienen).
 Formato, versionado, validación, generador procedural e importación Tiled. Dónde se guardan (en la
 API) y cómo guarda y reabre el editor visual.
 
-→ [maps.md](maps.md)
+→ [maps.md](maps.md) · mapa, bando y salida de cada batalla de torneo: [deployment.md](deployment.md)
 
 ### Torneos
 
