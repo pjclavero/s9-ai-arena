@@ -24,6 +24,7 @@
 import http from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { WebSocketServer } from "ws";
+import { MAX_BOT_MESSAGE_BYTES } from "../../../packages/protocol/limits.js";
 import type { BootstrapSignals } from "./startup-clock.js";
 
 /**
@@ -79,7 +80,7 @@ export class SandboxHost {
 
   private constructor(private readonly opts: SandboxHostOptions) {
     this.server = http.createServer((req, res) => this.handle(req, res));
-    this.wss = new WebSocketServer({ server: this.server });
+    this.wss = new WebSocketServer({ server: this.server, maxPayload: MAX_BOT_MESSAGE_BYTES });
   }
 
   static async start(opts: SandboxHostOptions): Promise<SandboxHost> {
