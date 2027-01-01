@@ -35,7 +35,9 @@ import { matchPublicRoute } from "../src/App.js";
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 
 afterEach(cleanup);
-beforeEach(() => apiMock.mockReset());
+beforeEach(() => {
+  apiMock.mockReset(); // sin devolverla: vitest la llamaría como limpieza
+});
 
 describe("N6 · matchPublicRoute(#/ranking)", () => {
   it("reconoce #/ranking como ruta pública, igual que #/live", () => {
