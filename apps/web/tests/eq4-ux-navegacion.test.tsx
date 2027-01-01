@@ -124,6 +124,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/content", // V1 MOD-WEB
       "#/seasons", // v1x:A
       "#/maintenance", // ADM-7
+      "#/rating-profiles", // v1x:C
     ]);
   });
 
@@ -168,6 +169,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Catálogo y mapas", // V1 MOD-WEB
       "Temporadas", // v1x:A
       "Mantenimiento", // ADM-7
+      "Perfiles de Elo", // v1x:C
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });

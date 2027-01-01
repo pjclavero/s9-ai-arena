@@ -60,6 +60,7 @@ import { championshipRoutes } from "./routes/championships.js";
 // v1x:B · reglamento
 import { ruleTemplateRoutes } from "./routes/rule-templates.js";
 // v1x:C · Elo
+import { ratingRoutes } from "./routes/ratings.js";
 // v1x:D · alineaciones
 // v1x:E · mapas y despliegue
 // v1x:F · memoria
@@ -395,6 +396,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:B · reglamento
   app.use(ruleTemplateRoutes(cfg.db));
   // v1x:C · Elo
+  app.use(ratingRoutes(cfg.db));
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria

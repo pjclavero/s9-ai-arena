@@ -144,6 +144,11 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   rule_template_versions: { s9_api: RI },
   tournament_rules: { s9_api: RW, s9_worker: R },
   // v1x:C · Elo
+  // El worker no anula (`revertOfficialBattle` exige el rol dueño) ni ve los perfiles editables: sólo la copia congelada.
+  scoped_ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
+  scoped_rating_events: { s9_api: RD, s9_worker: RI },
+  rating_profiles: { s9_api: RW },
+  rating_season_profiles: { s9_api: RW, s9_worker: R },
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria

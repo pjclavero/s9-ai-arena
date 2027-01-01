@@ -93,7 +93,8 @@ describe("[ROLES-MATRIZ] lo declarado", () => {
     expect(tables("s9_worker")).toBe(
       "app_runtime_settings artifacts audit_log battle_stats battles bot_loadouts bot_versions bots builds " +
         "catalog_versions entries jobs maintenance_state map_versions matches module_definitions participants " +
-        "rating_events ratings replay_artifacts rulesets seasons service_heartbeats standings system_settings tournament_rules " +
+        "rating_events rating_season_profiles ratings replay_artifacts rulesets scoped_rating_events scoped_ratings " +
+        "seasons service_heartbeats standings system_settings tournament_rules " +
         "tournaments",
     );
     expect(tables("s9_builder")).toBe(
