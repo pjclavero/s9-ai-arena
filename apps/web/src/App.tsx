@@ -32,6 +32,8 @@ import { AdminPage } from "./pages/AdminPage.js";
 import { AdminSubnav, isAdminRoute, visibleAdminSections } from "./admin-nav.js";
 import { ViewerPage } from "./pages/ViewerPage.js";
 import { LivePage } from "./pages/LivePage.js";
+import { RatingsPage } from "./pages/competition/RatingsPage.js"; // v1x:C · #/ratings, los tres Elo
+import { RatingProfilesPage } from "./pages/competition/RatingProfilesPage.js"; // v1x:C · Administración → Perfiles de Elo
 import { RankingPage } from "./pages/RankingPage.js"; // N6 · #/ranking, solo lectura (GET /standings, público)
 import { ReplayPage } from "./pages/ReplayPage.js";
 import { TournamentsPage } from "./pages/TournamentsPage.js";
@@ -191,6 +193,8 @@ export type StaticPanelRoute =
   // v1x:A · temporadas
   // v1x:B · reglamento
   // v1x:C · Elo
+  | "ratings"
+  | "ratingProfiles"
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
@@ -234,6 +238,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // v1x:A · temporadas
   // v1x:B · reglamento
   // v1x:C · Elo
+  { name: "ratings", pattern: /^#\/ratings\/?(?:\?.*)?$/ },
+  { name: "ratingProfiles", pattern: /^#\/rating-profiles\/?(?:\?.*)?$/ },
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
@@ -568,6 +574,10 @@ export function App() {
       // v1x:A · temporadas
       // v1x:B · reglamento
       // v1x:C · Elo
+      case "ratings":
+        return <RatingsPage route={route} />;
+      case "ratingProfiles":
+        return admin(<RatingProfilesPage />);
       // v1x:D · alineaciones
       // v1x:E · mapas y despliegue
       // v1x:F · memoria

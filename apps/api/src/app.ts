@@ -57,6 +57,7 @@ import { standingsRoutes } from "./routes/standings.js";
 // v1x:A · temporadas
 // v1x:B · reglamento
 // v1x:C · Elo
+import { ratingRoutes } from "./routes/ratings.js";
 // v1x:D · alineaciones
 // v1x:E · mapas y despliegue
 // v1x:F · memoria
@@ -389,6 +390,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:A · temporadas
   // v1x:B · reglamento
   // v1x:C · Elo
+  app.use(ratingRoutes(cfg.db));
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria

@@ -219,6 +219,21 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // v1x:C · Administración → Perfiles de Elo (y comparación con el recálculo).
+  {
+    href: "#/rating-profiles",
+    label: "Perfiles de Elo",
+    testId: "rating-profiles-link",
+    operations: [
+      "listRatingProfiles",
+      "createRatingProfile",
+      "updateRatingProfile",
+      "deleteRatingProfile",
+      "assignRatingProfile",
+      "compareRatings",
+    ],
+    minRole: "admin",
+  },
 ];
 
 /** Pantallas del apartado que la sesión puede usar según el RBAC del servidor. */

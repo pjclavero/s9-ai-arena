@@ -4,6 +4,7 @@ import fc from "fast-check";
 import type { RatingProfile } from "../../../packages/competition/contracts.js";
 import { EXAMPLES, IDS } from "../../../packages/competition/examples.js";
 import {
+  ladderStatus,
   openingBase,
   profileAccepts,
   scopeDeltas,
@@ -144,4 +145,15 @@ it("la fórmula es la misma función de V1, no una copia", () => {
       24,
     ),
   );
+});
+
+it("[ELO-PUESTO] provisional hasta el mínimo, inactivo pasado el plazo; sin perfil, siempre con puesto", () => {
+  const rules = { minBattles: 3, inactivityDays: 10 };
+  const now = new Date("2027-02-01T00:00:00Z");
+  const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000);
+  expect(ladderStatus(null, 1, daysAgo(900), now)).toBe("ranked");
+  expect(ladderStatus(rules, 2, daysAgo(1), now)).toBe("provisional");
+  expect(ladderStatus(rules, 3, daysAgo(10), now)).toBe("ranked");
+  expect(ladderStatus(rules, 3, daysAgo(11), now)).toBe("inactive");
+  expect(ladderStatus({ ...rules, inactivityDays: null }, 3, daysAgo(900), now)).toBe("ranked");
 });

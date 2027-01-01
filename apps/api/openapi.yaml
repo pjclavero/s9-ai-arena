@@ -4270,6 +4270,157 @@ paths:
   # v1x:A · temporadas
   # v1x:B · reglamento
   # v1x:C · Elo
+  /ratings:
+    get:
+      tags: [standings]
+      operationId: listRatings
+      summary: >-
+        Elo de bots, de versiones de bot o de equipos en una temporada y modo, de mayor a menor. Son tres valoraciones
+        independientes entre sí y de los puntos deportivos (`getStandings`). Provisionales e inactivos van al final, sin
+        puesto. Un bot privado ajeno sale sin identificar.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema: { enum: [bot, bot_version, team] }
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Lista por Elo (200 filas como mucho), content: { application/json: { schema: { $ref: '#/components/schemas/RatingLadder' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /ratings/history:
+    get:
+      tags: [standings]
+      operationId: getRatingHistory
+      summary: >-
+        Historial de Elo de un bot, de una versión (`<bot>@<versión>`) o de un equipo, batalla a batalla, con la base de
+        la que partió. En el de equipo, el rival y quién jugó.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema: { enum: [bot, bot_version, team] }
+        - name: subjectId
+          in: query
+          required: true
+          schema: { type: string, maxLength: 64 }
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/ScopedRatingHistory' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/rating-profiles:
+    get:
+      tags: [standings]
+      operationId: listRatingProfiles
+      summary: Perfiles de Elo y cuál usa cada temporada (sin perfil, reglas de V1)
+      x-min-role: admin
+      responses:
+        '200': { description: Perfiles y temporadas, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfiles' } } } }
+    post:
+      tags: [standings]
+      operationId: createRatingProfile
+      summary: Crea un perfil de Elo. No cambia ninguna temporada. Auditado.
+      x-min-role: admin
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfileInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfile' } } } }
+        '400': { description: '`rating_profile_invalid`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/rating-profiles/{profileId}:
+    parameters:
+      - { name: profileId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [standings]
+      operationId: updateRatingProfile
+      summary: Cambia un perfil. Las temporadas que ya lo usan conservan su copia. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/RatingProfileInput' }
+                - type: object
+                  required: [version]
+                  properties: { version: { type: integer, description: La versión que se leyó } }
+      responses:
+        '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfile' } } } }
+        '400': { description: '`rating_profile_invalid`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: '`rating_profile_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`version_conflict`: cambió entretanto; no se guarda nada', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [standings]
+      operationId: deleteRatingProfile
+      summary: Borra un perfil que ninguna temporada usa. Auditado.
+      x-min-role: admin
+      responses:
+        '204': { description: Borrado }
+        '404': { description: '`rating_profile_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`rules_frozen`: lo usa una temporada', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/rating-seasons/{seasonId}:
+    parameters:
+      - { name: seasonId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+    put:
+      tags: [standings]
+      operationId: assignRatingProfile
+      summary: >-
+        Guarda en la temporada una copia del perfil, o la devuelve a las reglas de V1. Sólo mientras no tenga batallas
+        puntuadas en el Elo de versión o de equipo. El Elo individual no cambia. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profileId]
+              properties:
+                profileId: { type: [string, 'null'], description: '`null` = reglas de V1' }
+                profileVersion: { type: integer, description: La versión del perfil que se leyó }
+      responses:
+        '200': { description: Perfiles y temporadas, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfiles' } } } }
+        '400': { description: '`rating_profile_invalid`, también con herencia parcial (pendiente de revisión deportiva)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: '`rating_profile_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`rules_frozen` o `version_conflict`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/ratings/compare:
+    get:
+      tags: [standings]
+      operationId: compareRatings
+      summary: MB-004 · Compara los tres Elo y la clasificación guardados con su recálculo. SÓLO LECTURA, no corrige nada.
+      x-min-role: admin
+      parameters:
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Diferencias, content: { application/json: { schema: { $ref: '#/components/schemas/RatingComparison' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
   # v1x:D · alineaciones
   # v1x:E · mapas y despliegue
   # v1x:F · memoria
@@ -4373,6 +4524,177 @@ components:
     # v1x:A · temporadas
     # v1x:B · reglamento
     # v1x:C · Elo
+    RatingLadderRow:
+      type: object
+      required: [rank, subjectId, name, botId, version, rating, wins, losses, draws, status]
+      properties:
+        rank: { type: [integer, 'null'], description: 'null si es provisional o está inactivo' }
+        subjectId: { type: [string, 'null'], description: 'null = bot privado' }
+        name: { type: string }
+        botId: { type: [string, 'null'] }
+        version: { type: [integer, 'null'] }
+        rating: { type: number }
+        wins: { type: integer }
+        losses: { type: integer }
+        draws: { type: integer }
+        status: { enum: [ranked, provisional, inactive] }
+    RatingLadder:
+      type: object
+      required: [scope, seasonId, mode, seasons, profile, total, rows]
+      properties:
+        scope: { enum: [bot, bot_version, team] }
+        seasonId: { type: string }
+        mode: { type: string }
+        seasons: { type: array, items: { type: string } }
+        profile:
+          type: [object, 'null']
+          description: Reglas de la temporada en este ámbito (null = las de V1)
+          properties:
+            name: { type: string }
+            initial: { type: number }
+            k: { type: number }
+            modes: { type: array, items: { type: string } }
+            teamSizes: { type: array, items: { type: integer } }
+            minBattles: { type: integer }
+            inactivityDays: { type: [integer, 'null'] }
+        total: { type: integer }
+        rows: { type: array, items: { $ref: '#/components/schemas/RatingLadderRow' } }
+    ScopedRatingEvent:
+      type: object
+      required: [battleId, before, delta, after, reverted, at, botVersion, rival, members]
+      properties:
+        battleId: { type: string }
+        before: { type: number }
+        delta: { type: number }
+        after: { type: number }
+        reverted: { type: boolean }
+        at: { type: string, format: date-time }
+        botVersion: { type: [integer, 'null'], description: Sólo en el Elo individual }
+        rival:
+          type: [object, 'null']
+          description: Sólo en el de equipo
+          properties: { teamId: { type: string }, name: { type: string } }
+        members:
+          type: [array, 'null']
+          description: Sólo en el de equipo, quién jugó
+          items:
+            type: object
+            required: [botId, name, version]
+            properties:
+              botId: { type: [string, 'null'], description: 'null = bot privado' }
+              name: { type: string }
+              version: { type: [integer, 'null'] }
+    ScopedRatingHistory:
+      type: object
+      required: [scope, seasonId, mode, subjectId, subject, seasons, rating, base, events]
+      properties:
+        scope: { enum: [bot, bot_version, team] }
+        seasonId: { type: string }
+        mode: { type: string }
+        subjectId: { type: string }
+        subject:
+          type: object
+          required: [subjectId, name, version]
+          properties:
+            subjectId: { type: string }
+            name: { type: string }
+            version: { type: [integer, 'null'] }
+        seasons: { type: array, items: { type: string } }
+        rating: { type: [number, 'null'], description: 'null si aún no ha puntuado' }
+        base:
+          type: [object, 'null']
+          description: De dónde partió; con los cambios no anulados basta para reconstruir la valoración
+          properties:
+            value: { type: number }
+            fromSeasonId: { type: [string, 'null'] }
+            inherited: { type: [number, 'null'] }
+        events: { type: array, items: { $ref: '#/components/schemas/ScopedRatingEvent' } }
+    RatingProfileInput:
+      type: object
+      required: [name, initial, k, modes, teamSizes, minBattles, carry]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        initial: { type: number, minimum: 100, maximum: 3000 }
+        k: { type: number, minimum: 1, maximum: 100 }
+        modes: { type: array, minItems: 1, items: { enum: [deathmatch, team_deathmatch] } }
+        teamSizes: { type: array, minItems: 1, items: { type: integer, minimum: 1, maximum: 4 } }
+        minBattles: { type: integer, minimum: 0, maximum: 1000 }
+        inactivityDays: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        carry:
+          type: object
+          required: [policy]
+          properties:
+            policy: { enum: [reset, keep, partial], description: '`partial` se guarda pero no se puede asignar' }
+            fraction: { type: number, minimum: 0.05, maximum: 0.95 }
+            fromSeasonId: { type: string }
+    RatingProfile:
+      allOf:
+        - { $ref: '#/components/schemas/RatingProfileInput' }
+        - type: object
+          required: [id, version, formula, assignable, examples]
+          properties:
+            id: { type: string }
+            version: { type: integer }
+            formula: { enum: [elo_v1] }
+            assignable: { type: boolean, description: 'false: pendiente de revisión deportiva' }
+            examples:
+              type: object
+              required: [evenWin, previous, opensAt]
+              properties:
+                evenWin: { type: number, description: Lo que sube quien gana a un rival con su mismo Elo }
+                previous: { type: number }
+                opensAt: { type: number, description: Con cuánto empezaría quien acabó con `previous` }
+    RatingProfiles:
+      type: object
+      required: [profiles, seasons, limits, defaults]
+      properties:
+        profiles: { type: array, items: { $ref: '#/components/schemas/RatingProfile' } }
+        seasons:
+          type: array
+          items:
+            type: object
+            required: [seasonId, active, locked, profile, assignedAt]
+            properties:
+              seasonId: { type: string }
+              active: { type: boolean }
+              locked: { type: boolean, description: 'Ya tiene batallas puntuadas: sus reglas no cambian' }
+              profile:
+                anyOf: [{ $ref: '#/components/schemas/RatingProfile' }, { type: 'null' }]
+                description: Copia congelada; null = reglas de V1
+              assignedAt: { type: [string, 'null'], format: date-time }
+        limits: { type: object }
+        defaults: { type: object, properties: { initial: { type: number }, k: { type: number } } }
+    RatingComparison:
+      type: object
+      required: [seasonId, mode, ok, onlyIndividual, scopes]
+      properties:
+        seasonId: { type: string }
+        mode: { type: string }
+        ok: { type: boolean, description: Ninguna diferencia }
+        onlyIndividual: { type: integer, description: 'Batallas que sólo puntúan en el Elo individual: anteriores a los otros dos, o fuera del perfil' }
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [scope, battles, subjects, total, differences]
+            properties:
+              scope: { enum: [bot, bot_version, team] }
+              battles: { type: integer }
+              subjects: { type: integer }
+              total: { type: integer }
+              differences:
+                type: array
+                description: Las 100 primeras
+                items:
+                  type: object
+                  required: [kind, subjectId, name, battleId, stored, recomputed]
+                  properties:
+                    kind: { enum: [delta, chain, rating, record, missing_battle, unexpected_battle, standings] }
+                    subjectId: { type: [string, 'null'] }
+                    name: { type: [string, 'null'] }
+                    battleId: { type: [string, 'null'] }
+                    stored: { type: [string, 'null'] }
+                    recomputed: { type: [string, 'null'] }
     # v1x:D · alineaciones
     # v1x:E · mapas y despliegue
     # v1x:F · memoria

@@ -125,3 +125,20 @@ export function openingBase(profile: RatingProfile | null, previous: number | nu
     inherited: previous,
   };
 }
+
+export type LadderStatus = "ranked" | "provisional" | "inactive";
+
+/** Provisional: aún no llega al mínimo de batallas. Inactivo: lleva demasiado sin jugar. Ninguno de los dos pierde Elo. */
+export function ladderStatus(
+  profile: Pick<RatingProfile, "minBattles" | "inactivityDays"> | null,
+  battles: number,
+  lastBattleAt: Date | null,
+  now: Date,
+): LadderStatus {
+  if (!profile) return "ranked";
+  if (battles < profile.minBattles) return "provisional";
+  if (profile.inactivityDays !== null && lastBattleAt) {
+    if (now.getTime() - lastBattleAt.getTime() > profile.inactivityDays * 86_400_000) return "inactive";
+  }
+  return "ranked";
+}

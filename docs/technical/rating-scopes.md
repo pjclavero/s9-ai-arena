@@ -4,7 +4,7 @@
 
 Hay tres valoraciones independientes. La individual de cada bot es la de V1 y no cambia. Se añaden la de cada **versión** de un bot y la de cada **equipo**, con su propio historial y sus propios rivales.
 
-**Estado:** implementado y probado en la rama `v1x/c-elo`; sin desplegar.
+**Estado:** implementado y probado en la cadena de ramas `v1x/c-elo` y `v1x/c-elo-web`; sin desplegar.
 
 ## Índice
 
@@ -13,6 +13,8 @@ Hay tres valoraciones independientes. La individual de cada bot es la de V1 y no
 - [Tablas](#tablas)
 - [Garantías](#garantías)
 - [Perfiles de Elo](#perfiles-de-elo)
+- [API y pantallas](#api-y-pantallas)
+- [Comparación con el recálculo](#comparación-con-el-recálculo)
 - [Permisos](#permisos)
 - [Documentación relacionada](#documentación-relacionada)
 
@@ -69,7 +71,37 @@ Una temporada sin perfil usa las reglas de V1: 1000 de partida y la K del torneo
 | Continuidad | La valoración de la temporada de origen | Disponible |
 | Herencia parcial | `inicial + fracción × (anterior − inicial)` | **Propuesta**: la base de datos no admite una temporada que la use hasta la revisión deportiva |
 
+La temporada guarda una copia del perfil. Se puede asignar o quitar mientras no tenga ningún apunte en los ámbitos nuevos; después la API responde `rules_frozen`. Un cerrojo por temporada impide asignarlo a la vez que se guarda el primer apunte.
+
+El mínimo de batallas y la inactividad sólo quitan el puesto en la lista (`ladderStatus`): no cambian el Elo.
+
 `ratingProfile` (`apps/tournament-worker/src/scoped-ratings.ts`) es el puerto del [contrato](competition-contracts.md#puertos).
+
+## API y pantallas
+
+| Operación | Ruta | Rol |
+|---|---|---|
+| `listRatings` | `GET /ratings?scope=bot\|bot_version\|team` | cualquiera |
+| `getRatingHistory` | `GET /ratings/history?scope=…&subjectId=…` | cualquiera |
+| `listRatingProfiles`, `createRatingProfile` | `/admin/rating-profiles` | `admin` |
+| `updateRatingProfile`, `deleteRatingProfile` | `/admin/rating-profiles/{profileId}` | `admin` |
+| `assignRatingProfile` | `PUT /admin/rating-seasons/{seasonId}` | `admin` |
+| `compareRatings` | `GET /admin/ratings/compare` | `admin` |
+
+Un bot privado ajeno no se identifica en las listas ni entre los integrantes de un equipo, y su historial responde igual que si no existiera.
+
+Pantallas: `#/ratings` (`RatingsPage.tsx`) y `#/rating-profiles` (`RatingProfilesPage.tsx`), en `apps/web/src/pages/competition/`.
+
+## Comparación con el recálculo
+
+`compareSeasonRatings` (`apps/tournament-worker/src/rating-compare.ts`) cubre MB-004. Corre en una transacción `READ ONLY` y enseña:
+
+- cambios que no son los que da la fórmula, o que no parten de donde acabó el anterior;
+- valoraciones y V-D-E que no son la suma de sus apuntes;
+- batallas que tenían que puntuar y no lo hicieron, o al revés; las que siguen en cola no cuentan como diferencia;
+- filas de la clasificación por puntos distintas de las recalculadas.
+
+Límite: una anulación no guarda cuándo ocurrió. Si un sujeto tiene alguna, no se comprueba que sus apuntes encadenen; lo demás, sí.
 
 ## Permisos
 

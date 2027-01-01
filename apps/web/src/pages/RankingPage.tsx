@@ -57,6 +57,12 @@ export function RankingPage() {
         </label>
         <ModeHelpTip mode={mode} />
       </p>
+      {/* v1x:C · el Elo de versiones y equipos va aparte de los puntos. */}
+      <p>
+        <a href="#/ratings" data-testid="ranking-to-ratings">
+          Ver el Elo de bots, versiones y equipos
+        </a>
+      </p>
       <ResourceView resource={res} label="la clasificación" onRetry={reload}>
         {(standings) =>
           standings.length === 0 ? (
