@@ -1365,7 +1365,7 @@ Estados posibles:
 - **Prioridad:** P3
 - **Área:** Seguridad / red
 - **Detectado:** 2026-10-21, RC2 (DEV-SECOPS)
-- **Evidencia:** Lectura del host: hay escuchas en `0.0.0.0` además de sshd (proxy de usuario de Docker, LLMNR). El firewall de RC2 sólo cubre 2375 y 22; no se ha medido si esas escuchas son alcanzables desde los bridges.
+- **Evidencia:** Lectura del host: hay escuchas en `0.0.0.0` además de sshd (proxy de usuario de Docker, LLMNR). El firewall de RC2 sólo cubre 2375 y 22. Medido después: ver el estado.
 - **Problema:** Superficie del host alcanzable desde contenedores con ruta por defecto.
 - **Solución prevista:** Inventario de escuchas y, para cada una, bind acotado o regla en `S9-HOST-GUARD`.
 - **Condición de cierre:** Sonda desde un contenedor de cada red ⇒ sólo los puertos justificados responden.
