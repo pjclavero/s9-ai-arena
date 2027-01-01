@@ -4,16 +4,16 @@
 
 Esta es la **fuente única del estado actual del proyecto**. Solo contiene el estado de hoy; los estados anteriores están archivados en [../history/status/](../history/status/) y no son vigentes.
 
-**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s y hacer una grabación corta con el streamer nuevo, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
+**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        13ea6c571ff1cd0eb1c8cdedf1431bfd63b4f5f2  (merge del PR #403)
-REVISADO:        2026-12-31
+MAIN_SHA:        4f8116e30c55878a72d4a7a782001e9e72ed0389  (merge del PR #404)
+REVISADO:        2027-01-01
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
-DESPLEGADO:      los 10 servicios propios en 13ea6c57 (medido el 2026-12-31); map-service, retirado
-MAIN VS PROD:    iguales en 13ea6c57. Falta desplegar el último lote: imágenes de Node más pequeñas (#401) y defectos menores
+DESPLEGADO:      los 10 servicios propios en 4f8116e3 (medido el 2027-01-01); map-service, retirado
+MAIN VS PROD:    iguales en 4f8116e3; lo posterior es sólo documentación
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.49.0 (187 operaciones) · migraciones hasta la 038, en main y en producción
-P0 / P1 / P2:    2 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
+P0 / P1 / P2:    1 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    16 P3 y 4 P4 abiertos en el registro
 ```
 
@@ -44,22 +44,23 @@ P3 CONOCIDOS:    16 P3 y 4 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `13ea6c57` (merge del PR #403). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2026-12-31 |
-| Producción | 12 servicios, todos `healthy`: los 10 propios en `13ea6c57`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2026-12-31 |
+| `main` | `4f8116e3` (merge del PR #404). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2027-01-01 |
+| Producción | 12 servicios, todos `healthy`: los 10 propios en `4f8116e3`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2027-01-01 |
 
 Ningún servicio tiene ya etiqueta propia: todos usan la del mismo commit.
 
 ## Diferencia entre main y producción
 
-El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un rol de PostgreSQL por servicio, el secreto de los tickets, el motor 0.6.0 y sin `map-service` ([procedimiento](../operations/upgrades.md)).
+El 2027-01-01 se desplegó `4f8116e3` (#404): imágenes de Node sin dependencias de desarrollo, el streamer con 4,5 CPU y sin la barra del traductor, y defectos menores; sin migraciones. Antes, el 2026-12-31, `13ea6c57`: #388 a #400, con la migración 038, un rol de PostgreSQL por servicio, el secreto de los tickets, el motor 0.6.0 y sin `map-service` ([procedimiento](../operations/upgrades.md)).
 
-- **Comprobado al desplegar:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
+- **Comprobado al desplegar `4f8116e3`:** 12 servicios `healthy`, el commit de cada uno, sin deriva en los 10 propios, los mismos datos que antes, copia previa verificada y una batalla con capturas de control. Terminada también la transición de las imágenes de los bots: el proxy de Docker sólo admite las vigentes, comprobado con una batalla entre un bot de Node y otro de Python.
+- **Comprobado al desplegar `13ea6c57`:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
 - **Comprobado en uso, el mismo día:** bots en Python y Node, batallas y replays (también los grabados con el motor 0.5.0), invitaciones a equipos, torneos, mapas sin `map-service`, ensayo aislado de restauración y administración. Sin defectos graves; seis menores.
 - **Captura de bandera, validada en el servidor:** batallas hasta el límite técnico y, el 2027-01-01, siete con bots que capturan de verdad ([resultados](../operations/ctf-validation.md)). El operador autorizó habilitarla en práctica en cuanto se descarten cuatro batallas antiguas; en torneos sigue fuera.
-- **Emisión y batalla a la vez, sólo grabando:** una 4v4 completa a 1080p30, estable a 30 FPS pero con más fotogramas perdidos de lo admitido ([medición](../operations/streaming.md#medicion-2026-12-31)).
+- **Emisión y batalla a la vez, sólo grabando:** tres 4v4 seguidas a 1080p30 con 4,5 CPU, a 30 FPS. Se pierde el 0,86 %, el 0,10 % y el 1,57 % de los fotogramas: **una de las tres supera el 1 % admitido**, y en esa la presión de CPU llegó un momento al 16 % (límite, 10 %) ([medición](../operations/streaming.md#medicion-2027-01-01)).
 - **No comprobado:** una restauración sobre la base de datos activa.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
-- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
+- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). Volver a `13ea6c57` no exige tocar la lista que admite el proxy de Docker, porque usa las mismas imágenes de bots; volver a una versión anterior a esa exige cambiarla antes.
 
 ## Estado por área
 
@@ -75,7 +76,7 @@ El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un ro
 | Copias, verificación, ensayo y restauración desde la web | sí | CI (E2E con SFTP) | sí | sí: copia y restauración de prueba. La restauración viva no se ha ejecutado |
 | Cuenta: contraseña, 2FA, sesiones, recuperación | sí | sí | sí | parcial |
 | Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | sí: 19 de las 23 operaciones de administración completas y 4 en parte (2026-12-31) |
-| Espectador público y replays públicos | sí | sí | sí | no verificado; se activan en la web |
+| Espectador público y replays públicos | sí | sí | sí | replays: lista y replay sin sesión, el 2026-12-31 sobre `94852bb9`; directo público: no verificado. Se activan en la web |
 | Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
@@ -83,7 +84,7 @@ El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un ro
 
 | # | Qué | Quién | Estado |
 |---|---|---|---|
-| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming** y hacer una grabación corta. La grabación comprueba imagen y estabilidad, no el bitrate constante, que sólo se aplica al emitir (RTMPS): eso se validará en la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
+| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming**. La imagen y la estabilidad ya se comprobaron grabando (2027-01-01); el bitrate constante sólo se aplica al emitir (RTMPS) y se validará en la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
 | 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (reencolarlas se rechaza mientras CTF esté deshabilitada, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
 | 3 | Dar V1 por cerrada | operador | pendiente |
 
@@ -101,19 +102,18 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 7 P2, 16 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 1 P0, 3 P1, 7 P2, 16 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
-| [TD-008](technical-debt.md#td-008) | P0 | PARCIAL | fusionar en `main` el árbol sin direcciones reales, con su gate en verde |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
 | [TD-031](technical-debt.md#td-031) | P1 | PARCIAL | vulnerabilidades HIGH en imágenes de servicio; ninguna CRITICAL con arreglo |
 | [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
 
 ## Blocked
 
-1. **Captura de bandera:** deshabilitada desde el 22-nov. La causa está corregida y [validada en el servidor](../operations/ctf-validation.md#resultados-del-2026-12-31); autorizada en práctica; falta descartar cuatro batallas antiguas.
+1. **Captura de bandera:** deshabilitada desde el 22-nov. La causa está corregida y [validada en el servidor](../operations/ctf-validation.md); autorizada en práctica; falta descartar cuatro batallas antiguas.
 2. **Causa de las congelaciones del hipervisor:** sin disparador identificado; la investigación corresponde a infraestructura.
 
 ## Security
@@ -126,7 +126,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, con
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
 | Registro de cuentas | CERRADO en producción por decisión del operador; las altas las hace un administrador con enlace de activación (#385) | [TD-012](technical-debt.md#td-012) |
 | Imágenes con vulnerabilidades HIGH | PARCIAL | [TD-031](technical-debt.md#td-031) |
-| Topología interna en el repositorio público | PARCIAL (falta fusionar) | [TD-008](technical-debt.md#td-008) |
+| Topología interna en el repositorio público | CERRADO (#404), con gate en la CI | [TD-008](technical-debt.md#td-008) |
 | Permisos de `.env` y `secrets/` en el host | CERRADO (#389), aplicado en el host el 2026-12-31 | [TD-060](technical-debt.md#td-060) |
 | Rol `organizer` con visibilidad global | CERRADO (#311) | issue #306 |
 

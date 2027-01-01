@@ -71,6 +71,7 @@ pintada. Ver [Emisión en blanco (#256)](#emisión-en-blanco-256).
 - [Recursos medidos](#recursos-medidos)
 - [Límites de CPU y prioridad del streamer (V1, D-OP-26 / D-OP-29)](#límites-de-cpu-y-prioridad-del-streamer-v1-d-op-26--d-op-29)
 - [Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez](#medicion-2026-12-31)
+- [Medición del 2027-01-01: tres 4v4 seguidas con 4,5 CPU](#medicion-2027-01-01)
 - [Secretos: custodia, rotación, backup y restore](#secretos-custodia-rotación-backup-y-restore)
 - [Despliegue del perfil `streaming` (plan, NO ejecutado)](#despliegue-del-perfil-streaming-plan-no-ejecutado)
 - [Rollback del perfil `streaming`](#rollback-del-perfil-streaming)
@@ -773,6 +774,38 @@ Una grabación con cada límite: la tendencia es clara, la cifra exacta puede va
 - **Causas de la pérdida:** la cuota de CPU frena los picos del streamer, y al arrancar el hipervisor pagina memoria y la
   máquina se detiene unos segundos. Conviene iniciar la emisión dos minutos antes de la batalla.
 - **No se cumplen** pérdida, presión de CPU ni latencia. Con estas medidas, el operador subió el límite a 4,5 CPU.
+
+<a id="medicion-2027-01-01"></a>
+## Medición del 2027-01-01: tres 4v4 seguidas con 4,5 CPU
+
+Versión `4f8116e3`, con las mismas condiciones que la anterior y el límite nuevo ya desplegado. Sólo grabación.
+
+| | Prueba 1 | Prueba 2 | Prueba 3 | Criterio |
+|---|---|---|---|---|
+| Perdidos en el arranque (0-20 s) | 0 % | 0 % | 0 % | se informa |
+| Perdidos en régimen (desde 20 s) | 0,92 % | 0,11 % | **1,66 %** | ≤ 1 % |
+| Perdidos, sin los primeros 90 s | 1,20 % | 0,14 % | 2,16 % | se informa |
+| Perdidos, resultado completo | 0,86 % | 0,10 % | **1,57 %** | ≤ 1 % |
+| FPS | 30 | 30 | 30 | ≥ 29 |
+| CPU del streamer, en régimen | 2,26 | 2,26 | 2,26 | ≤ 3 |
+| Periodos frenados por la cuota | 0 % | 0 % | 0 % | ≤ 5 % |
+| Memoria del streamer, máxima | 607 MiB | 602 MiB | 623 MiB | — |
+| Memoria disponible mínima en el servidor | 4,3 GiB | 4,5 GiB | 4,5 GiB | ≥ 1 GiB |
+| Presión de CPU (`some avg10`) desde 20 s, máxima | 8,1 % | 7,8 % | **16,0 %** | < 10 % |
+| Latencia p95 de `/api/ready` | 1,8 ms | 2,3 ms | 1,8 ms | ≤ 10 % peor que 1,4 ms |
+| Duración de la 4v4 | 325 s | 321 s | 322 s | ±10 % de 321 s |
+
+- **El 1 % no se cumple siempre:** dos pruebas pasan y una no. Quitando los primeros 90 segundos, en los que no se perdió
+  nada, pasan del 1 % dos de las tres. Sumadas, se pierden 249 de unos 29 300 fotogramas (0,85 %).
+- **Las pérdidas llegan en ráfagas:** en la prueba 3, 132 de los 154 caen en 5 segundos. No hubo frenado de la cuota
+  y la presión de memoria fue nula en las pruebas 2 y 3, y del 1,2 % como máximo en la 1. Sólo una ráfaga pequeña (17) coincide con paginación en el hipervisor. **La causa de
+  las grandes está sin demostrar.**
+- **La presión de CPU tampoco cumple en la prueba 3:** llega al 16 % durante unos 10 segundos; el límite es el 10 %.
+- **La latencia supera el 10 %** de margen, pero son menos de 2,5 ms y ninguna petición falló.
+- El funcionamiento general no empeora: las batallas duran lo mismo que sin grabar, los 12 servicios siguen sanos, sin reinicios ni falta de
+  memoria, y no queda ningún contenedor de bot. Por eso se mantiene el límite de 4,5 CPU.
+- **La barra del traductor ya no sale:** mirada en seis fotogramas de dos grabaciones, entre los segundos 3 y 250.
+- **No probado:** una emisión real con esta versión.
 
 ## Plan de medición tras la ampliación a 6 vCPU (NO ejecutado)
 
