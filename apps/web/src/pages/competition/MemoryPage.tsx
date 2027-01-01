@@ -8,6 +8,7 @@ import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, Panel } from "../../ui/primitives.js";
 import { Confirm, MemorySpacePage } from "./MemorySpacePage.js";
 import {
+  ACCOUNT_MAX_MB,
   loadPages,
   ownerName,
   placeName,
@@ -414,17 +415,14 @@ function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: () =
         onSaved();
       }}
       extra={
-        <Field
-          label="Espacio por cuenta (MB)"
-          hint="Cuenta todo: prácticas, ramas y torneos. Con mucho más de 32 MB, el servidor puede quedarse sin memoria al guardar."
-        >
+        <Field label="Espacio por cuenta (MB)" hint="Cuenta todo: prácticas, ramas y torneos. Como mucho, 32 MB.">
           {(c) => (
             <input
               {...c}
               type="number"
               required
               min={0}
-              max={1024}
+              max={ACCOUNT_MAX_MB}
               step="any"
               value={max}
               onChange={(e) => setMax(Number(e.target.value))}

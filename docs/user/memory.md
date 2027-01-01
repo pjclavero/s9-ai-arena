@@ -62,7 +62,7 @@ No se puede borrar una instantánea protegida, una memoria que usa una batalla p
 
 ## Si eres administrador
 
-Abajo, en «Memoria», eliges si se aprende en las prácticas, los topes y el espacio de cada cuenta. Bajar el espacio no borra nada: quien se pase no podrá guardar más hasta hacer sitio. No lo subas mucho más de 32 MB por cuenta sin probarlo antes: el servidor puede quedarse sin memoria al guardar.
+Abajo, en «Memoria», eliges si se aprende en las prácticas, los topes y el espacio de cada cuenta. Bajar el espacio no borra nada: quien se pase no podrá guardar más hasta hacer sitio. El máximo es 32 MB por cuenta.
 
 ## Relacionado
 

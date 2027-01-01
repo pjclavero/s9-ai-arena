@@ -50,6 +50,8 @@ export interface SpaceDetail extends SpaceInfo {
 
 /** `MEMORY_LIMITS.maxBytes`, que no se puede importar aquí: aquel módulo usa Node. Lo vigila la prueba. */
 export const MEMORY_MAX_KB = 128;
+/** `MEMORY_LIMITS.maxAccountBytes`, igual. */
+export const ACCOUNT_MAX_MB = 32;
 
 /** Las `pages` primeras páginas juntas. Al recargar se vuelven a pedir todas: no se mezcla lo nuevo con lo viejo. */
 export async function loadPages<T>(pages: number, load: (prev: T | null) => Promise<T | null>): Promise<T[]> {
