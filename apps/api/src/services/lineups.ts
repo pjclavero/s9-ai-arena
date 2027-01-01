@@ -541,7 +541,7 @@ export async function settleBattleLineups(
   const window = { match_id: battle.match_id };
   if (due !== "ready" || !battle.match_id || !(await db("match_lineup_windows").where(window).first("match_id")))
     return due;
-  return db.transaction(async (trx) => {
+  return db.transaction(async (trx): Promise<"ready"> => {
     await lockTournamentLineups(trx, battle.tournament_id!);
     if (await trx("battle_lineups").where({ battle_id: battle.id }).first("team_id")) return "ready";
     const t = await trx("tournaments").where({ id: battle.tournament_id }).first();
