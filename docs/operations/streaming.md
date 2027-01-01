@@ -70,6 +70,7 @@ pintada. Ver [Emisión en blanco (#256)](#emisión-en-blanco-256).
 - [Errores estables](#errores-estables)
 - [Recursos medidos](#recursos-medidos)
 - [Límites de CPU y prioridad del streamer (V1, D-OP-26 / D-OP-29)](#límites-de-cpu-y-prioridad-del-streamer-v1-d-op-26--d-op-29)
+- [Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez](#medicion-2026-12-31)
 - [Secretos: custodia, rotación, backup y restore](#secretos-custodia-rotación-backup-y-restore)
 - [Despliegue del perfil `streaming` (plan, NO ejecutado)](#despliegue-del-perfil-streaming-plan-no-ejecutado)
 - [Rollback del perfil `streaming`](#rollback-del-perfil-streaming)
@@ -279,6 +280,19 @@ fallo de inicialización del proceso GPU), pero no atribuido a una función conc
 laboratorio), pero sí una vez en el primer arranque de la autoprueba dentro del `docker build`
 (sin `init` y con 64 MiB de `/dev/shm`): por eso la puerta se queda como defensa y no se afirma
 que el cuelgue haya desaparecido en todo contexto.
+
+### La barra de traducción
+
+`/broadcast` está en español y el Chromium de la imagen va en inglés, así que ofrece traducir la página: la barra
+«Spanish | English» sale arriba a la derecha 1-2 s después de pintar y se queda todo el vídeo. No hace falta Internet.
+
+- `--disable-features=Translate` no lo evita. Chromium quitó esa función en la 138 e ignora sin avisar los nombres que no
+  conoce; la imagen lleva la 142. `--lang=es` tampoco cambia el idioma de Chromium en Linux.
+- Lo evita la política administrada `TranslateEnabled: false`, en `infrastructure/docker/streamer/chromium-policy.json`. La
+  imagen la copia a `/etc/chromium/policies/managed/`, la ruta que lee Chromium (Chrome lee `/etc/opt/chrome/policies`).
+  Vale para cualquier forma de arrancarlo, y se ve en `chrome://policy`.
+- Lo vigila la autoprueba de la imagen (`render-selftest.ts`, caso `navegador`), que mira el vídeo y no el argumento. Exige
+  una interfaz de red además de `lo`: con `--network none` Chromium no enseña la barra nunca y la prueba se da por fallida.
 
 ## Administración desde la web
 
@@ -662,13 +676,14 @@ consideran no demostrados en producción, y hay que usar 720p o reservar CPU.
 con `cpus: 4` (el techo era la VM entera, así que competía en igualdad con api, postgres,
 tournament-worker y gateway). Con la emisión a YouTube entró además en reintentos: en 24 h, 39
 reintentos, 27 cortes de ingesta y 17 SIGKILL. D-OP-29: el host de producción pasa a 6 vCPU para emitir
-1080p30 de forma estable mientras siguen las batallas; el límite del streamer es por tanto **3 CPU**.
+1080p30 de forma estable mientras siguen las batallas, con un límite inicial de 3 CPU. Medido ese límite, el operador lo subió a
+**4,5 CPU** el 2027-01-01 ([medición](#medicion-2026-12-31)), con la misma prioridad baja.
 
 **Configuración** (sólo el servicio `streamer` de `infrastructure/docker-compose.yml`):
 
 | Ajuste | Valor | Por qué |
 |---|---|---|
-| `deploy.resources.limits.cpus` | `3.0` (antes `4.0`) | Techo duro (cuota CFS). Actúa siempre. Cubre la demanda medida de 1080p30 (~2,2-2,6 CPU medias, picos ~3) y deja al menos 3 de 6 vCPU a los demás. |
+| `deploy.resources.limits.cpus` | `4.5` (antes `3.0`) | Techo duro (cuota CFS). Actúa siempre. La media medida de 1080p30 es ~2,2 CPU; con 3, la cuota frenaba los picos. Deja 1,5 de 6 vCPU fuera de su alcance y, si hay competencia, cede por `cpu_shares`. |
 | `cpu_shares` | `128` | Peso relativo; sólo actúa bajo contención (ver abajo). |
 | `oom_score_adj` | `500` | Ante OOM del host, el kernel sacrifica antes al streamer. No cambia `memory: 4G`. |
 
@@ -688,7 +703,7 @@ en disputa frente a un servicio crítico (~1/5), no 1/8**.
 - El peso sólo reparte la CPU **cuando hay más hilos ejecutables que CPU** entre cgroups hermanas (los
   contenedores cuelgan del mismo padre). Con CPU libre, el streamer usa lo que necesite hasta su cuota.
   No es una reserva: no garantiza nada a nadie, sólo da prioridad relativa.
-- Con 3 CPU de cuota, el streamer sólo notará el peso si el host entero está saturado (las 6 vCPU
+- Con 4,5 CPU de cuota, el streamer sólo notará el peso si el host entero está saturado (las 6 vCPU
   ocupadas). Entonces cede ante api, postgres, worker y gateway (peso 100 cada uno) y es el primero en
   perder frames: es el comportamiento buscado.
 - La cuota (`cpus`) y el peso son independientes: la cuota limita aunque no haya contención y puede
@@ -725,15 +740,39 @@ ejecución pesada y PRODGUARD_OK antes):
 
 ## Efecto esperado y mitigaciones
 
-Con 3 CPU el streamer cubre la demanda medida de 1080p30, pero con poco margen en los picos (~3 CPU).
+Con 4,5 CPU el streamer cubre la demanda medida de 1080p30, picos incluidos.
 Si faltara CPU, el orden de degradación es: 1) `x11grab` pierde frames (`drop_frames`,
 `stream_dropped_frames_total`; la alerta `StreamerDroppedFramesHigh` salta por encima del 5 %);
 2) estrangulamiento CFS y pérdida de fluidez (x264 `zerolatency` no acumula latencia propia); 3) ffmpeg
 no sigue el reloj, el relé RTMPS acumula buffer y YouTube puede cortar la ingesta, lo que dispara
 reintentos; cada reintento relanza Chromium (~250 % de CPU unos segundos) y puede acercarse a
 `RENDER_READY_TIMEOUT_MS` (30 s). Mitigaciones sin cambiar defaults: preset 720p o menor bitrate
-(Administración → Streaming); no usar 60 fps. **Si 3 CPU no bastan, primero se presentan las
+(Administración → Streaming); no usar 60 fps. **Si 4,5 CPU no bastan, primero se presentan las
 mediciones** del plan siguiente: no se sube el techo ni se toca el encoder sin ellas.
+
+<a id="medicion-2026-12-31"></a>
+## Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez
+
+Servidor de 6 vCPU, versión `13ea6c57`, modo «Sólo grabar», x264 a 4500 kbit/s, 4v4 de 5 minutos con 8 bots en contenedor.
+Una grabación con cada límite: la tendencia es clara, la cifra exacta puede variar.
+
+| | 4v4 sin grabar | Límite de 3 CPU | Límite de 4,5 CPU | Criterio |
+|---|---|---|---|---|
+| FPS medio | — | 30,0 | 30,0 | ≥ 29 |
+| Fotogramas perdidos, sin los 20 s de arranque | — | 3,8 % | 1,5 % | ≤ 1 % |
+| Fotogramas perdidos, sin los primeros 90 s | — | 3,2 % | 0,6 % | — |
+| CPU del streamer | — | 2,2 | 2,2 | ≤ 3 |
+| Periodos frenados por la cuota | — | 5,5 % | 0 % | ≤ 5 % |
+| Memoria del streamer | — | 599 MiB | 605 MiB | — |
+| Memoria disponible mínima en el servidor | 4,9 GiB | 4,4 GiB | 4,4 GiB | ≥ 1 GiB |
+| Presión de CPU (`some avg10`), máxima | 8 % | 54 % | 27 % | < 10 % |
+| Latencia p95 de `/api/ready` | 1,4 ms | 3,2 ms | 2,2 ms | ≤ 10 % peor |
+| Duración de la 4v4 | 321 s | 340 s | 339 s | ±10 % |
+
+- La 4v4 sola gasta unos 0,2 CPU y 140 MiB entre los ocho bots.
+- **Causas de la pérdida:** la cuota de CPU frena los picos del streamer, y al arrancar el hipervisor pagina memoria y la
+  máquina se detiene unos segundos. Conviene iniciar la emisión dos minutos antes de la batalla.
+- **No se cumplen** pérdida, presión de CPU ni latencia. Con estas medidas, el operador subió el límite a 4,5 CPU.
 
 ## Plan de medición tras la ampliación a 6 vCPU (NO ejecutado)
 
@@ -742,8 +781,8 @@ despliegue de este límite. Reglas: sin YouTube real hasta la fase C; una fase a
 si aparece PRESSURE o `lockups15m > 0`.
 
 **Fase 0 · Precondiciones (sólo lectura).** `nproc` = 6; RAM y swap libres (al menos 1 GiB libre, sin
-paginar); `docker inspect` del streamer con `NanoCpus=3000000000 CpuShares=128 OomScoreAdj=500
-Memory=4294967296 Pids=512`; `cpu.max` = `300000 100000`; `cpu.weight` anotado; todos los servicios
+paginar); `docker inspect` del streamer con `NanoCpus=4500000000 CpuShares=128 OomScoreAdj=500
+Memory=4294967296 Pids=512`; `cpu.max` = `450000 100000`; `cpu.weight` anotado; todos los servicios
 healthy.
 
 **Fase A · Línea base sin streamer.** 10 min de `docker stats --no-stream` cada 10 s de api, postgres,
@@ -787,7 +826,7 @@ Verificación en producción (sólo lectura):
 ```bash
 docker inspect <contenedor-streamer> --format \
   'NanoCpus={{.HostConfig.NanoCpus}} CpuShares={{.HostConfig.CpuShares}} OomScoreAdj={{.HostConfig.OomScoreAdj}} Memory={{.HostConfig.Memory}} Pids={{.HostConfig.PidsLimit}}'
-# esperado: NanoCpus=3000000000 CpuShares=128 OomScoreAdj=500 Memory=4294967296 Pids=512
+# esperado: NanoCpus=4500000000 CpuShares=128 OomScoreAdj=500 Memory=4294967296 Pids=512
 ```
 
 En el repo lo cubre `infrastructure/tests/streamer-limits.test.ts`. El cambio sólo se aplica al
@@ -1007,6 +1046,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 | `WHITE_FRAME_REGRESSION` (#256) | Nueva | `apps/streamer/src/render-gate.test.ts` (display en blanco ⇒ ni ffmpeg ni relé, `render_not_ready`, `failed`); `frame-check.test.ts` (blanco codificado de verdad con x264/yuv420p); ⚙ autoprueba negativa del Dockerfile |
 | `BROADCAST_DOM_RENDER` / `PHASER_CANVAS_RENDER` (#256) | Nueva ⚙ | `tests/streaming-e2e/issue-256.sh` con `S9_256_CDP=1` (sonda CDP del Chromium real: `broadcast-stage`, canvas, contexto, escena) — local |
 | `XVFB_FRAME_VISIBLE` / `FFMPEG_FRAME_VISIBLE` (#256) | Nueva ⚙ | autoprueba del Dockerfile (`render-selftest.ts`, en cada build de la CI: todos los frames del MP4 visibles, el primero incluido); `issue-256.sh` (Xvfb, MP4, FLV antes del relé y lo recibido por MediaMTX) — local |
+| `BROWSER_UI_NOT_IN_VIDEO` | Nueva ⚙ | autoprueba del Dockerfile (`render-selftest.ts`, caso `navegador`: 10 s de una página en español y nada ajeno a ella en ningún frame del MP4); `frame-check.test.ts` (`foreignCells`) |
 | `RECORD_AND_RTMPS_RENDER_PATH_EQUIVALENT` (#256) | Nueva ⚙ | `issue-256.sh`: matriz {record, rtmps} × {en curso, terminada}; argv de Chromium y FFmpeg comparados (A3) |
 
 ## Defectos y limitaciones conocidos
@@ -1015,7 +1055,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 |---|---|---|---|
 | EQ5-1 | P1 | Autodirector de torneo: sólo veía las 100 últimas batallas globales | **corregido** (usa `GET /tournaments/{id}/battles`) |
 | EQ5-2 | P1 | «Torneo terminado» en mitad del torneo (un visitante no ve las programadas); «Batalla 1 / 1» | **corregido** (el final lo decide `tournaments.state`) |
-| EQ5-3 | P2 | Barra de Google Translate fija en el vídeo; puntero del Xvfb visible al arrancar | **corregido** (`--lang=es`, `--disable-features=Translate`, `-draw_mouse 0`); verificado en un MP4 grabado por la imagen construida desde la rama |
+| EQ5-3 | P2 | Barra de Google Translate fija en el vídeo; puntero del Xvfb visible al arrancar | **corregido**: puntero con `-draw_mouse 0`; barra con la política administrada de la imagen ([detalle](#la-barra-de-traducción)). El primer arreglo (`--disable-features=Translate`) dejó de funcionar con Chromium 138 y la barra volvió |
 | EQ5-4 | P3 | Rótulos con UUID en vez del nombre del bot; «Torneo terminado» en una batalla suelta | **corregido** |
 | EQ5-5 | P2 | Clave de emisión en el argv de FFmpeg (visible con `ps` en el host) | **corregido** (EQ5b, ADR-023): relé RTMP(S) en el propio streamer; ffmpeg escribe FLV por el fd 3 |
 | EQ5-6 | P2 | `init` del espectador con snapshot vivo aunque haya retardo (reconectar saltaba el retardo) | **corregido** en el gateway; la declaración de `delaySeconds` en rulesets sigue **abierta** (reglas) |

@@ -15,10 +15,10 @@
  *     detrás del servidor HTTP REAL del proxy: la medida cruza el proxy de
  *     verdad, y cuando el backend no puede darla el handle devuelve null.
  *
- * HONESTIDAD DE ENTORNO: aquí no hay demonio Docker (ia02 no está en el grupo
+ * HONESTIDAD DE ENTORNO: aquí no hay demonio Docker (el usuario de desarrollo no está en el grupo
  * docker), así que el backend es un doble en memoria que responde con la MISMA
  * forma de payload que documenta la Engine API. La lectura contra
- * /var/run/docker.sock real queda pendiente de VM108.
+ * /var/run/docker.sock real queda pendiente en el host de producción.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AddressInfo } from "node:net";

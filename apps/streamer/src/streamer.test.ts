@@ -169,7 +169,7 @@ describe("T11.2 líneas de comando", () => {
     }
   });
 
-  it("EQ5 · Chromium sin barra de traducción ni burbujas: nada del navegador entra en la emisión", () => {
+  it("EQ5 · argumentos de Chromium: idioma, sin burbujas y a pantalla de /broadcast (la barra de traducción la quita la política de la imagen)", () => {
     const args = buildChromiumArgs(cfg(), "http://web:3000/broadcast");
     // La página es lang="es" y el Chromium de la imagen va en inglés: sin esto,
     // la barra de Google Translate quedaba FIJA en la esquina del vídeo (MP4 real).

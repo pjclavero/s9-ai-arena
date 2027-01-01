@@ -899,7 +899,7 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
       severity: "warning",
       title: `${q.needsReview} trabajo(s) esperando revisión`,
       message:
-        `Hay ${q.needsReview} trabajo(s) en needs_review (${q.needsReviewNew24h} nuevo(s) en ${NEEDS_REVIEW_NEW_WINDOW_H} h): ` +
+        `Hay ${q.needsReview} trabajo(s) pendientes de revisión (${q.needsReviewNew24h} nuevo(s) en ${NEEDS_REVIEW_NEW_WINDOW_H} h): ` +
         "el worker agotó sus intentos y no los volverá a tomar solo. Reencólalos o descártalos.",
       href: "#/queue",
       action: "Ir a Batallas y cola",

@@ -199,7 +199,9 @@ export function botEligibility(bot: BotSummary, versions: BotVersionSummary[] | 
           ? "corrige el código y vuelve a enviarla"
           : latest.state === "draft"
             ? "envíala a validación"
-            : "espera a que termine la validación y publícala";
+            : latest.state === "retired" || latest.state === "suspended"
+              ? "crea una versión nueva y publícala"
+              : "espera a que termine la validación y publícala";
     return {
       eligible: false,
       playable,

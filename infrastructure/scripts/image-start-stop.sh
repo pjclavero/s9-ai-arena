@@ -47,6 +47,10 @@ if [ "$svc" != arena-engine ]; then
   # De paso prueba el atajo `npx tsx` de las órdenes documentadas.
   docker run --rm --name "$id" --network "$id" "${entorno[@]}" "$img" npx tsx apps/api/src/db/cli.ts migrate ||
     fallo "las migraciones no se aplican desde la imagen"
+  # `seed` crea cuentas con contraseña conocida: dentro de una imagen se niega, y por ese motivo.
+  rc=0
+  salida="$(docker run --rm --name "$id" --network "$id" "${entorno[@]}" "$img" npx tsx apps/api/src/db/cli.ts seed 2>&1)" || rc=$?
+  { [ "$rc" = 2 ] && grep -q 'sólo para desarrollo' <<<"$salida"; } || fallo "la imagen admite cli.ts seed (código $rc)"
 fi
 
 docker run -d --name "$id" --network "$id" --tmpfs /tmp "${entorno[@]}" -e SERVICE_ENTRY="$entry" "$img" >/dev/null

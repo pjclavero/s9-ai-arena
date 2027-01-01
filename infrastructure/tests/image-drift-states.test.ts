@@ -7,7 +7,7 @@
  *
  * La mutación que más importa está abajo del todo: reintroducir
  * `docker images -q` como prueba de existencia. Ese listado omite las imágenes
- * sin etiqueta de nivel superior, y en VM108 hay una exactamente así. Sin esta
+ * sin etiqueta de nivel superior, y en producción hay una exactamente así. Sin esta
  * prueba, el arreglo no está probado: sólo escrito.
  */
 import { describe, expect, it } from "vitest";
@@ -189,7 +189,7 @@ describe("ADR-016 · procedencia no se aprueba por omisión", () => {
 
 // ── El informe tiene que poder decir la verdad del caso postgres ────────────
 
-describe("ADR-016 · el informe dice la verdad literal del caso de VM108", () => {
+describe("ADR-016 · el informe dice la verdad literal del caso de producción", () => {
   it("runtime image exists = YES, tag still points to runtime image = NO, drift = TAG_MOVED", () => {
     const c = clasificarDrift({
       nombre: "infrastructure-postgres-1",
@@ -209,11 +209,11 @@ describe("ADR-016 · el informe dice la verdad literal del caso de VM108", () =>
 // ── Daemon simulado: la observación, no sólo el núcleo puro ─────────────────
 
 /**
- * Ejecutor falso que reproduce el daemon de VM108 en el punto que importa:
+ * Ejecutor falso que reproduce el daemon de producción en el punto que importa:
  * la image ID de postgres EXISTE (`docker image inspect` la resuelve) pero NO
  * aparece en `docker images -q` porque se quedó sin RepoTags.
  */
-function daemonDeVM108() {
+function daemonDeProduccion() {
   const running: Record<string, [string, string, string]> = {
     c1: ["/infrastructure-api-1", ID_A, "s9arena/api:4d469dc"],
     c2: ["/infrastructure-postgres-1", ID_B, "postgres:16-alpine"],
@@ -251,13 +251,13 @@ function daemonDeVM108() {
   };
 }
 
-describe("ADR-016 · observación contra un daemon simulado como el de VM108", () => {
+describe("ADR-016 · observación contra un daemon simulado como el de producción", () => {
   it("MUTACIÓN GUARDA · la existencia se prueba con `docker image inspect`, no con `docker images -q`", () => {
     // Éste es EL test del defecto corregido. La image ID de postgres no está en
     // `docker images -q` pero sí existe. Si alguien reintroduce ese listado como
     // prueba de existencia, `runtimeImageExists` pasa a false y este test se
     // pone rojo con IMAGE_MISSING en vez de TAG_MOVED.
-    const obs = observarContenedor("c2", daemonDeVM108());
+    const obs = observarContenedor("c2", daemonDeProduccion());
     expect(obs.imagenResoluble).toBe(true);
 
     const c = clasificarDrift(obs);
@@ -268,7 +268,7 @@ describe("ADR-016 · observación contra un daemon simulado como el de VM108", (
 
   it("la observación NO ejecuta ningún comando que modifique el daemon", () => {
     const ejecutados: string[][] = [];
-    const base = daemonDeVM108();
+    const base = daemonDeProduccion();
     clasificarDaemon((cmd: string, args: string[]) => {
       ejecutados.push([cmd, ...args]);
       return base(cmd, args);
@@ -283,14 +283,14 @@ describe("ADR-016 · observación contra un daemon simulado como el de VM108", (
   });
 
   it("clasifica el daemon entero y resume por estado", () => {
-    const cs = clasificarDaemon(daemonDeVM108());
+    const cs = clasificarDaemon(daemonDeProduccion());
     expect(cs.map((c: { nombre: string }) => c.nombre)).toEqual(["infrastructure-api-1", "infrastructure-postgres-1"]);
     expect(cs.map((c: { estado: string }) => c.estado)).toEqual([RUNTIME_MATCH, TAG_MOVED]);
     expect(resumen(cs)).toContain("TAG_MOVED=1");
   });
 
   it("un pin declarado por el operador se compara contra la image ID en ejecución", () => {
-    const cs = clasificarDaemon(daemonDeVM108(), { "infrastructure-api-1": ID_B });
+    const cs = clasificarDaemon(daemonDeProduccion(), { "infrastructure-api-1": ID_B });
     const api = cs.find((c: { nombre: string }) => c.nombre === "infrastructure-api-1");
     expect(api.pinMatchesRuntime).toBe(false);
     expect(api.estado).toBe(TAG_MOVED);

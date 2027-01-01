@@ -49,8 +49,8 @@ con el perfil `production`. Los datos viven en volúmenes Docker (`infrastructur
 
 | Recurso | Mínimo / referencia | Por qué |
 |---|---|---|
-| CPU | **6 vCPU** x86-64, con AVX2 recomendado | referencia en la que corre V1: una batalla a la vez (hasta 4v4, 8 bots de 0,5 CPU) más los servicios; el streamer tiene un techo de 3 CPU. x264 aprovecha AVX2: sin él la emisión cuesta más CPU |
-| RAM | **≈ 7 GB** | referencia de V1; el presupuesto de bots de la web (Ajustes → «Servicio de batallas») cuenta 4096 MiB y 4 CPU para los bots de una batalla. Una emisión 1080p30 con una 4v4 a la vez está **pendiente de medir** en esta referencia |
+| CPU | **6 vCPU** x86-64, con AVX2 recomendado | referencia en la que corre V1: una batalla a la vez (hasta 4v4, 8 bots de 0,5 CPU) más los servicios; el streamer tiene un techo de 4,5 CPU y la prioridad más baja. x264 aprovecha AVX2: sin él la emisión cuesta más CPU |
+| RAM | **≈ 7 GB** | referencia de V1; el presupuesto de bots de la web (Ajustes → «Servicio de batallas») cuenta 4096 MiB y 4 CPU para los bots de una batalla. Una grabación 1080p30 con una 4v4 a la vez [dejó más de 4 GiB disponibles](streaming.md#medicion-2026-12-31) |
 | Disco | ≥ 60 GB; ≥ 30 GB libres antes de cada actualización | cada versión son ≈ 9 GB de imágenes y la anterior se conserva para poder volver atrás |
 | Volumen de replays | ≥ 5,1 GiB libres (`statfs`) | la grabación exige 5 GiB libres (`replays.quota.min_free_bytes`) más 64 MiB por batalla (`replays.limits.max_bytes_per_battle`); la cuota total es de 20 GiB por defecto (Administración → Replays). Grabar MP4 exige además 2 GiB libres |
 | Concurrencia de batallas | **1** (defecto) | valor validado. Se cambia en caliente desde la web, pero **con el presupuesto de bots de V1 sólo cabe 1**; subirla exige cambiar ese presupuesto en el código ([worker-concurrency.md](worker-concurrency.md)) |
@@ -203,7 +203,7 @@ Edita **como mínimo** (detalle de cada variable en [configuration.md](configura
 |---|---|---|
 | `TAG` | `sha-<commit>` o `v<X.Y.Z>` publicada | el ejemplo la trae **vacía a propósito** (`latest` no existe en el registro); `check-env.mjs` falla si sigue vacía |
 | `BACKUP_TAG` | `sha-<commit>` o `v<X.Y.Z>` publicada | `backup` no sigue a `TAG`; el ejemplo la trae vacía y `check-env.mjs` la exige |
-| `S9_DOMAIN` | p. ej. `arena.example.internal` | sustituye el valor del ejemplo, que es de otra instalación |
+| `S9_DOMAIN` | p. ej. `arena.example.internal` | sustituye el valor del ejemplo, que es sólo de documentación |
 | `GATEWAY_CONF` | `nginx.conf` (TLS en el gateway) o `nginx-behind-proxy.conf` (detrás de proxy) | ver [networking.md](networking.md) |
 | `HTTP_PORT` / `HTTPS_PORT` | p. ej. `8080` sólo HTTP si hay proxy delante | el gateway es el único servicio con puertos publicados |
 | `TRUST_PROXY_HOPS` | `1` standalone, `2` detrás de un proxy | el ejemplo lo deja comentado (= `1` en el compose) |

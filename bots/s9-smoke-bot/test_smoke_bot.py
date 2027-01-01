@@ -4,7 +4,7 @@ Comprueba que `on_observation` devuelve COMMANDs válidos de forma:
  - sin contactos: patrulla (solo `move`),
  - con un contacto: se mueve, apunta al objetivo y dispara.
 
-La ejecución REAL (WS + contenedor + batalla completa) es un paso de VM108, gateado
+La ejecución REAL (WS + contenedor + batalla completa) es un paso en producción, gateado
 aparte. Este test protege el contrato mínimo que el orquestador espera del bot.
 """
 import importlib.util

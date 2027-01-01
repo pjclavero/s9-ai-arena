@@ -33,6 +33,32 @@ import {
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+describe("TD-092 · bandera y prórroga", () => {
+  const carrier = (alive: boolean) => ({
+    tick: 100,
+    vehicles: [{ id: "veh_1", team: "red", alive, hullHp: alive ? 50 : 0, hullHpMax: 100, carryingFlag: "blue" }],
+  });
+
+  it("un vehículo destruido no lleva la bandera, aunque el motor la siga marcando hasta que reaparece", () => {
+    const overlay = new OverlayState();
+    overlay.applySnapshot(carrier(true));
+    expect(overlay.flags.get("blue")).toBe("carried");
+    expect(overlay.vehicles.get("veh_1")?.carryingFlag).toBe("blue");
+
+    overlay.applyEvent({ kind: "flag_dropped", team: "blue", tick: 100 });
+    overlay.applySnapshot(carrier(false));
+    expect(overlay.flags.get("blue")).toBe("dropped");
+    expect(overlay.vehicles.get("veh_1")?.carryingFlag).toBeNull();
+  });
+
+  it("la prórroga y la salvaguarda técnica se anuncian con palabras", () => {
+    const overlay = new OverlayState();
+    overlay.applyEvent({ kind: "overtime_started", tick: 1800 });
+    overlay.applyEvent({ kind: "technical_limit", tick: 37800 });
+    expect(overlay.feed.map((e) => e.text)).toEqual(["Empieza la prórroga", "Detenida por límite técnico"]);
+  });
+});
+
 // Snapshot CTF conocido: 2 equipos, casco/módulos variados, banderas y una zona.
 function ctfOverlay(): OverlayState {
   const overlay = new OverlayState();

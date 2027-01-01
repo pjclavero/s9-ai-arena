@@ -1,7 +1,7 @@
 /**
  * B7 · Preflight del directorio de datos (volumen `arena_replays`).
  *
- * Defecto REAL observado en producción (VM108, 2026-07-17 → 2026-07-27): el
+ * Defecto REAL observado en producción (2026-07-17 → 2026-07-27): el
  * volumen `arena_replays` se creó `root:root`, el replay-service corre como
  * `node` (uid 1000) y CADA ingesta moría con
  * `EACCES: permission denied, open '/data/replays/...'`. El servicio estaba
@@ -61,7 +61,7 @@ export function checkWritableDataDir(dir: string): DataDirCheck {
 /**
  * Diagnóstico completo (una línea JSON) para el arranque de un servicio cuyo
  * directorio de datos no sirve. Incluye el uid real del proceso y el remedio,
- * que es exactamente lo que faltó en el incidente de VM108.
+ * que es exactamente lo que faltó en el incidente de producción.
  */
 export function dataDirFailureLog(service: string, dir: string, check: DataDirCheck): string {
   return JSON.stringify({
@@ -83,7 +83,7 @@ export function dataDirFailureLog(service: string, dir: string, check: DataDirCh
  * Preflight de arranque: si el directorio de datos no sirve, escribe el
  * diagnóstico y termina el proceso con código 1. Un contenedor que sale con 1
  * entra en bucle de reinicio VISIBLE (`docker ps`, logs, alertas) — que es
- * justo lo contrario de lo que pasó en VM108.
+ * justo lo contrario de lo que pasó en producción.
  */
 export function requireWritableDataDir(service: string, dir: string): void {
   const check = checkWritableDataDir(dir);

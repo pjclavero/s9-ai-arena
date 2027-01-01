@@ -52,6 +52,16 @@ describe("botEligibility", () => {
     expect(e.summary).toMatch(/nueva versión/);
   });
 
+  it("F3_06 última versión retirada o suspendida: se aconseja crear otra, no esperar a una validación", () => {
+    for (const state of ["retired", "suspended"]) {
+      const e = botEligibility({ id: "a", name: "x" }, [{ version: 2, state }]);
+      expect(e.eligible).toBe(false);
+      expect(e.summary).toMatch(/crea una versión nueva y publícala$/);
+    }
+    const building = botEligibility({ id: "a", name: "x" }, [{ version: 2, state: "validating" }]);
+    expect(building.summary).toMatch(/espera a que termine la validación y publícala$/);
+  });
+
   it("ELIG-REVIEW P3 · si la carga de versiones FALLÓ: «no verificable», no se da por elegible", () => {
     const e = botEligibility({ id: "a", name: "A-DEF", latestPublishedVersion: 2 }, null);
     expect(e.eligible).toBe(false);

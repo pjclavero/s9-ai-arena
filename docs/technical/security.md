@@ -90,7 +90,6 @@ Los roles son jerárquicos (rango = posición en la lista):
   Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` en `main` eb1a3f9f (106). Las 5 de `organizer` son `generateMap`, `createTournament`, `closeEntries`, `cancelTournament` y `dryRunTournament`; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
-- **Excepción conocida:** la composición de participantes de una batalla no comprueba la propiedad ni la visibilidad ([TD-005](../roadmap/technical-debt.md#td-005)).
 - Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, recuperación y cierre de sesión, auxiliares de torneos).
 - **Limitación de las pruebas:** `rbac-matrix.test.ts` genera sus expectativas a partir del propio contrato, así que no detecta que se rebaje un `x-min-role` ([TD-018](../roadmap/technical-debt.md#td-018)).
 
@@ -255,11 +254,11 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 |---|---|---|
 | Lectura anónima de replays a través del borde, al margen de la política de visibilidad | CERRADO (PR #158, incluida en el commit de producción RC5.5) | [TD-004](../roadmap/technical-debt.md#td-004) |
 | Autorización de participantes en batallas y lectura de datos de bots privados ajenos | CERRADO (PR #152 y PR #178) | [TD-005](../roadmap/technical-debt.md#td-005) |
-| Runtime con versiones anteriores a parches de seguridad y a los gates I/J | MEJORADO (V1 0.5.0 en producción, en dos commits por despliegues parciales) | [TD-006](../roadmap/technical-debt.md#td-006) |
+| Runtime con versiones anteriores a parches de seguridad y a los gates I/J | CERRADO: todos los servicios en la misma versión desde el 2026-12-31 | [TD-006](../roadmap/technical-debt.md#td-006) |
 | Registro abierto con rol de desarrollador; límites por IP debilitados | CERRADO: el registro se puede cerrar desde la web y los límites usan la IP real (con `TRUST_PROXY_HOPS` acorde a los saltos) | [TD-012](../roadmap/technical-debt.md#td-012) |
 | Listado anónimo de equipos con identificadores de usuarios | CERRADO | [TD-011](../roadmap/technical-debt.md#td-011) |
-| Alta de miembros por correo: revelaba cuentas y no pedía consentimiento | CERRADO en `main`, sin desplegar | [TD-041](../roadmap/technical-debt.md#td-041) |
-| Información de infraestructura en el repositorio público | ABIERTO | [TD-008](../roadmap/technical-debt.md#td-008) |
+| Alta de miembros por correo: revelaba cuentas y no pedía consentimiento | CERRADO, desplegado el 2026-12-31 | [TD-041](../roadmap/technical-debt.md#td-041) |
+| Información de infraestructura en el repositorio público | PARCIAL: el árbol está limpio y la CI lo vigila; el historial de git no se reescribe | [TD-008](../roadmap/technical-debt.md#td-008) |
 | Garantías documentadas no cableadas (verificación de firma y suspensiones) | CERRADO: `artifactGuard` activo en el worker, que tampoco lanza una versión suspendida | [TD-015](../roadmap/technical-debt.md#td-015) |
 | Pruebas que no detectan regresiones de seguridad | ABIERTO | [TD-018](../roadmap/technical-debt.md#td-018) |
 

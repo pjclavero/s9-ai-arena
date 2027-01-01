@@ -2,7 +2,7 @@
  * R1.8 · Confianza de proxy ACOTADA (ERR-SEC-05).
  *
  * La API vive siempre detrás del gateway del stack (Compose 6.4); en el modo
- * "detrás del proxy de VM104" hay además un segundo salto (docs/despliegue.md).
+ * "detrás de un proxy externo" hay además un segundo salto (docs/despliegue.md).
  * Sin `trust proxy`, `req.ip` es la IP del gateway para TODAS las peticiones:
  * la cuota anónima degenera en un cubo global y el bloqueo de fuerza bruta de
  * login pasa a ser `<gateway>|<email>` (bloqueo dirigido de cuentas ajenas).
@@ -14,7 +14,7 @@
  *
  *   TRUST_PROXY_HOPS=0 → sin proxy delante (tests, exposición directa). Default.
  *   TRUST_PROXY_HOPS=1 → gateway del stack termina TLS (modo (a) standalone).
- *   TRUST_PROXY_HOPS=2 → Nginx de VM104 + gateway del stack (modo (b)).
+ *   TRUST_PROXY_HOPS=2 → Nginx del proxy externo + gateway del stack (modo (b)).
  *
  * Falla cerrado: sin variable no se cree ninguna X-Forwarded-For, y un valor
  * inválido detiene el arranque en vez de degradar a una confianza incorrecta.

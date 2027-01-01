@@ -96,7 +96,11 @@ async function syncRoles(passwords: ReturnType<typeof readPasswords>): Promise<v
 }
 
 try {
-  if (OWNER_COMMANDS.test(cmd ?? "") && !(await ownerRole())) {
+  // `seed` crea un administrador con una contraseña publicada en el repositorio. BUILD_COMMIT sólo lo ponen las imágenes.
+  if (cmd === "seed" && process.env.BUILD_COMMIT) {
+    console.error("cli.ts seed: sólo para desarrollo. En una instalación, usa bootstrap y create-admin.");
+    process.exitCode = 2;
+  } else if (OWNER_COMMANDS.test(cmd ?? "") && !(await ownerRole())) {
     console.error(
       `cli.ts ${cmd}: este usuario de PostgreSQL no puede cambiar el esquema. En el stack: ` +
         "docker compose run --rm db-setup npx tsx apps/api/src/db/cli.ts " +

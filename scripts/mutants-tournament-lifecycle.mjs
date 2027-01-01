@@ -1,5 +1,5 @@
 // B (release 0.5.0) · Mutantes del ciclo de vida del torneo con batallas `failed`.
-// Uso (SOLO en VM111, nunca en ia02): node scripts/mutants-tournament-lifecycle.mjs <raiz> [salida.json]
+// Uso (SOLO en el laboratorio, nunca en la máquina de desarrollo): node scripts/mutants-tournament-lifecycle.mjs <raiz> [salida.json]
 // Cada mutante sustituye UNA cadena de producción, ejecuta tournament-lifecycle-failed.test.ts con el
 // reporter JSON y exige que MUERA POR el test etiquetado [Tag] (atribución por nombre). Línea base verde
 // antes y árbol limpio después. Commitea antes de lanzarlo: el harness restaura los ficheros.

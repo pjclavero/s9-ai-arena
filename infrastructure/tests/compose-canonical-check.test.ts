@@ -7,7 +7,7 @@
  * MUTACIONES (`compose-canonical-mutations.mjs`) que estropean el comprobador de
  * verdad y tienen que hacer fallar esta misma suite.
  *
- * Los hechos del fixture son REALES: salieron del daemon de producción de VM108
+ * Los hechos del fixture son REALES: salieron del daemon de producción
  * con `--collect` (solo lectura), ya saneados de topología. Las rutas de
  * anfitrión se sustituyeron por marcadores que CONSERVAN la distinción entre las
  * tres procedencias, que es lo que se está probando.
@@ -458,7 +458,7 @@ describe("TRADUCCIÓN de Compose a la forma del daemon", () => {
   });
 });
 
-describe("HECHOS REALES de VM108 · el incidente que motiva el carril", () => {
+describe("HECHOS REALES de producción · el incidente que motiva el carril", () => {
   const r = () => comprobar(FIXTURE, specsProd());
 
   it("el stack de producción NO es reproducible desde el compose de main", () => {

@@ -6,7 +6,7 @@
 # por un REPO DIGEST canónico (name@sha256:<64hex>), no un tag ni el Image ID pelado. Para
 # obtenerlo hay que PUBLICAR en un registro y leer el RepoDigest:
 #   - GHCR (--push): requiere `docker login ghcr.io` con packages:write.
-#   - Registry LOCAL (--local): útil en VM108 sin login GHCR; efímero en 127.0.0.1:5000.
+#   - Registry LOCAL (--local): útil en producción sin login GHCR; efímero en 127.0.0.1:5000.
 # El digest resultante se pasa al arnés `scripts/e2e-real-battle-smoke.ts` como
 # SMOKE_BOT_DIGEST (nunca un placeholder; nunca un tag).
 #

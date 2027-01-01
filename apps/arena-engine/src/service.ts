@@ -42,7 +42,7 @@ export interface ArenaEngineServiceConfig {
   /**
    * Runner containerizado inyectado. Sin él (valor por defecto), `POST /run`
    * responde 503 `runner_unavailable` — el servicio NUNCA llama a Docker por
-   * sí mismo. En producción (B2/VM108) se inyecta `ProxyContainerRunner`; en
+   * sí mismo. En producción (B2) se inyecta `ProxyContainerRunner`; en
    * tests, un runner fake.
    */
   runner?: ContainerRunner;

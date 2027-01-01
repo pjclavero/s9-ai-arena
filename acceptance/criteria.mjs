@@ -4,7 +4,7 @@
  * dueño (no reimplementa nada) y produce un resultado binario.
  *
  * `cobertura` es honestidad operativa: qué parte del criterio queda demostrada
- * por el job en un runner SIN privilegios Docker (CI y entorno ia02). Las
+ * por el job en un runner SIN privilegios Docker (CI y entorno de desarrollo). Las
  * partes que exigen contenedores reales están implementadas por E6/E10 y
  * quedan gateadas a un runner con Docker (ver docs/entrega-E6.md y
  * docs/entrega-E10.md); el informe las lista para que el operador las vea.

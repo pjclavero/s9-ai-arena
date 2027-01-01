@@ -1,4 +1,4 @@
-// Contrato de red de los runners (bug real de VM108): `ARENA_NETWORK` del proxy DEBE
+// Contrato de red de los runners (bug real de producción): `ARENA_NETWORK` del proxy DEBE
 // ser `arena` — el nombre EXACTO que exige compliance.mjs (fuente de verdad, compartida
 // con el escáner del Compose). El Compose declara la red con `name: arena` para que NO
 // se prefije con el proyecto (evita `infrastructure_arena`, que el proxy rechazaría).

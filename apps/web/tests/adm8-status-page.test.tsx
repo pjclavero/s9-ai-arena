@@ -112,6 +112,23 @@ describe("ADM-8 · pantalla Estado y avisos", () => {
     expect((await screen.findByTestId("status-no-alerts")).textContent).toContain("No hay avisos");
   });
 
+  it("F3_05 el resultado de la última copia y la cola se leen en palabras, no con el estado interno", async () => {
+    const backup = { ...overview().backup, observable: true, lastFinishedAt: "2026-11-29T04:15:00.000Z" };
+    for (const [outcome, word] of [
+      ["success", "correcta"],
+      ["partial", "incompleta"],
+      ["failure", "fallida"],
+    ]) {
+      apiMock.mockResolvedValueOnce(overview({ backup: { ...backup, outcome } }));
+      render(<StatusPage me={ME} />);
+      const text = (await screen.findByTestId("status-backup")).textContent;
+      expect(text).toContain(`(${word})`);
+      expect(text).not.toContain(outcome);
+      expect(screen.getByTestId("status-queue").textContent).not.toContain("needs_review");
+      cleanup();
+    }
+  });
+
   it("WEB8_DEGRADADO: un servicio caído se pinta como caído con su motivo y el resto sigue visible", async () => {
     apiMock.mockResolvedValueOnce(
       overview({

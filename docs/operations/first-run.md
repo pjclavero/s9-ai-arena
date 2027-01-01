@@ -238,7 +238,7 @@ de la creación por API ([TD-011](../roadmap/technical-debt.md#td-011)).
 
 | Comando | Por qué |
 |---|---|
-| `cli.ts seed` | (usa `create-admin`, no `seed`) migra y crea **usuarios de desarrollo con contraseña conocida del repositorio** |
+| `cli.ts seed` | (usa `create-admin`, no `seed`) migra y crea **usuarios de desarrollo con contraseña conocida del repositorio**; las imágenes publicadas se niegan a ejecutarlo |
 | `cli.ts rollback:all` | revierte todas las migraciones: **destruye el esquema completo** |
 | `cli.ts rollback:1` | revierte la última migración; sólo con un plan de vuelta atrás probado |
 | `cli.ts rollback:name <NNN_tema>` | revierte esa migración concreta, esté donde esté; mismo requisito |

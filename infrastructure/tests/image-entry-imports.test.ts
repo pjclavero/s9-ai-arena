@@ -16,6 +16,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+// @ts-expect-error — script .mjs sin tipos.
+import { ENTRYPOINTS } from "../../scripts/runtime-deps-audit.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const COMPOSE = join(REPO, "infrastructure", "docker-compose.yml");
@@ -141,6 +143,16 @@ describe("V1 REPLAYS PR-4b · los imports de cada entrypoint están DENTRO de su
     expect(entries).toContain("apps/arena-engine/src/cli.ts");
     expect(entries).toContain("apps/arena-engine/src/service.ts");
     expect(entries.length).toBeGreaterThanOrEqual(6);
+  });
+
+  it("el auditor de dependencias parte de todos los entrypoints de las imágenes sin dependencias de desarrollo", () => {
+    const sinDev = IMAGENES.filter((d) => /npm ci --omit=dev/.test(readFileSync(join(REPO, d), "utf8")));
+    expect(sinDev.length).toBeGreaterThanOrEqual(3);
+    for (const d of sinDev) {
+      const entries = [...entryDelDockerfile(d), ...entriesDelCompose(d)];
+      expect(entries.length, d).toBeGreaterThan(0);
+      expect(ENTRYPOINTS, d).toEqual(expect.arrayContaining(entries));
+    }
   });
 
   it("la CLI del motor carga el formato S9R/1 de apps/replay-service (el caso que originó este test)", () => {

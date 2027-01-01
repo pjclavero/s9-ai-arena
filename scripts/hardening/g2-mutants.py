@@ -3,7 +3,7 @@
 
 Uso: python3 scripts/hardening/g2-mutants.py <worktree> <salida.json> [G1,G2,...]
 
-(Se ejecuta en el laboratorio de pruebas, nunca en ia02; G2.4/G2.5 añaden G23-G34 y la ronda 2, G35-G50.)
+(Se ejecuta en el laboratorio de pruebas, nunca en la máquina de desarrollo; G2.4/G2.5 añaden G23-G34 y la ronda 2, G35-G50.)
 
 Mismo patrón que ma-mutants.py: cambio mínimo con ancla ÚNICA (un patrón ausente o repetido se
 registra como `error`, killed=false, nunca se omite), vitest sobre los tests que lo deben matar,

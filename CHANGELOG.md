@@ -101,8 +101,17 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   su versión congelada por un torneo se puede elegir como rival; subir un fichero con el formulario mal formado da 400,
   no 500; cerrar las inscripciones pide confirmación; la ficha de un torneo no arrastra avisos ni permisos del anterior;
   el Ranking redondea; consta el tamaño de las copias; Moderación enseña el dueño y busca (#398).
+- Web: la copia encargada en **Backups** aparece en la lista en cuanto termina; **Mapas** distingue los retirados; el
+  cuadro de un torneo por equipos agrupa a los compañeros; estados de cola, replays y copias en palabras; y el consejo
+  correcto para un bot cuya última versión está retirada.
+- Emisión: la barra de Google Translate ya no sale en el vídeo. La autoprueba de la imagen del streamer mira el vídeo y
+  falla si el navegador pinta algo encima de la página.
+- Visor: un bot destruido ya no aparece con la bandera en la mano y la prórroga se anuncia con palabras. La ayuda y la
+  guía de bots dicen que la radio tiene alcance, como ya hacía el motor.
 
 ### Cambiado
+- Streaming: el límite de CPU del retransmisor pasa de 3 a 4,5, con la misma prioridad baja. Grabando una 4v4 a 1080p30,
+  los fotogramas perdidos bajaron a menos de la mitad.
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
   además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#395).
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).
@@ -123,6 +132,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   que quitar su contenedor una vez (TD-017, ADR-034).
 
 ### Seguridad
+- El repositorio ya no contiene direcciones reales ni el dominio de la instalación, y la CI se para si entra una dirección
+  sin justificar (TD-008).
 - Equipos: invitar no revela si un correo tiene cuenta, y nadie entra sin aceptar (TD-041) (#395).
 - Inscribir en un torneo ya no revela si un bot privado existe (#247, #377).
 - La semilla de una batalla sólo se publica cuando termina, y el lote de un torneo, cuando termina el torneo; antes se
@@ -147,6 +158,9 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   tratan con bots no alcanzan contraseñas, sesiones, tokens ni claves de streaming. Hay que crear cuatro secretos con
   `init-secrets.sh` y ejecutar `docker compose run --rm db-setup`, que ahora también es quien migra (TD-033, capa 2,
   #392).
+- Las imágenes de servicio parten de bases al día, sin npm ni dependencias de desarrollo: la de la API baja de 690 a unos
+  215 MB. La CI bloquea las que tengan una vulnerabilidad crítica con arreglo. Ya no se pueden lanzar pruebas dentro de
+  ellas (TD-031, #397, #401).
 
 ### Problemas conocidos
 - Los defectos abiertos están en `docs/roadmap/known-issues.md` y `docs/roadmap/v1-roadmap.md`.

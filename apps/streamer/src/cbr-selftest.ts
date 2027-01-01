@@ -1,6 +1,6 @@
 /**
  * STREAMER · CBR real DENTRO de la imagen (#372). La CI lo ejecuta en la imagen recién construida
- * (Alpine, ffmpeg 6.1.1, el de producción) y con los límites del compose (3 CPU, 4 GB).
+ * (Alpine, ffmpeg 6.1.1, el de producción) y con 3 CPU y 4 GB (menos CPU que el compose, que da 4,5).
  * `cbr.test.ts` corre con el ffmpeg del runner, que es otra versión.
  *
  * Todo sale de `buildFfmpegArgs`, a 1080p30 y 6800 kbit/s, con captura x11grab REAL en tiempo real de

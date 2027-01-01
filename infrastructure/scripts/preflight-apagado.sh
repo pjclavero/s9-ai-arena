@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PREFLIGHT DE APAGADO DE VM108 · solo lectura, no toca nada.
+# PREFLIGHT DE APAGADO DEL HOST DE PRODUCCIÓN · solo lectura, no toca nada.
 #
 # Responde a una sola pregunta: ¿se puede apagar ahora mismo sin perder trabajo?
 #

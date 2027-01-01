@@ -9,7 +9,7 @@
  * nadie, y hay que darla por no probada.
  *
  * Las mutaciones, todas atadas a un modo de fallo real de este carril:
- *   M1 · la procedencia siempre se da por buena (el incidente literal de VM108:
+ *   M1 · la procedencia siempre se da por buena (el incidente literal de producción:
  *        nadie miraba `config_files`, y por eso el stack quedó irreproducible)
  *   M2 · varias procedencias en un mismo proyecto dejan de ser un hallazgo
  *        (cada servicio "cuadra", el conjunto no se puede rehacer)

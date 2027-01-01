@@ -9,7 +9,7 @@
  * acababa en un 403). Un rechazo
  * de la API se ANUNCIA con role="alert" (nunca se traga), igual que el resto del
  * panel (R3.7). La ejecución real de batallas (mapa publicado ⇒ jugable) vive en
- * el pipeline de VM108 y NO se dispara desde aquí.
+ * el pipeline de producción y NO se dispara desde aquí.
  *
  * R16: Panel / LoadingState / ErrorState / EmptyState / StatusBadge adoptan las
  * primitivas de ui/primitives.tsx. El `stateClass` local se reemplaza por
@@ -26,6 +26,8 @@ interface MapVersion {
   mine?: boolean;
   version: number;
   state: "draft" | "validated" | "published";
+  /** Publicada pero retirada por un administrador: no se elige para batallas ni torneos nuevos. */
+  retired?: boolean;
   checksum?: string;
   widthM?: number;
   heightM?: number;
@@ -282,7 +284,9 @@ export function MapsPage(props: { me: Me }) {
                     >
                       {m.mine ? "Editar" : "Abrir en el editor"}
                     </a>{" "}
-                    {m.state === "published" ? (
+                    {m.retired ? (
+                      <StatusBadge variant="neutral">Retirado: no se ofrece para batallas nuevas</StatusBadge>
+                    ) : m.state === "published" ? (
                       <StatusBadge variant="ok">Disponible para batallas</StatusBadge>
                     ) : !m.mine && !canCurate ? (
                       <small data-testid={`no-publish-${m.mapId}-v${m.version}`}>Sólo su dueño puede publicarlo</small>

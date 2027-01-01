@@ -1,7 +1,7 @@
 #!/bin/sh
 # B7 · Entrypoint de la imagen genérica de servicios Node.
 #
-# POR QUÉ EXISTE (defecto real de producción, VM108, 2026-07-17 → 2026-07-27):
+# POR QUÉ EXISTE (defecto real de producción, 2026-07-17 → 2026-07-27):
 # Docker crea el directorio de un volumen nombrado como root:root cuando la
 # imagen que lo monta no tiene ese directorio. El replay-service corre como
 # `node` (uid 1000), así que TODA ingesta moría con

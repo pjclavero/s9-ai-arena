@@ -189,8 +189,8 @@
       "stackFrames": [
         "(node_modules/pg/lib/client.js)",
         "process.processTicksAndRejections (node:internal/process/task_queues)",
-        "async casosHost (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)",
-        "async main (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)"
+        "async casosHost (file:///srv/repo/scripts/capture-pg-errors.mjs)",
+        "async main (file:///srv/repo/scripts/capture-pg-errors.mjs)"
       ],
       "hasCause": false
     }
@@ -222,8 +222,8 @@
       "stackFrames": [
         "(node_modules/pg/lib/client.js)",
         "process.processTicksAndRejections (node:internal/process/task_queues)",
-        "async casosHost (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)",
-        "async main (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)"
+        "async casosHost (file:///srv/repo/scripts/capture-pg-errors.mjs)",
+        "async main (file:///srv/repo/scripts/capture-pg-errors.mjs)"
       ],
       "hasCause": false
     }
@@ -237,8 +237,8 @@
       "stackFrames": [
         "(node_modules/pg/lib/client.js)",
         "process.processTicksAndRejections (node:internal/process/task_queues)",
-        "async casosHost (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)",
-        "async main (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)"
+        "async casosHost (file:///srv/repo/scripts/capture-pg-errors.mjs)",
+        "async main (file:///srv/repo/scripts/capture-pg-errors.mjs)"
       ],
       "hasCause": false
     }
@@ -259,8 +259,8 @@
       "stackFrames": [
         "(node_modules/pg/lib/client.js)",
         "process.processTicksAndRejections (node:internal/process/task_queues)",
-        "async casosHost (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)",
-        "async main (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)"
+        "async casosHost (file:///srv/repo/scripts/capture-pg-errors.mjs)",
+        "async main (file:///srv/repo/scripts/capture-pg-errors.mjs)"
       ],
       "hasCause": false
     },
@@ -313,8 +313,8 @@
       "stackFrames": [
         "(node_modules/pg/lib/client.js)",
         "process.processTicksAndRejections (node:internal/process/task_queues)",
-        "async casosHost (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)",
-        "async main (file:///srv/s9-test/wt-a3/scripts/capture-pg-errors.mjs)"
+        "async casosHost (file:///srv/repo/scripts/capture-pg-errors.mjs)",
+        "async main (file:///srv/repo/scripts/capture-pg-errors.mjs)"
       ],
       "hasCause": false
     },

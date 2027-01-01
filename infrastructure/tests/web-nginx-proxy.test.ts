@@ -2,7 +2,7 @@
  * BROADCAST-PUBLIC-ACCESS (2026-11-12) · el servidor `web` enruta /api/v1/ y /ws/
  * como el gateway.
  *
- * Incidente real (VM108, RC9 7bddda9): con `S9_PUBLIC_SPECTATE_ENABLED=true`, una
+ * Incidente real (producción, RC9 7bddda9): con `S9_PUBLIC_SPECTATE_ENABLED=true`, una
  * batalla suelta `running` de dos bots públicos y la emisión ACTIVA, /broadcast se
  * quedó toda la batalla en «La batalla empieza en breve». El Chromium del streamer
  * carga `BROADCAST_URL=http://web:3000/broadcast` por la red interna, SIN pasar por

@@ -11,7 +11,7 @@
  * contenedor del worker y `MemAvailable` del sistema. Nada más: sin agentes, sin
  * series, sin `drop_caches` (prohibido: ocultaría fugas reales).
  *
- * La memoria de los contenedores de bot (BOT_RSS) la mide el banco de VM112 con
+ * La memoria de los contenedores de bot (BOT_RSS) la mide el banco del laboratorio con
  * `docker stats`; desde aquí el proxy sólo deja leer CPU.
  */
 import { readFileSync } from "node:fs";

@@ -2,7 +2,7 @@
  * B13 · Volúmenes de datos: quién escribe de verdad, quién está protegido y
  * quién no debería estar montado.
  *
- * Contexto (defecto real de VM108, 2026-07-17 → 2026-07-27): `arena_replays`
+ * Contexto (defecto real de producción, 2026-07-17 → 2026-07-27): `arena_replays`
  * llevaba diez días vacío porque el servicio no podía escribir en él y nadie se
  * enteró — /healthz no toca el disco. B7 blindó replay-service y
  * tournament-worker. B13 cierra los dos huecos que quedaban y una superficie

@@ -2,8 +2,8 @@
 /**
  * OLA 2 · Equipo ME · runner de mutantes de calibración (baseline + contratos).
  *
- * SÓLO EN EL LABORATORIO (VM111/VM112), en un worktree desechable con el árbol COMMITEADO y
- * limpio, y bajo `flock -o /srv/s9-test/heavy.lock`. Nunca en ia02 ni en producción.
+ * SÓLO EN EL LABORATORIO, en un worktree desechable con el árbol COMMITEADO y
+ * limpio, y bajo `flock -o /srv/s9-test/heavy.lock`. Nunca en la máquina de desarrollo ni en producción.
  *
  * Manifiesto versionado (`version`, `anchoredAt`, `changelog`): cada ancla debe aparecer
  * EXACTAMENTE una vez en el árbol (ausente o repetida = ROTO, nunca se omite). Los mutantes
@@ -33,7 +33,7 @@ import { join, resolve } from "node:path";
 import { hostname } from "node:os";
 
 if (hostname() === "ia-server") {
-  console.error("STOP: los mutantes no se ejecutan en ia02 (DO_NOT_RUN_HEAVY_TESTS_ON_IA02)");
+  console.error("STOP: los mutantes no se ejecutan en la máquina de desarrollo (DO_NOT_RUN_HEAVY_TESTS_ON_DEV_HOST)");
   process.exit(1);
 }
 

@@ -3,7 +3,7 @@
 # Por qué existe: un `docker build` local NO produce digest. El `@sha256:` de una imagen es
 # el digest de su manifiesto EN UN REGISTRY, así que para poder fijar los runtimes por
 # digest (cap. 18.3) hay que publicarlos en uno. GHCR es el estado final: el CI lo
-# reproduce y VM108 descarga de forma anónima (el repo es público), así que ninguna
+# reproduce y el host de producción descarga de forma anónima (el repo es público), así que ninguna
 # credencial de registro toca el servidor.
 #
 # No necesita ningún secret: GITHUB_TOKEN ya escribe en ghcr.io/<owner>/* con el permiso

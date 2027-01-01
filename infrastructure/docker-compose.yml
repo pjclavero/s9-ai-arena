@@ -114,8 +114,8 @@ services:
       S9_DOMAIN: ${S9_DOMAIN:-arena.local}
     volumes:
       # Modo (a) standalone: nginx.conf (TLS en el gateway, 80/443 al exterior).
-      # Modo (b) detrás del proxy de VM104: GATEWAY_CONF=nginx-behind-proxy.conf
-      # (solo HTTP a la LAN; VM104 termina TLS). Ver docs/despliegue.md.
+      # Modo (b) detrás de un proxy externo: GATEWAY_CONF=nginx-behind-proxy.conf
+      # (solo HTTP a la LAN; el proxy externo termina TLS). Ver docs/despliegue.md.
       # Sintaxis larga: el default `${VAR:-...}` mete un ':' que la sintaxis corta
       # confunde con separador bajo `docker compose config --no-interpolate`
       # ("too many colons"). La forma larga es inmune y equivalente en runtime.
@@ -192,7 +192,7 @@ services:
       JWT_SECRET_FILE: /run/secrets/jwt_secret
       # R1.8 · ERR-SEC-05: saltos de proxy de confianza delante de la API.
       # En el stack SIEMPRE hay al menos el gateway (1). Detrás del Nginx de
-      # VM104 (GATEWAY_CONF=nginx-behind-proxy.conf) son 2. Nunca "true".
+      # un proxy externo (GATEWAY_CONF=nginx-behind-proxy.conf) son 2. Nunca "true".
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
       # REVIEW (cierre funcional) · TD-030: base del WebSocket de espectador que la
       # API devuelve al NAVEGADOR. Ruta del MISMO ORIGEN: el gateway enruta /ws/ al
@@ -651,7 +651,7 @@ services:
       REPLAYS_DIR: /data/replays
       # B7 · el entrypoint de la imagen ajusta la propiedad de este directorio
       # (y SOLO de este) antes de bajar a `node`. Es lo que impide que se
-      # repita el EACCES silencioso de VM108 cuando el volumen se recree.
+      # repita el EACCES silencioso de producción cuando el volumen se recree.
       ARENA_DATA_DIRS: /data/replays
       # B8 · secreto que autentica la ESCRITURA (POST /replays/:battleId y
       # POST /retention/sweep). Sus rutas de LECTURA ya no son públicas: el
@@ -869,13 +869,15 @@ services:
       start_period: 60s
     deploy:
       resources:
-        limits: { cpus: "3.0", memory: 4G, pids: 512 }
+        limits: { cpus: "4.5", memory: 4G, pids: 512 }
     # V1 · D-OP-26 · PRIORIDAD FRENTE A LOS SERVICIOS CRÍTICOS. El streamer llegó a
     # consumir entre el 80 % y el 340 % de una VM de 4 vCPU (con cpus=4 el techo era la
     # VM entera) y en esa situación competía con api, postgres, tournament-worker y
     # gateway. Tres mecanismos, todos nativos de Compose/Docker y verificables con
     # `docker inspect` (ver docs/operations/streaming.md § Límites de CPU y prioridad):
-    #  - limits.cpus 3.0 ⇒ cuota CFS (NanoCpus): TECHO duro, también sin contención.
+    #  - limits.cpus 4.5 (de 6 vCPU) ⇒ cuota CFS (NanoCpus): TECHO duro, también sin contención.
+    #    Era 3.0: la media es la misma (~2,2), pero la cuota frenaba los picos y perdía
+    #    fotogramas (docs/operations/streaming.md, medición del 2026-12-31).
     #  - cpu_shares 128 ⇒ cpu.weight relativo (los demás servicios van con el 1024 por
     #    defecto): bajo contención el streamer recibe ~1/5 de lo que recibe un crítico (ver docs).
     #    Sólo actúa cuando hay competencia; sin ella no le quita nada.

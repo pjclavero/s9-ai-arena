@@ -12,6 +12,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { join, relative, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hasInternalName, sha256 } from "./internal-names";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DOCS = join(ROOT, "docs");
@@ -216,8 +217,16 @@ describe("NO_INTERNAL_TOPOLOGY", () => {
   const DESIGN_CONSTANTS = /\b10\.89\.250\.(?:\d{1,3})(?:\/\d{1,2})?\b/g;
   const PRIVATE_IP =
     /\b(?:10\.(?:\d{1,3})\.(?:\d{1,3})\.(?:\d{1,3})|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})\b/;
-  const INTERNAL_NAMES =
-    /\b(?:ia-server|ia02|yggdrasil|hvergelmir|mimisbrunnr|seccionnueve|vm1[01]\d|vm-pruebas)\b|\.duckdns\.org/i;
+  // Los nombres de máquinas y dominios van como hash en internal-names.ts; aquí, sólo los patrones genéricos.
+  const INTERNAL_PATTERNS = /\bvm1[01]\d\b|\.duckdns\.org/i;
+
+  it("control: el detector de nombres los encuentra sueltos, con guion y en un dominio, y no dentro de otra palabra", () => {
+    const names = new Set([sha256("sintetico"), sha256("host-sintetico2")]);
+    for (const text of ["en Sintetico, hoy", "x.sintetico.example", "vm-sintetico", "usa host-sintetico2:22"])
+      expect(hasInternalName(text, names), text).toBe(true);
+    for (const text of ["sinteticos", "host sintetico2", "host--sintetico2", ""])
+      expect(hasInternalName(text, names), text).toBe(false);
+  });
 
   it("ningún documento vigente contiene IPs privadas, de la VPN ni nombres internos del homelab", () => {
     const hits: string[] = [];
@@ -229,7 +238,8 @@ describe("NO_INTERNAL_TOPOLOGY", () => {
         const l = line
           .replace(/\b(?:172\.17|172\.16|192\.168)\.0\.0\/\d{1,2}\b/g, "")
           .replace(/`172\.17–31\/16`|`192\.168\/16`/g, "");
-        if (PRIVATE_IP.test(l) || INTERNAL_NAMES.test(l)) hits.push(`${r}:${i + 1}: ${line.trim().slice(0, 120)}`);
+        if (PRIVATE_IP.test(l) || INTERNAL_PATTERNS.test(l) || hasInternalName(l))
+          hits.push(`${r}:${i + 1}: ${line.trim().slice(0, 120)}`);
       });
     }
     expect(hits).toEqual([]);

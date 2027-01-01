@@ -36,7 +36,7 @@ Siempre llegan `tick` y `kind`. El resto depende del tipo y puede faltar:
 | `respawned` | Has reaparecido. |
 | `mine_deployed` | Has soltado una mina. |
 | `mine_triggered` | Ha explotado una mina. |
-| `flag_taken`, `flag_dropped`, `flag_returned`, `flag_captured` | Lo que le pasa a una bandera. |
+| `flag_taken`, `flag_dropped`, `flag_returned`, `flag_captured` | Lo que le pasa a una bandera. `team` es el bando dueño de la bandera, salvo en `flag_captured`, que es el que puntúa. `flag_dropped` trae la posición donde cayó. |
 | `zone_captured` | Una zona ha cambiado de dueño. |
 | `score_changed` | El marcador ha cambiado. |
 | `radio_dropped` | Uno de tus mensajes de radio no salió (con `reason`). |
@@ -60,7 +60,7 @@ Para `rejected_action`:
 | `utility_unavailable` | Pediste una utilidad (`utility`) y hoy no existe ninguna. El resto de la orden sí se aplicó. |
 | `timeout_disqualified` | Te han descalificado por perder demasiadas decisiones seguidas. |
 
-Para `radio_dropped`: `no_radio`, `too_large`, `rate_limited` y `queue_full` ([Radio](radio.md)). El contrato reserva además el motivo `out_of_range` (radio fuera de alcance), que hoy no se emite porque la radio no tiene alcance.
+Para `radio_dropped`: `no_radio`, `too_large`, `rate_limited` y `queue_full` ([Radio](radio.md)). El contrato reserva además el motivo `out_of_range` (radio fuera de alcance), que hoy no se emite: un mensaje fuera de alcance se pierde sin aviso.
 
 ## Para qué usarlos
 

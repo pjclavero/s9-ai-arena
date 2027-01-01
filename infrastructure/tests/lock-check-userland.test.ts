@@ -1,4 +1,4 @@
-// HOTFIX mawk · lock_check (post-RC3). Defecto real: en VM108 (Debian 12) /usr/bin/awk es
+// HOTFIX mawk · lock_check (post-RC3). Defecto real: en producción (Debian 12) /usr/bin/awk es
 // mawk 1.3.4-20200120, que NO soporta intervalos `{n}` en las ERE. `lock_check` validaba la
 // 3ª columna de DIGESTS.lock con `…@sha256:[0-9a-f]{64}$`, así que `check-env` e `install`
 // rechazaban SIEMPRE una allowlist válida (RC3 P12). La CI (Ubuntu) no lo veía.

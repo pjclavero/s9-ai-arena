@@ -31,9 +31,9 @@ RUN apk add --no-cache python3
 COPY package.json package-lock.json tsconfig.json vitest.config.ts ./
 COPY packages ./packages
 COPY sdks/javascript ./sdks/javascript
-# TD-031 · Sin npm, corepack ni yarn en la imagen: el servicio no los usa y arrastran vulnerabilidades propias. En el
+# TD-031 · Sin dependencias de desarrollo, npm, corepack ni yarn en la imagen: el servicio no los usa y arrastran vulnerabilidades propias. En el
 # mismo RUN, para que su caché no quede en la capa. `npx` es un atajo que sólo entiende `npx tsx <fichero>`.
-RUN npm ci --ignore-scripts \
+RUN npm ci --omit=dev --ignore-scripts \
  && rm -rf /root/.npm /opt/yarn-* /usr/local/lib/node_modules \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY infrastructure/docker/node-service/npx /usr/local/bin/npx

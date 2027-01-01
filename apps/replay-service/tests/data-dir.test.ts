@@ -1,7 +1,7 @@
 /**
  * B7 · Preflight del directorio de datos.
  *
- * Reproduce el defecto REAL de producción (VM108, 2026-07-17 → 2026-07-27):
+ * Reproduce el defecto REAL de producción (2026-07-17 → 2026-07-27):
  * el volumen `arena_replays` pertenecía a otro usuario y el proceso del
  * replay-service (uid 1000) no podía escribir. Aquí NO se simula con mocks:
  * se crea un directorio de verdad SIN permiso de escritura para el usuario que
@@ -48,7 +48,7 @@ beforeAll(async () => {
   );
 });
 
-/** Directorio de datos REAL sin permiso de escritura (el caso de VM108). */
+/** Directorio de datos REAL sin permiso de escritura (el caso real). */
 function noEscribible(): string {
   const base = mkdtempSync(join(tmpdir(), "b7-datadir-"));
   const dir = join(base, "replays");
@@ -61,7 +61,7 @@ function escribible(): string {
   return mkdtempSync(join(tmpdir(), "b7-datadir-ok-"));
 }
 
-describe("B7 · el defecto de VM108 es reproducible", () => {
+describe("B7 · el defecto de producción es reproducible", () => {
   it("sobre un directorio sin permiso de escritura, la grabación del replay muere con EACCES", async () => {
     const dir = noEscribible();
     // Esto es EXACTAMENTE lo que hacía el servicio en producción diez días.
@@ -108,7 +108,7 @@ describe("B7 · checkWritableDataDir", () => {
   });
 });
 
-describe("B7 · el diagnóstico es accionable (lo que faltó en VM108)", () => {
+describe("B7 · el diagnóstico es accionable (lo que faltó en producción)", () => {
   it("el log de fallo es una línea JSON con dir, uid, motivo y remedio", () => {
     const dir = noEscribible();
     const check = checkWritableDataDir(dir);

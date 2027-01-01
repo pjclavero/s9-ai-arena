@@ -473,7 +473,7 @@ export function reviewBlockers(
   ctfOn: boolean,
 ): { requeue: ReviewBlocker | null; discard: ReviewBlocker | null } {
   if (j.status !== "needs_review") {
-    const b = { code: "job_not_in_review", message: `El trabajo está ${j.status}: sólo se actúa sobre needs_review` };
+    const b = { code: "job_not_in_review", message: "El trabajo ya no está pendiente de revisión" };
     return { requeue: b, discard: b };
   }
   if (!(WORKER_JOB_KINDS as readonly string[]).includes(j.kind)) {
@@ -514,7 +514,7 @@ export function reviewBlockers(
     else if (battle.tournament_id && c.tournamentState !== "running")
       requeue = {
         code: "tournament_not_running",
-        message: `El torneo está ${c.tournamentState ?? "eliminado"}: la batalla no se reabre`,
+        message: "El torneo no está en juego: la batalla no se reabre",
       };
     else if (battle.tournament_id && battle.match_id && (c.matchState === "finished" || c.matchState === "failed"))
       requeue = {
@@ -756,7 +756,7 @@ export async function cancelBattle(db: Db, ctx: Ctx, battleId: string, reasonRaw
       return { battleId, status: b.status, failureKind: b.failure_kind, changed: false, stopping: false };
     }
     if (b.status !== "scheduled" && b.status !== "running") {
-      throw conflict("battle_not_cancellable", `La batalla está ${b.status}: no se puede cancelar`, {
+      throw conflict("battle_not_cancellable", "La batalla ya terminó: no se puede cancelar", {
         status: b.status,
         failureKind: b.failure_kind,
       });
@@ -841,9 +841,7 @@ async function lockJobForReview(
   const job = (await t("jobs").where({ id: jobId }).forUpdate().first()) as JobRow | undefined;
   if (!job) throw notFound();
   if (job.status !== "needs_review") {
-    throw conflict("job_not_in_review", `El trabajo está ${job.status}: sólo se actúa sobre needs_review`, {
-      status: job.status,
-    });
+    throw conflict("job_not_in_review", "El trabajo ya no está pendiente de revisión", { status: job.status });
   }
   const allowed: readonly string[] = action === "discard" ? DISCARDABLE_JOB_KINDS : WORKER_JOB_KINDS;
   if (!allowed.includes(job.kind)) {
@@ -965,7 +963,9 @@ async function assertBattleReopenable(t: Db, battle: BattleRow): Promise<void> {
   const tour = (await t("tournaments").where({ id: battle.tournament_id! }).first("state")) as
     { state: string } | undefined;
   if (!tour || tour.state !== "running") {
-    throw conflict("tournament_not_running", `El torneo está ${tour?.state ?? "eliminado"}: la batalla no se reabre`);
+    throw conflict("tournament_not_running", "El torneo no está en juego: la batalla no se reabre", {
+      state: tour?.state ?? null,
+    });
   }
   if (battle.match_id) {
     const m = (await t("matches").where({ id: battle.match_id }).first("state")) as { state: string } | undefined;
@@ -1162,7 +1162,7 @@ function reportView(a: Analysis) {
     impact: a.schedule
       ? scheduleView(a.tournament.id, a.schedule).impact
       : a.tournament.state !== "running"
-        ? `El torneo está ${a.tournament.state}: no hay nada que desatascar.`
+        ? "El torneo no está en juego: no hay nada que desatascar."
         : `Se cerrarán ${stuck} batalla(s) atascada(s) como fallidas SIN resultado y el worker cerrará sus ` +
           `enfrentamientos con la política de batalla fallida (sin ganador; en eliminatorias avanza el mejor ` +
           `cabeza de serie; una final sin resultado deja el torneo sin campeón). No se inventa ningún resultado ` +
@@ -1190,7 +1190,7 @@ export async function unstickTournament(db: Db, ctx: Ctx, tournamentId: string) 
     await lockTournament(t, tournamentId);
     const a = await analyze(t, tournamentId, true);
     if (a.tournament.state !== "running") {
-      throw conflict("tournament_not_running", `El torneo está ${a.tournament.state}: no hay nada que desatascar`, {
+      throw conflict("tournament_not_running", "El torneo no está en juego: no hay nada que desatascar", {
         state: a.tournament.state,
       });
     }
@@ -1339,7 +1339,7 @@ async function lockClosedTournament(t: Db, tournamentId: string) {
   if (tour.state !== "closed") {
     throw conflict(
       "tournament_not_closed",
-      `El torneo está ${tour.state}: sólo se actúa sobre un torneo cerrado sin calendario`,
+      "Sólo se actúa sobre un torneo con las inscripciones cerradas y sin calendario",
       { state: tour.state },
     );
   }

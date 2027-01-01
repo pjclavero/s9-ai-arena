@@ -252,14 +252,17 @@ export interface BattlePlan {
   limit: number;
 }
 
-function battlePlanText(p: BattlePlan): string {
-  if (p.participants < 2) return `se sabrá con 2 inscritos o más (límite: ${p.limit})`;
-  return `${battlesText(p.minBattles, p.maxBattles)} con ${p.participants} inscritos (límite: ${p.limit})`;
+function battlePlanText(p: BattlePlan, format: string | undefined): string {
+  // En un torneo por equipos la API cuenta equipos, no bots.
+  const unit = format === "teams" ? "equipos inscritos" : "inscritos";
+  if (p.participants < 2) return `se sabrá con 2 ${unit} o más (límite: ${p.limit})`;
+  return `${battlesText(p.minBattles, p.maxBattles)} con ${p.participants} ${unit} (límite: ${p.limit})`;
 }
 
 /** W-21 · lo que el torneo guardó, en su ficha; lo que no se fijó dice qué se aplica. */
 export function TournamentSettings(props: {
   tournament: {
+    format?: string;
     mapPool?: string[];
     budgetCredits?: number;
     roundsPerPairing?: number;
@@ -292,7 +295,7 @@ export function TournamentSettings(props: {
       {t.battlePlan && (
         <>
           <dt>Batallas del torneo</dt>
-          <dd data-testid="tournament-settings-battles">{battlePlanText(t.battlePlan)}</dd>
+          <dd data-testid="tournament-settings-battles">{battlePlanText(t.battlePlan, t.format)}</dd>
         </>
       )}
       <dt>Cierre de inscripciones previsto</dt>

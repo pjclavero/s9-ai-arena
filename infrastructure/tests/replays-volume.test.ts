@@ -2,7 +2,7 @@
  * B7 · El volumen `arena_replays`: quién lo monta, con qué permiso, y quién
  * garantiza su propiedad.
  *
- * Dos defectos REALES de producción (VM108, verificados el 2026-07-27):
+ * Dos defectos REALES de producción (verificados el 2026-07-27):
  *
  *  1. El volumen se creaba `root:root` y el replay-service corre como `node`
  *     (uid 1000): toda ingesta moría con EACCES. El directorio llevaba diez

@@ -45,7 +45,7 @@ Tu propia emisión no te llega a ti.
 
 ## Lo que tienes que saber (limitaciones de hoy)
 
-- **No hay alcance.** El catálogo declara un alcance para la radio, pero la simulación no lo aplica: el mensaje llega a cualquier distancia.
+- **Tiene alcance.** El mensaje sólo llega a los compañeros que están dentro del alcance de tu radio (está en el catálogo y baja si la radio está dañada), medido desde donde lo emitiste. Nadie te avisa de que no ha llegado.
 - **Sólo tu equipo.** La radio permite compartir información con los bots de tu propio equipo. Los bots rivales no reciben estos mensajes. Si juegas sin compañeros (por ejemplo, en un 1 contra 1), nadie recibe lo que mandas.
 - **El replay sí los guarda.** Al terminar la batalla, quien pueda ver su replay (también el dueño de un bot rival) ve los mensajes de radio de los dos bandos. Durante la batalla, ningún bot rival los recibe.
 - Para **enviar** necesitas una radio montada. Hoy la simulación entrega los mensajes también a vehículos sin radio, pero no cuentes con ello: es un detalle que puede cambiar.

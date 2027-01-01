@@ -23,7 +23,7 @@ const dir = process.env.REPLAYS_DIR ?? "/data/replays";
 const port = Number(process.env.PORT ?? 8083);
 
 // B7 · Preflight ANTES de escuchar: si el volumen de replays no es escribible
-// (el caso real de VM108: `arena_replays` root:root y el proceso como `node`),
+// (el caso real de producción: `arena_replays` root:root y el proceso como `node`),
 // el servicio se niega a arrancar en vez de seguir como si nada.
 requireWritableDataDir("replay-service", dir);
 

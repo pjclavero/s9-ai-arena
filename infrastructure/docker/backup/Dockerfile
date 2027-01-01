@@ -75,7 +75,7 @@ RUN chmod +x /usr/local/bin/backup.sh /usr/local/bin/restore.sh \
 # en SOLO LECTURA, pero es root y arranca dentro del mismo stack: si fuese el
 # primero en montar el volumen, sin esta línea Docker lo crearía root:root y el
 # replay-service se quedaría sin poder escribir — exactamente el defecto de
-# VM108, que estuvo diez días sin guardar un solo replay.
+# producción, que estuvo diez días sin guardar un solo replay.
 RUN mkdir -p /data/replays && chown 1000:1000 /data /data/replays
 
 # crond necesita root en alpine; el contenedor va sin privilegios adicionales,

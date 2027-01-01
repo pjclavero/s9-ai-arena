@@ -174,6 +174,9 @@ describe("TD-085 · ficha y ajustes", () => {
     render(<TournamentSettings tournament={{ battlePlan: { ...battlePlan, participants: 1 } }} />);
     expect(text("tournament-settings-battles")).toContain("se sabrá con 2 inscritos o más");
     cleanup();
+    render(<TournamentSettings tournament={{ format: "teams", battlePlan: { ...battlePlan, participants: 1 } }} />);
+    expect(text("tournament-settings-battles")).toContain("se sabrá con 2 equipos inscritos o más");
+    cleanup();
     render(<TournamentSettings tournament={{}} />);
     expect(screen.queryByTestId("tournament-settings-battles")).toBeNull();
   });

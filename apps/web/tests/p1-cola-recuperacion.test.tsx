@@ -80,7 +80,7 @@ const FINISHED_REPORT: StuckReport = {
   needsReviewJobs: [],
   canUnstick: false,
   confirmPhrase: "DESATASCAR TORNEO cccccccc",
-  impact: "El torneo está finished: no hay nada que desatascar.",
+  impact: "El torneo no está en juego: no hay nada que desatascar.",
   schedule: null,
 };
 
@@ -187,9 +187,9 @@ describe("P1-COLA · las acciones se ven, se envían y dicen qué pasó", () => 
       {
         status: 409,
         message: "x",
-        body: { error: "job_not_in_review", message: "El trabajo está queued: sólo se actúa sobre needs_review" },
+        body: { error: "job_not_in_review", message: "El trabajo ya no está pendiente de revisión" },
       },
-      /No se puede ahora: El trabajo está queued/,
+      /No se puede ahora: El trabajo ya no está pendiente de revisión/,
     ],
     ["403", { status: 403, message: "Prohibido", body: { error: "forbidden", message: "Prohibido" } }, /.+/],
     ["500", { status: 500, message: "Error interno", body: { error: "internal", message: "Error interno" } }, /.+/],
@@ -253,7 +253,7 @@ describe("P1-COLA · las acciones se ven, se envían y dicen qué pasó", () => 
 
   it("P1_INTENTOS_SOBRE_MAXIMO: 4/3 se muestra tal cual y se explica", async () => {
     await open([{ ...JOB, attempts: 4, attemptsOverMax: true }]);
-    expect(screen.getByTestId(`admin-job-${JID}`).textContent).toContain("needs_review · 4/3");
+    expect(screen.getByTestId(`admin-job-${JID}`).textContent).toContain("pendiente de revisión · 4/3");
     expect(screen.getByTestId(`attempts-over-max-${JID}`).textContent).toContain("el número es real");
   });
 
@@ -270,7 +270,7 @@ describe("P1-COLA · revisión independiente", () => {
   it.each(["done", "queued", "running", "failed"])(
     "P1_SIN_BOTONES_FUERA_DE_REVISION %s: con `job_not_in_review` no se pintan botones grises sin motivo",
     async (status) => {
-      const b = { code: "job_not_in_review", message: `El trabajo está ${status}: sólo se actúa sobre needs_review` };
+      const b = { code: "job_not_in_review", message: "El trabajo ya no está pendiente de revisión" };
       await open([
         { ...JOB, status, actions: { requeue: false, discard: false }, blockedBy: { requeue: b, discard: b } },
       ]);
@@ -294,7 +294,11 @@ describe("P1-COLA · revisión independiente", () => {
     await open([JOB], {
       "GET /admin/jobs": () => ({ items: gets++ === 0 ? [JOB] : [after] }),
       [`POST /admin/jobs/${JID}/requeue`]: () => {
-        throw { status: 409, message: "x", body: { error: "job_not_in_review", message: "El trabajo está queued." } };
+        throw {
+          status: 409,
+          message: "x",
+          body: { error: "job_not_in_review", message: "El trabajo ya no está pendiente de revisión" },
+        };
       },
     });
     fireEvent.click(screen.getByTestId(`requeue-${JID}`));

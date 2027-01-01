@@ -16,6 +16,7 @@ import {
   botVersionLabel,
   labelOf,
   modeName,
+  sidesTitle,
   type ParticipantLike,
 } from "../battle-result.js";
 import {
@@ -105,10 +106,9 @@ export const CLOSE_CONFIRM_TEXT =
   "¿Cerrar las inscripciones? Las versiones inscritas quedan congeladas, se fijan las semillas y se genera el " +
   "calendario. No se puede deshacer ni volver a abrir.";
 
-/** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). */
+/** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). Con varios bots por equipo, agrupados. */
 function battleLabel(b: TournamentBattle): string {
-  const names = b.participants.map(botVersionLabel);
-  return names.length > 0 ? names.join(" vs ") : "batalla sin participantes";
+  return sidesTitle(b.participants, botVersionLabel) || "batalla sin participantes";
 }
 
 export function BattleLink({ battle }: { battle: TournamentBattle }) {
@@ -385,7 +385,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                 <strong data-testid="tournament-state" data-state={t.state}>
                   {labelOf(TOURNAMENT_STATE_NAME, t.state)}
                 </strong>{" "}
-                · {t.entryCount ?? 0} inscritos
+                · {t.entryCount ?? 0} {t.format === "teams" ? "bots inscritos" : "inscritos"}
                 {t.broadcast && (
                   <>
                     {" "}

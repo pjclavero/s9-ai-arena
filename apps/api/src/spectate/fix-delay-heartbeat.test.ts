@@ -57,7 +57,7 @@ const SLACK_MS = 80;
 const HB_MS = 100;
 /**
  * Banda de cadencia: todo hueco entre latidos consecutivos en `HB_MS ± BAND_MS`.
- * Medido en VM111 (4 vCPU) sobre la línea base: ver FIX-DELAY-P2c. Un latido
+ * Medido en el laboratorio (4 vCPU) sobre la línea base: ver FIX-DELAY-P2c. Un latido
  * omitido da ≈ 2·HB, uno extra ≈ 0, una cadencia doble ≈ HB/2 y un desfase de
  * fase de 30 ms deja un hueco de ≈ HB ± 30 en la transición: todos fuera.
  */
@@ -65,7 +65,7 @@ const BAND_MS = 20;
 /**
  * Periodo medio por fase frente al de la fase ociosa (P2-4 de REVIEW-282-DELTA3).
  * Con ≥ 5 huecos por fase, la media es (último − primero)/(n − 1): el jitter de
- * cada latido se divide entre n − 1. Medido en VM111 (4 vCPU), 40 ejecuciones
+ * cada latido se divide entre n − 1. Medido en el laboratorio (4 vCPU), 40 ejecuciones
  * (ver FIX-DELAY-P2d): |desvío| máximo de 0,49 ms en reposo, 1,89 ms con 4 bucles
  * de CPU y 2,78 ms con 8 (sesgo positivo en el tramo con entregas: el setInterval
  * de Node acumula el retraso de cada callback). 5 ms deja ×1,8 sobre el peor caso

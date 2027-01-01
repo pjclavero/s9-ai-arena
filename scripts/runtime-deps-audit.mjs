@@ -4,9 +4,8 @@
  * Pregunta que responde: ¿qué paquetes externos alcanza de verdad el código que se
  * ejecuta en producción, y están declarados donde deben?
  *
- * Importa porque hoy la imagen se construye con `npm ci` SIN `--omit=dev`, así que un
- * paquete de runtime declarado en `devDependencies` funciona igual — hasta el día que
- * alguien reduzca la imagen y el servicio deje de arrancar. Cuando se destapó el caso de
+ * Importa porque las imágenes se construyen con `npm ci --omit=dev` (TD-031): un paquete
+ * de runtime declarado en `devDependencies` no estaría dentro. Cuando se destapó el caso de
  * `multer` (importado desde las rutas de subida y declarado como dev), el recuento real
  * era de DIEZ paquetes en esa situación, `express` y `knex` incluidos.
  *
@@ -25,7 +24,7 @@
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname, normalize } from "node:path";
 
-/** Entrypoints productivos: los `SERVICE_ENTRY` por defecto del compose. */
+/** Entrypoints productivos: los `SERVICE_ENTRY` por defecto del compose y las CLI que se ejecutan dentro de la imagen. */
 export const ENTRYPOINTS = Object.freeze([
   "apps/api/src/server.ts",
   "apps/arena-engine/src/service.ts",
@@ -33,10 +32,13 @@ export const ENTRYPOINTS = Object.freeze([
   "apps/bot-manager/src/main.ts",
   "apps/bot-manager/src/build-worker-main.ts",
   "apps/replay-service/src/main.ts",
+  "apps/api/src/db/cli.ts",
+  "apps/arena-engine/src/cli.ts",
+  "apps/replay-service/src/cli.ts",
 ]);
 
 const IMPORT_RE =
-  /(?:^|\n)\s*(?:import|export)[^;]*?from\s*["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:^|\n)\s*(?:import|export)[^;]*?from\s*["']([^"']+)["']|require\(\s*["']([^"']+)["']\s*\)|import\(\s*["']([^"']+)["']\s*\)|(?:^|\n)\s*import\s+["']([^"']+)["']/g;
 
 /** `./app.js` → `./app.ts`; también index y extensión omitida. */
 function resolverRelativo(desde, mod) {
@@ -96,7 +98,7 @@ export function recorrer(entrypoints = ENTRYPOINTS) {
     IMPORT_RE.lastIndex = 0;
     let m;
     while ((m = IMPORT_RE.exec(texto)) !== null) {
-      const mod = m[1] ?? m[2] ?? m[3];
+      const mod = m[1] ?? m[2] ?? m[3] ?? m[4];
       if (!mod) continue;
       if (mod.startsWith(".") || mod.startsWith("/")) {
         const r = resolverRelativo(f, mod);

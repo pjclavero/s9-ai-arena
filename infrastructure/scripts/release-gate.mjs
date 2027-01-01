@@ -141,7 +141,7 @@ export const PREGUNTAS = ["codigo", "imagen", "spec", "runtime"];
  *   - `etiqueta`: la etiqueta mintió y el gate la bendijo (tautología).
  *   - `compose-rc0`: `docker compose` salió 0 construyendo el árbol viejo.
  *   - `healthy`: un contenedor healthy corría sobre una image ID ya borrada del
- *     daemon; y hoy mismo, en VM108, `infrastructure-postgres-1` lleva 10 días
+ *     daemon; y hoy mismo, en producción, `infrastructure-postgres-1` lleva 10 días
  *     `healthy` sobre una imagen que ya no tiene etiqueta que la nombre.
  */
 export const NO_SON_EVIDENCIA = new Set(["etiqueta", "tag", "compose-rc0", "rc0", "healthy", "healthcheck"]);
@@ -214,7 +214,7 @@ function igual(a, b) {
 /**
  * Incidente real: un recuento de contenedores DEL HOST dio fallo espurio porque
  * otro carril tenía corriendo un contenedor efímero. El invariante era del
- * stack; la medida, del host. Sigue ocurriendo: en VM108 convive con el stack
+ * stack; la medida, del host. Sigue ocurriendo: en producción convive con el stack
  * un contenedor sin proyecto Compose levantado por otro carril.
  *
  * @param {{nombre: string, proyecto?: string}[]} contenedores  todo lo del host
@@ -268,7 +268,7 @@ export function comprobarInvarianteDeAmbito(contenedores, proyecto, esperados) {
 // 5. UN SOLO COMPOSE CANÓNICO
 // ─────────────────────────────────────────────────────────────────────────────
 /**
- * Hallazgo de VM108: los contenedores del MISMO proyecto declaran TRES
+ * Hallazgo de producción: los contenedores del MISMO proyecto declaran TRES
  * `com.docker.compose.project.config_files` distintos (dos árboles de build
  * temporales y el directorio de producción). Eso no es un stack desplegado: son
  * tres despliegues parciales solapados, y ningún `docker compose` posterior

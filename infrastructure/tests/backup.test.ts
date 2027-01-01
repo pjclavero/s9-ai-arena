@@ -900,7 +900,7 @@ describe("backup.sh camino real (restic/pg_dump falsos vía PATH)", () => {
     }
   });
 
-  it("con RESTIC_REPOSITORY sin configurar: exit 1 y s9_backup_run_success=0 (destaparía el incidente de VM108)", () => {
+  it("con RESTIC_REPOSITORY sin configurar: exit 1 y s9_backup_run_success=0 (destaparía el incidente de producción)", () => {
     makeDirs();
     writeFakePgDumpOk(fakebin);
     writeFakeResticFaithful(fakebin, store, resticLog);
@@ -1526,7 +1526,7 @@ describe("backup.sh → restic falso fiel → restore.sh --restore/--verify (E2E
 
   // ── D1 (ronda 3, BLOQUEANTE para el simulacro): reproducido con backup.sh
   // real que, con las cuatro fuentes no críticas vacías (el estado ACTUAL
-  // de producción en VM108, y el de cualquier instalación recién
+  // de producción, y el de cualquier instalación recién
   // desplegada), `manifest.sha256` queda en 0 bytes y `sha256sum -c` sobre
   // un fichero vacío sale con exit 1 ("no properly formatted checksum
   // lines found"). Un operador siguiendo la Fase 7 del runbook obtendría un
@@ -1551,7 +1551,7 @@ describe("backup.sh → restic falso fiel → restore.sh --restore/--verify (E2E
     mkdirSync(fakebin, { recursive: true });
     mkdirSync(store, { recursive: true });
     // maps/bot-sources/replays/assets existen (son los volúmenes montados
-    // por el compose) pero están VACÍOS, exactamente como en VM108 hoy.
+    // por el compose) pero están VACÍOS, exactamente como en producción hoy.
     for (const dir of ["maps", "bot-sources", "replays", "assets", "secrets"]) {
       mkdirSync(join(root, dir), { recursive: true });
     }

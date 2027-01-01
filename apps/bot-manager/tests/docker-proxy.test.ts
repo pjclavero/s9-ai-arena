@@ -334,7 +334,7 @@ describe("R6.2 · digest de imagen (sigue rechazando tag/placeholder/hash corto)
   });
 });
 
-describe("R6.2 · seccomp inline (bug VM108: la API exige JSON, no ruta)", () => {
+describe("R6.2 · seccomp inline (bug de producción: la API exige JSON, no ruta)", () => {
   const seccompValue = (body: Record<string, unknown>) =>
     ((body.HostConfig as Record<string, unknown>).SecurityOpt as string[])
       .find((o) => o.startsWith("seccomp="))!

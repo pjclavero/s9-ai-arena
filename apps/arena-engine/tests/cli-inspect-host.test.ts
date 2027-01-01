@@ -22,11 +22,11 @@ describe("R13.2 · REGRESSION LOCK — validateInspectHost", () => {
 
   it("host no-loopback SIN --inspect-allow-remote lanza error claro", () => {
     expect(() => validateInspectHost("0.0.0.0", false)).toThrow(/inspect-allow-remote/);
-    expect(() => validateInspectHost("192.168.1.50", false)).toThrow(/inspect-allow-remote/);
+    expect(() => validateInspectHost("192.0.2.50", false)).toThrow(/inspect-allow-remote/);
   });
 
   it("host no-loopback CON --inspect-allow-remote no lanza", () => {
     expect(() => validateInspectHost("0.0.0.0", true)).not.toThrow();
-    expect(() => validateInspectHost("192.168.1.50", true)).not.toThrow();
+    expect(() => validateInspectHost("192.0.2.50", true)).not.toThrow();
   });
 });
