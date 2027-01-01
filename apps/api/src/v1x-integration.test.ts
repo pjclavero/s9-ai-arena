@@ -298,9 +298,8 @@ describe("campeonato", () => {
     expect((await points(stages[7])).map((r: unknown[]) => r[1])).toEqual([3, 3, 0]);
     const t = await tableOf(cup.id);
     const won = (i: number, ref: string) =>
-      t.rows
-        .find((r: Body) => r.participantId === bots[i].botId)
-        .contributions.find((c: Body) => c.ref === ref)?.multiplied;
+      t.rows.find((r: Body) => r.participantId === bots[i].botId).contributions.find((c: Body) => c.ref === ref)
+        ?.multiplied;
     // El primero lo ganaba Ana. En el campeonato sólo queda Blas–Ciro; su propia tabla, sin plantilla, no cambia.
     expect([won(A, stages[0]), won(B, stages[0])]).toEqual([undefined, 25]);
     expect([won(A, stages[7]), won(C, stages[7])].sort()).toEqual([36, 50]);
