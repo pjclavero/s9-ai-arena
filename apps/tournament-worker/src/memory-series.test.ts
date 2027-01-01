@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MEMORY_OFF, MemoryCollector } from "../../../packages/competition/memory.js";
+import { battleCancelPhrase } from "../../api/src/services/admin-battle-queue.js";
 import { DEV_PASSWORD } from "../../api/src/db/seeds/dev.js";
 import type { BattleContext, BattleExecution } from "./battle-runner.js";
 import { makeRunBattleHandler } from "./battle-runner.js";
@@ -164,7 +165,11 @@ describe("serie de tres con memoria", () => {
     // El segundo lo cancela el administrador antes de empezar.
     await only(c);
     expect(played).not.toContain(c);
-    const cancel = { reason: "no se puede jugar", password: DEV_PASSWORD };
+    const cancel = {
+      reason: "no se puede jugar",
+      password: DEV_PASSWORD,
+      confirmPhrase: battleCancelPhrase(b),
+    };
     const r = await f.call("post", `/admin/battles/${b}/cancel`, f.tokens.admin, cancel);
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     await only(c);
@@ -185,6 +190,14 @@ describe("serie de tres con memoria", () => {
     const lease = f.h.db.raw("now() + interval '1 minute'");
     await f.h.db("battles").where({ id: battleIds[0] }).update({ status: "running", lease_expires_at: lease });
     await expect(f.play(battleIds[2], { executor })).rejects.toThrow(/espera a un juego anterior/);
+    // Cerrado como fallido, ya no, aunque su trabajo todavía no se haya enterado.
+    await f.h
+      .db("jobs")
+      .where({ id: (await jobOf(battleIds[0])).id })
+      .update({ status: "running" });
+    await f.h.db("battles").where({ id: battleIds[0] }).update({ status: "failed", lease_expires_at: null });
+    await f.play(battleIds[2], { executor });
+    expect(await statuses(battleIds)).toEqual(["failed", "finished", "finished"]);
   });
 });
 
