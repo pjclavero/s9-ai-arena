@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { api } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
-import { Button, EmptyState, Field, FormError, Panel, StatusBadge } from "../../ui/primitives.js";
+import { Button, EmptyState, Field, FormError, LiveStatus, Panel, StatusBadge } from "../../ui/primitives.js";
 import { LineupEditor } from "./LineupEditor.js";
 import {
   historyText,
@@ -32,7 +32,10 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
   const [view, reload] = useResource(() => api<TeamLineups>("GET", `${base}/lineups`), [base]);
   const [presets, reloadPresets] = useResource(() => api<{ items: Preset[] }>("GET", presetsPath), [presetsPath]);
   const list = presets.status === "ready" ? presets.data.items : [];
+  // El editor se vuelve a montar con lo guardado: la confirmación vive aquí para que no se pierda.
+  const [done, setDone] = useState(false);
   const saved = () => {
+    setDone(true);
     reload({ silent: true });
   };
 
@@ -48,6 +51,7 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
                 No se pudo actualizar: lo que ves puede estar desfasado.
               </p>
             )}
+            <LiveStatus>{done ? "Cambios guardados." : ""}</LiveStatus>
             <Panel data-testid="lineup-roster">
               <h2>Plantilla de {data.team.name}</h2>
               <ul>

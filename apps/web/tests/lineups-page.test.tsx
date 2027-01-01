@@ -100,6 +100,7 @@ describe("pantalla de alineaciones", () => {
     await user.selectOptions(card.getByLabelText("Suplente 1"), "b1@1");
     await user.click(button);
     await waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
+    expect(await screen.findByText("Cambios guardados.")).toBeTruthy();
     expect(calls.find((c) => c.method === "PUT")!.body).toEqual({
       starters: [
         { slot: 1, botId: "b0", version: 1 },
@@ -121,7 +122,7 @@ describe("pantalla de alineaciones", () => {
     const panel = within(await screen.findByTestId("lineup-default"));
     await user.click(panel.getByRole("button", { name: "Guardar alineación" }));
     expect((await panel.findByTestId("form-error")).textContent).toContain("El plazo ya ha pasado");
-    expect(panel.queryByText("Guardada")).toBeNull();
+    expect(screen.queryByText("Cambios guardados.")).toBeNull();
   });
 
   it("bloqueada: sin botones, con la sustitución explicada", async () => {

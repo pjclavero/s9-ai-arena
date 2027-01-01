@@ -11,7 +11,6 @@ import {
   type Preset,
   type RosterBotView,
   type RosterPolicyConfig,
-  type TeamLineups,
 } from "./lineup-model.js";
 
 interface Draft {
@@ -47,7 +46,7 @@ export function LineupEditor(props: {
   version: number;
   presets: Preset[];
   path: string;
-  onSaved: (next: TeamLineups) => void;
+  onSaved: () => void;
 }) {
   const { policy, roster } = props;
   const [draft, setDraft] = useState<Draft>(() => draftOf(props.initial, policy));
@@ -88,14 +87,13 @@ export function LineupEditor(props: {
     setSaving(true);
     setError(null);
     try {
-      const next = await api<TeamLineups>("PUT", props.path, {
+      await api("PUT", props.path, {
         starters: draft.starters.map((v, i) => ({ slot: i + 1, ...parseRef(v)! })),
         reserves: draft.reserves.filter(Boolean).map((v) => parseRef(v)!),
         formationId: props.formationId,
         version: props.version,
       });
-      setNotice("Guardada");
-      props.onSaved(next);
+      props.onSaved();
     } catch (e) {
       setError(e);
     } finally {
