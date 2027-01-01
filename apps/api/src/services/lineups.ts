@@ -81,7 +81,8 @@ async function lockTournamentLineups(trx: Db, tournamentId: string): Promise<voi
 /**
  * P3-2 · Un administrador lo ve todo (D-OP-44), también la alineación de un rival suyo. Si compite en ese torneo, queda
  * en la auditoría ANTES de enseñarle o cambiar nada. Es el ÚNICO sitio donde se decide: para prohibirlo, aquí se lanza
- * `lineupHidden()`. Sin `tournamentId` (configuraciones del equipo) se miran todos los torneos en los que coinciden.
+ * `lineupHidden()`. Con las inscripciones abiertas basta con que tenga equipo: aún puede inscribirlo después de mirar.
+ * Sin `tournamentId` (configuraciones del equipo) se miran todos los torneos en los que coinciden.
  */
 async function auditRivalAccess(
   db: Db,
@@ -100,7 +101,13 @@ async function auditRivalAccess(
     .whereNotIn("t.state", ["finished", "cancelled"])
     .modify((q) => void (tournamentId && q.where("t.id", tournamentId)))
     .whereRaw(entered("= ?"), [teamId])
-    .whereRaw(entered("IN (SELECT team_id FROM team_members WHERE user_id = ?)"), [actor.userId])
+    .where((q) =>
+      q
+        .whereRaw(entered("IN (SELECT team_id FROM team_members WHERE user_id = ?)"), [actor.userId])
+        .orWhere((w) =>
+          w.where("t.state", "open").whereRaw("EXISTS (SELECT 1 FROM team_members WHERE user_id = ?)", [actor.userId]),
+        ),
+    )
     .pluck("t.id");
   for (const id of shared)
     await audit(db, {

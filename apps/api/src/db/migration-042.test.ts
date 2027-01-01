@@ -176,7 +176,7 @@ describe("migración 042_lineups", () => {
       .db("match_lineup_windows")
       .insert({ match_id: match, tournament_id: tournament, starts_at: at, lock_at: at });
     await h.db("participants").where({ battle_id: battle }).delete();
-    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/1 batallas de 1 torneos .*cancela esos torneos/s);
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/1 batallas de 1 torneos .*Espera a que terminen$/s);
     for (const t of TABLES) expect(await h.db.schema.hasTable(t), t).toBe(true);
     await h.db("tournaments").where({ id: tournament }).update({ state: "cancelled" });
     await rollbackNamed(h.db, NAME);

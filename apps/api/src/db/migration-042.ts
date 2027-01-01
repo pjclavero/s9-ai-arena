@@ -157,7 +157,7 @@ export const m042_lineups = {
     if (rows[0].battles > 0)
       throw new Error(
         `042_lineups no se puede revertir: ${rows[0].battles} batallas de ${rows[0].tournaments} torneos con alineaciones ` +
-          "aún no tienen participantes. Espera a que terminen o cancela esos torneos",
+          "aún no tienen participantes. Espera a que terminen",
       );
     await db.raw(`
       DROP TRIGGER IF EXISTS tournament_reserve_consent ON team_entry_consents;

@@ -89,7 +89,7 @@ export const m043_deployment: Migration = {
          AND (b.failure_kind = 'cancelled' OR m.state IN ('finished', 'failed'));
       DO $$ BEGIN
         IF EXISTS (SELECT 1 FROM battles WHERE map_id IS NULL) THEN
-          RAISE EXCEPTION 'hay batallas con un mapa generado secreto sin empezar: termina o cancela esos torneos antes de volver atrás';
+          RAISE EXCEPTION 'hay batallas con un mapa generado secreto sin empezar: espera a que terminen, o anula esas batallas, antes de volver atrás';
         END IF;
       END $$;
       ALTER TABLE battles DROP CONSTRAINT battles_secret_map_check;

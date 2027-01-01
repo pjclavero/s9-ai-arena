@@ -454,6 +454,34 @@ describe("por jornadas", () => {
 });
 
 describe("administrador que compite", () => {
+  it("con las inscripciones abiertas, mirar antes de inscribir a su equipo también queda", async () => {
+    const { red, tokens } = f;
+    const db = f.h.db;
+    const t = await f.openTournament(policyOf());
+    const log = () =>
+      db("audit_log")
+        .where({ action: "lineup.rival_access", target: `tournament:${t}` })
+        .pluck("detail");
+    const look = async () => expect((await f.call("get", url(t, red), tokens.admin)).status).toBe(200);
+    await look();
+    expect(await log()).toEqual([]); // sin equipo no compite
+    const admin = await db("users").where({ email: DEV_USERS.admin }).first("id");
+    const [{ id: own }] = await db("teams")
+      .insert({ name: "Equipo sin inscribir", captain_id: admin.id })
+      .returning("id");
+    try {
+      await db("team_members").insert({ team_id: own, user_id: admin.id, role: "captain" });
+      await look();
+      expect(await log()).toEqual([{ teamId: red.id, access: "read" }]);
+      // Cerradas sin su equipo, ya no puede competir en este torneo.
+      await f.close(t);
+      await look();
+      expect(await log()).toHaveLength(1);
+    } finally {
+      await db("teams").where({ id: own }).delete();
+    }
+  });
+
   it("lo ve todo, pero lo que lee o cambia de un rival queda en la auditoría; si no compite, no", async () => {
     const { red, blue, tokens } = f;
     const db = f.h.db;

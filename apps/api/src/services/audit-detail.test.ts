@@ -42,6 +42,9 @@ describe("W-15 · detalle de auditoría", () => {
       lastErrorCode: "engine_start_failure",
     });
     expect(auditDetailView({ reason: "x", note: null, issues: [] }).hidden).toBe(0);
+    // v1x:D · Ver o cambiar la alineación de un rival no es lo mismo.
+    for (const access of ["read", "write"])
+      expect(asObject({ teamId: UUID, access })).toEqual({ teamId: UUID, access });
   });
 
   it("LOTEC_DETALLE_LISTA: una clave desconocida no sale, ni su nombre; sólo se cuenta", () => {

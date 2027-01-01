@@ -125,7 +125,7 @@ Los puestos siguen el orden guardado en la preparación (`botOrder`), y detrás 
 - Primero la migración y los permisos (`db-setup`); después API y worker **juntos**. Un worker anterior no entiende una batalla sin mapa.
 - Vuelta atrás (`rollback:name 043_deployment`): las batallas secretas sin empezar reciben su mapa y dejan de ser secretas. Se niega, sin cambiar nada, en dos casos:
   - **Alguna batalla, también terminada, tuvo un bando distinto del de la paridad.** El código anterior daría la serie a quien no es. Restaura la copia en vez de volver atrás.
-  - **Alguna secreta por jugar espera un mapa generado.** Termina o anula antes esas batallas.
+  - **Alguna secreta por jugar espera un mapa generado.** Espera a que terminen, o anula antes esas batallas: un torneo en marcha no se puede cancelar.
 - Una batalla secreta anulada no impide la vuelta atrás. Si su mapa nunca se generó, queda con uno publicado cualquiera: la regla antigua exige uno, y no se va a jugar.
 
 ## Pruebas

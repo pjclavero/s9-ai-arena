@@ -76,7 +76,7 @@ Lo que lo sostiene, y la prueba que se pone roja si se quita (`apps/tournament-w
 
 La prueba lee cada vía con dos alineaciones secretas distintas y sin ninguna, y exige respuestas idénticas.
 
-Un administrador puede verlo todo (D-OP-44). Si compite en ese torneo, cada lectura o cambio de la alineación de otro equipo queda en la auditoría como `lineup.rival_access`, con el torneo en marcha. Se decide en un solo sitio: `auditRivalAccess`.
+Un administrador puede verlo todo (D-OP-44). Si compite en ese torneo, cada lectura o cambio de la alineación de otro equipo queda en la auditoría como `lineup.rival_access`, hasta que el torneo termina. Con las inscripciones abiertas basta con que tenga un equipo, aunque aún no lo haya inscrito: podría hacerlo después de mirar. Se decide en un solo sitio: `auditRivalAccess`.
 
 ## Para otros equipos
 
