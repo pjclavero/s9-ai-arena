@@ -4,6 +4,8 @@
  * batalla pública quedan como estaban.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { parse as parseYaml } from "yaml";
 import request from "supertest";
 import type { Express } from "express";
 import type { MemoryExchange, MemoryPolicy } from "../../../packages/competition/contracts.js";
@@ -395,6 +397,17 @@ describe("proteger y borrar", () => {
     const M = await learnM();
     const r = await call("patch", `/memory/snapshots/${M.snapshots[0].id}`, "ana", { note: "a\u0000b" });
     expect(r.status).toBe(400);
+  });
+
+  it("la cuota por cuenta llega a 32 MB y ni un byte más, lo mismo que dice el contrato", async () => {
+    const { version } = (await call("get", "/memory/settings", "admin")).body;
+    const put = (accountMaxBytes: number) =>
+      call("put", "/memory/settings", "admin", { practice: MEMORY_OFF, accountMaxBytes, version });
+    expect((await put(33_554_433)).status).toBe(400);
+    expect((await call("get", "/memory/settings", "admin")).body.version).toBe(version);
+    expect((await put(33_554_432)).body).toMatchObject({ accountMaxBytes: 33_554_432 });
+    const contract = parseYaml(readFileSync(new URL("../openapi.yaml", import.meta.url), "utf8"));
+    expect(contract.components.schemas.MemorySettings.properties.accountMaxBytes.maximum).toBe(33_554_432);
   });
 
   it("dos personas que cambian la configuración a la vez: la segunda se entera", async () => {

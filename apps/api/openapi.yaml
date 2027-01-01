@@ -4638,7 +4638,7 @@ components:
       required: [practice, accountMaxBytes, version]
       properties:
         practice: { $ref: '#/components/schemas/MemoryPolicy' }
-        accountMaxBytes: { type: integer, minimum: 0, maximum: 1073741824 }
+        accountMaxBytes: { type: integer, minimum: 0, maximum: 33554432 }
         version: { type: integer }
     TournamentMemoryPolicy:
       type: object

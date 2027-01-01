@@ -89,7 +89,7 @@ Una batalla abandonada, cancelada, detenida por un límite técnico o resuelta s
 | `maxWritesPerBattle` | mensajes que cuentan por bot y batalla | 1 (máximo 10) |
 | `keepSnapshots` | instantáneas por espacio | 100 (máximo 1000) |
 
-Además hay una cuota por cuenta, 32 MiB al nacer. Los dos topes se miden **antes de comprimir**, en bytes UTF-8. `maxBytes` mira sólo los datos. La cuota cuenta todo lo que se almacena: los datos de cada instantánea, los cambios que aportó cada batalla (se conservan para poder volver a fundirlos) y las líneas del registro. La web lo desglosa, y las líneas se pueden borrar con `DELETE /memory/journal`, que conserva qué pasó en cada batalla. Hay un máximo de 50 ramas por cuenta. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
+Además hay una cuota por cuenta: 32 MiB al nacer, que es también el máximo. Los dos topes se miden **antes de comprimir**, en bytes UTF-8. `maxBytes` mira sólo los datos. La cuota cuenta todo lo que se almacena: los datos de cada instantánea, los cambios que aportó cada batalla (se conservan para poder volver a fundirlos) y las líneas del registro. La web lo desglosa, y las líneas se pueden borrar con `DELETE /memory/journal`, que conserva qué pasó en cada batalla. Hay un máximo de 50 ramas por cuenta. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
 
 Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan `__proto__`, `constructor` y `prototype` a cualquier profundidad.
 
@@ -129,7 +129,7 @@ Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprend
 
 ## Límites conocidos
 
-- **No subas la cuota a ciegas.** Si acaba tarde una batalla muy anterior en el orden, hay que refundir la historia del espacio, y el worker carga a la vez todos los cambios afectados. Con la cuota de 32 MiB, el peor caso medido en la revisión llegó a 413 MB, y el proceso dispone de 640 MiB. La web y la API admiten hasta 1024 MiB por cuenta (`accountMaxBytes`): ese tope **no** garantiza que quepa. Antes de subir de 32 MiB hay que medirlo con esa cuota o refundir por partes.
+- **La cuota está limitada a propósito.** Si acaba tarde una batalla muy anterior en el orden, hay que refundir la historia del espacio, y el worker carga a la vez todos los cambios afectados. Con la cuota de 32 MiB, el peor caso medido en la revisión llegó a 413 MB, y el proceso dispone de 640 MiB. Por eso la web y la API no admiten más de 32 MiB por cuenta (`MEMORY_LIMITS.maxAccountBytes`). Antes de subir ese tope hay que medirlo con la cuota nueva o refundir por partes.
 - **Antes de encenderla hay que publicar los runtimes.** Los bots se ejecutan con las imágenes fijadas en [`DIGESTS.lock`](../../runtimes/DIGESTS.lock), que llevan el SDK anterior: no declara `memorySchema` ni tiene `save_memory`. Hasta publicarlas (en Python hay que resolver antes [TD-089](../roadmap/technical-debt.md#td-089)) y fijar los digests nuevos, un bot real no recibe ni guarda memoria, aunque la política esté encendida.
 - Anular después una batalla terminada no deshace lo que se aprendió en ella. Su dueño puede volver a una instantánea anterior.
 - La memoria de equipo es de un solo `memorySchema`: el de la primera aportación.

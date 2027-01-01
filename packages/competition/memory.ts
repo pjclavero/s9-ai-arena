@@ -24,6 +24,8 @@ export const MEMORY_LIMITS = Object.freeze({
   maxLogLineLength: 200,
   /** Ramas por cuenta. */
   maxBranches: 50,
+  /** Cuota por cuenta. Con más, refundir la historia de un espacio puede agotar la memoria del worker. */
+  maxAccountBytes: 33_554_432,
 });
 
 /** Lo que el servidor espera a las aportaciones al terminar la batalla, para todos los bots a la vez. */

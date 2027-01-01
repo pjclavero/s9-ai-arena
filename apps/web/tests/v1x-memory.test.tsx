@@ -7,7 +7,7 @@ vi.mock("../src/api.js", () => ({ api: vi.fn(), ApiRequestError: class extends E
 
 import { api } from "../src/api.js";
 import { MEMORY_LIMITS } from "../../../packages/competition/memory.js";
-import { MEMORY_MAX_KB } from "../src/pages/competition/memory-common.js";
+import { ACCOUNT_MAX_MB, MEMORY_MAX_KB } from "../src/pages/competition/memory-common.js";
 import { MemoryPage } from "../src/pages/competition/MemoryPage.js";
 import { TournamentMemory } from "../src/pages/competition/TournamentMemory.js";
 
@@ -182,8 +182,11 @@ describe("páginas y espacio", () => {
     expect(screen.getByTestId("memory-snapshot-2")).toBeTruthy();
   });
 
-  it("el máximo del formulario es el del servidor", () => {
+  it("los máximos de los formularios son los del servidor", async () => {
     expect(MEMORY_MAX_KB * 1024).toBe(MEMORY_LIMITS.maxBytes);
+    expect(ACCOUNT_MAX_MB * 1048576).toBe(MEMORY_LIMITS.maxAccountBytes);
+    show("#/memory", ["admin"]);
+    expect((await screen.findByLabelText("Espacio por cuenta (MB)")).getAttribute("max")).toBe(String(ACCOUNT_MAX_MB));
   });
 });
 

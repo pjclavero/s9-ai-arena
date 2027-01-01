@@ -92,8 +92,8 @@ export async function getSettings(db: Db) {
 export async function updateSettings(db: Knex, actor: MemoryActor, body: Row) {
   const practice = checked(() => parsePolicy(body?.practice));
   const max = body?.accountMaxBytes;
-  if (!Number.isInteger(max) || max < 0 || max > 1073741824) {
-    throw badRequest("accountMaxBytes: un entero entre 0 y 1073741824");
+  if (!Number.isInteger(max) || max < 0 || max > MEMORY_LIMITS.maxAccountBytes) {
+    throw badRequest(`accountMaxBytes: un entero entre 0 y ${MEMORY_LIMITS.maxAccountBytes}`);
   }
   await db.transaction(async (trx) => {
     const changed = await trx("memory_settings")
