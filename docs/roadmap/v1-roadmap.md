@@ -115,8 +115,8 @@ Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31
 |---|---|
 | Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-039, TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
-| Capturas de bandera: corregir, validar en laboratorio y volver a habilitar | #331 |
-| Emisión y batalla 4v4 a la vez: medir el margen con el hardware actual, que es fijo | [worker-concurrency.md](../operations/worker-concurrency.md) |
+| Capturas de bandera: corregidas y validadas; falta decidir si se habilitan | #331 |
+| Emisión y batalla 4v4 a la vez: medido. Con el límite de 3 CPU se pierde más del 1 % de fotogramas; con 4,5 baja a menos de la mitad. Falta decidir el límite | [medición](../operations/streaming.md#medicion-2026-12-31) |
 
 ### 7. Mejoras visuales y funcionalidades nuevas
 
@@ -164,7 +164,7 @@ Los defectos abiertos están en [Pendientes por prioridad](#pendientes-por-prior
 |---|---|---|---|
 | EX-1 | Torneos de captura de bandera | **fuera de V1**; `POST /tournaments` responde 400 `tournament_mode_not_allowed` y la web no los ofrece | TD-070, #337 |
 | EX-2 | Torneos de control de zona | **fuera de V1**, igual que EX-1 | TD-070, #337 |
-| EX-3 | Batallas de práctica CTF | **deshabilitadas** hasta corregirlas y validarlas (Administración → Ajustes, #383) | #331 |
+| EX-3 | Batallas de práctica CTF | **deshabilitadas**; corregidas y validadas en el servidor el 2026-12-31, habilitarlas lo decide el operador (Administración → Ajustes, #383) | #331 |
 | DEF-1 | Rol `organizer` con visibilidad global | RESUELTO | #306, #311, #312 |
 | DEF-2, DEF-3 | 500 en `GET /bots?ownerId` y `DELETE /auth/sessions` | RESUELTOS | #305, #313 |
 | DEF-4 | Cambiar y recuperar la contraseña | RESUELTO (recuperación con token de un administrador) | #315, #347 |

@@ -70,6 +70,7 @@ pintada. Ver [Emisión en blanco (#256)](#emisión-en-blanco-256).
 - [Errores estables](#errores-estables)
 - [Recursos medidos](#recursos-medidos)
 - [Límites de CPU y prioridad del streamer (V1, D-OP-26 / D-OP-29)](#límites-de-cpu-y-prioridad-del-streamer-v1-d-op-26--d-op-29)
+- [Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez](#medicion-2026-12-31)
 - [Secretos: custodia, rotación, backup y restore](#secretos-custodia-rotación-backup-y-restore)
 - [Despliegue del perfil `streaming` (plan, NO ejecutado)](#despliegue-del-perfil-streaming-plan-no-ejecutado)
 - [Rollback del perfil `streaming`](#rollback-del-perfil-streaming)
@@ -734,6 +735,31 @@ reintentos; cada reintento relanza Chromium (~250 % de CPU unos segundos) y pued
 `RENDER_READY_TIMEOUT_MS` (30 s). Mitigaciones sin cambiar defaults: preset 720p o menor bitrate
 (Administración → Streaming); no usar 60 fps. **Si 3 CPU no bastan, primero se presentan las
 mediciones** del plan siguiente: no se sube el techo ni se toca el encoder sin ellas.
+
+<a id="medicion-2026-12-31"></a>
+## Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez
+
+Servidor de 6 vCPU, versión `13ea6c57`, modo «Sólo grabar», x264 a 4500 kbit/s, 4v4 de 5 minutos con 8 bots en contenedor.
+Una grabación con cada límite: la tendencia es clara, la cifra exacta puede variar. El límite de 4,5 fue temporal; el
+compose sigue en 3.
+
+| | 4v4 sin grabar | Límite de 3 CPU | Límite de 4,5 CPU | Criterio |
+|---|---|---|---|---|
+| FPS medio | — | 30,0 | 30,0 | ≥ 29 |
+| Fotogramas perdidos, sin los 20 s de arranque | — | 3,7 % | 1,6 % | ≤ 1 % |
+| Fotogramas perdidos, sin los primeros 90 s | — | 3,1 % | 0,6 % | — |
+| CPU del streamer | — | 2,2 | 2,2 | ≤ 3 |
+| Periodos frenados por la cuota | — | 5,5 % | 0 % | ≤ 5 % |
+| Memoria del streamer | — | 599 MiB | 605 MiB | — |
+| Memoria disponible mínima en el servidor | 5,0 GiB | 4,4 GiB | 4,4 GiB | ≥ 1 GiB |
+| Presión de CPU (`some avg10`), máxima | 8 % | 54 % | 27 % | < 10 % |
+| Latencia p95 de `/api/ready` | 1,4 ms | 3,2 ms | 2,2 ms | ≤ 10 % peor |
+| Duración de la 4v4 | 321 s | 340 s | 339 s | ±10 % |
+
+- La 4v4 sola gasta unos 0,2 CPU y 140 MiB entre los ocho bots.
+- **Causas de la pérdida:** la cuota de CPU frena los picos del streamer, y al arrancar el hipervisor pagina memoria y la
+  máquina se detiene unos segundos. Conviene iniciar la emisión dos minutos antes de la batalla.
+- **No se cumplen** pérdida, presión de CPU ni latencia. Subir el límite lo decide el operador.
 
 ## Plan de medición tras la ampliación a 6 vCPU (NO ejecutado)
 

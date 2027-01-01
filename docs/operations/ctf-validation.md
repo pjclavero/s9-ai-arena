@@ -78,3 +78,17 @@ Si el worker cayó, guarda sus registros (`docker logs`) antes de recrear nada.
 
 Sólo entonces tiene sentido dejar el modo habilitado. Si falla sólo el ritmo, apunta a la carga del servidor y no a la
 memoria: no lo habilites, y repite con menos bots por equipo para acotarlo.
+
+## Resultados del 2026-12-31
+
+Versión `13ea6c57`, motor 0.6.0, bots públicos de combate (no van a por la bandera). Las tres batallas acabaron `finished`
+al primer intento, con estadísticas, replay verificado, 0 contenedores de bot y sin reinicios del worker.
+
+| Batalla | Ticks | Final | Ritmo | `RAM_PEAK` (RSS) |
+|---|---|---|---|---|
+| 2 contra 2 personalizada, 1 min y 1 captura | 37 800 | `technical_limit` | 34,3 ms/tick | 155 MB |
+| 4 contra 4 sin conjunto oficial (sin prórroga) | 9 000 | empate | 35,5 ms/tick | 160 MB |
+| 4 contra 4, conjunto oficial | 45 000 | `technical_limit` | 34,4 ms/tick | 166 MB |
+
+Se cumplen todos los criterios. **No probado:** una batalla con capturas de verdad en el servidor y la personalizada de
+90 000 ticks.
