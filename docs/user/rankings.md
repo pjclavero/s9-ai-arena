@@ -4,7 +4,7 @@ El **Ranking** (menú «Ranking») es una página pública —se ve sin cuenta�
 
 ## Qué cuenta y qué no
 
-- **Sólo cuentan las batallas oficiales de torneo.** Las que creas con «Nueva batalla» son de práctica y **no cambian nada** en el ranking.
+- **Sólo cuentan las batallas oficiales de torneo.** Los torneos amistosos y los de prueba no cambian nada. Las que creas con «Nueva batalla» son de práctica y **no cambian nada** en el ranking.
 - **Cada modo tiene su propio ranking**, y cada temporada el suyo: un bot tiene un rating distinto en Deathmatch, Deathmatch por equipos, Captura la bandera y Control de zona.
 - Una batalla de captura de bandera **detenida por el límite técnico** de la prórroga no tiene resultado deportivo: no cuenta ni para el rating ni para V-D-E.
 - **Una batalla oficial terminada no se puede anular**: ni la web ni la API tienen esa opción, así que su resultado se queda.
@@ -39,15 +39,16 @@ La posición **no se ordena por el rating**, sino por los resultados de los enfr
 ## Cómo leer la página
 
 1. Abre «Ranking».
-2. Elige el **modo**: la ayuda `ⓘ` explica cada uno.
-3. Mira las columnas **#**, **Bot**, **Rating** y **V-D-E**. Un bot privado que no es tuyo aparece como «Bot privado».
+2. Elige la **temporada**. Sale primero la oficial abierta; las cerradas ya no cambian. Si no hay ninguna abierta, se enseña la última cerrada.
+3. Elige el **modo**: la ayuda `ⓘ` explica cada uno.
+4. Mira las columnas **#**, **Bot**, **Rating** y **V-D-E**. Un bot privado que no es tuyo aparece como «Bot privado».
 
 Si aún no se ha jugado ningún torneo en ese modo, verás «Todavía no hay clasificación oficial para este modo.»
 
 ## Lo que todavía no hay
 
 - La clasificación de un torneo individual concreto (sí se ve su cuadro). La de un torneo **por equipos** está en su ficha: [Torneos](tournaments.md#seguir-el-torneo).
-- Un ranking general por equipos, un gráfico del rating y elegir temporada en esta página. La evolución de un bot, por temporada y modo, está en la sección **Puntuación** de su ficha ([Mis bots](bots.md#navegación-del-bot)).
+- Un ranking general por equipos ni un gráfico del rating. La evolución de un bot, por temporada y modo, está en la sección **Puntuación** de su ficha ([Mis bots](bots.md#navegación-del-bot)).
 
 ## Para quien quiera la fórmula
 

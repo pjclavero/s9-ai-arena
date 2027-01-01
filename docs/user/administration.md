@@ -342,7 +342,17 @@ En **Administración → Temporadas**. El ranking público enseña la temporada 
 | **Cerrar** | Su clasificación queda fija y se puede seguir consultando. **No se puede volver a abrir** |
 | **Pasar a pruebas** | Saca del ranking público una temporada oficial. Se puede hacer una sola vez y **no tiene vuelta**. Sus torneos, su Elo y su clasificación no cambian |
 
-Antes de abrir, cerrar o pasar a pruebas verás qué va a ocurrir, y tendrás que escribir una frase y tu contraseña. No se puede cerrar con torneos sin terminar o resultados sin aplicar: la pantalla dice cuáles son. Si se cierra la oficial sin abrir otra, el ranking público se queda vacío y no se pueden crear torneos oficiales.
+Antes de abrir, cerrar o pasar a pruebas verás qué va a ocurrir, y tendrás que escribir una frase y tu contraseña. No se puede cerrar con torneos o campeonatos sin terminar, ni con resultados sin aplicar: la pantalla dice cuáles son. Si se cierra la oficial sin abrir otra, el ranking público se queda vacío y no se pueden crear torneos oficiales.
+
+### Campeonatos
+
+En **Torneos → Ver los campeonatos**. Cualquiera los ve; sólo un administrador los gestiona:
+
+1. **Crea un borrador** con nombre, temporada y quién compite: bots o equipos.
+2. **Elige los torneos** y su orden. Sólo valen torneos oficiales de la misma temporada. Uno que ya ha jugado no se puede añadir, quitar ni mover.
+3. **Ábrelo** para que lo vea todo el mundo, y **ciérralo** cuando sus torneos hayan terminado. Cerrado, ya no cambia.
+
+Cancelarlo no borra ningún resultado: los torneos que no han jugado quedan sueltos.
 
 ## Mantenimiento y reset previo a V1
 

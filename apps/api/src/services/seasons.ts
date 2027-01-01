@@ -29,7 +29,7 @@ import {
 } from "../../../../packages/competition/contracts.js";
 import { DEFAULT_K, INITIAL_RATING } from "../../../tournament-worker/src/ratings.js";
 import { STANDINGS_POINTS, STANDINGS_TIEBREAKERS } from "../../../tournament-worker/src/standings.js";
-import { activeSeasonId, seasonLockKey } from "../../../tournament-worker/src/season.js";
+import { activeSeasonId, resolveSeasonId, seasonLockKey } from "../../../tournament-worker/src/season.js";
 
 type Row = Record<string, any>;
 export interface SeasonCtx {
@@ -40,7 +40,7 @@ export interface SeasonCtx {
 export const SEASON_ACTIONS = ["activate", "close", "convert"] as const;
 export type SeasonAction = (typeof SEASON_ACTIONS)[number];
 
-const fail = (code: CompetitionErrorCode, message: string, extra: Record<string, unknown> = {}) =>
+export const fail = (code: CompetitionErrorCode, message: string, extra: Record<string, unknown> = {}) =>
   new ApiError(COMPETITION_ERRORS[code], code, message, extra);
 export const seasonNotFound = () => fail("season_not_found", "Esa temporada no existe");
 
@@ -82,6 +82,13 @@ export async function listSeasons(db: Db, o: { staff: boolean }) {
     })
     .orderBy([{ column: "starts_at", order: "desc" }, { column: "id" }])) as Row[];
   return { currentSeasonId: await activeSeasonId(db), items: rows.map(seasonToJson) };
+}
+
+/** La temporada de una consulta pública: 404 si no existe o es un borrador; `null` si se pide la vigente y no hay. */
+export async function seasonForQuery(db: Db, raw: unknown): Promise<string | null> {
+  const id = await resolveSeasonId(db, raw);
+  if (id && !(await db("seasons").where({ id }).whereNot({ state: "draft" }).first("id"))) throw seasonNotFound();
+  return id;
 }
 
 const countOf = async (q: Knex.QueryBuilder): Promise<number> => Number((await q.count({ n: "*" }))[0].n);
@@ -186,8 +193,10 @@ export async function updateSeason(db: Db, ctx: SeasonCtx, id: string, body: Row
 // ------------------------------------------------- activar, cerrar y pasar a pruebas
 
 export interface SeasonBlocker {
-  kind: "tournament" | "result";
-  tournamentId: string;
+  /** Torneo sin terminar, resultado de un torneo sin aplicar o campeonato en juego. */
+  kind: "tournament" | "result" | "championship";
+  /** Del torneo o del campeonato. */
+  id: string;
   name: string;
   state: string;
   battles: number;
@@ -232,9 +241,13 @@ async function blockersOf(db: Db, id: string): Promise<SeasonBlocker[]> {
       GROUP BY t.id, t.name, t.state ORDER BY t.name, t.id`,
     { id },
   )) as { rows: Row[] };
-  return [...rows, ...pending.rows].map((r) => ({
+  const championships = (await db("championships")
+    .where({ season_id: id, state: "active" })
+    .orderBy("name")
+    .select(db.raw("'championship' AS kind"), "id", "name", "state", db.raw("0 AS battles"))) as Row[];
+  return [...rows, ...pending.rows, ...championships].map((r) => ({
     kind: r.kind,
-    tournamentId: r.id,
+    id: r.id,
     name: r.name,
     state: r.state,
     battles: r.battles,
@@ -275,7 +288,7 @@ async function planOf(db: Db, s: Row, action: SeasonAction): Promise<SeasonPlan>
   else if (blockers.length > 0)
     problem = {
       error: "season_has_live_tournaments",
-      message: `«${closing!.name}» no se puede cerrar: tiene torneos sin terminar o resultados por aplicar`,
+      message: `«${closing!.name}» no se puede cerrar: tiene torneos o campeonatos sin terminar, o resultados por aplicar`,
     };
   return {
     action,

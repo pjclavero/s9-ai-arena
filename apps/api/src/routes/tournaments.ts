@@ -388,6 +388,22 @@ export function tournamentRoutes(
     res.status(201).json(tournamentToJson(t));
   });
 
+  /** v1x:A · nombres de la temporada y del campeonato, y si todavía se puede cambiar de temporada. */
+  async function competitionOf(t: Record<string, unknown>) {
+    const season = await db("seasons").where({ id: t.season_id }).first("id", "name", "kind", "state");
+    const championship = t.championship_id
+      ? await db("championships").where({ id: t.championship_id }).whereNot({ state: "draft" }).first("id", "name")
+      : undefined;
+    return {
+      season,
+      championship: championship ?? null,
+      seasonLocked:
+        ["finished", "cancelled"].includes(t.state as string) ||
+        t.championship_id != null ||
+        (await db("battles").where({ tournament_id: t.id }).first("id")) !== undefined,
+    };
+  }
+
   /**
    * Inscripciones que NO compiten y bloquean el cierre, para quien puede excluirlas en la ficha. Sale del MISMO
    * predicado y con los MISMOS motivos a grandes rasgos que el 409 del cierre (`entryBlockReason`): nunca el
@@ -460,6 +476,7 @@ export function tournamentRoutes(
       res.json({
         ...tournamentToJson(t),
         entryCount: Number(entries?.n ?? 0),
+        ...(await competitionOf(t)), // v1x:A
         battlePlan: await battlePlanOf(db, t),
         viewerCanManage: canManageTournament(req.auth, t),
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta

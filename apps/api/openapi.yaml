@@ -2733,7 +2733,7 @@ paths:
       parameters:
         - name: seasonId
           in: query
-          description: 'STAT_SEASON (TD-029) · ausente o "current" = temporada activa (season.ts); la respuesta la indica en X-S9-Season.'
+          description: 'Ausente o "current" = la oficial abierta (lista vacía si no hay); la respuesta la indica en X-S9-Season. Si no existe, 404.'
           schema: { type: string }
         - name: mode
           in: query
@@ -2744,6 +2744,7 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Standing' } }
+        '404': { description: 'season_not_found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /bots/{botId}/rating-history:
     get:
@@ -4494,6 +4495,134 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'tournament_season_locked · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /championships:
+    get:
+      tags: [seasons]
+      operationId: listChampionships
+      summary: 'Campeonatos, del más reciente al más antiguo, con sus torneos en orden. Los borradores, sólo a un administrador.'
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { name: seasonId, in: query, schema: { type: string }, description: 'Sólo los de esa temporada' }
+      responses:
+        '200':
+          description: Campeonatos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { items: { type: array, items: { $ref: '#/components/schemas/Championship' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [seasons, admin]
+      operationId: createChampionship
+      summary: 'Crea un borrador en una temporada abierta.'
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, participantKind]
+              properties:
+                name: { type: string, maxLength: 64 }
+                participantKind: { enum: [bot, team] }
+                seasonId: { type: string, description: 'Si se omite, la oficial abierta' }
+      responses:
+        '201': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}:
+    get:
+      tags: [seasons]
+      operationId: getChampionship
+      summary: 'Un campeonato con sus torneos.'
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [seasons, admin]
+      operationId: updateChampionship
+      summary: 'Cambia el nombre.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, name]
+              properties:
+                version: { type: integer }
+                name: { type: string, maxLength: 64 }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/state:
+    post:
+      tags: [seasons, admin]
+      operationId: setChampionshipState
+      summary: 'Abre, cierra o cancela. Cerrado o cancelado ya no cambia. Cancelarlo suelta los torneos que no han jugado y no borra nada.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, state]
+              properties:
+                version: { type: integer }
+                state: { enum: [active, closed, cancelled] }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed · season_closed · season_has_live_tournaments (con `blockers`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/tournaments:
+    put:
+      tags: [seasons, admin]
+      operationId: setChampionshipTournaments
+      summary: 'Fija sus torneos, en orden. Oficiales, de la misma temporada y de ningún otro campeonato. El que ya ha jugado ni entra, ni sale, ni cambia de puesto.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, tournamentIds]
+              properties:
+                version: { type: integer }
+                tournamentIds: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed · season_closed · tournament_season_locked', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
 
   # v1x:B · reglamento
   # v1x:C · Elo
@@ -4524,6 +4653,7 @@ components:
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
     SeasonId: { name: seasonId, in: path, required: true, schema: { type: string } } # v1x:A
+    ChampionshipId: { name: championshipId, in: path, required: true, schema: { type: string } } # v1x:A
 
   responses:
     Unauthorized:
@@ -4612,6 +4742,36 @@ components:
         rulesSummary: { type: object, nullable: true, description: 'Con qué reglas puntúa: se copian al abrirla (`initial`, `k`, `points`, `tiebreakers`)' }
         ratingProfileId: { type: string, nullable: true }
         version: { type: integer, description: 'Se envía al modificarla' }
+    SeasonRef:
+      type: object
+      required: [id, name, kind, state]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { enum: [official, test] }
+        state: { enum: [draft, active, closed] }
+    Championship:
+      type: object
+      required: [id, seasonId, name, state, participantKind, template, rules, version, tournaments]
+      properties:
+        id: { type: string }
+        seasonId: { type: string }
+        name: { type: string }
+        state: { enum: [draft, active, closed, cancelled] }
+        participantKind: { enum: [bot, team] }
+        template: { type: object, nullable: true }
+        rules: { type: object, nullable: true }
+        version: { type: integer, description: 'Se envía al modificarlo' }
+        tournaments:
+          type: array
+          items:
+            type: object
+            required: [tournamentId, name, state, stage]
+            properties:
+              tournamentId: { type: string }
+              name: { type: string }
+              state: { type: string }
+              stage: { type: integer, description: 'Orden, desde 1' }
     AdminSeason:
       allOf:
         - $ref: '#/components/schemas/Season'
@@ -4636,13 +4796,13 @@ components:
           properties: { error: { type: string }, message: { type: string } }
         blockers:
           type: array
-          description: 'Torneos sin terminar (`tournament`) y resultados aún sin aplicar (`result`)'
+          description: 'Torneos sin terminar (`tournament`), resultados aún sin aplicar (`result`) y campeonatos en juego (`championship`)'
           items:
             type: object
-            required: [kind, tournamentId, name, state, battles]
+            required: [kind, id, name, state, battles]
             properties:
-              kind: { enum: [tournament, result] }
-              tournamentId: { type: string }
+              kind: { enum: [tournament, result, championship] }
+              id: { type: string, description: 'Del torneo o del campeonato' }
               name: { type: string }
               state: { type: string }
               battles: { type: integer }
@@ -5256,6 +5416,9 @@ components:
             # v1x:A · temporadas (`seasonId` y `purpose` están en TournamentInput)
             championshipId: { type: string, nullable: true }
             stage: { type: integer, nullable: true, description: 'Orden dentro del campeonato, desde 1' }
+            season: { allOf: [{ $ref: '#/components/schemas/SeasonRef' }], description: 'Sólo en getTournament' }
+            championship: { type: object, nullable: true, description: 'Sólo en getTournament', properties: { id: { type: string }, name: { type: string } } }
+            seasonLocked: { type: boolean, description: 'Sólo en getTournament: ya no puede cambiar de temporada' }
             battlePlan:
               type: object
               description: 'TD-085 · sólo en getTournament: batallas del torneo completo con lo inscrito ahora.'
@@ -5705,7 +5868,7 @@ components:
 
     RatingHistory:
       type: object
-      required: [botId, seasonId, mode, rating, events, seasons]
+      required: [botId, seasonId, mode, rating, events, seasons, seasonDetails]
       properties:
         botId: { type: string }
         seasonId: { type: string }
@@ -5714,6 +5877,7 @@ components:
         ratingAt: { type: number, description: 'Solo si se pidió ?at=: rating reconstruido a esa fecha' }
         events: { type: array, items: { $ref: '#/components/schemas/RatingEvent' } }
         seasons: { type: array, items: { type: string }, description: 'Temporadas que se pueden consultar: la vigente, primero, y las que tienen eventos de este bot en cualquier modo' }
+        seasonDetails: { type: array, items: { $ref: '#/components/schemas/SeasonRef' }, description: 'Nombre, tipo y estado de las de `seasons`, en el mismo orden' }
 
     # W-19 · reglas de plataforma. Sin `chassis`: sin chasis no hay bot.
     ForbiddableCategory: { enum: [movement, power, sensor, weapon, ammo, mine, armor, radio, utility] }

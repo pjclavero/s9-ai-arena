@@ -24,7 +24,7 @@ import { buildBattleRules } from "./services/battle-rules.js";
 import { getPlatformRules } from "./services/platform-rules.js";
 import { legacyBudgetOf } from "./services/battle-ruleset-resolver.js";
 import { LIMIT_SETTING_DEFS } from "../../../packages/system-settings/limit-settings.js";
-import { createPublishedBot } from "../../tournament-worker/src/testing/fixtures.js";
+import { createPublishedBot, registerSeason } from "../../tournament-worker/src/testing/fixtures.js";
 
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const pass = { hit: () => true };
@@ -112,6 +112,7 @@ describe("W-06 · temporadas del historial de puntuación", () => {
     const history = (id: string, q = "") => request(app).get(`/bots/${id}/rating-history${q}`).set(auth(admin));
     const current = (await history(a.botId)).body.seasons;
     expect(current).toHaveLength(1);
+    await registerSeason(h.db, "2025"); // v1x:A
     const [battle] = await h
       .db("battles")
       .insert({

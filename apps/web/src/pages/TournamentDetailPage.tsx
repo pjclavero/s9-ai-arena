@@ -32,6 +32,7 @@ import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
 import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
+import { TournamentCompetitionLine } from "./competition/TournamentCompetition.js"; // v1x:A
 import { clearInvitation, pendingInvitation } from "../tournament-invitation.js";
 
 export interface TournamentBattle {
@@ -399,6 +400,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   </>
                 )}
               </p>
+              <TournamentCompetitionLine tournament={t} onChanged={reloadDetail} />
               <TournamentSettings tournament={t} />
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (

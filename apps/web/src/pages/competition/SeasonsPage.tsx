@@ -23,7 +23,13 @@ export interface SeasonPlan {
   season: Season;
   allowed: boolean;
   problem: { error: string; message: string } | null;
-  blockers: { kind: "tournament" | "result"; tournamentId: string; name: string; state: string; battles: number }[];
+  blockers: {
+    kind: "tournament" | "result" | "championship";
+    id: string;
+    name: string;
+    state: string;
+    battles: number;
+  }[];
   closes: Season | null;
   tournaments: number;
   battles: number;
@@ -63,9 +69,14 @@ function Blockers(props: { plan: SeasonPlan }) {
   return (
     <ul data-testid="season-blockers">
       {props.plan.blockers.map((b) => (
-        <li key={`${b.kind}-${b.tournamentId}`}>
-          <a href={`#/tournaments/${encodeURIComponent(b.tournamentId)}`}>{b.name}</a>:{" "}
-          {b.kind === "tournament" ? (
+        <li key={`${b.kind}-${b.id}`}>
+          <a href={b.kind === "championship" ? "#/championships" : `#/tournaments/${encodeURIComponent(b.id)}`}>
+            {b.name}
+          </a>
+          :{" "}
+          {b.kind === "championship" ? (
+            "campeonato en juego. Ciérralo o cancélalo antes."
+          ) : b.kind === "tournament" ? (
             `${labelOf(TOURNAMENT_STATE_NAME, b.state).toLowerCase()}, con ${b.battles} batallas. Tiene que terminar, cancelarse o, si no ha jugado, cambiar de temporada.`
           ) : (
             <>
@@ -238,7 +249,7 @@ export function SeasonsPage(props: { me: Me }) {
       <h2>Temporadas</h2>
       <p>
         El ranking público enseña la temporada oficial abierta, y sólo puede haber una. Las de pruebas llevan su propia
-        cuenta, aparte.
+        cuenta, aparte. Los torneos se agrupan en <a href="#/championships">campeonatos</a>, si hace falta.
       </p>
       {notice && (
         <p role="status" data-testid="seasons-notice">

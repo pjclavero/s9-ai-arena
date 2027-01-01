@@ -38,11 +38,13 @@ Lo decide únicamente `countsForOfficial` ([contrato](competition-contracts.md))
 
 Manda la temporada **del torneo**, no la fecha. Un torneo sólo cambia de temporada mientras no tenga ninguna batalla: el Elo no se puede recalcular.
 
-Sin ninguna oficial abierta, `GET /standings` sin `seasonId` devuelve una lista vacía y crear un torneo sin decir la temporada responde 409 `season_closed`.
+Sin ninguna oficial abierta, `GET /standings` sin `seasonId` devuelve una lista vacía y crear un torneo sin decir la temporada responde 409 `season_closed`. Pedir una temporada que no existe, o que aún es un borrador, responde 404 `season_not_found`.
+
+El ranking de la web pide siempre la temporada por su identificador. La caché de la API y la del navegador van por temporada: al abrir otra no se mezclan.
 
 ## Cerrar mientras se juega
 
-El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar o un resultado sin aplicar (trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
+El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar, un campeonato en juego o un resultado sin aplicar (trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
 
 Quien escribe un resultado toma un cerrojo compartido de la temporada, y quien la cierra, el exclusivo. Así, lo que ya se estaba escribiendo entra entero, y lo que llega después no cuenta. Crear un torneo bloquea la fila de su temporada, con el mismo efecto.
 
@@ -66,7 +68,7 @@ Una temporada cerrada no cambia ni al arrancar el worker, que recalcula las dem�
 - Registra `season-1`, la de la V1, como **oficial y abierta**: al aplicarla no cambia nada de lo que se ve. Pasarla a pruebas lo decide el propietario desde la web.
 - Si los datos mencionan otra temporada, la registra como de pruebas.
 - Añade a `tournaments` las columnas `purpose`, `championship_id` y `stage`, y una clave ajena de `season_id` a `seasons`.
-- Crea `championships`, aún sin API ni pantalla.
+- Crea `championships` ([campeonatos](championships.md)).
 
 No cambia ni borra ninguna batalla, Elo ni clasificación.
 
@@ -80,7 +82,8 @@ No cambia ni borra ninguna batalla, Elo ni clasificación.
 
 - `apps/api/src/v1x-seasons.test.ts`: recorrido completo, permisos, dos activaciones a la vez y cierre con un resultado a medias.
 - `apps/api/src/db/migration-039.test.ts`: datos de la V1, restricciones y vuelta atrás.
-- `apps/web/tests/v1x-seasons-page.test.tsx`: la pantalla.
+- `apps/web/tests/v1x-seasons-page.test.tsx`: la pantalla de administración.
+- `apps/web/tests/v1x-competition-pages.test.tsx`: ranking, torneos y ficha del bot.
 
 ## Documentación relacionada
 

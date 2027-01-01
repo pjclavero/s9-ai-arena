@@ -41,6 +41,8 @@ En «Crear torneo»:
 | **Tamaño** | Sólo en torneos **Por equipos** de **Deathmatch por equipos**: 2 vs 2, 3 vs 3 o 4 vs 4. Fija cuántos bots inscribe cada equipo. Es obligatorio: un torneo por equipos sin tamaño no se puede crear (error `rules_required`, 400). |
 | **Inscripción** | **Abierta** (cualquiera con cuenta inscribe desde la ficha; es lo de siempre) o **Por invitación** (sólo con el enlace que generes en la ficha). El torneo se ve igual en el listado en los dos casos. Se puede cambiar en la ficha mientras el torneo esté en borrador o con inscripciones abiertas. |
 | **Retransmisión pública** | Si se marca, las batallas del torneo se pueden ver y emitir en público con los datos de competición de cada bot, también de los privados o de equipo. No cambia la visibilidad de ningún bot ni de su código. **No se puede cambiar después** ([Visibilidad](visibility.md)). |
+| **Para qué es** | **Oficial**, **Amistoso** o **De prueba**. Los dos últimos se juegan igual, pero no cambian el rating ni la clasificación. No se puede cambiar después. |
+| **Temporada** | La oficial abierta, o una de pruebas. Sólo se puede elegir si hay más de una. Se cambia en la ficha mientras el torneo no haya jugado ninguna batalla. |
 | **Conjunto de mapas** | Opcional. Marca los mapas publicados en los que se jugará; las partidas se reparten entre ellos. Sin marcar ninguno se juega en `mvp-arena-01`. |
 | **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el torneo nace sin presupuesto propio; si un administrador ha cambiado alguna vez el de la plataforma, se guarda el vigente. La ficha del torneo dice cuál tiene. |
 | **Partidas por enfrentamiento** | Opcional. De 1 a 10 (un administrador puede cambiar el máximo); los bandos se alternan en cada partida. Vacío: 1. |
@@ -141,7 +143,7 @@ Un bot privado de otra persona sale como «Bot privado», con el principio del i
 - **«Clasificación por equipos»** (torneos por equipos): puesto, puntos (3 por victoria, 1 por empate), V-D-E, enfrentamientos jugados, descansos, enfrentamientos sin resultado por un problema técnico y diferencia de puntuación. Los empates a puntos se resuelven por el enfrentamiento directo, la diferencia y el orden de inscripción. Si varios se han ganado en círculo (A a B, B a C y C a A), el enfrentamiento directo no decide: entre ellos cuentan las victorias menos las derrotas que tengan entre sí y, si siguen igualados, la diferencia y el orden de inscripción. Se actualiza sola, con un retraso de hasta un par de minutos, y se ve sin cuenta.
 - **«Ver cuadro»**: por ronda, cada partido con su estado (pendiente, en juego, terminado, falló) y el ganador. Es de sólo lectura.
 - **Directo y replay**: los enlaces llevan al [visor](viewer.md) y al [reproductor](replays.md). El directo de un torneo va con un retardo de 30 segundos, salvo las batallas marcadas como visibles (la final).
-- **Clasificación**: el [ranking](rankings.md) suma los resultados de todos los torneos de la temporada en cada modo.
+- **Clasificación**: el [ranking](rankings.md) suma los resultados de todos los torneos oficiales de la temporada en cada modo. La ficha dice en qué temporada cuenta el torneo y de qué campeonato es.
 
 ## Cosas a tener en cuenta
 

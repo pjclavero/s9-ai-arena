@@ -1,7 +1,8 @@
 /** v1x:A · Temporadas: lo que comparten las pantallas. Quién ve cada una lo decide la API. */
-import type { Season } from "../../../../../packages/competition/contracts.js";
+import type { Season, TournamentPurpose } from "../../../../../packages/competition/contracts.js";
+import { api } from "../../api.js";
 
-export type { Season };
+export type { Season, TournamentPurpose };
 export interface SeasonList<T extends Season = Season> {
   /** La oficial abierta; `null` si no hay ninguna. */
   currentSeasonId: string | null;
@@ -14,6 +15,28 @@ export const SEASON_STATE_NAME: Record<Season["state"], string> = {
   active: "Abierta",
   closed: "Cerrada",
 };
+
+export const PURPOSE_NAME: Record<TournamentPurpose, string> = {
+  official: "Oficial",
+  friendly: "Amistoso",
+  test: "De prueba",
+};
+
+/** Cómo se nombra una temporada en un selector o una ficha. */
+export function seasonLabel(s: Pick<Season, "name" | "kind" | "state">): string {
+  const notes = [...(s.kind === "test" ? ["de pruebas"] : []), ...(s.state === "closed" ? ["cerrada"] : [])];
+  return notes.length > 0 ? `${s.name} (${notes.join(", ")})` : s.name;
+}
+
+/** Las temporadas que puede ver quien pregunta, o `null` si no se han podido leer: cada pantalla sigue sin ellas. */
+export async function loadSeasons(): Promise<SeasonList | null> {
+  try {
+    const list = await api<SeasonList>("GET", "/seasons");
+    return Array.isArray(list?.items) ? list : null;
+  } catch {
+    return null;
+  }
+}
 
 export const day = (iso: string) => new Date(iso).toLocaleDateString();
 

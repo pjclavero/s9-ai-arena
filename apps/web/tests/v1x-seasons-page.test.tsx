@@ -139,8 +139,9 @@ describe("v1x:A · Administración → Temporadas", () => {
         allowed: false,
         problem: { error: "season_has_live_tournaments", message: "«Temporada de la V1» no se puede cerrar" },
         blockers: [
-          { kind: "tournament", tournamentId: "t1", name: "Copa", state: "open", battles: 0 },
-          { kind: "result", tournamentId: "t2", name: "Liga", state: "finished", battles: 1 },
+          { kind: "tournament", id: "t1", name: "Copa", state: "open", battles: 0 },
+          { kind: "result", id: "t2", name: "Liga", state: "finished", battles: 1 },
+          { kind: "championship", id: "c1", name: "Gran Premio", state: "active", battles: 0 },
         ],
       });
     render(<SeasonsPage me={ME} />);
@@ -148,6 +149,7 @@ describe("v1x:A · Administración → Temporadas", () => {
     const items = [...(await screen.findByTestId("season-blockers")).querySelectorAll("li")].map((l) => l.textContent);
     expect(items[0]).toContain("Copa");
     expect(items[1]).toContain("falta aplicar el resultado");
+    expect(screen.getByText("Gran Premio").getAttribute("href")).toBe("#/championships");
     expect(screen.getByText("Copa").getAttribute("href")).toBe("#/tournaments/t1");
     expect(screen.queryByTestId("confirm-destructive")).toBeNull();
   });

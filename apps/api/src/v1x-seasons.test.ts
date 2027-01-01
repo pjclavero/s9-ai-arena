@@ -251,7 +251,7 @@ describe("v1x:A · temporadas", () => {
       blockers: live,
     });
     // La última batalla acaba: el torneo está terminado, pero su Elo aún no se ha aplicado.
-    const battle = await h.db("battles").where({ tournament_id: live[0].tournamentId }).first();
+    const battle = await h.db("battles").where({ tournament_id: live[0].id }).first();
     await settle(battle.id);
     expect((await run(season.id, "close")).body.blockers).toMatchObject([{ kind: "result", state: "finished" }]);
     await applyPending();
@@ -308,6 +308,34 @@ describe("v1x:A · temporadas", () => {
     await h.db("tournaments").where({ name: "naciendo" }).update({ state: "cancelled" });
     expect((await run(next.id, "activate")).status).toBe(200);
     expect(await seasonOf(first.id)).toMatchObject({ state: "closed", closeReason: "Se abre «Segunda»" });
+  });
+
+  it("una temporada que no existe, o que aún es un borrador, no se confunde con una vacía", async () => {
+    const d = await draft("Sin abrir", "official");
+    for (const id of ["no-existe", d.id]) {
+      const r = await call("get", `/standings?mode=deathmatch&seasonId=${id}`, undefined, "anon");
+      expect([r.status, r.body.error]).toEqual([404, "season_not_found"]);
+      expect((await call("get", `/bots/${bots[0].botId}/rating-history?seasonId=${id}`)).status).toBe(404);
+    }
+  });
+
+  it("el historial del bot y la ficha del torneo dicen el nombre, el tipo y el estado de la temporada", async () => {
+    const h1 = (await call("get", `/bots/${bots[0].botId}/rating-history?seasonId=season-1`)).body;
+    expect(h1.events.length).toBe(2);
+    expect(h1.seasonDetails.map((s: Body) => s.id)).toEqual(h1.seasons);
+    expect(h1.seasonDetails[0]).toMatchObject({ name: "Segunda", state: "active" });
+    expect(h1.seasonDetails).toContainEqual({
+      id: "season-1",
+      name: "Pruebas de la V1",
+      kind: "test",
+      state: "active",
+    });
+    const t = await h.db("tournaments").where({ season_id: season.id, state: "finished" }).first();
+    expect((await call("get", `/tournaments/${t.id}`, undefined, "anon")).body).toMatchObject({
+      season: { id: season.id, state: "closed" },
+      championship: null,
+      seasonLocked: true,
+    });
   });
 
   it("queda en la auditoría, sin la contraseña", async () => {

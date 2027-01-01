@@ -8,12 +8,15 @@ import { MODE_NAME } from "../battle-result.js";
 import { RatingTip } from "../help/sections/tournaments.js";
 import { ResourceView, useResource } from "../resource.js";
 import { Button, EmptyState } from "../ui/primitives.js";
+import { seasonLabel, type Season } from "./competition/seasons.js"; // v1x:A
 
 export interface RatingHistory {
   seasonId: string;
   mode: string;
   rating: number;
   seasons: string[];
+  /** v1x:A · las mismas, con nombre, tipo y estado. */
+  seasonDetails?: Pick<Season, "id" | "name" | "kind" | "state">[];
   events: {
     battleId: string;
     botVersion: number;
@@ -37,11 +40,17 @@ export function BotRatingSection(props: { botId: string }) {
   const [mode, setMode] = useState("deathmatch");
   const [rows, setRows] = useState(RATING_ROWS);
   // Las temporadas de la última lectura buena: el selector no desaparece mientras se carga otra.
-  const [seasons, setSeasons] = useState<string[]>([]);
+  const [seasons, setSeasons] = useState<{ id: string; label: string }[]>([]);
   const [res, reload] = useResource<RatingHistory>(async () => {
     const q = new URLSearchParams({ seasonId: season, mode });
     const h = await api<RatingHistory>("GET", `/bots/${encodeURIComponent(props.botId)}/rating-history?${q}`);
-    setSeasons(h.seasons);
+    setSeasons(
+      h.seasons.map((id, i) => {
+        const s = h.seasonDetails?.find((x) => x.id === id);
+        const current = s ? s.kind === "official" && s.state === "active" : i === 0;
+        return { id, label: (s ? seasonLabel(s) : id) + (current ? " (la vigente)" : "") };
+      }),
+    );
     return h;
   }, [props.botId, season, mode]);
 
@@ -58,10 +67,10 @@ export function BotRatingSection(props: { botId: string }) {
               setRows(RATING_ROWS);
             }}
           >
-            <option value="current">{seasons.length > 0 ? `${seasons[0]} (la vigente)` : "la vigente"}</option>
+            <option value="current">{seasons[0]?.label ?? "la vigente"}</option>
             {seasons.slice(1).map((s) => (
-              <option key={s} value={s}>
-                {s}
+              <option key={s.id} value={s.id}>
+                {s.label}
               </option>
             ))}
           </select>

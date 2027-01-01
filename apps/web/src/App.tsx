@@ -54,6 +54,7 @@ import { TeamInvitationsNotice } from "./pages/TeamInvitations.js"; // TD-041 ·
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
+import { ChampionshipsPage } from "./pages/competition/ChampionshipsPage.js"; // v1x:A · #/championships, también sin sesión
 import { SeasonsPage } from "./pages/competition/SeasonsPage.js"; // v1x:A · Administración → Temporadas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
@@ -191,6 +192,7 @@ export type StaticPanelRoute =
   | "maintenance"
   // v1x:A · temporadas
   | "seasons"
+  | "championships"
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
@@ -235,6 +237,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // v1x:A · temporadas
   { name: "seasons", pattern: /^#\/seasons\/?(?:\?.*)?$/ },
+  { name: "championships", pattern: /^#\/championships\/?(?:\?.*)?$/ },
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
@@ -483,6 +486,7 @@ export function App() {
         "los torneos",
       );
     }
+    if (staticRoute === "championships") return shell(<ChampionshipsPage me={null} />, "los campeonatos"); // v1x:A
     if (staticRoute === "replays" && publicReplays !== false) {
       return shell(
         <>
@@ -571,6 +575,8 @@ export function App() {
       // v1x:A · temporadas
       case "seasons":
         return admin(<SeasonsPage me={me!} />);
+      case "championships":
+        return <ChampionshipsPage me={me} />;
       // v1x:B · reglamento
       // v1x:C · Elo
       // v1x:D · alineaciones

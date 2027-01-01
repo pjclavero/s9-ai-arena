@@ -120,7 +120,7 @@ export function RankingHelp() {
         </li>
         <li>
           <strong>Sólo las batallas oficiales de torneo</strong> afectan al rating. Las batallas creadas con «Nueva
-          batalla» son de práctica y no lo cambian.
+          batalla» son de práctica y no lo cambian, y los torneos amistosos o de prueba, tampoco.
         </li>
         <li>
           <strong>V-D-E</strong> <VdeTip /> significa Victorias - Derrotas - Empates, contados por enfrentamientos (no
@@ -129,7 +129,7 @@ export function RankingHelp() {
         </li>
         <li>
           <strong>Cada modo tiene su ranking independiente</strong> ({Object.values(MODE_NAME).join(", ")}): un bot
-          tiene un rating distinto en cada modo, y por temporada.
+          tiene un rating distinto en cada modo, y por temporada. Arriba se elige cuál ver; las cerradas ya no cambian.
         </li>
         <li>
           En batallas por equipos el rating se reparte por parejas de rivales: la suma de lo que se gana y se pierde es

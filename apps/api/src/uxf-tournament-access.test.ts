@@ -21,6 +21,7 @@ import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
 import { createApp } from "./app.js";
 import { clearStandingsCache } from "./services/standings.js";
+import { registerSeason } from "../../tournament-worker/src/testing/fixtures.js";
 
 let h: TestDbHandle;
 let app: Express;
@@ -143,6 +144,7 @@ beforeAll(async () => {
   await newBattle([BOT.priv, BOT.pub1], mPriv.id);
   await newBattle([BOT.pub1, BOT.pub2], mPub.id);
 
+  await registerSeason(h.db, SEASON); // v1x:A · una temporada que no existe es un 404
   await h.db("standings").insert([
     { season_id: SEASON, mode: "deathmatch", bot_id: BOT.priv, rank: 1, rating: 1530, wins: 1 },
     { season_id: SEASON, mode: "deathmatch", bot_id: BOT.pub1, rank: 2, rating: 1500, wins: 1, losses: 1 },
