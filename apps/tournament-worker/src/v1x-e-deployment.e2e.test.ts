@@ -22,8 +22,10 @@ import { IdleBot } from "../../arena-engine/src/stubs.js";
 import { toEngineMap } from "../../map-service/src/to-engine-map.js";
 import type { InternalMap } from "../../map-service/src/types.js";
 import { readS9rReplay } from "../../replay-service/src/testing/s9r-fixture.js";
-import { claimBattle } from "./battle-runner.js";
+import { claimBattle, type BattleRow } from "./battle-runner.js";
+import { deployBattle } from "./deployment.js";
 import { makeDefaultHandlers, type AgentDriver } from "./engine-executor.js";
+import { leagueTableDetailed } from "./results.js";
 import { createPublishedBot, type TestBot } from "./testing/fixtures.js";
 import { TournamentWorker } from "./worker.js";
 
@@ -50,7 +52,7 @@ const driver: AgentDriver = {
     for (const v of vehicles) engine.attachBot(v.vehicleId, new IdleBot(v.botId));
     const result = engine.run(200);
     const best = vehicles.find((v) => winner.has(v.botId));
-    return { result: best ? { ...result, winner: best.team } : result };
+    return { result: best ? { ...result, winner: best.team, score: { [best.team]: 3 } } : result };
   },
 };
 
@@ -241,6 +243,49 @@ describe("política de mapas", () => {
     expect(battles.map((b) => b.winner_bot_id)).toEqual([t.bots[1].botId, t.bots[1].botId]);
   });
 
+  it("[E_BANDO] con cualquier reparto, el bando cambia una sola vez y gana quien ganó, en la serie y en la tabla", async () => {
+    const expected: Record<string, string[] | null> = {
+      "sin política": ["A", "B", "A"],
+      fixed: ["A", "A", "A"],
+      swap: ["A", "B", "A"],
+      draw: null,
+      home_away: null,
+      opponent_of_map_choice: null,
+    };
+    for (const [side, teams] of Object.entries(expected)) {
+      const t = await tournament({
+        maps: ["e-uno", "e-dos", "e-tres"],
+        games: 3,
+        format: "league",
+        config:
+          side === "sin política"
+            ? undefined
+            : { policy: side === "opponent_of_map_choice" ? "veto" : "draw", sidePolicy: side },
+      });
+      const [loser, champion] = t.bots.map((b) => b.botId);
+      winner.delete(loser);
+      winner.add(champion);
+      await close(t.id);
+      await drain();
+      const battles = await battlesOf(t.id);
+      // Ida y vuelta: quien gana es local en un enfrentamiento y visitante en el otro.
+      expect(new Set(battles.map((b) => b.pairing.home)).size, side).toBe(2);
+      for (const b of battles) {
+        const parts = await h.db("participants").where({ battle_id: b.id });
+        const home = parts.find((p: Row) => p.bot_id === b.pairing.home)!.team;
+        if (side !== "sin política") expect(b.home_team, side).toBe(home);
+        if (teams) expect(home, `${side}, juego ${b.game_index}`).toBe(teams[b.game_index - 1]);
+        expect([b.winner_bot_id, parts.find((p: Row) => p.outcome === "win")?.bot_id], side).toEqual([
+          champion,
+          champion,
+        ]);
+      }
+      const { rows } = await leagueTableDetailed(h.db, t.id, false);
+      const diff = 3 * battles.length;
+      expect([rows.get(champion)!.scoreDiff, rows.get(loser)!.scoreDiff], side).toEqual([diff, -diff]);
+    }
+  });
+
   it("[E_BANDO] cambio de bando: cada uno juega una vez en cada lado", async () => {
     const t = await tournament({ maps: ["e-uno"], games: 2, config: { policy: "draw", sidePolicy: "swap" } });
     await close(t.id);
@@ -276,9 +321,9 @@ describe("mapa secreto", () => {
     for (const p of ["", "/battles", "/map-policy", "/map-decisions"])
       out.push(await call("get", `/tournaments/${tid}${p}`, token));
     if (token === admin)
-      for (const p of ["/admin/battles?limit=100", "/admin/jobs?limit=100"]) {
-        const { items } = await call("get", p, token);
-        const mine = items.filter((i: Row) => JSON.stringify(i).includes(tid));
+      for (const p of ["/admin/battles?limit=100", "/admin/jobs?limit=100", "/admin/audit-log?limit=100"]) {
+        const r = await call("get", p, token);
+        const mine = (r.items ?? r).filter((i: Row) => JSON.stringify(i).includes(tid));
         expect(mine.length, p).toBeGreaterThan(0);
         out.push(mine);
       }
@@ -288,6 +333,15 @@ describe("mapa secreto", () => {
       for (const b of await battlesOf(tid)) {
         out.push(await call("get", `/battles/${b.id}`, token));
         out.push(await call("get", `/battles/${b.id}/audit`, token));
+        // Respondan lo que respondan antes de empezar, sin el mapa.
+        for (const p of [`/battles/${b.id}/stats`, `/battles/${b.id}/deployment`, "/public/battles/live"])
+          out.push(
+            (
+              await request(app)
+                .get(p)
+                .set({ Authorization: `Bearer ${token}` })
+            ).body,
+          );
       }
     }
     return out;
@@ -332,6 +386,36 @@ describe("mapa secreto", () => {
     expect(after.map((b) => [b.status, b.map_id])).toEqual(planned.map((d) => ["finished", d.mapId]));
     const done = await call("get", `/tournaments/${t.id}/map-decisions`, organizer);
     expect(done.items.map((i: Row) => i.trace.length > 0)).toEqual([true, true]);
+  });
+
+  it("[E_SECRETO] con los mismos datos públicos sale otro sorteo; en la V1 saldría el mismo", async () => {
+    const plan = async (config?: object) => {
+      const t = await tournament({ maps: MAPS, games: 3, bots: 4, config });
+      await close(t.id);
+      await drain(scheduler);
+      const planned: Row[] = config ? await decisionsOf(t.id) : await battlesOf(t.id);
+      await h.db("tournaments").where({ id: t.id }).update({ state: "cancelled" });
+      return planned.map((d) => d.mapId ?? d.map_id);
+    };
+    const secret = { policy: "draw", sidePolicy: "draw", secret: true };
+    const v1 = await plan();
+    expect(v1).toHaveLength(18);
+    expect(await plan()).toEqual(v1);
+    const a = await plan(secret);
+    expect(a).not.toEqual(v1);
+    expect(await plan(secret)).not.toEqual(a);
+  });
+
+  it("[E_PENDIENTE] sin mapa decidido la batalla no empieza, ni con otro mapa", async () => {
+    const t = await tournament({ maps: MAPS, config: { policy: "draw", sidePolicy: "draw", secret: true } });
+    await close(t.id);
+    await drain(scheduler);
+    const [b] = await battlesOf(t.id);
+    await h.db("map_decisions").where({ match_id: b.match_id }).delete();
+    await expect(claimBattle(workerDb, b.id, "e")).rejects.toThrow(/map_unavailable/);
+    const [after] = await battlesOf(t.id);
+    expect([after.status, after.map_id, after.run_attempts]).toEqual(["scheduled", null, b.run_attempts]);
+    await h.db("tournaments").where({ id: t.id }).update({ state: "cancelled" });
   });
 
   it("[E_SECRETO] si la batalla no llega a reservarse, el mapa sigue oculto", async () => {
@@ -423,6 +507,23 @@ describe("formaciones", () => {
     }
     // Un juego en cada lado del mapa.
     expect(seen[0].x < map.widthM / 2).not.toBe(seen[1].x < map.widthM / 2);
+  });
+
+  it("[E_PENDIENTE] si falta la formación que eligió la alineación, no se sale con otra", async () => {
+    const slots = presetSlots("line", 1);
+    const f = await call("post", "/formations", dev, { name: "Del torneo", shape: "line", slots }, 201);
+    const t = await tournament({ maps: ["e-uno"] });
+    await prepare(t.id, t.bots[0], { formationId: f.id });
+    await close(t.id);
+    await drain(scheduler);
+    const [b] = await battlesOf(t.id);
+    const config = { participants: [{ team: "A" }, { team: "B" }] } as Parameters<typeof deployBattle>[2];
+    const ports = {
+      lockedLineup: async () => ({ starters: [], formationId: "00000000-0000-4000-8000-000000000000" }),
+    } as unknown as Parameters<typeof deployBattle>[3];
+    await expect(deployBattle(workerDb, b as BattleRow, config, ports)).rejects.toThrow(/engine_start_failure/);
+    expect(await h.db("battle_deployments").where({ battle_id: b.id })).toEqual([]);
+    await drain();
   });
 
   it("[E_IMPOSIBLE] lo que no cabe se adapta solo, queda anotado y la batalla se juega", async () => {

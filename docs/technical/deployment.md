@@ -99,6 +99,8 @@ Migración `043_deployment`:
 2. **Al empezar** (`claimBattle`), una batalla con mapa secreto recibe su mapa en la misma transacción que la reserva.
 3. **Antes de crear el motor** (`deployBattle`), se juntan las formaciones de los dos bandos, se adaptan y se guarda la salida. Repetir la batalla da la misma.
 
+Lo pendiente no es «como en la V1»: si a una batalla secreta le falta su decisión, o a una alineación la formación que eligió, la batalla no empieza y queda como fallo técnico.
+
 El orden de los puestos es el de inscripción. Si hay alineación bloqueada (equipo D), mandan su orden y su formación; hoy ese puerto responde `null`.
 
 ## Mapa secreto
@@ -109,6 +111,7 @@ El orden de los puestos es el de inscripción. Si hay alineación bloqueada (equ
 - Al preparar, sólo se comprueba la formación. No se abre ningún mapa, así que ni la respuesta ni el tiempo dependen de él. No se admiten formaciones hechas para un mapa.
 - El mapa fijo o los de cada jornada sólo los ve quien organiza, que es quien los ha puesto.
 - El lote de semillas del torneo no sirve para adivinarlo: los sorteos usan `nonce`, que se publica al terminar. Entonces cualquiera puede repetirlos.
+- Los bots reciben en `WELCOME` las salidas del mapa, no las poses: la formación del rival no les llega.
 
 ## Semillas
 

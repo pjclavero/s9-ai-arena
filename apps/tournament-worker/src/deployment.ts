@@ -12,6 +12,7 @@ import { Battle, type BattleConfig } from "../../arena-engine/src/sim/battle.js"
 import { resolveSpawnGroups } from "../../arena-engine/src/sim/modes.js";
 import type { StoredFormations } from "../../api/src/services/formations.js";
 import type { BattleRow } from "./battle-runner.js";
+import { InfrastructureFailure } from "./errors.js";
 
 type LineupPort = Pick<CompetitionPorts<Knex>, "lockedLineup">;
 
@@ -34,7 +35,9 @@ async function planOf(
       ).map((e: { bot_id: string }) => e.bot_id);
   if (lineup?.formationId) {
     const f = await db("formations").where({ id: lineup.formationId }).first("slots");
-    if (f) return { slots: f.slots, order };
+    // La alineación eligió una y no está: salir con otra sería cambiarla sin decirlo.
+    if (!f) throw new InfrastructureFailure("engine_start_failure", "falta la formación que eligió la alineación");
+    return { slots: f.slots, order };
   }
   const setup = await db("tournament_setups")
     .where({ tournament_id: battle.tournament_id, participant_id: participantId })

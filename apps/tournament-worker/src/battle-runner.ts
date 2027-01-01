@@ -254,7 +254,10 @@ export async function claimBattle(
   // Mapa secreto: se pone en la misma transacción que la reserva. Si no se reserva, se deshace y sigue oculto.
   const trx = await db.transaction();
   try {
-    const claimed = await reserveBattle(trx, battleId, owner, leaseMs, await revealSecretMap(trx, battleId));
+    const map = await revealSecretMap(trx, battleId);
+    // Sin mapa decidido no es «como en la V1»: falta algo, y la batalla no empieza.
+    if (!map) throw new InfrastructureFailure("map_unavailable", `la batalla ${battleId} no tiene mapa decidido`);
+    const claimed = await reserveBattle(trx, battleId, owner, leaseMs, map);
     await (claimed ? trx.commit() : trx.rollback());
     return claimed;
   } catch (e) {
