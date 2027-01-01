@@ -6,8 +6,17 @@ import { api, type Me } from "../../api.js";
 import { REPO_URL } from "../../help/content.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, Panel } from "../../ui/primitives.js";
-import { MemorySpacePage } from "./MemorySpacePage.js";
-import { ownerName, placeName, PolicyForm, size, when, type SpaceDetail, type SpaceList } from "./memory-common.js";
+import { Confirm, MemorySpacePage } from "./MemorySpacePage.js";
+import {
+  loadPages,
+  ownerName,
+  placeName,
+  PolicyForm,
+  size,
+  when,
+  type SpaceDetail,
+  type SpaceList,
+} from "./memory-common.js";
 
 export function MemoryPage(props: { me: Me; route: string }) {
   const id = /^#\/memory\/([0-9a-f-]+)/.exec(props.route)?.[1];
@@ -15,7 +24,18 @@ export function MemoryPage(props: { me: Me; route: string }) {
 }
 
 function Overview({ me }: { me: Me }) {
-  const [res, reload] = useResource(() => api<SpaceList>("GET", "/memory/spaces"), []);
+  const [pages, setPages] = useState(1);
+  const [res, reload] = useResource(
+    () =>
+      loadPages<SpaceList>(pages, async (prev) =>
+        prev === null
+          ? api<SpaceList>("GET", "/memory/spaces")
+          : prev.nextCursor
+            ? api<SpaceList>("GET", `/memory/spaces?cursor=${encodeURIComponent(prev.nextCursor)}`)
+            : null,
+      ).then((all) => ({ ...all.at(-1)!, items: all.flatMap((p) => p.items) })),
+    [pages],
+  );
   return (
     <div>
       <h2>Memoria de los bots</h2>
@@ -30,6 +50,10 @@ function Overview({ me }: { me: Me }) {
               <p data-testid="memory-usage">
                 Ocupas {size(list.usedBytes)} de {size(list.maxBytes)}.{" "}
                 <progress aria-label="Espacio ocupado" value={list.usedBytes} max={Math.max(1, list.maxBytes)} />
+              </p>
+              <p>
+                Cuenta los datos, los cambios que aportó cada batalla y {size(list.journalBytes)} de líneas del
+                registro.
               </p>
               <p>
                 En las prácticas, la memoria está <strong>{list.practiceEnabled ? "encendida" : "apagada"}</strong>. En
@@ -66,12 +90,13 @@ function Overview({ me }: { me: Me }) {
                   </tbody>
                 </table>
               )}
+              {list.nextCursor && <Button onClick={() => setPages(pages + 1)}>Ver más memorias</Button>}
             </Panel>
           </>
         )}
       </ResourceView>
       <ImportPanel me={me} />
-      <Journal />
+      <Journal onCleared={() => reload({ silent: true })} />
       {userRank(me) >= roleRank("admin") && <SettingsPanel onSaved={() => reload({ silent: true })} />}
     </div>
   );
@@ -246,6 +271,7 @@ function ImportForm({ me, file }: { me: Me; file: MemoryFile }) {
 
 const OUTCOME: Record<string, string> = {
   saved: "Guardó memoria",
+  displaced: "Se guardó, pero ya no cabe: una batalla anterior acabó después y ocupó el sitio",
   nothing: "No guardó nada",
   invalid: "No se guardó: los datos no eran válidos",
   incompatible: "No se guardó: el formato no coincide con lo que había",
@@ -274,7 +300,7 @@ interface JournalPage {
   nextCursor?: string;
 }
 
-function Journal() {
+function Journal({ onCleared }: { onCleared: () => void }) {
   const [res, reload] = useResource(() => api<JournalPage>("GET", "/memory/journal"), []);
   const [more, setMore] = useState<JournalPage | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -322,6 +348,19 @@ function Journal() {
                 >
                   Ver más
                 </Button>
+              )}
+              {items.some((r) => r.lines.length > 0) && (
+                <Confirm
+                  label="Borrar las líneas de mis bots"
+                  onConfirm={() => {
+                    setError(null);
+                    api("DELETE", "/memory/journal").then(() => {
+                      setMore(null);
+                      reload({ silent: true });
+                      onCleared();
+                    }, setError);
+                  }}
+                />
               )}
               <FormError error={error} />
             </>

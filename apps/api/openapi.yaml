@@ -4660,7 +4660,11 @@ paths:
       x-min-role: user
       description: |
         Las de mis bots y mis ramas, y las oficiales de los equipos de los que soy miembro. Nunca las de otra persona.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
         '200': { description: Memorias, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceList' } } } }
 
   /memory/spaces/{spaceId}:
@@ -4671,6 +4675,10 @@ paths:
       operationId: getMemorySpace
       summary: MB-201 · Historial de una memoria
       x-min-role: user
+      description: De la instantánea más nueva a la más antigua, por páginas. `nextBefore` es el `before` de la siguiente.
+      parameters:
+        - { name: before, in: query, schema: { type: integer, minimum: 1 } }
+        - { $ref: '#/components/parameters/Limit' }
       responses:
         '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -4748,6 +4756,7 @@ paths:
         '200': { description: Fichero de intercambio, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryExchange' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: La instantánea está dañada (`memory_damaged`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /memory/snapshots/{snapshotId}/branches:
     parameters:
@@ -4789,7 +4798,7 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
-        '413': { description: No cabe (`memory_quota_exceeded`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '413': { description: 'No cabe (`memory_quota_exceeded`) o la petición supera 1 MB (`payload_too_large`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /memory/compare:
     get:
@@ -4807,6 +4816,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Una de las dos está dañada (`memory_damaged`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /memory/journal:
     get:
@@ -4822,6 +4832,14 @@ paths:
       responses:
         '200': { description: Registro, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryJournal' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [memory]
+      operationId: clearMemoryJournal
+      summary: MB-201 · Borra las líneas que escribieron mis bots en el registro
+      x-min-role: user
+      description: Libera lo que ocupan en la cuota. Se conserva qué pasó en cada batalla. No toca ninguna memoria.
+      responses:
+        '204': { description: Líneas borradas }
 
 components:
   securitySchemes:
@@ -5346,7 +5364,9 @@ components:
                   snapshots: { type: integer }
                   bytes: { type: integer }
                   lastSavedAt: { type: [string, 'null'], format: date-time }
-        usedBytes: { type: integer, description: 'Lo que ocupa mi cuenta, sin comprimir' }
+        nextCursor: { type: string }
+        usedBytes: { type: integer, description: 'Lo que ocupa mi cuenta, sin comprimir: datos, cambios de cada batalla y registro' }
+        journalBytes: { type: integer, description: 'Parte de `usedBytes` que es del registro' }
         maxBytes: { type: integer }
         practiceEnabled: { type: boolean }
     MemorySnapshot:
@@ -5357,7 +5377,8 @@ components:
         parentId: { type: [string, 'null'] }
         kind: { enum: [battle, inherit, import, copy] }
         memorySchema: { type: string }
-        bytes: { type: integer }
+        bytes: { type: integer, description: Tamaño de los datos }
+        countedBytes: { type: integer, description: 'Lo que cuenta para la cuota: datos y cambios que aportó la batalla' }
         storedBytes: { type: integer }
         sha256: { type: string }
         environment: { type: [object, 'null'] }
@@ -5372,6 +5393,8 @@ components:
           properties:
             canExport: { type: boolean }
             keepSnapshots: { type: integer }
+            snapshotCount: { type: integer }
+            nextBefore: { type: integer }
             snapshots: { type: array, items: { $ref: '#/components/schemas/MemorySnapshot' } }
     MemoryExchange:
       type: object
@@ -5427,7 +5450,7 @@ components:
               createdAt: { type: string, format: date-time }
         nextCursor: { type: string }
     MemoryOutcome:
-      enum: [saved, nothing, invalid, incompatible, too_big, space_full, account_full, branch_deleted, disqualified, not_counted, storage_failed]
+      enum: [saved, displaced, nothing, invalid, incompatible, too_big, space_full, account_full, branch_deleted, disqualified, not_counted, storage_failed]
     Error:
       type: object
       required: [error, message]

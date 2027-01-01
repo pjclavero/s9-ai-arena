@@ -27,7 +27,9 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 3. **Durante la batalla** no hay almacenamiento compartido: cada bot trabaja con su copia y habla con su equipo sólo por la radio de siempre.
 4. **Al acabar**, las aportaciones se validan y se guardan en la misma transacción que cierra la batalla. Si la batalla no se cierra, no se aprende nada.
 
-Si falla el almacenamiento de la memoria, se deshace sólo la memoria: el resultado deportivo se guarda igual y el registro dice `storage_failed`.
+Si falla el almacenamiento de la memoria, el resultado deportivo se guarda igual y el registro dice `storage_failed`. Cada espacio y cada línea del registro se guardan por separado: un fallo en lo de un bot no impide aprender a los demás.
+
+Una instantánea dañada (no cuadra con su huella o no se puede leer) no llega a ningún bot ni detiene la batalla: se parte de la anterior sana y queda escrito en el registro del servicio. En la web y en la API responde `409 memory_damaged`, y su dueño puede borrarla.
 
 ## Protocolo
 
@@ -38,7 +40,7 @@ Todo es opcional y se añade a `arena/1` sin cambiar lo que había:
 - **`MEMORY`**: mensaje nuevo del bot, después de `SHUTDOWN`. Antes se ignora.
 - **`SHUTDOWN.gracePeriodMs`**: 2000 ms para un bot con memoria; 500 ms para el resto, como siempre.
 
-La batalla espera las aportaciones hasta que cada bot con memoria se desconecta o gasta sus mensajes, y como mucho 2 segundos. `ProtocolServer` las recoge sin interpretarlas; las valida quien las guarda. La memoria no entra en el motor ni en la grabación, así que no aparece en los replays.
+En una batalla con memoria, la espera de las aportaciones dura **siempre** 2 segundos, la use alguien o no. Así el rival no deduce nada de cuándo se cierra la batalla. `MemoryCollector` valida y mide cada mensaje al llegar y retiene sólo texto canónico. Un mensaje enorme, o los que llegan cuando ya nada cuenta, se descartan sin interpretarlos. Lo que se retiene está acotado: `maxBytes` por bot y 2 MiB por batalla. La memoria no entra en el motor ni en la grabación, así que no aparece en los replays.
 
 Los dos SDK juegan el mismo guion contra el motor real ([`memory-scenario.json`](../../sdks/shared-contract-tests/memory-scenario.json)) y tienen que recibir y dejar lo mismo.
 
@@ -54,6 +56,7 @@ Un espacio es la pareja sujeto y contexto. Dos espacios distintos no comparten n
 
 - En un torneo, la memoria de equipo existe sólo si se compite por equipos.
 - En una práctica sólo tienen memoria los bots **de quien la crea**. Si no, el autor de la práctica vería lo que aprende el bot de otra persona.
+- El equipo es el de la **inscripción**. Si la inscripción no lo dice, no hay memoria de equipo, aunque hoy el bot esté en uno.
 - El rival nunca recibe nada: cada bot recibe lo suyo y lo de su equipo.
 - **De dónde sale `previous`:** de la última instantánea de ese mismo espacio al empezar la batalla. Nunca de las prácticas, de otro torneo ni de una rama que no se haya elegido.
 - Una versión nueva empieza vacía. Con `inherit`, hereda, dentro del mismo torneo o de las mismas prácticas, de la versión anterior más reciente que declare el mismo `memorySchema`, y la anterior no cambia.
@@ -62,12 +65,13 @@ Un espacio es la pareja sujeto y contexto. Dos espacios distintos no comparten n
 
 Un bot no envía la memoria entera, sino cambios: `remove` (borra claves), `set` (escribe claves) y `add` (suma a un contador), en ese orden.
 
-- Las aportaciones se ordenan por fecha de creación de la batalla, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Quién acabó antes no influye.
+- Las aportaciones se ordenan por fecha de creación de la batalla, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Ni quién empezó antes ni quién acabó antes influye.
 - Si dos escriben la misma clave, vale la última de ese orden.
 - Cada aportación entra entera o no entra.
-- **Base de cada escritura.** Se funde sobre la instantánea que la batalla tenía al empezar, o sobre la última importada o copiada si es posterior, más lo que hayan guardado otras batallas desde entonces.
+- **Base de cada escritura.** Se parte de la última instantánea cuyo contenido es todo anterior, en ese orden, a lo que falta por fundir, y lo de después se vuelve a fundir en orden. No se pasa de una instantánea importada, copiada o heredada, ni de la que sigue a una borrada: no se pueden rehacer.
+- **Lo que deja de caber.** Si al volver a fundir ya no entra lo que otra batalla había guardado, su línea del registro pasa de `saved` a `displaced`.
 - **Una batalla, una instantánea por espacio.** Lo impone la base de datos con una clave única de espacio y batalla: repetir el trabajo no aprende dos veces.
-- Si dos batallas se juegan a la vez, la segunda en cerrarse vuelve a fundir las dos desde el punto común. El resultado es el mismo en los dos órdenes y no se pierde ninguna.
+- El resultado es el mismo en cualquier orden de comienzo y de final mientras todo quepa. Lo que no llegó a guardarse (por tamaño, espacio o cuota) no se recupera después.
 
 ## Qué no enseña nada
 
@@ -81,11 +85,11 @@ Una batalla abandonada, cancelada, detenida por un límite técnico o resuelta s
 | `start` | `previous`: la batalla empieza con lo guardado. `empty`: empieza sin nada, aunque se guarde | `previous` |
 | `inherit` | una versión nueva hereda de la anterior | `true` |
 | `allowImport`, `allowExport` | importar y exportar | `true` |
-| `maxBytes` | tamaño de una memoria, y de todo lo que un bot aporta en una batalla | 64 KiB (máximo 256 KiB) |
+| `maxBytes` | tamaño de una memoria, y de todo lo que un bot aporta en una batalla | 64 KiB (máximo 128 KiB) |
 | `maxWritesPerBattle` | mensajes que cuentan por bot y batalla | 1 (máximo 10) |
 | `keepSnapshots` | instantáneas por espacio | 100 (máximo 1000) |
 
-Además hay una cuota por cuenta, 32 MiB al nacer. Los dos topes, `maxBytes` y la cuota, se miden **antes de comprimir**: bytes UTF-8 del JSON canónico de los datos. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
+Además hay una cuota por cuenta, 32 MiB al nacer. Los dos topes se miden **antes de comprimir**, en bytes UTF-8. `maxBytes` mira sólo los datos. La cuota cuenta todo lo que se almacena: los datos de cada instantánea, los cambios que aportó cada batalla (se conservan para poder volver a fundirlos) y las líneas del registro. La web lo desglosa, y las líneas se pueden borrar con `DELETE /memory/journal`, que conserva qué pasó en cada batalla. Hay un máximo de 50 ramas por cuenta. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
 
 Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan `__proto__`, `constructor` y `prototype` a cualquier profundidad.
 
@@ -113,13 +117,15 @@ Operaciones `/memory/*` y `/tournaments/{id}/memory-policy` de [`openapi.yaml`](
 - No se borra lo protegido, lo que usa una batalla `scheduled` o `running`, ni la última instantánea oficial de un torneo sin terminar (`memory_protected`).
 - Una memoria oficial no se restaura a mano: se copia a una rama. Así nadie cambia con qué se juega a mitad de torneo.
 - Si un equipo cambia de capitán, su memoria oficial cuenta en la cuota del capitán nuevo desde el siguiente guardado.
+- Si se borra el torneo, su memoria se puede borrar y conserva el permiso de exportar que tenía.
+- Si se borra el equipo, no se borra ninguna memoria, tampoco la protegida. Ramas y prácticas siguen siendo de su cuenta, y la oficial pasa a verla y gestionarla la cuenta que la paga.
 - Política, importaciones y borrados quedan en la auditoría, sin los datos.
 
 ## Tablas
 
 Migración `044_bot_memory`: `memory_settings`, `memory_tournament_policies`, `memory_spaces`, `memory_snapshots`, `memory_battles` y `memory_journal`. El registro legible, los datos del programador y las instantáneas están separados. Las instantáneas se guardan comprimidas con gzip y se comprueba su huella al leerlas.
 
-Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprendido sigue siendo de su dueño. Borrar un equipo o un bot sí borra su memoria.
+Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprendido sigue siendo de su dueño. Borrar un bot sí borra su memoria; borrar un equipo, no.
 
 ## Límites conocidos
 

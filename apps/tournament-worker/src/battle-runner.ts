@@ -71,8 +71,7 @@ import { BattleMemoryMeter, type BattleMemoryReport } from "./battle-memory.js";
 import { commitBattleMemory, pinBattleMemory } from "../../api/src/services/memory-battles.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
 import { canonicalHashInput } from "../../../packages/competition/contracts.js";
-import { sha256Hex, type MemoryOffer } from "../../../packages/competition/memory.js";
-import type { CollectedMemory } from "../../arena-engine/src/protocol-server.js";
+import { sha256Hex, type CollectedMemory, type MemoryOffer } from "../../../packages/competition/memory.js";
 
 export interface BattleRow {
   id: string;

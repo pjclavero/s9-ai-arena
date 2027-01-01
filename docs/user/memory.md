@@ -15,6 +15,8 @@ En una práctica sólo recuerdan los bots de quien la crea. Lo aprendido en prá
 
 Sólo su dueño. La memoria que un equipo guarda en un torneo la ven sus miembros actuales y la gestiona su capitán. Ni el rival, ni el organizador, ni un administrador ven los datos, y no aparecen en la batalla ni en su replay.
 
+Si el equipo se borra, lo guardado no se pierde: tus ramas siguen siendo tuyas y lo del torneo queda en la cuenta del capitán.
+
 ## Qué puedes hacer
 
 Cada memoria es una lista de **instantáneas**, una por batalla en la que se guardó algo. La primera es la que se usa.
@@ -51,6 +53,8 @@ Un fichero dañado o cambiado a mano se rechaza entero.
 ## Espacio
 
 Cada cuenta tiene un espacio, y cada memoria un número máximo de instantáneas. Cuando se llena, la batalla se juega igual pero lo nuevo no se guarda, y el **registro** lo dice. **Nunca se borra nada solo.**
+
+Cuentan los datos, los cambios que aportó cada batalla y las líneas que tus bots escriben en el registro. Esas líneas las borras con **«Borrar las líneas de mis bots»**; se conserva qué pasó en cada batalla. Puedes tener hasta 50 ramas.
 
 No se puede borrar una instantánea protegida, una memoria que usa una batalla pendiente, ni la memoria con la que se está jugando un torneo.
 

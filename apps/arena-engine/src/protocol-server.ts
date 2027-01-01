@@ -42,7 +42,13 @@ import { projectWelcomeModule } from "../../../packages/projection/equipment.js"
 import { BotIdBook } from "../../../packages/projection/bot-ids.js";
 import deps from "./engine-deps.json" with { type: "json" };
 import { assertBotIdDelCable } from "../../../packages/protocol/bot-handle.js";
-import { MEMORY_SAVE_WINDOW_MS, welcomeMemory, type MemoryOffer } from "../../../packages/competition/memory.js";
+import {
+  MEMORY_SAVE_WINDOW_MS,
+  MemoryCollector,
+  welcomeMemory,
+  type CollectedMemory,
+  type MemoryOffer,
+} from "../../../packages/competition/memory.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_DIR = join(__dirname, "..", "..", "..", "packages", "protocol", "schemas");
@@ -127,14 +133,6 @@ export interface ProtocolServerOptions {
   handshakeTimeoutMs?: number;
   /** v1x:F · memoria que puede recibir cada vehículo. Ausente = batalla sin memoria, como siempre. */
   memory?: Readonly<Record<string, MemoryOffer>>;
-}
-
-/** v1x:F · lo que un bot pidió guardar al acabar, SIN validar: lo valida quien lo guarda. */
-export interface CollectedMemory {
-  memorySchema: string;
-  writes: unknown[];
-  /** Mandó un mensaje tan grande que no se guardó ni para mirarlo. */
-  tooBig: boolean;
 }
 
 /**
@@ -360,7 +358,7 @@ export class ProtocolServer {
   // v1x:F · memoria
   private readonly memoryOffers: ReadonlyMap<string, MemoryOffer>;
   /** Sólo los vehículos cuyo bot declaró `memorySchema` y a los que se les entregó memoria. */
-  private readonly memoryByVehicle = new Map<string, CollectedMemory>();
+  private readonly memoryByVehicle = new Map<string, MemoryCollector>();
   /** Se aceptan mensajes MEMORY: sólo entre SHUTDOWN y el final de la ventana. */
   private memoryWindow: ReturnType<typeof setTimeout> | null = null;
   private memoryResolvers: (() => void)[] = [];
@@ -434,10 +432,10 @@ export class ProtocolServer {
         for (const l of [...this.disconnectListeners]) l(vehicleId);
       }
     }
-    this.closeMemoryWindowIfDone();
   }
 
   private handleRawMessage(ws: WebSocket, raw: unknown): void {
+    if (this.ignoreAfterBattle(ws, raw)) return;
     let msg: any;
     try {
       msg = JSON.parse(String(raw));
@@ -459,7 +457,7 @@ export class ProtocolServer {
     const state = this.states.get(ws);
     if (msg.type === "MEMORY") {
       // No pasa por el esquema: uno mal hecho tiene que constar como inválido, no desaparecer.
-      if (state === "connected") this.handleMemory(ws, msg.payload, String(raw).length);
+      if (state === "connected") this.collectorOf(ws)?.add(msg.payload);
       return;
     }
     if (!validate(msg)) {
@@ -628,44 +626,40 @@ export class ProtocolServer {
   private memoryFor(expected: ExpectedBot, hello: { memorySchema?: string }): { memory?: unknown } {
     const offer = this.memoryOffers.get(expected.vehicleId);
     if (!offer || hello.memorySchema === undefined) return {};
-    this.memoryByVehicle.set(expected.vehicleId, { memorySchema: hello.memorySchema, writes: [], tooBig: false });
+    this.memoryByVehicle.set(
+      expected.vehicleId,
+      new MemoryCollector(hello.memorySchema, offer, this.memoryOffers.size),
+    );
     return { memory: welcomeMemory(offer, hello.memorySchema) };
   }
 
-  private handleMemory(ws: WebSocket, payload: unknown, rawLength: number): void {
-    if (this.memoryWindow === null) return; // antes de SHUTDOWN o fuera de plazo: se ignora.
-    for (const [vehicleId, saved] of this.memoryByVehicle) {
-      if (this.agents.get(vehicleId)?.ws !== ws) continue;
-      const { maxBytes, maxWrites } = this.memoryOffers.get(vehicleId)!;
-      if (saved.writes.length >= maxWrites) return;
-      // Margen para escapes y cabecera; el tamaño exacto lo mide quien lo guarda.
-      if (rawLength > maxBytes * 6 + 16_384) {
-        saved.tooBig = true;
-        saved.writes = [];
-      } else if (!saved.tooBig) saved.writes.push(payload);
-    }
-    this.closeMemoryWindowIfDone();
+  /** Dónde se recoge lo de este bot, o `undefined` si ahora no puede guardar: antes de SHUTDOWN o fuera de plazo. */
+  private collectorOf(ws: WebSocket): MemoryCollector | undefined {
+    if (this.memoryWindow === null) return undefined;
+    return [...this.memoryByVehicle].find(([vehicleId]) => this.agents.get(vehicleId)?.ws === ws)?.[1];
   }
 
-  /** Cierra la ventana en cuanto nadie puede aportar más: cada bot se ha ido o ha gastado sus mensajes. */
-  private closeMemoryWindowIfDone(force = false): void {
+  /** Con la batalla acabada sólo interesa la memoria: lo que no cabe o ya no cuenta se descarta sin interpretarlo. */
+  private ignoreAfterBattle(ws: WebSocket, raw: unknown): boolean {
+    const collector = this.collectorOf(ws);
+    if (!collector) return false;
+    if ((Buffer.isBuffer(raw) ? raw.length : Buffer.byteLength(String(raw))) > collector.maxMessageBytes) {
+      collector.reject("too_big");
+    }
+    return collector.closed;
+  }
+
+  private closeMemoryWindow(): void {
     if (this.memoryWindow === null) return;
-    const waiting = [...this.memoryByVehicle].some(
-      ([vehicleId, saved]) =>
-        this.agents.get(vehicleId)?.ws.readyState === WebSocket.OPEN &&
-        !saved.tooBig &&
-        saved.writes.length < this.memoryOffers.get(vehicleId)!.maxWrites,
-    );
-    if (waiting && !force) return;
     clearTimeout(this.memoryWindow);
     this.memoryWindow = null;
     for (const resolve of this.memoryResolvers.splice(0)) resolve();
   }
 
-  /** Lo que aportó cada bot, por vehículo. Resuelve al cerrarse la ventana: como mucho MEMORY_SAVE_WINDOW_MS. */
+  /** Lo que aportó cada bot, por vehículo. Resuelve al cerrarse la ventana: MEMORY_SAVE_WINDOW_MS tras el final. */
   async collectMemory(): Promise<Record<string, CollectedMemory>> {
     if (this.memoryWindow !== null) await new Promise<void>((resolve) => this.memoryResolvers.push(resolve));
-    return Object.fromEntries(this.memoryByVehicle);
+    return Object.fromEntries([...this.memoryByVehicle].map(([id, c]) => [id, c.collected]));
   }
 
   private buildWelcome(expected: ExpectedBot): Record<string, unknown> {
@@ -777,9 +771,9 @@ export class ProtocolServer {
 
   private finish(): void {
     const result = this.battle.getResult()!;
-    if (this.memoryByVehicle.size > 0) {
-      this.memoryWindow = setTimeout(() => this.closeMemoryWindowIfDone(true), MEMORY_SAVE_WINDOW_MS);
-      this.closeMemoryWindowIfDone(); // todos se habían ido ya
+    // Dura siempre lo mismo, use alguien la memoria o no: el rival no puede deducir nada de cuándo se cierra.
+    if (this.memoryOffers.size > 0) {
+      this.memoryWindow = setTimeout(() => this.closeMemoryWindow(), MEMORY_SAVE_WINDOW_MS);
     }
     for (const agent of this.agents.values()) {
       const outcome: string = result.disqualified.includes(this.vehicleIdOf(agent))
@@ -838,7 +832,7 @@ export class ProtocolServer {
   stop(): void {
     if (this.loopTimer) clearTimeout(this.loopTimer);
     this.loopTimer = null;
-    this.closeMemoryWindowIfDone(true);
+    this.closeMemoryWindow();
     for (const timer of this.handshakeTimers.values()) clearTimeout(timer);
     this.handshakeTimers.clear();
     for (const ws of this.states.keys()) ws.close();

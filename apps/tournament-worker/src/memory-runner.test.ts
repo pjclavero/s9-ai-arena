@@ -3,7 +3,7 @@
  * driver de contenedores con WebSocket y motor reales (contenedor simulado).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { parsePolicy, type MemoryOffer } from "../../../packages/competition/memory.js";
+import { MemoryCollector, parsePolicy, type MemoryOffer } from "../../../packages/competition/memory.js";
 import { loadRuleset } from "../../../packages/game-rules/index.js";
 import { CATALOG_VERSION, loadCatalog } from "../../../packages/module-catalog/loadCatalog.js";
 import { ARCHETYPES } from "../../../packages/module-catalog/resolve/archetypes.js";
@@ -51,11 +51,17 @@ const execution = (more: Partial<BattleExecution> = {}): BattleExecution => ({
   disqualified: [],
   versions: { engine: "0.5.0", mapChecksum: "sha256:m" },
   memoryByBot: {
-    [bots[0].botId]: { memorySchema: "v1", writes: [{ individual: { add: { batallas: 1 } } }], tooBig: false },
+    [bots[0].botId]: collected({ individual: { add: { batallas: 1 } } }),
   },
   ...more,
 });
 let job = 0;
+/** Lo que recoge el servidor de un bot. */
+function collected(write: object) {
+  const c = new MemoryCollector("v1", { maxBytes: 1024, maxWrites: 1 });
+  c.add(write);
+  return c.collected;
+}
 async function run(id: string, executor: (ctx: BattleContext) => Promise<BattleExecution>) {
   const n = String(++job).padStart(12, "0");
   await makeRunBattleHandler({ executor })(
@@ -86,7 +92,7 @@ describe("run_battle con memoria", () => {
     const first = await practice();
     await run(first, play);
     await run(await practice(), play);
-    expect(offers.map((o) => o?.own?.data ?? null)).toEqual([null, { batallas: 1 }]);
+    expect(offers.map((o) => o?.own?.json ?? null)).toEqual([null, '{"batallas":1}']);
     expect(await saved()).toEqual([{ batallas: 1 }, { batallas: 2 }]);
     const row = await h.db("memory_snapshots").where({ battle_id: first }).first();
     const { seed } = await h.db("battles").where({ id: first }).first();
@@ -212,26 +218,26 @@ describe("driver de contenedores con memoria", () => {
     const offer = (n: number): MemoryOffer => ({
       maxBytes: 1024,
       maxWrites: 1,
-      own: { snapshotId: "s", schema: "v1", data: { de: n } },
+      own: { snapshotId: "s", schema: "v1", json: `{"de":${n}}` },
       inherit: [],
       hasTeam: false,
       team: null,
     });
-    // Sólo el primero tiene memoria en esta batalla.
     const out = await agents.run({
       battleId: "memdriver",
       engine,
       vehicles,
       ruleset,
       catalogVersion: CATALOG_VERSION,
-      memory: { [vehicles[0].botId]: offer(1) },
+      memory: { [vehicles[0].botId]: offer(1), [vehicles[1].botId]: offer(2) },
     });
     expect(runner.launches.map((l) => (l.welcomeMemory as { individual: unknown } | undefined)?.individual)).toEqual([
       { de: 1 },
-      undefined,
+      { de: 2 },
     ]);
     expect(out.memoryByBot).toEqual({
-      [vehicles[0].botId]: { memorySchema: "v1", writes: [{ individual: { set: { soy: 1 } } }], tooBig: false },
+      [vehicles[0].botId]: collected({ individual: { set: { soy: 1 } } }),
+      [vehicles[1].botId]: collected({ individual: { set: { soy: 2 } } }),
     });
   }, 30_000);
 });

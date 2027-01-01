@@ -15,6 +15,9 @@ import {
   parsePolicy,
   parseWrite,
   sha256Hex,
+  foldBase,
+  MemoryCollector,
+  type FoldPoint,
   welcomeMemory,
   type Contribution,
   type MemoryOffer,
@@ -162,8 +165,62 @@ describe("fusión de aportaciones", () => {
   });
 });
 
+describe("lo que aporta un bot al acabar", () => {
+  const collect = (writes: unknown[], maxBytes = 1000, maxWrites = 10, bots = 1) => {
+    const c = new MemoryCollector("v1", { maxBytes, maxWrites }, bots);
+    for (const w of writes) c.add(w);
+    return c.collected;
+  };
+  const set = (v: unknown) => ({ individual: { set: { v } } });
+
+  it("medio emoji en el registro no llega a la base: PostgreSQL lo rechazaría", () => {
+    const lines = ["\ud800", "corte \ud83d", "entero 😀"];
+    expect(parseWrite({ log: lines }).log).toEqual(["\ufffd", "corte \ufffd", "entero 😀"]);
+  });
+
+  it("retiene texto canónico, no objetos, y todo lo del bot sumado cabe en una memoria", () => {
+    expect(collect([set(1)]).writes).toEqual(['{"individual":{"set":{"v":1}},"log":[],"team":null}']);
+    expect(collect([set("x".repeat(500)), set("x".repeat(400))]).problem).toBeNull();
+    expect(collect([set("x".repeat(500)), set("x".repeat(500))])).toMatchObject({ writes: [], problem: "too_big" });
+    // Entre todos los de la batalla tampoco pasan del tope común.
+    expect(collect([set("x".repeat(60_000))], 131_072, 1, 64).problem).toBe("too_big");
+    expect(new MemoryCollector("con espacio", { maxBytes: 1000, maxWrites: 1 }).collected.problem).toBe("invalid");
+  });
+
+  it("uno mal hecho invalida los demás, los que sobran no cuentan y el registro tiene un tope común", () => {
+    expect(collect([set(1), "no es un objeto", set(2)])).toMatchObject({ writes: [], problem: "invalid" });
+    expect(collect([set(1), set(2), "de más"], 1000, 2)).toMatchObject({ problem: null, writes: { length: 2 } });
+    const many = collect([1, 2].map(() => ({ log: Array(40).fill("x") })));
+    expect(many.writes.flatMap((w) => JSON.parse(w).log)).toHaveLength(50);
+  });
+});
+
+describe("desde dónde se vuelve a fundir", () => {
+  const points = (...orders: (string | null)[]) => orders.map((order, i) => ({ n: i + 1, order }));
+  it.each<[string, FoldPoint[], string, number]>([
+    ["todo es anterior: basta la última", points("a", "b"), "c", 2],
+    ["una posterior al final", points("a", "c"), "b", 1],
+    ["la última es anterior, pero lleva dentro una posterior", points("c", "a"), "b", 0],
+    ["rehacer una obliga a rehacer las que van después en el orden", points("b", "d", "a"), "c", 0],
+    ["no se pasa de una puesta a mano", points("c", null, "d"), "b", 2],
+    [
+      "ni de la que sigue a una borrada",
+      [
+        { n: 1, order: "c" },
+        { n: 3, order: "d" },
+        { n: 4, order: "e" },
+      ],
+      "b",
+      2,
+    ],
+    ["sin historial", [], "a", 0],
+  ])("%s", (_name, list, order, expected) => {
+    expect(foldBase(list, order)).toBe(expected);
+  });
+});
+
 describe("lo que recibe un bot al empezar", () => {
-  const mem = (schema: string, v: number) => ({ snapshotId: `s${v}`, schema, data: { v } });
+  const mem = (schema: string, v: number) => ({ snapshotId: `s${v}`, schema, json: `{"v":${v}}` });
   const offer: MemoryOffer = { maxBytes: MAX, maxWrites: 1, own: null, inherit: [], hasTeam: false, team: null };
 
   it("hereda de la versión más nueva que declare el mismo esquema, y sólo si no tiene nada propio", () => {

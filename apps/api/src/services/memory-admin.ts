@@ -30,15 +30,15 @@ import {
   MemoryError,
   parseExchange,
   parsePolicy,
-  sha256Hex,
   type CheckedData,
   type MemoryData,
   type MemoryEnvironment,
 } from "../../../../packages/competition/memory.js";
 import { audit } from "../audit.js";
 import { ApiError, badRequest, conflict, forbidden, notFound } from "../errors.js";
+import { applyCursor, cursorTsSql, decodeCursor, encodeCursor, parseLimit, runCursorQuery } from "../serialize.js";
 import { assertCanManageTournament, canManageTournament } from "./tournament-access.js";
-import { fitsAccount, insertSnapshot, lockMemoryOwners, unpackJson } from "./memory-battles.js";
+import { fitsAccount, insertSnapshot, lockMemoryOwners, openStored, usedBytes } from "./memory-battles.js";
 
 type Db = Knex | Knex.Transaction;
 type Row = Record<string, any>;
@@ -159,6 +159,9 @@ export async function setTournamentPolicy(db: Knex, actor: MemoryActor, tourname
       })
       .onConflict("tournament_id")
       .merge();
+    await trx("memory_spaces")
+      .where({ context: `official:${t.id}` })
+      .update({ allow_export: policy.allowExport });
     await audit(trx, {
       actorId: actor.userId,
       action: "memory.tournament_policy_updated",
@@ -182,15 +185,16 @@ function visibleSpaces(db: Db, userId: string) {
     .leftJoin("bots as b", "b.id", "s.bot_id")
     .leftJoin("tournaments as c", db.raw("s.context = 'official:' || c.id::text"))
     .where((q) =>
-      q.whereRaw("NOT (s.scope = 'team' AND s.context LIKE 'official:%') AND s.owner_id = ?", [userId]).orWhereRaw(
-        `s.scope = 'team' AND s.context LIKE 'official:%'
+      // Borrado el equipo, su memoria oficial es de la cuenta que la paga.
+      q.whereRaw("(s.team_id IS NULL OR s.context NOT LIKE 'official:%') AND s.owner_id = ?", [userId]).orWhereRaw(
+        `s.team_id IS NOT NULL AND s.context LIKE 'official:%'
              AND (t.captain_id = ? OR EXISTS (SELECT 1 FROM team_members m WHERE m.team_id = s.team_id AND m.user_id = ?))`,
         [userId, userId],
       ),
     )
     .select(
       "s.*",
-      "t.name as team_name",
+      db.raw("COALESCE(t.name, s.team_label) AS team_name"),
       "t.captain_id",
       "b.name as bot_name",
       "c.id as tournament_id",
@@ -200,11 +204,13 @@ function visibleSpaces(db: Db, userId: string) {
 }
 
 const canManage = (s: Row, userId: string) =>
-  s.scope === "team" && isOfficial(s) ? s.captain_id === userId : s.owner_id === userId;
+  s.team_id !== null && isOfficial(s) ? s.captain_id === userId : s.owner_id === userId;
 
 /** Política que manda en un espacio: la del torneo, o la de las prácticas para prácticas y ramas. */
 async function policyOf(db: Db, s: Row): Promise<MemoryPolicy> {
   if (!isOfficial(s)) return (await getSettings(db)).practice;
+  // Borrado el torneo queda lo que dijo sobre sacar los datos.
+  if (s.tournament_id === null) return { ...MEMORY_OFF, allowExport: s.allow_export };
   const row = await db("memory_tournament_policies").where({ tournament_id: s.tournament_id }).first("policy");
   return row?.policy ?? MEMORY_OFF;
 }
@@ -226,23 +232,30 @@ const spaceToJson = (s: Row, userId: string) => ({
   createdAt: s.created_at.toISOString(),
 });
 
-export async function listSpaces(db: Db, actor: MemoryActor) {
-  const spaces: Row[] = await visibleSpaces(db, actor.userId).orderBy([
-    { column: "s.created_at", order: "desc" },
-    { column: "s.id", order: "asc" },
-  ]);
+export async function listSpaces(db: Db, actor: MemoryActor, query: Row) {
+  const limit = parseLimit(query.limit);
+  const cursor = decodeCursor(query.cursor as string | undefined, ["uuid"]);
+  const q = visibleSpaces(db, actor.userId)
+    .select(db.raw(cursorTsSql("s.created_at")))
+    .orderBy([
+      { column: "s.created_at", order: "desc" },
+      { column: "s.id", order: "desc" },
+    ])
+    .limit(limit + 1);
+  const rows: Row[] = await runCursorQuery(applyCursor(q, cursor, "s.created_at", ["s.id"]), cursor);
+  const spaces = rows.slice(0, limit);
   const totals: Row[] = await db("memory_snapshots")
     .whereIn(
       "space_id",
       spaces.map((s) => s.id),
     )
     .groupBy("space_id")
-    .select("space_id", db.raw("count(*)::int AS snapshots, sum(bytes)::bigint AS bytes, max(created_at) AS last_at"));
+    .select(
+      "space_id",
+      db.raw("count(*)::int AS snapshots, sum(bytes + ops_bytes)::bigint AS bytes, max(created_at) AS last_at"),
+    );
   const byId = new Map(totals.map((t) => [t.space_id, t]));
-  const used = await db("memory_snapshots as n")
-    .join("memory_spaces as s", "s.id", "n.space_id")
-    .where("s.owner_id", actor.userId)
-    .first(db.raw("COALESCE(sum(n.bytes), 0)::bigint AS bytes"));
+  const used = await usedBytes(db, actor.userId);
   const settings = await getSettings(db);
   return {
     items: spaces.map((s) => {
@@ -254,7 +267,9 @@ export async function listSpaces(db: Db, actor: MemoryActor) {
         lastSavedAt: t?.last_at?.toISOString() ?? null,
       };
     }),
-    usedBytes: Number((used as Row).bytes),
+    nextCursor: rows.length > limit ? encodeCursor(spaces.at(-1)!, [spaces.at(-1)!.id]) : undefined,
+    usedBytes: used.total,
+    journalBytes: used.journal,
     maxBytes: settings.accountMaxBytes,
     practiceEnabled: settings.practice.enabled,
   };
@@ -267,6 +282,7 @@ const snapshotToJson = (n: Row) => ({
   kind: n.kind,
   memorySchema: n.memory_schema,
   bytes: n.bytes,
+  countedBytes: n.bytes + n.ops_bytes,
   storedBytes: n.stored_bytes,
   sha256: n.sha256,
   environment: n.environment,
@@ -283,6 +299,7 @@ const SNAPSHOT_COLUMNS = [
   "kind",
   "memory_schema",
   "bytes",
+  "ops_bytes",
   "stored_bytes",
   "sha256",
   "environment",
@@ -298,18 +315,29 @@ async function spaceOr404(db: Db, actor: MemoryActor, spaceId: string): Promise<
   return s;
 }
 
-export async function getSpace(db: Db, actor: MemoryActor, spaceId: string) {
+/** El historial va por páginas, de la más nueva a la más antigua. `before`: el número de la última que ya se tiene. */
+export async function getSpace(db: Db, actor: MemoryActor, spaceId: string, query: Row = {}) {
   const s = await spaceOr404(db, actor, spaceId);
   const policy = await policyOf(db, s);
-  const snapshots = await db("memory_snapshots")
+  const limit = parseLimit(query.limit);
+  const before = query.before === undefined ? 2147483647 : Number(query.before);
+  if (!Number.isInteger(before) || before < 1 || before > 2147483647)
+    throw badRequest("before: un número de instantánea");
+  const rows: Row[] = await db("memory_snapshots")
     .where({ space_id: s.id })
+    .andWhere("n", "<", before)
     .orderBy("n", "desc")
+    .limit(limit + 1)
     .select(...SNAPSHOT_COLUMNS);
+  const snapshots = rows.slice(0, limit);
+  const [{ count }] = await db("memory_snapshots").where({ space_id: s.id }).count();
   return {
     ...spaceToJson(s, actor.userId),
     canExport: policy.allowExport,
     keepSnapshots: policy.keepSnapshots,
+    snapshotCount: Number(count),
     snapshots: snapshots.map(snapshotToJson),
+    nextBefore: rows.length > limit ? snapshots.at(-1)!.n : undefined,
   };
 }
 
@@ -321,9 +349,19 @@ async function openSnapshot(db: Db, actor: MemoryActor, snapshotId: string) {
   if (!(await policyOf(db, space)).allowExport) {
     throw forbidden("En esta competición no se pueden ver ni sacar los datos de la memoria");
   }
-  const data = unpackJson(snap.data) as MemoryData;
-  if (sha256Hex(canonicalHashInput(data)) !== snap.sha256) throw new Error(`instantánea de memoria dañada: ${snap.id}`);
-  return { snap, space, data, environment: (snap.environment ?? UNKNOWN_ENVIRONMENT) as MemoryEnvironment };
+  const json = openStored(snap);
+  if (json === null) {
+    throw conflict(
+      "memory_damaged",
+      `La instantánea n.º ${snap.n} está dañada y no se puede usar. Las batallas parten de la anterior. Puedes borrarla`,
+    );
+  }
+  return {
+    snap,
+    space,
+    data: JSON.parse(json) as MemoryData,
+    environment: (snap.environment ?? UNKNOWN_ENVIRONMENT) as MemoryEnvironment,
+  };
 }
 
 export async function exportSnapshot(db: Db, actor: MemoryActor, snapshotId: string): Promise<MemoryExchange> {
@@ -422,7 +460,7 @@ async function ownBotVersion(db: Db, actor: MemoryActor, botId: string, version:
 async function myTeam(db: Db, actor: MemoryActor, teamId: string): Promise<Subject & { captain_id: string }> {
   const t = await db("teams").where({ id: teamId }).first("id", "captain_id");
   const member = t && (await db("team_members").where({ team_id: teamId, user_id: actor.userId }).first("user_id"));
-  if (!t || (!member && t.captain_id !== actor.userId)) throw notFound("No eres miembro de ese equipo");
+  if (!t || (!member && t.captain_id !== actor.userId)) throw notFound("Ese equipo ya no existe o no eres miembro");
   return {
     scope: "team",
     subject_id: t.id,
@@ -437,6 +475,16 @@ async function createBranch(trx: Db, actor: MemoryActor, subject: Subject, name:
   const { practice } = await getSettings(trx);
   if (!practice.enabled) throw memoryError("memory_disabled", "La memoria está apagada en las prácticas");
   await lockMemoryOwners(trx, [actor.userId]);
+  const [{ count }] = await trx("memory_spaces")
+    .where({ owner_id: actor.userId })
+    .andWhereLike("context", "branch:%")
+    .count();
+  if (Number(count) >= MEMORY_LIMITS.maxBranches) {
+    throw memoryError(
+      "memory_quota_exceeded",
+      `Ya tienes ${MEMORY_LIMITS.maxBranches} ramas, que es el máximo. Borra alguna`,
+    );
+  }
   const { scope, subject_id, bot_id, bot_version, team_id } = subject;
   const [space] = await trx("memory_spaces")
     .insert({
@@ -546,11 +594,7 @@ async function importOfficial(
   }
   const entered =
     subject.scope === "team"
-      ? await trx("entries as e")
-          .join("bots as b", "b.id", "e.bot_id")
-          .where("e.tournament_id", t.id)
-          .whereRaw("COALESCE(e.team_id, b.team_id) = ?", [subject.team_id])
-          .first("e.id")
+      ? await trx("entries").where({ tournament_id: t.id, team_id: subject.team_id }).first("id")
       : await trx("entries")
           .where({ tournament_id: t.id, bot_id: subject.bot_id, version: subject.bot_version })
           .first("id");
@@ -560,7 +604,7 @@ async function importOfficial(
   const { scope, subject_id, bot_id, bot_version, team_id } = subject;
   const where = { scope, subject_id, context: `official:${t.id}` };
   await trx("memory_spaces")
-    .insert({ ...where, bot_id, bot_version, team_id, owner_id: actor.userId })
+    .insert({ ...where, bot_id, bot_version, team_id, owner_id: actor.userId, allow_export: policy.allowExport })
     .onConflict(["scope", "subject_id", "context"])
     .merge({ owner_id: actor.userId }); // si el equipo cambió de capitán, la cuota pasa al de ahora
   const space = await trx("memory_spaces").where(where).forUpdate().first();
@@ -624,7 +668,7 @@ export async function updateSnapshot(db: Knex, actor: MemoryActor, snapshotId: s
 async function assertNotInUse(trx: Db, space: Row): Promise<void> {
   // Una batalla que empezó antes de que existiera el espacio no lo tiene apuntado, pero guardará en él.
   const writer =
-    space.scope === "team" ? { teamId: space.team_id } : { botId: space.bot_id, version: space.bot_version };
+    space.scope === "team" ? { teamId: space.subject_id } : { botId: space.bot_id, version: space.bot_version };
   const live = await trx("memory_battles as m")
     .join("battles as b", "b.id", "m.battle_id")
     .whereIn("b.status", ["scheduled", "running"])
@@ -636,7 +680,8 @@ async function assertNotInUse(trx: Db, space: Row): Promise<void> {
     .first("b.id");
   if (live) throw memoryError("memory_protected", "Hay una batalla pendiente que usa esta memoria. Espera a que acabe");
 }
-const tournamentLive = (s: Row) => isOfficial(s) && !["finished", "cancelled"].includes(s.tournament_state);
+/** Un torneo borrado ya no se juega. */
+const tournamentLive = (s: Row) => s.tournament_id !== null && !["finished", "cancelled"].includes(s.tournament_state);
 
 export async function deleteSnapshot(db: Knex, actor: MemoryActor, snapshotId: string): Promise<void> {
   await db.transaction(async (trx) => {
@@ -674,3 +719,23 @@ const auditDelete = (trx: Db, actor: MemoryActor, space: Row, detail: Row) =>
     detail: { scope: space.scope, subject: space.subject_id, context: space.context, ...detail },
     correlationId: actor.correlationId,
   });
+
+/**
+ * Borra las líneas que escribieron mis bots, que cuentan para la cuota. Queda qué pasó en cada batalla, sin las líneas.
+ */
+export async function clearJournal(db: Knex, actor: MemoryActor): Promise<void> {
+  await db.transaction(async (trx) => {
+    await lockMemoryOwners(trx, [actor.userId]);
+    const cleared = await trx("memory_journal")
+      .where({ owner_id: actor.userId })
+      .andWhere("bytes", ">", 0)
+      .update({ lines: "[]", bytes: 0 });
+    await audit(trx, {
+      actorId: actor.userId,
+      action: "memory.journal_cleared",
+      target: `user:${actor.userId}`,
+      detail: { battles: cleared },
+      correlationId: actor.correlationId,
+    });
+  });
+}
