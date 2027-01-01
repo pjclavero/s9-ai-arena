@@ -11,6 +11,8 @@
 
 Son **203 tareas**, sin duplicados. Cada una tiene un identificador `MB-nnn` que no se reutiliza; los números que faltan son tareas cerradas o unidas a otra. Las fichas completas están por versión en [backlog/](backlog/v1-1.md).
 
+**Completadas desde entonces: 2** (MB-007 y MB-060, el 2027-01-01). Quedan **201 pendientes**: 65 de la V1.1, con 4 P1 y 33 P2. Las tablas de recuento de abajo son las de la auditoría.
+
 ## Cómo se clasifica
 
 | Prioridad | Significado |
@@ -62,7 +64,7 @@ Tamaño orientativo: S, M, L o XL, de menor a mayor. **Abrir** marca lo que hay 
 | [MB-004](backlog/v1-1.md#mb-004) | Comparar una clasificación con su recálculo | P2 | M | Función nueva |  |  |
 | [MB-005](backlog/v1-1.md#mb-005) | Guardar las reglas de puntuación de cada temporada | P2 | S | Función nueva |  |  |
 | [MB-006](backlog/v1-1.md#mb-006) | Archivar cuentas, equipos y mapas | P2 | M | Función nueva |  | TD-042 |
-| [MB-007](backlog/v1-1.md#mb-007) | Descartar las cuatro batallas antiguas de captura de bandera | P2 | S | Operación |  |  |
+| [MB-007](backlog/v1-1.md#mb-007) | ✅ Descartar las cuatro batallas antiguas de captura de bandera (completada el 2027-01-01) | P2 | S | Operación |  |  |
 | [MB-008](backlog/v1-1.md#mb-008) | Borrar lo que nunca se usó | P2 | M | Función nueva |  | TD-042 |
 | [MB-009](backlog/v1-1.md#mb-009) | Sustituir el borrado previo a V1 | P2 | L | Defecto |  |  |
 | [MB-010](backlog/v1-1.md#mb-010) | Archivar versiones de bot congeladas | P3 | S | Mejora |  |  |
@@ -134,7 +136,7 @@ Tamaño orientativo: S, M, L o XL, de menor a mayor. **Abrir** marca lo que hay 
 | ID | Tarea | Prioridad | Tamaño | Clase | Abrir | Deuda |
 |---|---|---|---|---|---|---|
 | [MB-059](backlog/v1-1.md#mb-059) | Avisos fuera de la web | P1 | M | Operación | sí |  |
-| [MB-060](backlog/v1-1.md#mb-060) | Generar el kit de recuperación | P1 | S | Operación |  |  |
+| [MB-060](backlog/v1-1.md#mb-060) | ✅ Generar el kit de recuperación (completada el 2027-01-01) | P1 | S | Operación |  |  |
 | [MB-061](backlog/v1-1.md#mb-061) | Completar la auditoría | P2 | S | Función incompleta | sí |  |
 | [MB-062](backlog/v1-1.md#mb-062) | Guardar los hallazgos de seguridad de la validación de bots | P2 | M | Defecto | sí |  |
 | [MB-064](backlog/v1-1.md#mb-064) | Licencia del repositorio y limpieza de la raíz | P2 | S | Operación |  |  |
