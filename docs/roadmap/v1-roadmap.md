@@ -115,7 +115,7 @@ Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31
 |---|---|
 | Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
-| Capturas de bandera: corregidas y validadas; falta decidir si se habilitan | #331 |
+| Capturas de bandera: corregidas y validadas; autorizadas en práctica, a falta de descartar cuatro batallas antiguas | #331 |
 | Emisión y batalla 4v4 a la vez: medido. Con el límite de 3 CPU se pierde más del 1 % de fotogramas; con 4,5, el vigente desde el 2027-01-01, baja a menos de la mitad | [medición](../operations/streaming.md#medicion-2026-12-31) |
 
 ### 7. Mejoras visuales y funcionalidades nuevas

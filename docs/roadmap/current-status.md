@@ -55,7 +55,7 @@ El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un ro
 
 - **Comprobado al desplegar:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
 - **Comprobado en uso, el mismo día:** bots en Python y Node, batallas y replays (también los grabados con el motor 0.5.0), invitaciones a equipos, torneos, mapas sin `map-service`, ensayo aislado de restauración y administración. Sin defectos graves; seis menores.
-- **Captura de bandera, validada en el servidor el mismo día:** una 2 contra 2 y una 4 contra 4 hasta el límite técnico ([resultados](../operations/ctf-validation.md#resultados-del-2026-12-31)). El modo sigue deshabilitado hasta que lo decida el operador.
+- **Captura de bandera, validada en el servidor:** batallas hasta el límite técnico y, el 2027-01-01, siete con bots que capturan de verdad ([resultados](../operations/ctf-validation.md)). El operador autorizó habilitarla en práctica en cuanto se descarten cuatro batallas antiguas; en torneos sigue fuera.
 - **Emisión y batalla a la vez, sólo grabando:** una 4v4 completa a 1080p30, estable a 30 FPS pero con más fotogramas perdidos de lo admitido ([medición](../operations/streaming.md#medicion-2026-12-31)).
 - **No comprobado:** una restauración sobre la base de datos activa.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
@@ -69,7 +69,7 @@ El 2026-12-31 se desplegó `13ea6c57`: #388 a #400, con la migración 038, un ro
 | Batallas por equipos hasta 4v4 | sí | CI (`team-battle-4v4.spec.ts`) | sí | sí |
 | Torneos individuales y por equipos (Team Deathmatch) | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` | sí | sí: uno individual y uno 4v4 |
 | Doble eliminación y liga | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` (#393) | sí | liga: sí; doble eliminación: sólo la vista previa del cuadro |
-| Captura de bandera en práctica | sí | CI (`ctf-long-battle.test.ts`) | sí, **deshabilitada** | sí: 2v2 y 4v4 hasta el límite técnico (2026-12-31) |
+| Captura de bandera en práctica | sí | CI (`ctf-long-battle.test.ts`) | sí, **deshabilitada** | sí: hasta el límite técnico y con capturas, prórroga y devoluciones (2027-01-01) |
 | CTF y control de zona en torneos | se rechazan (400) | sí | sí | fuera de V1 ([TD-070](technical-debt.md#td-070)) |
 | Replays S9R/1, retención, papelera y exportación | sí | sí | sí | sí: grabación y verificación |
 | Copias, verificación, ensayo y restauración desde la web | sí | CI (E2E con SFTP) | sí | sí: copia y restauración de prueba. La restauración viva no se ha ejecutado |
@@ -113,7 +113,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, con
 
 ## Blocked
 
-1. **Captura de bandera:** deshabilitada desde el 22-nov. La causa está corregida y [validada en el servidor](../operations/ctf-validation.md#resultados-del-2026-12-31); falta que el operador decida habilitarla.
+1. **Captura de bandera:** deshabilitada desde el 22-nov. La causa está corregida y [validada en el servidor](../operations/ctf-validation.md#resultados-del-2026-12-31); autorizada en práctica; falta descartar cuatro batallas antiguas.
 2. **Causa de las congelaciones del hipervisor:** sin disparador identificado; la investigación corresponde a infraestructura.
 
 ## Security

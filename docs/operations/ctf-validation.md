@@ -90,5 +90,28 @@ al primer intento, con estadísticas y replay verificado (repetido el 2027-01-01
 | 4 contra 4 sin conjunto oficial (sin prórroga) | 9 000 | empate | 35,5 ms/tick | 160 MB |
 | 4 contra 4, conjunto oficial | 45 000 | `technical_limit` | 34,4 ms/tick | 166 MB |
 
-Se cumplen todos los criterios. **No probado:** una batalla con capturas de verdad en el servidor y la personalizada de
-90 000 ticks.
+Se cumplen todos los criterios. **No probado:** la personalizada de 90 000 ticks.
+
+## Resultados del 2027-01-01: bots que juegan al objetivo
+
+Versión `13ea6c57`, motor 0.6.0, `mvp-arena-01`. Diez bots Python escritos para esto, en contenedores, que cogen la bandera,
+la llevan a su base, defienden y devuelven la suya. Siete batallas seguidas, sin repetir ninguna:
+
+| Batalla | Ticks | Rojo-azul | Qué demuestra |
+|---|---|---|---|
+| 2 contra 2, conjunto oficial | 1 999 | 3-0 | recogida, transporte, tres entregas y victoria por capturas |
+| 2 contra 2, 1 min | 2 483 | 1-0 | prórroga desde 0-0, ganada con una captura |
+| 2 contra 2, 2 min | 4 150 | 2-1 | prórroga desde 1-1, ganada con una captura |
+| 2 contra 2, 1 min | 1 800 | 1-0 | final por tiempo con ventaja, sin prórroga |
+| 2 contra 2, 3 min | 5 400 | 0-1 | cinco caídas del portador; las cinco banderas, devueltas tocándolas |
+| 2 contra 2, vuelta a los 5 s | 3 101 | 0-3 | cuatro caídas; las cuatro banderas vuelven solas |
+| 4 contra 4, conjunto oficial | 5 499 | 3-1 | partida disputada, con nueve recogidas y cinco caídas |
+
+- El marcador coincide con los sucesos del replay en las siete, y los siete replays dan el mismo hash al recalcularlos.
+- Memoria del worker: 158 MB como máximo y 147 MB o menos al limpiar. Memoria libre del servidor: 4,9 GB como mínimo. 0
+  contenedores de bot al acabar y ningún reinicio.
+- Ritmo: 36-39 ms por tick, contando el arranque de los contenedores. Consulta a la API durante las batallas: p95 1,4 ms.
+- **Ojo con las reglas:** si cada bando tiene la bandera del otro y los dos esperan en casa, nadie puede puntuar. Con empate,
+  la partida acabaría en el límite técnico, 20 minutos después.
+
+**No probado:** otros mapas con bots que capturan, y seguir una de estas batallas en el visor en directo.
