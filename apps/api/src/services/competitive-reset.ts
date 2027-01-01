@@ -83,6 +83,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   rating_events: { klass: "RESET", reason: "libro mayor de Elo por batalla (FK CASCADE)" },
   ratings: { klass: "RESET", reason: "Elo/victorias/derrotas/empates materializados (derivado de rating_events)" },
   standings: { klass: "RESET", reason: "clasificación materializada (derivada)" },
+  // v1x:C · 041
+  scoped_rating_events: { klass: "RESET", reason: "libro mayor del Elo de versión y de equipo (041, FK CASCADE)" },
+  scoped_ratings: { klass: "RESET", reason: "Elo de versión y de equipo vigente (041, derivado de su libro)" },
   matches: { klass: "RESET", reason: "partidas/cuadros de torneos anteriores" },
   tournaments: {
     klass: "RESET",
@@ -183,6 +186,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "estado publicado por el ejecutor de copias (031)",
     volatile: true,
   },
+  // v1x:C · 041
+  rating_profiles: { klass: "PRESERVE", reason: "perfiles de Elo (041): configuración" },
+  rating_season_profiles: { klass: "PRESERVE", reason: "perfil de Elo de cada temporada (041): configuración" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -200,6 +206,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
     sql: `DELETE FROM streaming_sessions WHERE ${INVENTORY.streaming_sessions.resetWhere}`,
   },
   { table: "rating_events", sql: "DELETE FROM rating_events" },
+  { table: "scoped_rating_events", sql: "DELETE FROM scoped_rating_events" },
   { table: "battle_stats", sql: "DELETE FROM battle_stats" },
   { table: "participants", sql: "DELETE FROM participants" },
   { table: "battles", sql: "DELETE FROM battles" },
@@ -209,6 +216,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "entries", sql: "DELETE FROM entries" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
+  { table: "scoped_ratings", sql: "DELETE FROM scoped_ratings" },
   { table: "standings", sql: "DELETE FROM standings" },
 ]);
 

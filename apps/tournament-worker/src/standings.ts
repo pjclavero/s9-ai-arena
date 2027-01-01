@@ -21,6 +21,7 @@ import type { Knex } from "knex";
 import { invalidateStandingsCache, updateStandings } from "../../api/src/services/standings.js";
 import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } from "./results.js";
 import { applyBattleRating, revertBattleRatingInTrx, seasonRatings, INITIAL_RATING } from "./ratings.js";
+import { applyScopedRatings, revertScopedRatingsInTrx } from "./scoped-ratings.js";
 import type { JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
 import { maintenanceActive } from "./maintenance.js";
@@ -36,6 +37,10 @@ export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): P
   if (battleId) await applyBattleRating(db, battleId);
 
   await recomputeSeasonStandings(db, t.season_id as string, t.mode as string);
+
+  // v1x:C · Elo de versión y de equipo, al final y en su propia transacción: si falla, el Elo y la clasificación de V1
+  // ya están guardados y el reintento sólo repite esto.
+  if (battleId) await applyScopedRatings(db, battleId);
 }
 
 /**
@@ -297,6 +302,7 @@ export async function revertOfficialBattle(db: Knex, battleId: string): Promise<
     if (b.reverted_at) return "already_reverted";
     await trx("battles").where({ id: battleId }).update({ reverted_at: trx.fn.now() });
     await revertBattleRatingInTrx(trx, battleId);
+    await revertScopedRatingsInTrx(trx, battleId); // v1x:C
     return "reverted";
   });
   if (outcome === "nothing_to_revert") return outcome;

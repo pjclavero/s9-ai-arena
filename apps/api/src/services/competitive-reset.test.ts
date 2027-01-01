@@ -215,6 +215,31 @@ async function seed(db: Db): Promise<void> {
   });
   await db("ratings").insert({ bot_id: B1, season_id: "season-1", mode: "deathmatch", rating: 1512, wins: 1 });
   await db("standings").insert({ season_id: "season-1", mode: "deathmatch", bot_id: B1, rank: 1, rating: 1512 });
+  // v1x:C · 041
+  const version = { scope: "bot_version", subject_id: `${B1}@1`, season_id: "season-1", mode: "deathmatch" };
+  await db("scoped_ratings").insert({
+    ...version,
+    bot_id: B1,
+    bot_version: 1,
+    base: 1000,
+    base_policy: "reset",
+    rating: 1012,
+    wins: 1,
+  });
+  await db("scoped_rating_events").insert({
+    ...version,
+    battle_id: BA1,
+    bot_id: B1,
+    bot_version: 1,
+    score: 1,
+    k: 24,
+    rating_before: 1000,
+    delta: 12,
+    rating_after: 1012,
+  });
+  const profile = JSON.stringify({ initial: 1000, k: 24, carry: { policy: "reset" }, formula: "elo_v1" });
+  const [{ id: profileId }] = await db("rating_profiles").insert({ name: "Perfil", body: profile }).returning("id");
+  await db("rating_season_profiles").insert({ season_id: "season-1", profile_id: profileId, body: profile });
   await db("jobs").insert([
     { kind: "run_battle", status: "done", payload: JSON.stringify({ battleId: BA1 }), dedupe_key: `run_battle:${BA1}` },
     { kind: "update_standings", status: "done", payload: JSON.stringify({ battleId: BA1 }) },
@@ -347,6 +372,7 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "jobs",
       "streaming_sessions",
       "rating_events",
+      "scoped_rating_events",
       "battle_stats",
       "participants",
       "battles",
@@ -356,6 +382,7 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "entries",
       "tournaments",
       "ratings",
+      "scoped_ratings",
       "standings",
     ]);
     for (const step of RESET_STEPS) expect(["RESET", "PARTIAL"]).toContain(INVENTORY[step.table].klass);
@@ -664,7 +691,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
+    expect(r.guardFailures.join()).toContain(`sobran [${EXPECTED_MIGRATIONS.at(-1)}]`);
   });
 });
 
@@ -673,6 +700,11 @@ describe("pre-0.5 competitive reset · mutantes del plan (deben morir con ROLLBA
   const mutants: { name: string; steps?: ReturnType<typeof without>; extraSql?: string[]; expect: RegExp }[] = [
     { name: "olvida standings (derivada)", steps: without("standings"), expect: /standings: quedan 1/ },
     { name: "olvida ratings (derivada)", steps: without("ratings"), expect: /ratings: quedan 1/ },
+    {
+      name: "olvida el Elo de versión y de equipo",
+      steps: without("scoped_ratings"),
+      expect: /scoped_ratings: quedan 1/,
+    },
     { name: "olvida los jobs competitivos", steps: without("jobs"), expect: /jobs: quedan 5|huérfanos lógicos jobs/ },
     {
       name: "olvida las emisiones con objetivo",

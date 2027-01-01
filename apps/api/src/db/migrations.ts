@@ -13,6 +13,7 @@ import type { Knex } from "knex";
 // v1x:A · temporadas · import de la migración 039
 // v1x:B · reglamento · import de la migración 040
 // v1x:C · Elo · import de la migración 041
+import { m041_scoped_ratings } from "./migration-041.js";
 // v1x:D · alineaciones · import de la migración 042
 // v1x:E · mapas y despliegue · import de la migración 043
 // v1x:F · memoria · import de la migración 044
@@ -2095,6 +2096,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:A · temporadas · migración 039
   // v1x:B · reglamento · migración 040
   // v1x:C · Elo · migración 041
+  m041_scoped_ratings,
   // v1x:D · alineaciones · migración 042
   // v1x:E · mapas y despliegue · migración 043
   // v1x:F · memoria · migración 044
@@ -2223,6 +2225,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:A · temporadas · migración 039, si se puede revertir por nombre
   // v1x:B · reglamento · migración 040, si se puede revertir por nombre
   // v1x:C · Elo · migración 041, si se puede revertir por nombre
+  // Tablas propias, sin dependencias posteriores (migration-041.test.ts).
+  "041_scoped_ratings",
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
