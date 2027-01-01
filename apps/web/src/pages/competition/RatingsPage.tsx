@@ -9,6 +9,7 @@ import { MODE_NAME } from "../../battle-result.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState } from "../../ui/primitives.js";
 import { points } from "../BotRatingSection.js";
+import { loadSeasons, seasonLabel } from "./seasons.js";
 
 export const SCOPES = { bot: "Bots", bot_version: "Versiones", team: "Equipos" } as const;
 type Scope = keyof typeof SCOPES;
@@ -26,8 +27,7 @@ const EMPTY: Record<Scope, string> = {
 const STATUS = { ranked: "", provisional: "Provisional", inactive: "Inactivo" } as const;
 
 export interface Ladder {
-  seasonId: string;
-  seasons: string[];
+  seasonId: string | null;
   profile: { name: string; initial: number; k: number; minBattles: number; inactivityDays: number | null } | null;
   total: number;
   rows: {
@@ -43,8 +43,7 @@ export interface Ladder {
   }[];
 }
 export interface History {
-  seasonId: string;
-  seasons: string[];
+  seasonId: string | null;
   subject: { name: string; version: number | null };
   rating: number | null;
   base: { value: number; fromSeasonId: string | null; inherited: number | null } | null;
@@ -94,7 +93,12 @@ export function RatingsPage(props: { route: string }) {
   const go = (patch: Partial<View>) => {
     window.location.hash = hrefOf({ ...view, ...patch });
   };
-  const [seasons, setSeasons] = useState<string[]>([]);
+  // Las que puede ver quien pregunta; si no se pueden leer, queda la vigente.
+  const [res] = useResource(loadSeasons, []);
+  const list = res.status === "ready" ? res.data : null;
+  const current = list?.items.find((s) => s.id === list.currentSeasonId);
+  const others = list?.items.filter((s) => s !== current) ?? [];
+  const seasonName = (id: string) => list?.items.find((s) => s.id === id)?.name ?? id;
 
   return (
     <section data-testid="ratings-page">
@@ -124,13 +128,16 @@ export function RatingsPage(props: { route: string }) {
         <label>
           Temporada{" "}
           <select data-testid="ratings-season" value={view.season} onChange={(e) => go({ season: e.target.value })}>
-            <option value="current">{seasons[0] ? `${seasons[0]} (la vigente)` : "la vigente"}</option>
-            {/* La de la dirección sale aunque la lista no haya llegado. */}
-            {[...new Set([...seasons.slice(1), ...(view.season === "current" ? [] : [view.season])])].map((s) => (
-              <option key={s} value={s}>
-                {s}
+            <option value="current">{current ? `${current.name} (la vigente)` : "la vigente"}</option>
+            {others.map((s) => (
+              <option key={s.id} value={s.id}>
+                {seasonLabel(s)}
               </option>
             ))}
+            {/* La de la dirección sale aunque no esté en la lista. */}
+            {view.season !== "current" && !others.some((s) => s.id === view.season) && (
+              <option value={view.season}>{seasonName(view.season)}</option>
+            )}
           </select>
         </label>{" "}
         <label>
@@ -145,9 +152,9 @@ export function RatingsPage(props: { route: string }) {
         </label>
       </p>
       {view.subject ? (
-        <SubjectHistory key={props.route} view={view} subject={view.subject} onSeasons={setSeasons} />
+        <SubjectHistory key={props.route} view={view} subject={view.subject} seasonName={seasonName} />
       ) : (
-        <LadderTable view={view} onSeasons={setSeasons} />
+        <LadderTable view={view} />
       )}
     </section>
   );
@@ -155,13 +162,11 @@ export function RatingsPage(props: { route: string }) {
 
 const queryOf = (v: View) => new URLSearchParams({ scope: v.scope, seasonId: v.season, mode: v.mode });
 
-function LadderTable(props: { view: View; onSeasons: (s: string[]) => void }) {
-  const { view } = props;
-  const [res, reload] = useResource<Ladder>(async () => {
-    const l = await api<Ladder>("GET", `/ratings?${queryOf(view)}`);
-    props.onSeasons(l.seasons);
-    return l;
-  }, [view.scope, view.season, view.mode]);
+function LadderTable({ view }: { view: View }) {
+  const [res, reload] = useResource<Ladder>(
+    () => api<Ladder>("GET", `/ratings?${queryOf(view)}`),
+    [view.scope, view.season, view.mode],
+  );
   return (
     <ResourceView resource={res} label="el Elo" onRetry={reload}>
       {(l) => (
@@ -181,7 +186,10 @@ function LadderTable(props: { view: View; onSeasons: (s: string[]) => void }) {
             )}
           </p>
           {l.rows.length === 0 ? (
-            <EmptyState data-testid="ratings-empty" message={EMPTY[view.scope]} />
+            <EmptyState
+              data-testid="ratings-empty"
+              message={l.seasonId === null ? "Ahora no hay ninguna temporada oficial abierta." : EMPTY[view.scope]}
+            />
           ) : (
             <table className="stack-table" data-testid="ratings-table">
               <thead>
@@ -219,15 +227,13 @@ function LadderTable(props: { view: View; onSeasons: (s: string[]) => void }) {
   );
 }
 
-function SubjectHistory(props: { view: View; subject: string; onSeasons: (s: string[]) => void }) {
+function SubjectHistory(props: { view: View; subject: string; seasonName: (id: string) => string }) {
   const { view } = props;
   const [rows, setRows] = useState(HISTORY_ROWS);
-  const [res, reload] = useResource<History>(async () => {
+  const [res, reload] = useResource<History>(() => {
     const q = queryOf(view);
     q.set("subjectId", props.subject);
-    const h = await api<History>("GET", `/ratings/history?${q}`);
-    props.onSeasons(h.seasons);
-    return h;
+    return api<History>("GET", `/ratings/history?${q}`);
   }, [view.scope, view.season, view.mode, props.subject]);
   return (
     <>
@@ -253,7 +259,7 @@ function SubjectHistory(props: { view: View; subject: string; onSeasons: (s: str
                     Elo actual: <strong data-testid="ratings-now">{points(h.rating)}</strong>.{" "}
                     <span data-testid="ratings-base">
                       Empezó la temporada con {points(h.base.value)}
-                      {h.base.fromSeasonId && `, heredado de ${h.base.fromSeasonId}`}.
+                      {h.base.fromSeasonId && `, heredado de ${props.seasonName(h.base.fromSeasonId)}`}.
                     </span>
                   </p>
                   <table className="stack-table" data-testid="ratings-history">

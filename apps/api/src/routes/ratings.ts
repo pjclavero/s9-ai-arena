@@ -1,7 +1,6 @@
 /** v1x · Los tres Elo: listas e historiales públicos, perfiles por temporada y comparación con el recálculo. */
 import { Router, type Request, type Response } from "express";
 import { RATING_SCOPES } from "../../../../packages/competition/contracts.js";
-import { resolveSeasonId } from "../../../tournament-worker/src/season.js";
 import type { Db } from "../db/connection.js";
 import { badRequest } from "../errors.js";
 import { pathParam } from "../params.js";
@@ -13,35 +12,36 @@ import {
   listRatingProfiles,
   updateRatingProfile,
 } from "../services/rating-profiles.js";
+import { seasonForQuery, seasonNotFound } from "../services/seasons.js";
 import { compareRatings, listRatings, ratingHistoryOf, type RatingQuery } from "../services/scoped-ratings.js";
 
 const MODES = ["deathmatch", "team_deathmatch", "capture_the_flag", "zone_control"];
 
-function seasonAndMode(req: Request) {
-  const mode = typeof req.query.mode === "string" ? req.query.mode : "deathmatch";
-  if (!MODES.includes(mode)) throw badRequest(`mode debe ser uno de: ${MODES.join(", ")}`);
-  return { seasonId: resolveSeasonId(req.query.seasonId), mode };
-}
-function ratingQuery(req: Request): RatingQuery {
-  const scope = RATING_SCOPES.find((s) => s === req.query.scope);
-  if (!scope) throw badRequest(`scope debe ser uno de: ${RATING_SCOPES.join(", ")}`);
-  return { scope, ...seasonAndMode(req) };
-}
 /** Lo que se ve depende de quién pregunta (bots privados): nunca en una caché compartida. */
 const noStore = (res: Response) => res.setHeader("Cache-Control", "private, no-store");
 
 export function ratingRoutes(db: Db): Router {
   const router = Router();
+  const seasonAndMode = async (req: Request) => {
+    const mode = typeof req.query.mode === "string" ? req.query.mode : "deathmatch";
+    if (!MODES.includes(mode)) throw badRequest(`mode debe ser uno de: ${MODES.join(", ")}`);
+    return { seasonId: await seasonForQuery(db, req.query.seasonId), mode };
+  };
+  const ratingQuery = async (req: Request): Promise<RatingQuery> => {
+    const scope = RATING_SCOPES.find((s) => s === req.query.scope);
+    if (!scope) throw badRequest(`scope debe ser uno de: ${RATING_SCOPES.join(", ")}`);
+    return { scope, ...(await seasonAndMode(req)) };
+  };
   const actor = (req: Request) => ({ actorId: req.auth!.userId, correlationId: req.correlationId });
 
   defineOperation(router, "listRatings", async (req, res) => {
     noStore(res);
-    res.json(await listRatings(db, req.auth, ratingQuery(req)));
+    res.json(await listRatings(db, req.auth, await ratingQuery(req)));
   });
   defineOperation(router, "getRatingHistory", async (req, res) => {
     noStore(res);
     const subjectId = typeof req.query.subjectId === "string" ? req.query.subjectId : "";
-    res.json(await ratingHistoryOf(db, req.auth, { ...ratingQuery(req), subjectId }));
+    res.json(await ratingHistoryOf(db, req.auth, { ...(await ratingQuery(req)), subjectId }));
   });
 
   defineOperation(router, "listRatingProfiles", async (_req, res) => {
@@ -67,7 +67,8 @@ export function ratingRoutes(db: Db): Router {
   });
   defineOperation(router, "compareRatings", async (req, res) => {
     noStore(res);
-    const { seasonId, mode } = seasonAndMode(req);
+    const { seasonId, mode } = await seasonAndMode(req);
+    if (!seasonId) throw seasonNotFound();
     res.json(await compareRatings(db, seasonId, mode));
   });
   return router;

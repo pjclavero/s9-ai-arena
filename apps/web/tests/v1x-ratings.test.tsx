@@ -26,7 +26,6 @@ beforeEach(() => {
 
 const ladder: Ladder = {
   seasonId: "season-1",
-  seasons: ["season-1", "season-0"],
   profile: null,
   total: 3,
   rows: [
@@ -54,9 +53,19 @@ const ladder: Ladder = {
     },
   ],
 };
+/** Las temporadas vienen de `GET /seasons`; lo demás, de `reply`. */
+const SEASONS = {
+  currentSeasonId: "season-1",
+  items: [
+    { id: "season-1", name: "Primavera", kind: "official", state: "active" },
+    { id: "season-0", name: "Invierno", kind: "official", state: "closed" },
+  ],
+};
+function serveRatings(reply: () => unknown) {
+  apiMock.mockImplementation(async (_method: string, path: string) => (path === "/seasons" ? SEASONS : reply()));
+}
 const teamHistory: History = {
   seasonId: "season-1",
-  seasons: ["season-1"],
   subject: { name: "Rojos", version: null },
   rating: 1020,
   base: { value: 1008, fromSeasonId: "season-0", inherited: 1008 },
@@ -90,7 +99,7 @@ describe("#/ratings", () => {
   });
 
   it("lista de equipos: puesto, enlace al historial, y sin enlace para un bot privado", async () => {
-    apiMock.mockResolvedValue(ladder);
+    serveRatings(() => ladder);
     render(<RatingsPage route="#/ratings?scope=team&mode=team_deathmatch" />);
     const rows = await screen.findAllByTestId("ratings-row");
     expect(apiMock).toHaveBeenCalledWith("GET", "/ratings?scope=team&seasonId=current&mode=team_deathmatch");
@@ -102,30 +111,40 @@ describe("#/ratings", () => {
   });
 
   it("historial de equipo: de dónde partió, rival y quién jugó", async () => {
-    apiMock.mockResolvedValue(teamHistory);
+    serveRatings(() => teamHistory);
     render(<RatingsPage route="#/ratings?scope=team&subject=t1" />);
     const row = await screen.findByTestId("ratings-event");
-    expect(apiMock.mock.calls[0][1]).toBe("/ratings/history?scope=team&seasonId=current&mode=deathmatch&subjectId=t1");
+    expect(apiMock.mock.calls.map((c) => c[1])).toContain(
+      "/ratings/history?scope=team&seasonId=current&mode=deathmatch&subjectId=t1",
+    );
     expect(row.textContent).toContain("Azules");
     expect(row.textContent).toContain("Uno v2, Bot privado");
     expect(row.textContent).toContain("+12");
-    expect(screen.getByTestId("ratings-base").textContent).toBe("Empezó la temporada con 1008, heredado de season-0.");
+    expect(screen.getByTestId("ratings-base").textContent).toBe("Empezó la temporada con 1008, heredado de Invierno.");
   });
 
   it("cambiar la temporada cambia la dirección y conserva lo demás", async () => {
-    apiMock.mockResolvedValue(ladder);
+    serveRatings(() => ladder);
     render(<RatingsPage route="#/ratings?scope=bot_version" />);
     await screen.findAllByTestId("ratings-row");
+    const names = [...screen.getByTestId("ratings-season").querySelectorAll("option")].map((o) => o.textContent);
+    expect(names).toEqual(["Primavera (la vigente)", "Invierno (cerrada)"]);
     fireEvent.change(screen.getByTestId("ratings-season"), { target: { value: "season-0" } });
     expect(parseView(window.location.hash)).toMatchObject({ scope: "bot_version", season: "season-0" });
   });
 
   it("vacía lo dice; un fallo se anuncia y no parece una lista vacía", async () => {
-    apiMock.mockResolvedValueOnce({ ...ladder, rows: [], total: 0 });
+    serveRatings(() => ({ ...ladder, rows: [], total: 0 }));
     const { unmount } = render(<RatingsPage route="#/ratings?scope=team" />);
     expect((await screen.findByTestId("ratings-empty")).textContent).toContain("Ningún equipo");
     unmount();
-    apiMock.mockRejectedValueOnce(new ApiRequestError(500, { message: "x" }));
+    serveRatings(() => ({ ...ladder, seasonId: null, rows: [], total: 0 }));
+    const second = render(<RatingsPage route="#/ratings" />);
+    expect((await screen.findByTestId("ratings-empty")).textContent).toContain("ninguna temporada oficial abierta");
+    second.unmount();
+    serveRatings(() => {
+      throw new ApiRequestError(500, { message: "x" });
+    });
     render(<RatingsPage route="#/ratings" />);
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByTestId("ratings-empty")).toBeNull();
@@ -159,8 +178,24 @@ const profiles: ProfilesView = {
     },
   ],
   seasons: [
-    { seasonId: "season-1", active: true, locked: true, profile: null },
-    { seasonId: "season-2", active: false, locked: false, profile: base },
+    {
+      seasonId: "season-2",
+      name: "Verano",
+      kind: "official",
+      state: "draft",
+      active: false,
+      locked: false,
+      profile: base,
+    },
+    {
+      seasonId: "season-1",
+      name: "Primavera",
+      kind: "official",
+      state: "active",
+      active: true,
+      locked: true,
+      profile: null,
+    },
   ],
   limits: {
     name: 64,
@@ -226,7 +261,8 @@ describe("#/rating-profiles", () => {
     const form = within(screen.getByTestId("rating-season-form"));
     const options = [...form.getByLabelText("Perfil").querySelectorAll("option")].map((o) => o.textContent);
     expect(options).toEqual(["Reglas de siempre (1000 y la K del torneo)", "Invierno"]);
-    fireEvent.change(form.getByLabelText("Temporada"), { target: { value: "season-2" } });
+    const seasons = [...form.getByLabelText("Temporada").querySelectorAll("option")].map((o) => o.textContent);
+    expect(seasons).toEqual(["Verano"]); // la que ya tiene batallas no se ofrece
     fireEvent.change(form.getByLabelText("Perfil"), { target: { value: "p1" } });
     fireEvent.click(form.getByTestId("rating-season-save"));
     await waitFor(() =>
@@ -241,7 +277,8 @@ describe("#/rating-profiles", () => {
     const empty = { battles: 2, subjects: 2, total: 0, differences: [] };
     const result: Comparison = {
       ok: false,
-      onlyIndividual: 4,
+      beforeScopes: 4,
+      outsideProfile: 2,
       scopes: [
         { scope: "bot", ...empty },
         { scope: "bot_version", ...empty },
@@ -259,6 +296,8 @@ describe("#/rating-profiles", () => {
     const row = await screen.findByTestId("rating-difference");
     expect(row.textContent).toContain("Rojos");
     expect(screen.getByTestId("rating-compare-status").textContent).toBe("Diferencias: 1.");
+    expect(screen.getByTestId("rating-compare-before").textContent).toContain("anteriores a los otros dos: 4.");
+    expect(screen.getByTestId("rating-compare-outside").textContent).toContain("perfil de la temporada: 2.");
     expect(apiMock).toHaveBeenLastCalledWith("GET", "/admin/ratings/compare?seasonId=season-1&mode=deathmatch");
     const panel = within(screen.getByTestId("rating-compare"));
     fireEvent.change(panel.getByLabelText("Temporada"), { target: { value: "season-2" } });

@@ -17,6 +17,7 @@
  * El rating es el Elo del libro mayor rating_events (T9.3), ya por temporada y modo;
  * mientras un bot no tenga eventos, su rating es el inicial (1000).
  */
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import type { Knex } from "knex";
 import { invalidateStandingsCache, updateStandings } from "../../api/src/services/standings.js";
 import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } from "./results.js";
@@ -25,7 +26,7 @@ import { applyScopedRatings, revertScopedRatingsInTrx } from "./scoped-ratings.j
 import type { JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
 import { seasonAcceptsResults } from "./season.js";
-import { countsForOfficial } from "../../../packages/competition/contracts.js";
+import { battleCounts } from "./official-battle.js";
 import { maintenanceActive } from "./maintenance.js";
 
 export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): Promise<void> {
@@ -78,7 +79,7 @@ async function revertedBattleIds(db: Knex, battleIds: string[]): Promise<Set<str
  *  - OFICIALES, TERMINADAS, del modo y de un torneo de esa temporada;
  *  - de torneos que no estén en `draft` (open/running/finished/cancelled sí: cancelar NO
  *    borra lo disputado);
- *  - de torneos OFICIALES: ni amistosos ni de prueba (v1x:A, `countsForOfficial`);
+ *  - de torneos OFICIALES: ni amistosos ni de prueba (v1x:A, `battleCounts`, el mismo criterio que los tres Elo);
  *  - que no terminaron por la salvaguarda técnica (`technical_limit`, ADR-022);
  *  - que no estén REVERTIDAS (`battles.reverted_at`; ver `revertedBattleIds`).
  * Unidad de V-D-E: el ENFRENTAMIENTO, resuelto con SUS juegos que cuentan
@@ -107,22 +108,24 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
       "battles.id",
       "battles.match_id",
       "battles.game_index",
+      // Por el nombre de la clave: así vale también antes de la migración que añade la columna.
+      db.raw("to_jsonb(battles)->>'home_team' AS home_team"),
       "battles.result",
       "battles.official",
+      "battles.status",
+      "battles.reverted_at",
       "tournaments.format",
       "tournaments.purpose",
       "tournaments.state",
     )) as Record<string, any>[];
-  const battles = played.filter((b) =>
-    countsForOfficial({ purpose: b.purpose, battleOfficial: b.official, tournamentState: b.state }),
-  );
+  const battles = played.filter((b) => battleCounts(b as never, { purpose: b.purpose, state: b.state }));
   const reverted = await revertedBattleIds(
     db,
     battles.map((b) => b.id as string),
   );
   const byMatch = new Map<string, Record<string, any>[]>();
   for (const b of battles) {
-    if (reverted.has(b.id) || isTechnicalLimit(b.result)) continue;
+    if (reverted.has(b.id)) continue;
     const list = byMatch.get(b.match_id) ?? [];
     list.push(b);
     byMatch.set(b.match_id, list);
@@ -197,7 +200,7 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
   return sortTable(rows.values(), h2h);
 }
 
-/** Bots de cada bando (`home`/`away`) en los juegos dados, por match. Juego impar: home = A (T9.4). */
+/** Bots de cada bando (`home`/`away`) en los juegos dados, por match. */
 async function sidesByMatch(
   db: Knex,
   battles: Record<string, any>[],
@@ -212,7 +215,7 @@ async function sidesByMatch(
   for (const p of parts) {
     const b = byId.get(p.battle_id)!;
     const sides = out.get(b.match_id) ?? { home: new Set<string>(), away: new Set<string>() };
-    sides[p.team === (b.game_index % 2 === 1 ? "A" : "B") ? "home" : "away"].add(p.bot_id);
+    sides[p.team === homeTeamOf(b as SidedBattle) ? "home" : "away"].add(p.bot_id);
     out.set(b.match_id, sides);
   }
   return out;

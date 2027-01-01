@@ -353,6 +353,11 @@ export function SeasonsPage(props: { me: Me }) {
                           {rulesText(s.rulesSummary)}
                         </details>
                       )}
+                      <br />
+                      <small>
+                        Elo de versiones y equipos:{" "}
+                        <a href="#/rating-profiles">{s.ratingProfileId ? "perfil propio" : "reglas de siempre"}</a>
+                      </small>
                     </td>
                     <td>
                       <StatusBadge variant={s.state === "active" ? "ok" : "warn"}>

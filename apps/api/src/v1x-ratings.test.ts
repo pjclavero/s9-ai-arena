@@ -8,7 +8,7 @@ import request from "supertest";
 import type { Express } from "express";
 import { handleUpdateStandings, revertOfficialBattle } from "../../tournament-worker/src/standings.js";
 import { compareSeasonRatings } from "../../tournament-worker/src/rating-compare.js";
-import { createBots, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
 import { createApp } from "./app.js";
 import { DEFAULT_RULESET_ID, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { tokenFor } from "./testing/helpers.js";
@@ -24,7 +24,7 @@ let blue: TestBot[];
 let teamRed: string;
 let teamBlue: string;
 const MODE = "team_deathmatch";
-const season = () => `s-${randomUUID().slice(0, 8)}`;
+const season = () => registerSeason(h.db, `s-${randomUUID().slice(0, 8)}`);
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
 beforeAll(async () => {
@@ -137,7 +137,7 @@ const compare = (seasonId: string) =>
 
 describe("listas e historiales", () => {
   it("los tres ámbitos por separado, sin sesión", async () => {
-    const s = season();
+    const s = await season();
     await play(s);
     const q = `seasonId=${s}&mode=${MODE}`;
     const teams = (await ladder(`scope=team&${q}`)).body;
@@ -145,7 +145,7 @@ describe("listas e historiales", () => {
       [1, "Rojos", 1012],
       [2, "Azules", 988],
     ]);
-    expect(teams.seasons).toContain(s);
+    expect(teams.seasonId).toBe(s);
     expect((await ladder(`scope=bot_version&${q}`)).body.rows).toHaveLength(4);
     expect((await ladder(`scope=bot&${q}`)).body.rows).toHaveLength(4);
     const team = (await history(`scope=team&subjectId=${teamRed}&${q}`)).body;
@@ -158,7 +158,7 @@ describe("listas e historiales", () => {
   });
 
   it("[ELO-PRIVADO] un bot privado no se identifica: ni en las listas, ni entre los integrantes, ni por su historial", async () => {
-    const s = season();
+    const s = await season();
     await play(s);
     const q = `seasonId=${s}&mode=${MODE}`;
     const urls = [`scope=bot&${q}`, `scope=bot_version&${q}`];
@@ -227,7 +227,7 @@ describe("perfiles", () => {
   });
 
   it("[ELO-PERFIL-CONGELADO] la temporada guarda su copia: editar el perfil no la cambia y con batallas no se cambia", async () => {
-    const s = season();
+    const s = await season();
     const p = (await create(profile({ initial: 1500, k: 10 }))).body;
     expect((await assign(s, { profileId: p.id, profileVersion: 1 })).status).toBe(200);
     const edited = await request(app)
@@ -259,27 +259,38 @@ describe("perfiles", () => {
     expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
     const row = await h.db("rating_profiles").where({ id: p.id }).first();
     expect([row.version, row.body.k]).toEqual([2, both.find((r) => r.status === 200)!.body.k]);
-    expect((await assign(season(), { profileId: p.id, profileVersion: 1 })).status).toBe(409);
+    expect((await assign(await season(), { profileId: p.id, profileVersion: 1 })).status).toBe(409);
   });
 
   it("[ELO-PARCIAL-CERRADA] la herencia parcial se guarda y se ve, pero ninguna temporada puede usarla", async () => {
-    const origin = season();
+    const origin = await season();
     await play(origin);
     const r = await create(profile({ carry: { policy: "partial", fraction: 0.5, fromSeasonId: origin } }));
     expect(r.body).toMatchObject({ assignable: false, examples: { previous: 1200, opensAt: 1100 } });
-    const s = season();
+    const s = await season();
     const no = await assign(s, { profileId: r.body.id, profileVersion: 1 });
     expect([no.status, no.body.error]).toEqual([400, "rating_profile_invalid"]);
     expect(await h.db("rating_season_profiles").where({ season_id: s })).toEqual([]);
   });
 
   it("continuidad: hereda de la temporada elegida; de una sin Elo o de sí misma, no", async () => {
-    const [origin, next] = [season(), season()];
+    const [origin, next] = [await season(), await season()];
     await play(origin);
     const keep = async (from: string) =>
       (await create(profile({ carry: { policy: "keep", fromSeasonId: from } }))).body;
     const good = await keep(origin);
-    expect((await assign(season(), { profileId: (await keep(season())).id, profileVersion: 1 })).status).toBe(400);
+    const close = (id: string) => h.db("seasons").where({ id }).update({ state: "closed", closed_at: new Date() });
+    // Abierta, su Elo todavía puede cambiar.
+    const open = await assign(next, { profileId: good.id, profileVersion: 1 });
+    expect([open.status, open.body.error]).toEqual([400, "rating_profile_invalid"]);
+    expect(open.body.message).toContain("sigue abierta");
+    await close(origin);
+    const empty = await season();
+    await close(empty);
+    for (const from of [empty, "no-existe"]) {
+      const r = await assign(await season(), { profileId: (await keep(from)).id, profileVersion: 1 });
+      expect([r.status, r.body.error], from).toEqual([400, "rating_profile_invalid"]);
+    }
     expect((await assign(origin, { profileId: good.id, profileVersion: 1 })).status).toBe(409);
     expect((await assign(next, { profileId: good.id, profileVersion: 1 })).status).toBe(200);
     await play(next);
@@ -288,7 +299,7 @@ describe("perfiles", () => {
   });
 
   it("provisional sin puesto hasta el mínimo de batallas", async () => {
-    const s = season();
+    const s = await season();
     const p = (await create(profile({ minBattles: 2 }))).body;
     await assign(s, { profileId: p.id, profileVersion: 1 });
     await play(s);
@@ -310,13 +321,13 @@ describe("perfiles", () => {
 
 describe("MB-004 · comparación con el recálculo", () => {
   it("[MB004-SANA] una temporada sana da cero diferencias, también con una batalla anulada por medio", async () => {
-    const s = season();
+    const s = await season();
     const [first] = await play(s, 4);
     await play(s, 2);
     await revertOfficialBattle(h.db, first);
     const r = await compare(s);
     expect(r.body.scopes.flatMap((x: { differences: unknown[] }) => x.differences)).toEqual([]);
-    expect(r.body).toMatchObject({ ok: true, onlyIndividual: 0 });
+    expect(r.body).toMatchObject({ ok: true, beforeScopes: 0, outsideProfile: 0 });
     expect(r.body.scopes.map((x: { battles: number }) => x.battles)).toEqual([6, 6, 6]);
   });
 
@@ -369,15 +380,42 @@ describe("MB-004 · comparación con el recálculo", () => {
     ],
   ];
   it.each(tamper)("[MB004-ALTERADA] detecta %s", async (_n, expected, change) => {
-    const s = season();
+    const s = await season();
     await play(s, 2);
     expect(await kindsOf(s)).toEqual([]);
     await change(s);
     expect(await kindsOf(s)).toContain(expected);
   });
 
+  it("[MB004-PERDIDA] distingue la batalla anterior a los ámbitos nuevos de la que perdió su apunte", async () => {
+    const s = await season();
+    const [id] = await play(s);
+    const wipe = async () => {
+      await h.db("scoped_rating_events").where({ season_id: s }).delete();
+      await h.db("scoped_ratings").where({ season_id: s }).delete();
+    };
+    await h.db("scoped_rating_events").where({ battle_id: id, scope: "team" }).delete();
+    await h.db("scoped_ratings").where({ season_id: s, scope: "team" }).delete();
+    expect(await kindsOf(s)).toEqual(["team:missing_battle"]);
+    await wipe();
+    expect(await kindsOf(s)).toEqual(["bot_version:missing_battle", "team:missing_battle"]);
+    await h
+      .db("battles")
+      .where({ id })
+      .update({ finished_at: new Date("2026-06-01") });
+    expect((await compare(s)).body).toMatchObject({ ok: true, beforeScopes: 1, outsideProfile: 0 });
+  });
+
+  it("lo que deja fuera el perfil se cuenta aparte; con el Elo individual devuelto tampoco falta nada", async () => {
+    const s = await season();
+    const p = (await create(profile({ teamSizes: [1] }))).body;
+    expect((await assign(s, { profileId: p.id, profileVersion: 1 })).status).toBe(200);
+    await play(s);
+    expect((await compare(s)).body).toMatchObject({ ok: true, beforeScopes: 0, outsideProfile: 1 });
+  });
+
   it("una batalla todavía en cola no es una diferencia", async () => {
-    const s = season();
+    const s = await season();
     const [id] = await play(s);
     await h.db("rating_events").where({ battle_id: id }).delete();
     await h.db("ratings").where({ season_id: s }).delete();
@@ -390,7 +428,7 @@ describe("MB-004 · comparación con el recálculo", () => {
   });
 
   it("[MB004-SOLO-LECTURA] no escribe ni una fila, y corre en una transacción de sólo lectura", async () => {
-    const s = season();
+    const s = await season();
     await play(s);
     await h.db("ratings").where({ season_id: s }).update({ rating: 1 });
     const dump = async () =>

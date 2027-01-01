@@ -14,7 +14,7 @@ import type { JobRow } from "./queue.js";
 import { applyBattleRating, revertBattleRating } from "./ratings.js";
 import { applyScopedRatings, ratingProfile } from "./scoped-ratings.js";
 import { handleUpdateStandings, recomputeSeasonStandings, revertOfficialBattle } from "./standings.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 
 let h: TestDbHandle;
 let red: TestBot[];
@@ -23,7 +23,7 @@ let teamRed: string;
 let teamBlue: string;
 const MODE = "team_deathmatch";
 /** Temporada propia de cada prueba: parten de cero sin limpiar nada. */
-const season = () => `s-${randomUUID().slice(0, 8)}`;
+const season = () => registerSeason(h.db, `s-${randomUUID().slice(0, 8)}`);
 
 beforeAll(async () => {
   h = await startTestDb();
@@ -193,7 +193,7 @@ async function assignProfile(seasonId: string, patch: Partial<RatingProfile>): P
 
 describe("los dos ámbitos", () => {
   it("un 4v4: un apunte por versión y UNO por equipo, con quienes jugaron", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     const id = await battle(t, "red");
     await run(t, id);
@@ -217,15 +217,35 @@ describe("los dos ámbitos", () => {
   });
 
   it("en el juego par los bandos se cambian y gana el equipo correcto", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     t.game = 1;
     await run(t, await battle(t, "red"));
     expect(await ratingOf(s, teamRed)).toBe(1012);
   });
 
+  it("[ELO-LOCAL] manda el bando local guardado en la batalla, aunque contradiga la paridad", async () => {
+    await h.db.raw("ALTER TABLE battles ADD COLUMN IF NOT EXISTS home_team text");
+    const s = await season();
+    const t = await tournament(s);
+    const id = await battle(t, "red");
+    const { game_index, result } = await h.db("battles").where({ id }).first("game_index", "result");
+    const redSide = result.winner as string;
+    expect(redSide).toBe(game_index % 2 === 1 ? "A" : "B");
+    // Mismo juego y mismo ganador en la pista, pero el local (rojo) jugó en el otro bando.
+    await h
+      .db("battles")
+      .where({ id })
+      .update({ home_team: redSide === "A" ? "B" : "A" });
+    await run(t, id);
+    expect([await ratingOf(s, teamRed), await ratingOf(s, teamBlue)]).toEqual([988, 1012]);
+    // Sin dato, la paridad de siempre.
+    await run(t, await battle(t, "blue"));
+    expect(await ratingOf(s, teamRed)).toBeLessThan(988);
+  });
+
   it("[ELO-VERSION-NUEVA] la versión nueva abre la suya a 1000; la anterior y la trayectoria del bot se conservan", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     await run(t, await battle(t, "red"));
     const old = await ratingOf(s, version(red[0]));
@@ -240,7 +260,7 @@ describe("los dos ámbitos", () => {
   });
 
   it("[ELO-SUPLENTE] con un suplente el equipo sigue su trayectoria y queda escrito quién jugó", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     await run(t, await battle(t, "red"));
     const id = await battle(t, "red", { reds: [[red[4]], [red[1]], [red[2]], [red[3]]] });
@@ -255,7 +275,7 @@ describe("los dos ámbitos", () => {
 
   it("[ELO-SIN-IDENTIDAD] sin equipo inscrito, o en un torneo individual, sólo puntúan las versiones", async () => {
     for (const o of [{ identity: false }, { format: "league" }]) {
-      const s = season();
+      const s = await season();
       const t = await tournament(s, o);
       const id = await battle(t, "red");
       await run(t, id);
@@ -267,7 +287,7 @@ describe("los dos ámbitos", () => {
 
 describe("no se duplica ni se pisa", () => {
   it("[ELO-REINTENTO] repetir el trabajo, también a la vez, no cambia nada", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     const id = await battle(t, "red");
     await Promise.all([run(t, id), run(t, id), run(t, id)]);
@@ -278,7 +298,7 @@ describe("no se duplica ni se pisa", () => {
   });
 
   it("la base de datos rechaza un segundo apunte de la misma batalla, ámbito y sujeto", async () => {
-    const t = await tournament(season());
+    const t = await tournament(await season());
     const id = await battle(t, "red");
     await run(t, id);
     const { id: _id, members, ...e } = (await eventsOf(id)).find((x) => x.scope === "team")!;
@@ -290,7 +310,7 @@ describe("no se duplica ni se pisa", () => {
   });
 
   it("[ELO-CONCURRENTE] diez resultados simultáneos de los mismos equipos: la cadena es continua", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     const ids: string[] = [];
     for (let i = 0; i < 10; i++) ids.push(await battle(t, i % 3 === 0 ? "blue" : i % 3 === 1 ? "red" : "draw"));
@@ -310,7 +330,7 @@ describe("no se duplica ni se pisa", () => {
 
 describe("anulación", () => {
   it("[ELO-ANULACION] devuelve los dos ámbitos una sola vez, y quien llega tarde no puntúa", async () => {
-    const s = season();
+    const s = await season();
     const t = await tournament(s);
     const first = await battle(t, "red");
     await run(t, first);
@@ -332,7 +352,7 @@ describe("anulación", () => {
   });
 
   it("anular sólo el Elo individual antes de apuntar aquí también la deja fuera", async () => {
-    const t = await tournament(season());
+    const t = await tournament(await season());
     const id = await battle(t, "red");
     await applyBattleRating(h.db, id);
     await revertBattleRating(h.db, id);
@@ -349,43 +369,51 @@ describe("lo que no puntúa", () => {
     ["un fallo técnico", {}, { endReason: "technical_limit" }],
     ["una grabación cortada", {}, { endReason: "recording_limit" }],
   ])("[ELO-NO-PUNTUA] %s, igual que en el Elo individual", async (_n, to, bo) => {
-    const t = await tournament(season(), to);
+    const t = await tournament(await season(), to);
     const id = await battle(t, "red", bo);
     expect(await applyScopedRatings(h.db, id)).toEqual({ bot_version: 0, team: 0 });
     expect(await applyBattleRating(h.db, id)).toBe(false);
     expect(await eventsOf(id)).toEqual([]);
   });
 
-  it("[ELO-PROPOSITO] ni amistosos ni pruebas, cuando el torneo lleva su propósito", async () => {
-    const trx = await h.db.transaction();
-    try {
-      const has = await trx.schema.hasColumn("tournaments", "purpose");
-      if (!has) await trx.raw("ALTER TABLE tournaments ADD COLUMN purpose text NOT NULL DEFAULT 'official'");
-      const inner = { ...h, db: trx as unknown as TestDbHandle["db"] };
-      const outer = h;
-      h = inner;
-      try {
-        for (const [purpose, expected] of [
-          ["official", 2],
-          ["friendly", 0],
-          ["test", 0],
-        ] as const) {
-          const t = await tournament(season());
-          await trx("tournaments").where({ id: t.id }).update({ purpose });
-          expect((await applyScopedRatings(trx, await battle(t, "red"))).team, purpose).toBe(expected);
-        }
-      } finally {
-        h = outer;
-      }
-    } finally {
-      await trx.rollback();
+  it("[ELO-PROPOSITO] amistosos y pruebas no mueven ninguno de los tres Elo ni la clasificación", async () => {
+    for (const [purpose, expected] of [
+      ["official", { bots: 8, bot_version: 8, team: 2, standings: 8 }],
+      ["friendly", { bots: 0, bot_version: 0, team: 0, standings: 0 }],
+      ["test", { bots: 0, bot_version: 0, team: 0, standings: 0 }],
+    ] as const) {
+      const s = await season();
+      const t = await tournament(s);
+      await h.db("tournaments").where({ id: t.id }).update({ purpose });
+      const id = await battle(t, "red");
+      await run(t, id);
+      const scopes = (await eventsOf(id)).map((e) => e.scope);
+      expect(
+        {
+          bots: (await h.db("rating_events").where({ battle_id: id })).length,
+          bot_version: scopes.filter((x) => x === "bot_version").length,
+          team: scopes.filter((x) => x === "team").length,
+          standings: (await h.db("standings").where({ season_id: s })).length,
+        },
+        purpose,
+      ).toEqual(expected);
     }
+  });
+
+  it("[ELO-CERRADA] una temporada cerrada no cambia en ninguno de los tres", async () => {
+    const s = await season();
+    const t = await tournament(s);
+    const id = await battle(t, "red");
+    await h.db("seasons").where({ id: s }).update({ state: "closed", closed_at: new Date() });
+    await run(t, id);
+    expect(await eventsOf(id)).toEqual([]);
+    expect(await h.db("rating_events").where({ battle_id: id })).toEqual([]);
   });
 });
 
 describe("temporadas y perfiles", () => {
   it("[ELO-TEMPORADA] otra temporada empieza de cero y no mueve la anterior", async () => {
-    const [s1, s2] = [season(), season()];
+    const [s1, s2] = [await season(), await season()];
     const t1 = await tournament(s1);
     await run(t1, await battle(t1, "red"));
     const t2 = await tournament(s2);
@@ -394,12 +422,12 @@ describe("temporadas y perfiles", () => {
   });
 
   it("sin perfil manda la K del torneo; con él, su valor inicial, su K, sus modalidades y sus tamaños", async () => {
-    const s1 = season();
+    const s1 = await season();
     const t1 = await tournament(s1, { k: 40 });
     await run(t1, await battle(t1, "red"));
     expect(await ratingOf(s1, teamRed)).toBe(1020);
 
-    const s2 = season();
+    const s2 = await season();
     await assignProfile(s2, { initial: 1500, k: 10 });
     const t2 = await tournament(s2, { k: 40 });
     await run(t2, await battle(t2, "red"));
@@ -412,7 +440,7 @@ describe("temporadas y perfiles", () => {
   });
 
   it("[ELO-CONTINUIDAD] hereda de la temporada de origen y guarda la base: el historial se reconstruye con ella", async () => {
-    const [s1, s2] = [season(), season()];
+    const [s1, s2] = [await season(), await season()];
     const t1 = await tournament(s1);
     await run(t1, await battle(t1, "red"));
     await assignProfile(s2, { carry: { policy: "keep", fromSeasonId: s1 } });
@@ -434,7 +462,7 @@ describe("temporadas y perfiles", () => {
   });
 
   it("[ELO-PARCIAL-CERRADA] ninguna temporada puede usar la herencia parcial", async () => {
-    const s = season();
+    const s = await season();
     await expect(
       assignProfile(s, { carry: { policy: "partial", fraction: 0.5, fromSeasonId: "season-1" } }),
     ).rejects.toMatchObject({ code: "23514" });
@@ -444,7 +472,7 @@ describe("temporadas y perfiles", () => {
 
 describe("el Elo individual de V1", () => {
   it("[ELO-V1-IDENTICO] mismas batallas con y sin los ámbitos nuevos: ratings, rating_events y standings iguales", async () => {
-    const [before, after] = [season(), season()];
+    const [before, after] = [await season(), await season()];
     const plan = ["red", "blue", "draw", "red", null, "blue"] as const;
     const play = async (s: string, score: (t: Tournament, id: string) => Promise<unknown>) => {
       const t = await tournament(s, { k: 32 });
@@ -485,7 +513,7 @@ describe("el Elo individual de V1", () => {
 describe("permisos", () => {
   it("[ELO-PERMISOS] el rol del worker basta para puntuar y no alcanza a anular, editar apuntes ni leer perfiles", async () => {
     const worker = await h.as("s9_worker");
-    const s = season();
+    const s = await season();
     await assignProfile(s, {});
     const t = await tournament(s);
     const id = await battle(t, "red");

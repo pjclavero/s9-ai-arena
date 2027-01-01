@@ -5,14 +5,15 @@
  * mientras la temporada no tenga apuntes. El Elo individual no usa perfiles: sigue las reglas de V1.
  */
 import type { Knex } from "knex";
-import { RATING_CARRY, type RatingProfile } from "../../../../packages/competition/contracts.js";
+import { RATING_CARRY, type RatingProfile, type Season } from "../../../../packages/competition/contracts.js";
 import { openingBase } from "../../../tournament-worker/src/rating-scopes.js";
 import { DEFAULT_K, EloSystem, INITIAL_RATING } from "../../../tournament-worker/src/ratings.js";
 import { lockRatingSeason } from "../../../tournament-worker/src/scoped-ratings.js";
-import { ACTIVE_SEASON_ID } from "../../../tournament-worker/src/season.js";
+import { activeSeasonId } from "../../../tournament-worker/src/season.js";
 import { audit } from "../audit.js";
 import type { Db } from "../db/connection.js";
 import { ApiError, conflict } from "../errors.js";
+import { fail, seasonNotFound } from "./seasons.js";
 
 /** Márgenes de un perfil. Las modalidades son las que se juegan en torneos: sin captura de bandera ni zonas. */
 export const PROFILE_LIMITS = {
@@ -26,7 +27,7 @@ export const PROFILE_LIMITS = {
   fraction: { min: 0.05, max: 0.95 },
 } as const;
 export const V1_PROFILE_VALUES = { initial: INITIAL_RATING, k: DEFAULT_K } as const;
-export const SEASON_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const SEASON_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ProfileBody = Omit<RatingProfile, "id" | "name" | "version">;
@@ -127,33 +128,32 @@ function describe(p: RatingProfile) {
   };
 }
 
-/** Temporadas de las que hay algo guardado, con la vigente primero. */
-export async function knownSeasons(db: Db): Promise<string[]> {
-  const { rows } = (await db.raw(
-    `SELECT season_id FROM tournaments UNION SELECT season_id FROM ratings UNION SELECT season_id FROM scoped_ratings
-     UNION SELECT season_id FROM rating_season_profiles ORDER BY 1 DESC`,
-  )) as { rows: { season_id: string }[] };
-  return [...new Set([ACTIVE_SEASON_ID, ...rows.map((r) => r.season_id)])];
-}
-
 export async function listRatingProfiles(db: Db) {
-  const [profiles, frozen, started, seasons] = await Promise.all([
+  const [profiles, frozen, started, seasons, active] = await Promise.all([
     db("rating_profiles").orderBy("name"),
     db("rating_season_profiles").select("season_id", "body", "assigned_at"),
     db("scoped_rating_events").distinct("season_id"),
-    knownSeasons(db),
+    // También los borradores: el perfil se elige antes de que la temporada empiece.
+    db("seasons")
+      .orderBy([{ column: "created_at", order: "desc" }, { column: "id" }])
+      .select("id", "name", "kind", "state"),
+    activeSeasonId(db),
   ]);
   const copies = new Map(frozen.map((f) => [f.season_id as string, f]));
   const locked = new Set(started.map((s) => s.season_id as string));
   return {
     profiles: profiles.map((p) => describe(profileOf(p))),
-    seasons: seasons.map((seasonId) => {
-      const f = copies.get(seasonId);
+    seasons: seasons.map((s) => {
+      const f = copies.get(s.id);
       return {
-        seasonId,
-        active: seasonId === ACTIVE_SEASON_ID,
-        /** Ya tiene apuntes: sus reglas no cambian. */
-        locked: locked.has(seasonId),
+        seasonId: s.id as string,
+        name: s.name as string,
+        kind: s.kind as Season["kind"],
+        state: s.state as Season["state"],
+        /** La oficial abierta. */
+        active: s.id === active,
+        /** Cerrada o ya con apuntes: sus reglas no cambian. */
+        locked: s.state === "closed" || locked.has(s.id),
         profile: f ? describe(parsed<RatingProfile>(f.body)) : null,
         assignedAt: f?.assigned_at ?? null,
       };
@@ -233,9 +233,12 @@ export async function deleteRatingProfile(db: Db, id: string, actor: Actor): Pro
 /** Copia el perfil en la temporada, o la devuelve a las reglas de V1 con `profileId: null`. */
 export async function assignRatingProfile(db: Db, seasonId: string, input: unknown, actor: Actor): Promise<void> {
   const b = (input ?? {}) as { profileId?: unknown; profileVersion?: unknown };
-  if (!SEASON_ID.test(seasonId)) throw invalid("Ese identificador de temporada no vale");
   if (b.profileId !== null && typeof b.profileId !== "string") throw invalid("Falta el perfil");
   await db.transaction(async (trx) => {
+    // Primero la fila y después el cerrojo del Elo, para no cruzarse con quien cierra la temporada (seasons.ts).
+    const season = await trx("seasons").where({ id: seasonId }).forShare().first("name", "state");
+    if (!season) throw seasonNotFound();
+    if (season.state === "closed") throw fail("season_closed", `«${season.name}» está cerrada: no cambia`);
     await lockRatingSeason(trx, seasonId, "exclusive");
     if (await trx("scoped_rating_events").where({ season_id: seasonId }).first("id"))
       throw conflict("rules_frozen", "Esa temporada ya tiene batallas puntuadas: sus reglas de Elo no cambian");
@@ -248,8 +251,12 @@ export async function assignRatingProfile(db: Db, seasonId: string, input: unkno
         throw invalid("La herencia parcial está pendiente de revisión deportiva y todavía no se puede usar");
       const from = profile.carry.fromSeasonId;
       if (from === seasonId) throw invalid("Una temporada no puede heredar de sí misma");
+      const origin = from && (await trx("seasons").where({ id: from }).first("name", "state"));
+      if (from && !origin) throw invalid("La temporada de la que se hereda no existe");
+      if (origin && origin.state !== "closed")
+        throw invalid(`«${origin.name}» sigue abierta: su Elo aún puede cambiar. Ciérrala antes de heredar de ella`);
       if (from && !(await trx("scoped_ratings").where({ season_id: from }).first("scope")))
-        throw invalid(`En ${from} no hay Elo de versión ni de equipo que heredar`);
+        throw invalid(`En «${origin.name}» no hay Elo de versión ni de equipo que heredar`);
       await trx("rating_season_profiles")
         .insert({
           season_id: seasonId,

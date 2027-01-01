@@ -7,13 +7,10 @@
  * tienen que puntuar; y la clasificación por puntos de la temporada.
  */
 import type { Knex } from "knex";
-import {
-  countsForOfficial,
-  type RatingScope,
-  type TournamentPurpose,
-} from "../../../packages/competition/contracts.js";
-import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
+import type { RatingScope } from "../../../packages/competition/contracts.js";
+import { battleCounts, isBye, parsed } from "./official-battle.js";
 import { EloSystem, INITIAL_RATING } from "./ratings.js";
+import { expectedScopes, ratingProfile } from "./scoped-ratings.js";
 import { seasonTable } from "./standings.js";
 
 export type DifferenceKind =
@@ -134,9 +131,14 @@ export interface ScopeComparison {
 }
 export interface SeasonComparison {
   scopes: ScopeComparison[];
-  /** Batallas que puntúan en el Elo individual y no en los otros dos: las anteriores a ellos o fuera del perfil. */
-  onlyIndividual: number;
+  /** Batallas sin Elo de versión ni de equipo porque se jugaron antes de que existieran. No es una diferencia. */
+  beforeScopes: number;
+  /** Batallas que el perfil de la temporada deja fuera de esos dos Elo. Tampoco lo es. */
+  outsideProfile: number;
 }
+
+/** Los Elo de versión y de equipo existen desde que se aplicó su migración: lo anterior no se rellenó. */
+const SCOPES_MIGRATION = "041_scoped_ratings";
 
 /** Batallas de la temporada y modo que tienen que puntuar. `pending`: todavía en cola. */
 async function expectedBattles(trx: Knex.Transaction, seasonId: string, mode: string) {
@@ -144,35 +146,72 @@ async function expectedBattles(trx: Knex.Transaction, seasonId: string, mode: st
     .join("tournaments as t", "t.id", "b.tournament_id")
     .leftJoin("matches as m", "m.id", "b.match_id")
     .where({ "t.season_id": seasonId, "b.mode": mode, "b.status": "finished" })
-    .whereNull("b.reverted_at")
     .select(
       "b.id",
+      "b.mode",
+      "b.game_index",
+      trx.raw("to_jsonb(b)->>'home_team' AS home_team"),
+      "b.status",
       "b.official",
+      "b.result",
+      "b.reverted_at",
+      "t.id as tournament_id",
+      "t.format",
       "t.state",
-      trx.raw("b.result->>'endReason' AS end_reason"),
-      trx.raw("m.pairing->>'bye' AS bye"),
-      // Ausente mientras el torneo no tenga esa columna: cuenta como oficial.
-      trx.raw("to_jsonb(t)->>'purpose' AS purpose"),
+      "t.purpose",
+      "m.pairing",
+      trx.raw(
+        "COALESCE(b.finished_at, b.created_at) < (SELECT migration_time FROM knex_migrations WHERE name = ?) AS before_scopes",
+        [SCOPES_MIGRATION],
+      ),
       trx.raw("(SELECT count(*)::int FROM participants p WHERE p.battle_id = b.id) AS bots"),
       trx.raw(
         "EXISTS (SELECT 1 FROM jobs j WHERE j.status IN ('queued','running') AND j.payload->>'battleId' = b.id::text) AS pending",
       ),
     );
   const scored = rows.filter(
-    (r) =>
-      countsForOfficial({
-        purpose: (r.purpose as TournamentPurpose | null) ?? "official",
-        battleOfficial: r.official,
-        tournamentState: r.state,
-      }) &&
-      !isNoSportingResultEndReason(r.end_reason ?? undefined) &&
-      r.bye !== "true" &&
-      r.bots >= 2,
+    (r) => battleCounts(r, { purpose: r.purpose, state: r.state }) && !isBye(r.pairing) && r.bots >= 2,
   );
   return {
     all: new Set(scored.map((r) => r.id as string)),
-    settled: scored.filter((r) => !r.pending).map((r) => r.id as string),
+    settled: scored.filter((r) => !r.pending),
   };
+}
+
+/** A qué batallas ya aplicadas les falta su apunte de versión o de equipo, y cuáles no tenían que llevarlo. */
+async function missingScopes(
+  trx: Knex.Transaction,
+  seasonId: string,
+  settled: Record<string, any>[],
+  noted: Record<"bot_version" | "team", Set<string>>,
+) {
+  const missing: Record<"bot_version" | "team", string[]> = { bot_version: [], team: [] };
+  let [beforeScopes, outsideProfile] = [0, 0];
+  const profile = await ratingProfile(trx, seasonId);
+  for (const b of settled) {
+    const has = { bot_version: noted.bot_version.has(b.id), team: noted.team.has(b.id) };
+    if (has.bot_version && (has.team || b.format !== "teams")) continue;
+    if (!has.bot_version && b.before_scopes) {
+      beforeScopes++;
+      continue;
+    }
+    const expected = await expectedScopes(
+      trx,
+      {
+        battle: b,
+        tournament: { id: b.tournament_id, format: b.format },
+        pairing: parsed(b.pairing),
+        result: parsed(b.result),
+        seasonId,
+      },
+      profile,
+    );
+    if (!expected) outsideProfile++;
+    else
+      for (const scope of ["bot_version", "team"] as const)
+        if (expected[scope] && !has[scope]) missing[scope].push(b.id);
+  }
+  return { missing, beforeScopes, outsideProfile };
 }
 
 const numeric = (r: Record<string, unknown>) => ({
@@ -270,25 +309,37 @@ export async function compareSeasonRatings(db: Knex, seasonId: string, mode: str
     async (trx) => {
       const { all, settled } = await expectedBattles(trx, seasonId, mode);
       const scopes: ScopeComparison[] = [];
-      const noted = new Map<RatingScope, Set<string>>();
+      const noted = { bot: new Set<string>(), bot_version: new Set<string>(), team: new Set<string>() };
+      /** Con el Elo individual devuelto (`revertBattleRating`), la batalla no puntúa en ninguno. */
+      let returned = new Set<string>();
       for (const scope of ["bot", "bot_version", "team"] as const) {
         const { entries, balances } = await readLedger(trx, scope, { season_id: seasonId, mode });
         const differences = compareLedger(entries, balances);
         const battles = new Set(entries.map((e) => e.battleId));
-        noted.set(scope, battles);
+        noted[scope] = battles;
         const live = new Set(entries.filter((e) => !e.reverted).map((e) => e.battleId));
         const battle = (kind: DifferenceKind, battleId: string) =>
           differences.push({ kind, subjectId: null, battleId, stored: null, recomputed: null });
         for (const id of live) if (!all.has(id)) battle("unexpected_battle", id);
-        // Los ámbitos nuevos no rellenan el pasado y un perfil puede dejar fuera batallas: ahí no es una diferencia.
         if (scope === "bot") {
-          for (const id of settled) if (!battles.has(id)) battle("missing_battle", id);
+          returned = new Set([...battles].filter((id) => !live.has(id)));
+          for (const { id } of settled) if (!battles.has(id)) battle("missing_battle", id);
           differences.push(...(await compareStandings(trx, seasonId, mode)));
         }
         scopes.push({ scope, battles: battles.size, subjects: balances.length, differences });
       }
-      const versions = noted.get("bot_version")!;
-      return { scopes, onlyIndividual: [...noted.get("bot")!].filter((id) => !versions.has(id)).length };
+      const { missing, ...outside } = await missingScopes(
+        trx,
+        seasonId,
+        settled.filter((b) => !returned.has(b.id)),
+        noted,
+      );
+      for (const s of scopes) {
+        if (s.scope === "bot") continue;
+        for (const battleId of missing[s.scope])
+          s.differences.push({ kind: "missing_battle", subjectId: null, battleId, stored: null, recomputed: null });
+      }
+      return { scopes, ...outside };
     },
     { isolationLevel: "repeatable read", readOnly: true },
   );

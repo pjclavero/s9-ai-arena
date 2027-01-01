@@ -46,7 +46,9 @@ export const seasonNotFound = () => fail("season_not_found", "Esa temporada no e
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
-export function seasonToJson(s: Row): Season {
+/** El perfil de Elo se guarda en un solo sitio, `rating_season_profiles`, con la copia que puntúa (rating-profiles.ts). */
+export async function seasonToJson(db: Db, s: Row): Promise<Season> {
+  const profile = await db("rating_season_profiles").where({ season_id: s.id }).first("profile_id");
   return {
     id: s.id,
     name: s.name,
@@ -55,7 +57,7 @@ export function seasonToJson(s: Row): Season {
     startsAt: iso(s.starts_at),
     closedAt: iso(s.closed_at),
     rulesSummary: s.rules_summary ?? null,
-    ratingProfileId: s.rating_profile_id ?? null,
+    ratingProfileId: (profile?.profile_id as string | undefined) ?? null,
     version: s.version,
   };
 }
@@ -81,7 +83,7 @@ export async function listSeasons(db: Db, o: { staff: boolean }) {
       if (!o.staff) q.where({ kind: "official" });
     })
     .orderBy([{ column: "starts_at", order: "desc" }, { column: "id" }])) as Row[];
-  return { currentSeasonId: await activeSeasonId(db), items: rows.map(seasonToJson) };
+  return { currentSeasonId: await activeSeasonId(db), items: await Promise.all(rows.map((s) => seasonToJson(db, s))) };
 }
 
 /** La temporada de una consulta pública: 404 si no existe o es un borrador; `null` si se pide la vigente y no hay. */
@@ -104,7 +106,7 @@ async function usage(db: Db, id: string) {
 }
 
 const adminJson = async (db: Db, s: Row) => ({
-  ...seasonToJson(s),
+  ...(await seasonToJson(db, s)),
   ...(await usage(db, s.id)),
   convertedAt: iso(s.converted_at),
   closeReason: (s.close_reason as string | null) ?? null,
@@ -296,11 +298,11 @@ async function planOf(db: Db, s: Row, action: SeasonAction): Promise<SeasonPlan>
     };
   return {
     action,
-    season: seasonToJson(s),
+    season: await seasonToJson(db, s),
     allowed: problem === null,
     problem,
     blockers,
-    closes: closes ? seasonToJson(closes) : null,
+    closes: closes ? await seasonToJson(db, closes) : null,
     ...(await usage(db, s.id)),
     leavesNoOfficial: action !== "activate" && current?.id === s.id,
     confirmPhrase: seasonPhrase(action, s.name),

@@ -15,9 +15,7 @@
  *  - Suma conservada: los deltas son intercambios por pareja (suma cero por
  *    construcción), también en batallas por equipos.
  */
-import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
-import { activeSeasonId, seasonAcceptsResults } from "./season.js";
-import { countsForOfficial } from "../../../packages/competition/contracts.js";
+import { lockScorableBattle } from "./official-battle.js";
 import type { Knex } from "knex";
 
 export const INITIAL_RATING = 1000;
@@ -96,43 +94,13 @@ export async function applyBattleRating(
   battleId: string,
   system: RatingSystem = EloSystem,
 ): Promise<boolean> {
-  const battle = await db("battles").where({ id: battleId }).first();
-  if (!battle || battle.status !== "finished") return false;
-  if (!battle.official) return false; // práctica privada: no puntúa
-  // ADR-022 · detenida por la salvaguarda técnica: sin resultado deportivo, no puntúa.
-  // V1 REPLAYS PR-5 · `recording_limit` (tope de bytes de la grabación) tampoco tiene resultado deportivo.
-  if (isNoSportingResultEndReason(resultOf(battle)?.endReason)) return false;
-
-  // D-OP-24 · un bye (avance/descanso administrativo) no es una batalla jugada: nunca da Elo.
-  // Normalmente no existe batalla colgando de un bye; la guarda cierra la puerta por si aparece.
-  if (battle.match_id) {
-    const m = await db("matches").where({ id: battle.match_id }).first("pairing");
-    const pairing = typeof m?.pairing === "string" ? safeParse(m.pairing) : m?.pairing;
-    if ((pairing as { bye?: unknown } | null | undefined)?.bye === true) return false;
-  }
-
-  const tournament = battle.tournament_id ? await db("tournaments").where({ id: battle.tournament_id }).first() : null;
-  // EQ2c · STANDINGS_POLICY: draft no aporta, ni a la clasificación ni al Elo. v1x:A · ni un amistoso ni una prueba.
-  if (
-    tournament &&
-    !countsForOfficial({
-      purpose: tournament.purpose,
-      battleOfficial: battle.official,
-      tournamentState: tournament.state,
-    })
-  )
-    return false;
-  // TD-029 · STAT_SEASON: la del torneo; sin torneo, la vigente (season.ts).
-  const seasonId = (tournament?.season_id as string | undefined) ?? (await activeSeasonId(db));
-  if (!seasonId) return false;
-  const mode = battle.mode as string;
-  const k = (tournament?.elo_k as number) ?? DEFAULT_K;
-
   return db.transaction(async (trx) => {
-    // Candado por batalla: serializa aplicaciones concurrentes y la reversión.
-    const locked = await trx("battles").where({ id: battleId }).forUpdate().first("reverted_at");
-    if (!locked || locked.reverted_at) return false; // revertida antes de puntuar
-    if (!(await seasonAcceptsResults(trx, seasonId))) return false; // v1x:A · una temporada cerrada no cambia
+    // El mismo criterio que los otros dos Elo y la clasificación (official-battle.ts).
+    const scorable = await lockScorableBattle(trx, battleId);
+    if (!scorable) return false;
+    const { seasonId } = scorable;
+    const mode = scorable.battle.mode as string;
+    const k = (scorable.tournament?.elo_k as number | undefined) ?? DEFAULT_K;
     // Idempotencia por battle_id.
     const existing = await trx("rating_events").where({ battle_id: battleId }).first();
     if (existing) return false;
@@ -293,26 +261,4 @@ export async function ratingHistory(db: Knex, botId: string, seasonId: string, m
     reverted: e.reverted as boolean,
     at: e.created_at as Date,
   }));
-}
-
-/** `battles.result` (jsonb o texto) de una fila. */
-function resultOf(battle: Record<string, unknown>): { endReason?: string } | null {
-  const r = battle.result;
-  if (!r) return null;
-  if (typeof r === "string") {
-    try {
-      return JSON.parse(r);
-    } catch {
-      return null;
-    }
-  }
-  return typeof r === "object" ? (r as { endReason?: string }) : null;
-}
-
-function safeParse(s: string): unknown {
-  try {
-    return JSON.parse(s);
-  } catch {
-    return null;
-  }
 }

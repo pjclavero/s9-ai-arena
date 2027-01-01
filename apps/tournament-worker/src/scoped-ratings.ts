@@ -8,13 +8,9 @@
  *  - anular devuelve el cambio exacto y deja el apunte marcado.
  */
 import type { Knex } from "knex";
-import {
-  countsForOfficial,
-  type CompetitionPorts,
-  type RatingProfile,
-  type TournamentPurpose,
-} from "../../../packages/competition/contracts.js";
-import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
+import type { CompetitionPorts, RatingProfile } from "../../../packages/competition/contracts.js";
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
+import { lockScorableBattle, type ScorableBattle } from "./official-battle.js";
 import {
   openingBase,
   profileAccepts,
@@ -27,7 +23,6 @@ import {
   type ScopeSide,
 } from "./rating-scopes.js";
 import { DEFAULT_K } from "./ratings.js";
-import { resolveSeasonId } from "./season.js";
 
 /** jsonb ya leído, o texto. */
 function json<T>(v: unknown): T | null {
@@ -58,7 +53,7 @@ export async function lockRatingSeason(
   await trx.raw(`SELECT ${fn}(hashtext(?))`, [`rating-season|${seasonId}`]);
 }
 
-interface ScorableBattle {
+interface BattleDetail {
   seasonId: string;
   mode: string;
   /** K del torneo (V1); un perfil de temporada manda sobre ella. */
@@ -69,30 +64,12 @@ interface ScorableBattle {
   teams: Record<string, string | null>;
 }
 
-/** Mismos filtros que `applyBattleRating` (V1), más el propósito del torneo. `null` = no puntúa. */
-async function scorableBattle(trx: Knex.Transaction, battleId: string): Promise<ScorableBattle | null> {
-  // Bloquea la batalla: serializa con otra aplicación y con su anulación.
-  const battle = await trx("battles").where({ id: battleId }).forUpdate().first();
-  if (!battle || battle.status !== "finished" || battle.reverted_at) return null;
-  const result = json<{ endReason?: string; winner?: string | null }>(battle.result);
-  if (isNoSportingResultEndReason(result?.endReason)) return null;
-
-  const tournament = battle.tournament_id ? await trx("tournaments").where({ id: battle.tournament_id }).first() : null;
-  const counts = countsForOfficial({
-    // Sin la columna (o sin torneo) es `official`: así puntúan los torneos anteriores.
-    purpose: (tournament?.purpose as TournamentPurpose | undefined) ?? "official",
-    battleOfficial: battle.official === true,
-    tournamentState: (tournament?.state as string | undefined) ?? "none",
-  });
-  if (!counts) return null;
-
-  const match = battle.match_id ? await trx("matches").where({ id: battle.match_id }).first("pairing") : null;
-  const pairing = json<{ bye?: boolean; home?: string | null; away?: string | null }>(match?.pairing);
-  if (pairing?.bye === true) return null;
-
-  // Anulación sólo del Elo individual (`revertBattleRating`), sin marca en la batalla: aquí tampoco puntúa.
-  const v1 = await trx("rating_events").where({ battle_id: battleId }).select("reverted");
-  if (v1.length > 0 && v1.every((e) => e.reverted)) return null;
+/** Bandos, equipos y resultado de una batalla que puntúa (lo decide `official-battle.ts`, como en el individual). */
+async function battleDetail(
+  trx: Knex.Transaction,
+  { battle, tournament, pairing, result, seasonId }: ScorableBattle,
+): Promise<BattleDetail | null> {
+  const battleId = battle.id as string;
 
   const rows = await trx("participants")
     .where({ battle_id: battleId })
@@ -111,16 +88,15 @@ async function scorableBattle(trx: Knex.Transaction, battleId: string): Promise<
           .distinct("team_id")
       ).map((e) => e.team_id as string),
     );
-    // Juego impar: el local es el bando A (T9.4).
-    const homeSide = battle.game_index % 2 === 1 ? "A" : "B";
+    const homeSide = homeTeamOf(battle as SidedBattle);
     teams[homeSide] = entered.has(pairing.home) ? pairing.home : null;
     teams[homeSide === "A" ? "B" : "A"] = entered.has(pairing.away) ? pairing.away : null;
   }
   return {
-    seasonId: resolveSeasonId(tournament?.season_id),
+    seasonId,
     mode: battle.mode as string,
     k: (tournament?.elo_k as number | undefined) ?? DEFAULT_K,
-    winner: result?.winner ?? null,
+    winner: (result?.winner as string | null | undefined) ?? null,
     participants: rows.map((p) => ({
       botId: p.bot_id as string,
       version: p.version as number,
@@ -129,6 +105,23 @@ async function scorableBattle(trx: Knex.Transaction, battleId: string): Promise<
     })),
     teams,
   };
+}
+
+/** Sujetos que mueve una batalla en cada ámbito. `null`: el perfil de su temporada la deja fuera. */
+function sidesOf(b: BattleDetail, profile: RatingProfile | null): Record<ScopedRatingScope, ScopeSide[]> | null {
+  if (!profileAccepts(profile, b.mode, b.participants)) return null;
+  return { bot_version: versionSides(b.participants), team: teamSides(b.participants, b.teams, b.winner) };
+}
+
+/** Lo mismo, sin escribir ni bloquear nada: para saber si a una batalla le falta su apunte (`rating-compare.ts`). */
+export async function expectedScopes(
+  trx: Knex.Transaction,
+  battle: ScorableBattle,
+  profile: RatingProfile | null,
+): Promise<Record<ScopedRatingScope, boolean> | null> {
+  const detail = await battleDetail(trx, battle);
+  const sides = detail && sidesOf(detail, profile);
+  return sides && { bot_version: sides.bot_version.length > 0, team: sides.team.length > 0 };
 }
 
 interface SubjectKey {
@@ -183,16 +176,17 @@ function inLockOrder<T>(list: T[], of: (x: T) => { scope: string; subjectId: str
 export async function applyScopedRatings(db: Knex, battleId: string): Promise<Record<ScopedRatingScope, number>> {
   const none = { bot_version: 0, team: 0 };
   return db.transaction(async (trx) => {
-    const b = await scorableBattle(trx, battleId);
+    const official = await lockScorableBattle(trx, battleId);
+    const b = official && (await battleDetail(trx, official));
     if (!b) return none;
     if (await trx("scoped_rating_events").where({ battle_id: battleId }).first("id")) return none;
     await lockRatingSeason(trx, b.seasonId, "shared");
     const profile = await ratingProfile(trx, b.seasonId);
-    if (!profileAccepts(profile, b.mode, b.participants)) return none;
+    const subjects = sidesOf(b, profile);
+    if (!subjects) return none;
     const k = profile?.k ?? b.k;
 
-    const versions = versionSides(b.participants);
-    const teams = teamSides(b.participants, b.teams, b.winner);
+    const { bot_version: versions, team: teams } = subjects;
     const keyOf = (s: ScopeSide): SubjectKey => ({
       scope: s.scope,
       subject_id: s.subjectId,
@@ -247,7 +241,7 @@ async function moveSubject(
     });
 }
 
-/** Devuelve los dos ámbitos de una batalla anulada. Repetirlo no cambia nada. Lo llama `revertOfficialBattle`. */
+/** Devuelve los dos ámbitos de una batalla anulada. Repetirlo no cambia nada. Lo llama `revertScorableBattle`. */
 export async function revertScopedRatingsInTrx(trx: Knex.Transaction, battleId: string): Promise<number> {
   const events = await trx("scoped_rating_events").where({ battle_id: battleId, reverted: false }).forUpdate();
   for (const e of inLockOrder(events, (x) => ({ scope: x.scope, subjectId: x.subject_id }))) {

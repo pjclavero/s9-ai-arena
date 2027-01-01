@@ -11,12 +11,12 @@ import { ratingProfile } from "../../../tournament-worker/src/scoped-ratings.js"
 import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
 import type { Db } from "../db/connection.js";
 import { notFound } from "../errors.js";
-import { knownSeasons } from "./rating-profiles.js";
 
 type Auth = Parameters<typeof hiddenBotIds>[1];
 export interface RatingQuery {
   scope: RatingScope;
-  seasonId: string;
+  /** `null`: se pide la vigente y no hay ninguna oficial abierta. */
+  seasonId: string | null;
   mode: string;
 }
 /** Filas que se devuelven; `total` dice cuántas hay. */
@@ -52,6 +52,7 @@ const LAST_BATTLE = `(SELECT max(b.finished_at) FROM scoped_rating_events e JOIN
     AND NOT e.reverted) AS last_battle_at`;
 
 export async function listRatings(db: Db, auth: Auth, q: RatingQuery, now = new Date()) {
+  if (q.seasonId === null) return { ...q, profile: null, total: 0, rows: [] };
   const where = { season_id: q.seasonId, mode: q.mode };
   const profile = q.scope === "bot" ? null : await ratingProfile(db, q.seasonId);
   const rows =
@@ -85,7 +86,6 @@ export async function listRatings(db: Db, auth: Auth, q: RatingQuery, now = new 
   );
   return {
     ...q,
-    seasons: await knownSeasons(db),
     profile: publicProfile(profile),
     total: played.length,
     rows: shown.map(({ r, status }, i): LadderRow => {
@@ -145,7 +145,7 @@ export async function ratingHistoryOf(db: Db, auth: Auth, q: RatingQuery & { sub
   if (version !== null && !(await db("bot_versions").where({ bot_id: m[1], version }).first("version")))
     throw notFound();
   const subject = { subjectId: q.subjectId, name: entity.name as string, version };
-  const seasons = await knownSeasons(db);
+  if (q.seasonId === null) return { ...q, subject, rating: null, base: null, events: [] };
 
   if (q.scope === "bot") {
     const current = await db("ratings").where({ bot_id: m[1], season_id: q.seasonId, mode: q.mode }).first();
@@ -163,7 +163,6 @@ export async function ratingHistoryOf(db: Db, auth: Auth, q: RatingQuery & { sub
     return {
       ...q,
       subject,
-      seasons,
       rating: current ? Number(current.rating) : null,
       base: { value: INITIAL_RATING, fromSeasonId: null, inherited: null },
       events,
@@ -196,7 +195,6 @@ export async function ratingHistoryOf(db: Db, auth: Auth, q: RatingQuery & { sub
   return {
     ...q,
     subject,
-    seasons,
     rating: current ? Number(current.rating) : null,
     base: current && {
       value: Number(current.base),
@@ -227,7 +225,7 @@ export const COMPARE_ROWS = 100;
 
 /** MB-004 · Comparación con el recálculo, con nombres para el administrador. No escribe nada. */
 export async function compareRatings(db: Db, seasonId: string, mode: string) {
-  const { scopes, onlyIndividual } = await compareSeasonRatings(db, seasonId, mode);
+  const { scopes, beforeScopes, outsideProfile } = await compareSeasonRatings(db, seasonId, mode);
   const shown = scopes.map((s) => ({
     ...s,
     total: s.differences.length,
@@ -245,7 +243,8 @@ export async function compareRatings(db: Db, seasonId: string, mode: string) {
     seasonId,
     mode,
     ok: shown.every((s) => s.total === 0),
-    onlyIndividual,
+    beforeScopes,
+    outsideProfile,
     scopes: shown.map((s) => ({
       ...s,
       differences: s.differences.map((d) => {

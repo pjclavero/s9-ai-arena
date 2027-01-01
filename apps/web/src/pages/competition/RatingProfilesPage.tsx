@@ -9,6 +9,7 @@ import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, LiveStatus, Panel, StatusBadge } from "../../ui/primitives.js";
 import { points } from "../BotRatingSection.js";
 import { SCOPES } from "./RatingsPage.js";
+import { seasonLabel, type Season } from "./seasons.js";
 
 type CarryPolicy = "reset" | "keep" | "partial";
 export interface Profile {
@@ -27,7 +28,15 @@ export interface Profile {
 }
 export interface ProfilesView {
   profiles: Profile[];
-  seasons: { seasonId: string; active: boolean; locked: boolean; profile: Profile | null }[];
+  seasons: {
+    seasonId: string;
+    name: string;
+    kind: Season["kind"];
+    state: Season["state"];
+    active: boolean;
+    locked: boolean;
+    profile: Profile | null;
+  }[];
   limits: {
     name: number;
     initial: { min: number; max: number };
@@ -49,9 +58,10 @@ const CARRY: Record<CarryPolicy, string> = {
 const sizeName = (n: number) => `${n} contra ${n}`;
 const modeName = (m: string) => (MODE_NAME as Record<string, string>)[m] ?? m;
 
-function carryText(p: Profile): string {
+function carryText(p: Profile, seasons: ProfilesView["seasons"]): string {
   if (p.carry.policy === "reset") return "Todos empiezan de cero.";
-  const from = `Quien acabó ${p.carry.fromSeasonId} con ${p.examples.previous} empieza con ${points(p.examples.opensAt)}.`;
+  const origin = seasons.find((s) => s.seasonId === p.carry.fromSeasonId)?.name ?? p.carry.fromSeasonId;
+  const from = `Quien acabó ${origin} con ${p.examples.previous} empieza con ${points(p.examples.opensAt)}.`;
   return p.carry.policy === "keep" ? from : `${from} Conserva el ${Math.round((p.carry.fraction ?? 0) * 100)} %.`;
 }
 
@@ -115,7 +125,7 @@ export function RatingProfilesPage() {
                     </li>
                     {p.minBattles > 0 && <li>Sin puesto hasta jugar {p.minBattles} batallas.</li>}
                     {p.inactivityDays !== null && <li>Sin puesto tras {p.inactivityDays} días sin jugar.</li>}
-                    <li>{carryText(p)}</li>
+                    <li>{carryText(p, v.seasons)}</li>
                   </ul>
                   {!p.assignable && (
                     <p>
@@ -168,7 +178,7 @@ export function RatingProfilesPage() {
               )}
             </Panel>
             <SeasonProfiles view={v} busy={busy} run={run} />
-            <ComparePanel seasons={v.seasons.map((s) => s.seasonId)} />
+            <ComparePanel seasons={v.seasons} />
           </>
         )}
       </ResourceView>
@@ -302,9 +312,10 @@ function ProfileForm(props: {
           <Field label="Temporada de la que se hereda">
             {(c) => (
               <select {...c} value={from} onChange={(e) => setFrom(e.target.value)}>
-                {[...new Set([...(from ? [from] : []), ...seasons.map((s) => s.seasonId)])].map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+                {from && !seasons.some((s) => s.seasonId === from) && <option value={from}>{from}</option>}
+                {seasons.map((s) => (
+                  <option key={s.seasonId} value={s.seasonId}>
+                    {seasonLabel(s)}
                   </option>
                 ))}
               </select>
@@ -350,7 +361,9 @@ function SeasonProfiles(props: {
   run: (work: () => Promise<unknown>, done: string) => Promise<boolean>;
 }) {
   const { seasons, profiles } = props.view;
-  const [season, setSeason] = useState("");
+  const open = seasons.filter((s) => !s.locked);
+  const [picked, setPicked] = useState("");
+  const season = open.find((s) => s.seasonId === picked) ?? open[0];
   const [profile, setProfile] = useState(V1);
   const usable = profiles.filter((p) => p.assignable);
 
@@ -359,11 +372,11 @@ function SeasonProfiles(props: {
     const chosen = usable.find((p) => p.id === profile);
     void props.run(
       () =>
-        api("PUT", `/admin/rating-seasons/${encodeURIComponent(season.trim())}`, {
+        api("PUT", `/admin/rating-seasons/${encodeURIComponent(season.seasonId)}`, {
           profileId: chosen?.id ?? null,
           ...(chosen ? { profileVersion: chosen.version } : {}),
         }),
-      `${season.trim()} usará ${chosen ? `«${chosen.name}»` : "las reglas de siempre"}.`,
+      `${season.name} usará ${chosen ? `«${chosen.name}»` : "las reglas de siempre"}.`,
     );
   }
 
@@ -386,62 +399,64 @@ function SeasonProfiles(props: {
           {seasons.map((s) => (
             <tr key={s.seasonId} data-testid="rating-season">
               <td data-label="Temporada">
-                {s.seasonId}
+                {seasonLabel(s)}
                 {s.active ? " (la vigente)" : ""}
+                {s.state === "draft" ? " (sin abrir)" : ""}
               </td>
               <td data-label="Perfil">
                 {s.profile ? `${s.profile.name} (versión ${s.profile.version})` : "Reglas de siempre"}
               </td>
-              <td data-label="Estado">{s.locked ? "Con batallas: no cambia" : "Se puede cambiar"}</td>
+              <td data-label="Estado">
+                {s.state === "closed"
+                  ? "Cerrada: no cambia"
+                  : s.locked
+                    ? "Con batallas: no cambia"
+                    : "Se puede cambiar"}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <form onSubmit={submit} data-testid="rating-season-form">
-        <Field label="Temporada" hint="Elige una de la lista o escribe el identificador de una nueva.">
-          {(c) => (
-            <>
-              <input
-                {...c}
-                required
-                maxLength={64}
-                list="rating-season-ids"
-                value={season}
-                onChange={(e) => setSeason(e.target.value)}
-              />
-              <datalist id="rating-season-ids">
-                {seasons
-                  .filter((s) => !s.locked)
-                  .map((s) => (
-                    <option key={s.seasonId} value={s.seasonId} />
-                  ))}
-              </datalist>
-            </>
-          )}
-        </Field>
-        <Field label="Perfil">
-          {(c) => (
-            <select {...c} value={profile} onChange={(e) => setProfile(e.target.value)}>
-              <option value={V1}>Reglas de siempre (1000 y la K del torneo)</option>
-              {usable.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
-        <Button type="submit" disabled={props.busy} data-testid="rating-season-save">
-          Usar en esta temporada
-        </Button>
-      </form>
+      {!season ? (
+        <EmptyState message="Ninguna temporada admite cambios: crea una en Administración → Temporadas." />
+      ) : (
+        <form onSubmit={submit} data-testid="rating-season-form">
+          <Field label="Temporada" hint="Para una nueva, créala antes en Temporadas y elígelo aquí antes de abrirla.">
+            {(c) => (
+              <select {...c} value={season.seasonId} onChange={(e) => setPicked(e.target.value)}>
+                {open.map((s) => (
+                  <option key={s.seasonId} value={s.seasonId}>
+                    {seasonLabel(s)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Perfil">
+            {(c) => (
+              <select {...c} value={profile} onChange={(e) => setProfile(e.target.value)}>
+                <option value={V1}>Reglas de siempre (1000 y la K del torneo)</option>
+                {usable.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Button type="submit" disabled={props.busy} data-testid="rating-season-save">
+            Usar en esta temporada
+          </Button>
+        </form>
+      )}
     </Panel>
   );
 }
 
 export interface Comparison {
   ok: boolean;
-  onlyIndividual: number;
+  beforeScopes: number;
+  outsideProfile: number;
   scopes: {
     scope: keyof typeof SCOPES;
     battles: number;
@@ -466,8 +481,8 @@ const KIND: Record<string, string> = {
   standings: "La clasificación por puntos no es la que sale al recalcular",
 };
 
-function ComparePanel(props: { seasons: string[] }) {
-  const [season, setSeason] = useState(props.seasons[0] ?? "current");
+function ComparePanel(props: { seasons: ProfilesView["seasons"] }) {
+  const [season, setSeason] = useState((props.seasons.find((s) => s.active) ?? props.seasons[0])?.seasonId ?? "");
   const [mode, setMode] = useState("deathmatch");
   const [result, setResult] = useState<Comparison | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -503,8 +518,8 @@ function ComparePanel(props: { seasons: string[] }) {
           {(c) => (
             <select {...c} value={season} onChange={pick(setSeason)}>
               {props.seasons.map((s) => (
-                <option key={s} value={s}>
-                  {s}
+                <option key={s.seasonId} value={s.seasonId}>
+                  {seasonLabel(s)}
                 </option>
               ))}
             </select>
@@ -569,10 +584,14 @@ function ComparePanel(props: { seasons: string[] }) {
           {s.total > s.differences.length && <p className="muted">Se ven las {s.differences.length} primeras.</p>}
         </div>
       ))}
-      {result && result.onlyIndividual > 0 && (
-        <p className="muted" data-testid="rating-compare-only-individual">
-          {result.onlyIndividual} batallas sólo cuentan en el Elo de los bots: son anteriores a los otros dos, o su
-          perfil las deja fuera.
+      {result && result.beforeScopes > 0 && (
+        <p className="muted" data-testid="rating-compare-before">
+          Sólo en el Elo de los bots, por ser anteriores a los otros dos: {result.beforeScopes}.
+        </p>
+      )}
+      {result && result.outsideProfile > 0 && (
+        <p className="muted" data-testid="rating-compare-outside">
+          Fuera del Elo de versiones y equipos por el perfil de la temporada: {result.outsideProfile}.
         </p>
       )}
     </Panel>

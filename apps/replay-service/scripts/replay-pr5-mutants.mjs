@@ -461,9 +461,9 @@ export const MUTANTS = [
     edits: [
       {
         file: "apps/tournament-worker/src/results.ts",
-        find: '      if (isTechnicalLimit(result)) continue;\n      const homeTeam = b.game_index % 2 === 1 ? "A" : "B";\n      const awayTeam = b.game_index % 2 === 1 ? "B" : "A";\n      home.scoreDiff',
+        find: '      if (isTechnicalLimit(result)) continue;\n      const homeTeam = homeTeamOf(b as SidedBattle);\n      const awayTeam = homeTeam === "A" ? "B" : "A";\n      home.scoreDiff',
         replace:
-          '      const homeTeam = b.game_index % 2 === 1 ? "A" : "B";\n      const awayTeam = b.game_index % 2 === 1 ? "B" : "A";\n      home.scoreDiff',
+          '      const homeTeam = homeTeamOf(b as SidedBattle);\n      const awayTeam = homeTeam === "A" ? "B" : "A";\n      home.scoreDiff',
       },
     ],
   },
