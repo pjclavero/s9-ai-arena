@@ -349,6 +349,25 @@ describe("cuotas y fallos", () => {
     expect((await journal(id))[B.b1]).toBe("saved/nothing");
   });
 
+  it("si el equipo cambia de capitán, su memoria pasa a la cuota del nuevo al guardar", async () => {
+    const save = { [B.c1]: out({ team: { add: { n: 1 } } }) };
+    const first = await battle([[B.c1]], [[B.b1]]);
+    await pin(first);
+    await finish(first, save);
+    const owner = async () => (await h.db("memory_spaces").where({ scope: "team" }).first()).owner_id;
+    expect(await owner()).toBe(U.ana);
+    await h.db("teams").where({ id: T.rojo }).update({ captain_id: U.cris });
+    try {
+      const second = await battle([[B.c1]], [[B.b1]]);
+      await pin(second);
+      await finish(second, save);
+    } finally {
+      await h.db("teams").where({ id: T.rojo }).update({ captain_id: U.ana });
+    }
+    expect(await owner()).toBe(U.cris);
+    expect(await memoryOf(T.rojo)).toEqual([{ n: 1 }, { n: 2 }]);
+  });
+
   it("dos batallas de la misma cuenta que se cierran a la vez no superan su cuota entre las dos", async () => {
     await h.db("memory_settings").update({ account_max_bytes: 10 });
     const ids = [await battle([[B.a1]], [[B.b1]]), await battle([[B.a2]], [[B.b1]])];

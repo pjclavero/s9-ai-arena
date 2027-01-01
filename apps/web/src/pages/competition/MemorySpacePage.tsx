@@ -130,6 +130,7 @@ function SnapshotItem(props: {
   const { space, snapshot: n, run } = props;
   const path = `/memory/snapshots/${n.id}`;
   const [branch, setBranch] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   return (
     <li data-testid={`memory-snapshot-${n.n}`}>
       <strong>N.º {n.n}</strong> · {when(n.createdAt)} ·{" "}
@@ -158,12 +159,29 @@ function SnapshotItem(props: {
             <Button onClick={() => void run(() => api("PATCH", path, { protected: !n.protected }))}>
               {n.protected ? "Quitar protección" : "Proteger"}
             </Button>{" "}
+            <Button onClick={() => setNote(note === null ? (n.note ?? "") : null)}>Nota</Button>{" "}
             {!n.protected && (
               <Confirm label={`Borrar la n.º ${n.n}`} onConfirm={() => void run(() => api("DELETE", path))} />
             )}
           </>
         )}
       </p>
+      {note !== null && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await api("PATCH", path, { note: note.trim() || null });
+              setNote(null);
+            });
+          }}
+        >
+          <Field label="Nota para ti" hint="Vacía, se quita.">
+            {(c) => <input {...c} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />}
+          </Field>
+          <Button type="submit">Guardar la nota</Button>
+        </form>
+      )}
       {branch !== null && (
         <form
           onSubmit={(e) => {

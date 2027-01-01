@@ -193,6 +193,22 @@ describe("una memoria", () => {
     expect(await screen.findByTestId("memory-error")).toBeTruthy(); // el fallo se ve
   });
 
+  it("pone una nota, y vacía la quita", async () => {
+    routes["PATCH /memory/snapshots/s2"] = {};
+    show(`#/memory/${M}`);
+    const two = within(await screen.findByTestId("memory-snapshot-2"));
+    for (const [typed, expected] of [
+      ["la buena", "la buena"],
+      [" ", null],
+    ]) {
+      fireEvent.click(two.getByText("Nota"));
+      fireEvent.change(two.getByLabelText("Nota para ti"), { target: { value: typed } });
+      fireEvent.click(two.getByText("Guardar la nota"));
+      await waitFor(() => expect(two.queryByLabelText("Nota para ti")).toBeNull());
+      expect(sent("PATCH").at(-1)![2]).toEqual({ note: expected });
+    }
+  });
+
   it("sin permiso de exportar no ofrece descargar, copiar ni comparar", async () => {
     routes[`GET /memory/spaces/${M}`] = { ...(routes[`GET /memory/spaces/${M}`] as object), canExport: false };
     show(`#/memory/${M}`);
