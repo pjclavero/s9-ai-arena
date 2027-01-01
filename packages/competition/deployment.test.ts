@@ -142,6 +142,44 @@ describe("despliegue", () => {
     );
   });
 
+  it("una salida pegada a un muro no deja al bando sin sitio: se busca desde la celda libre más cercana", () => {
+    // Con radio 2 no se cabe a menos de 1 m de la salida; un poco más adelante, sí.
+    const map: DeployMap = {
+      ...OPEN,
+      walls: [{ position: { x: 13, y: 40 }, halfW: 1, halfH: 6 }],
+      spawns: [spawn("red", 15, 40, 0), ...OPEN.spawns.slice(2)],
+    };
+    const slots = [{ slot: 1, forward: 6, right: 0, heading: 0, turretHeading: 0 }];
+    const red = (s: typeof slots) =>
+      resolveDeployment(map, [team("red", 1, { slots: s }, 2), team("blue", 1, { slots: null })])!;
+    expect(red(slots).adjustments).toEqual([]);
+    const moved = red([{ ...slots[0], forward: 0 }]);
+    expect(moved.adjustments).toEqual([{ botId: "red-1", reason: "obstacle", fallback: "nearest_valid" }]);
+    expect(
+      misfit(
+        moved.poses.find((p) => p.botId === "red-1")!,
+        2,
+        map,
+      ),
+    ).toBeNull();
+  });
+
+  it("nunca coloca a nadie contra un muro: si ninguna salida tiene hueco, el bando sale como en la V1", () => {
+    // Pasillo de 5 m: un chasis pesado pasa, pero no le queda 1 m a cada lado.
+    const map: DeployMap = {
+      ...OPEN,
+      walls: [
+        { position: { x: 20, y: 18.75 }, halfW: 20, halfH: 18.75 },
+        { position: { x: 20, y: 61.25 }, halfW: 20, halfH: 18.75 },
+      ],
+      spawns: [spawn("red", 15, 40, 0), ...OPEN.spawns.slice(2)],
+    };
+    const sides = [team("red", 1, {}, 2), team("blue", 1, { slots: null })];
+    const d = resolveDeployment(map, sides)!;
+    expect(d.adjustments).toEqual([{ botId: "red-1", reason: "no_cabe", fallback: "map_spawn" }]);
+    expect(d.poses.find((p) => p.botId === "red-1")).toMatchObject(sides[0].vehicles[0].v1);
+  });
+
   it("si falta el puesto de un bot, se le busca sitio junto al centro", () => {
     const sides = [team("red", 4, { slots: presetSlots("line", 2) }), team("blue", 1, { slots: null })];
     const d = resolveDeployment(OPEN, sides)!;

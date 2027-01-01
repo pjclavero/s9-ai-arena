@@ -75,7 +75,8 @@ function asV1(side: DeploySide, reason: string | null): Placed {
 
 /**
  * Puntos de la rejilla desde los que un vehículo de radio `r` puede llegar a una salida de su bando sin dejar la zona.
- * Evita colocar a alguien en un hueco cerrado por muros.
+ * Evita colocar a alguien en un hueco cerrado por muros. Una salida pegada a un muro cuenta desde la celda libre más
+ * cercana: en la V1 esa salida vale, y un chasis grande no tiene por qué caber justo en ella.
  */
 function reachable(zone: DeployZone, r: number, map: DeployMap, own: DeployMap["spawns"]) {
   const n = Math.floor(zone.radiusM / STEP_M);
@@ -90,10 +91,18 @@ function reachable(zone: DeployZone, r: number, map: DeployMap, own: DeployMap["
       if (passable(p, r, map)) open.set(key(i, j), { i, j, ...p });
     }
   const seen = new Map<string, { i: number; j: number; x: number; y: number }>();
-  const queue = [...open.values()].filter((c) =>
-    own.some((s) => Math.hypot(s.position.x - c.x, s.position.y - c.y) <= STEP_M),
-  );
-  for (const c of queue) seen.set(key(c.i, c.j), c);
+  const queue: { i: number; j: number; x: number; y: number }[] = [];
+  for (const s of own) {
+    let start: (typeof queue)[number] | null = null;
+    let bestD = Infinity;
+    for (const c of open.values()) {
+      const d = Math.hypot(s.position.x - c.x, s.position.y - c.y);
+      if (d < bestD - EPS) [start, bestD] = [c, d];
+    }
+    if (!start || seen.has(key(start.i, start.j))) continue;
+    seen.set(key(start.i, start.j), start);
+    queue.push(start);
+  }
   for (let q = 0; q < queue.length; q++) {
     const c = queue[q];
     for (const [di, dj] of [
@@ -175,7 +184,7 @@ function placeSide(side: DeploySide, map: DeployMap): Placed {
       adjustments.push({ botId: w.v.botId, reason, fallback: "nearest_valid" });
       continue;
     }
-    const spawn = own.find((s) => !collides(s.position, r, disks));
+    const spawn = own.find((s) => !misfit(s.position, r, map) && !collides(s.position, r, disks));
     if (!spawn) return asV1(side, "no_cabe");
     put(w, spawn.position, spawn.heading, spawn.heading);
     adjustments.push({ botId: w.v.botId, reason, fallback: "map_spawn" });
