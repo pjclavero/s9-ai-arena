@@ -25,7 +25,7 @@ import {
   startTeamStandingsBackfill,
 } from "./standings.js";
 import { applyBattleRating } from "./ratings.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 import type { JobRow } from "./queue.js";
 
 let h: TestDbHandle;
@@ -51,7 +51,7 @@ async function tournament(o: { season: string; mode?: string; state?: string; bo
       ruleset_id: DEFAULT_RULESET_ID,
       state: o.state ?? "running",
       created_by: adminId,
-      season_id: o.season,
+      season_id: await registerSeason(h.db, o.season),
     })
     .returning("id");
   for (const b of o.bots) {
@@ -358,7 +358,7 @@ async function tournamentF(o: { season: string; format?: string; state?: string;
       ruleset_id: DEFAULT_RULESET_ID,
       state: o.state ?? "running",
       created_by: adminId,
-      season_id: o.season,
+      season_id: await registerSeason(h.db, o.season),
     })
     .returning("id");
   for (const b of o.bots) {
@@ -625,7 +625,7 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
         ruleset_id: DEFAULT_RULESET_ID,
         state: "running",
         created_by: adminId,
-        season_id: season,
+        season_id: await registerSeason(h.db, season),
       })
       .returning("id");
     for (const b of teams.flatMap((x) => x.bots)) {

@@ -9,7 +9,7 @@ import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js
 import { seedDev, DEV_USERS, DEFAULT_RULESET_ID } from "../../api/src/db/seeds/dev.js";
 import { applyBattleRating } from "./ratings.js";
 import { leagueTable, swissStandings } from "./results.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 
 let h: TestDbHandle;
 let adminId: string;
@@ -34,7 +34,7 @@ async function tournament(format: string, bots: TestBot[]): Promise<string> {
       ruleset_id: DEFAULT_RULESET_ID,
       state: "running",
       created_by: adminId,
-      season_id: "Sbye-sem",
+      season_id: await registerSeason(h.db, "Sbye-sem"),
     })
     .returning("id");
   for (const b of bots) {

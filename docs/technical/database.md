@@ -48,6 +48,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
 | `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
+| `039_seasons` | `seasons` (una sola oficial abierta; registra `season-1`) y `championships`; en `tournaments`, `purpose`, `championship_id`, `stage` y la clave ajena de `season_id`. Ver [seasons.md](seasons.md) |
 
 ## Cómo se aplican
 

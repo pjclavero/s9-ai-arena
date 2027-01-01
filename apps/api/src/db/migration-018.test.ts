@@ -42,7 +42,8 @@ async function columns(table: string): Promise<string[]> {
 // VISIBILIDAD · `tournaments.broadcast` es de una migración POSTERIOR (019_visibility_broadcast),
 // que rollbackReverted revierte antes y migrateToLatest vuelve a aplicar: no es objeto de este test.
 // V1 · INVITACIÓN · y `tournaments.enrollment` (026_tournament_invitations).
-const LATER_COLUMNS = ["broadcast", "enrollment"];
+// v1x:A · y las tres de la 039_seasons (su valor sobre datos de V1 lo comprueba migration-039.test.ts).
+const LATER_COLUMNS = ["broadcast", "enrollment", "purpose", "championship_id", "stage"];
 async function dump() {
   const out: Record<string, unknown[]> = {};
   for (const t of TABLES) {

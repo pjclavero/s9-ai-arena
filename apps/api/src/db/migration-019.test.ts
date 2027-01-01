@@ -50,7 +50,7 @@ const withoutLater = (tn: string, rows: unknown) =>
   tn === "entries"
     ? strip(rows as unknown[], "team_id")
     : tn === "tournaments"
-      ? strip(rows as unknown[], "enrollment")
+      ? ["enrollment", "purpose", "championship_id", "stage"].reduce(strip, rows as unknown[]) // v1x:A · y las de la 039
       : // V1 MOD-WEB · y `bot_versions.suspended_from` (034_moderation_content).
         tn === "bot_versions"
         ? strip(rows as unknown[], "suspended_from")

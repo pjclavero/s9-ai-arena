@@ -18,7 +18,7 @@ import { clearStandingsCache, getStandings } from "../../api/src/services/standi
 import { handleUpdateStandings, recomputeSeasonStandings, revertOfficialBattle, seasonTable } from "./standings.js";
 import { applyBattleRating, revertBattleRating, INITIAL_RATING } from "./ratings.js";
 import { leagueTableDetailed, sortTable, type TableRow } from "./results.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 import type { JobRow } from "./queue.js";
 
 let h: TestDbHandle;
@@ -52,7 +52,7 @@ async function tournament(o: {
       ruleset_id: DEFAULT_RULESET_ID,
       state: o.state ?? "running",
       created_by: adminId,
-      season_id: o.season,
+      season_id: await registerSeason(h.db, o.season),
     })
     .returning("id");
   for (const b of o.bots) {

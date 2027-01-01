@@ -122,6 +122,7 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/moderation", // V1 MOD-WEB
       "#/eligibility", // W-03
       "#/content", // V1 MOD-WEB
+      "#/seasons", // v1x:A
       "#/maintenance", // ADM-7
     ]);
   });

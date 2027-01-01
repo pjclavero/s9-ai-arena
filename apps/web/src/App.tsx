@@ -54,6 +54,7 @@ import { TeamInvitationsNotice } from "./pages/TeamInvitations.js"; // TD-041 ·
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
+import { SeasonsPage } from "./pages/competition/SeasonsPage.js"; // v1x:A · Administración → Temporadas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
@@ -189,6 +190,7 @@ export type StaticPanelRoute =
   | "content"
   | "maintenance"
   // v1x:A · temporadas
+  | "seasons"
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
@@ -232,6 +234,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // v1x:A · temporadas
+  { name: "seasons", pattern: /^#\/seasons\/?(?:\?.*)?$/ },
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
@@ -566,6 +569,8 @@ export function App() {
       case "maintenance":
         return admin(<MaintenancePage me={me!} />);
       // v1x:A · temporadas
+      case "seasons":
+        return admin(<SeasonsPage me={me!} />);
       // v1x:B · reglamento
       // v1x:C · Elo
       // v1x:D · alineaciones

@@ -15,7 +15,7 @@ Las batallas de un torneo las juega el `tournament-worker` con el ruleset elegid
 - sus batallas las ejecuta el worker con el código de cada bot en contenedores ([TD-002](../roadmap/technical-debt.md#td-002), cerrada);
 - sin pool de mapas se juega en `mvp-arena-01`: la API y el scheduler soportan el `mapPool` (`apps/tournament-worker/src/scheduler.ts`) y la web lo envía si se marcan mapas al crear el torneo (`apps/web/src/pages/TournamentOptions.tsx`);
 - `entries_close_at` es informativo: se guarda y se enseña, pero nada cierra las inscripciones al llegar esa fecha. Al crear exige una fecha y hora ISO 8601 que exista, con zona horaria y año de cuatro cifras (400 si no);
-- la temporada de la clasificación tiene ya una sola fuente (`STAT_SEASON`, ver [abajo](#clasificación-y-rating)).
+- la temporada de la clasificación tiene una sola fuente, la tabla `seasons` (ver [abajo](#clasificación-y-rating)).
 
 ## Índice
 
@@ -150,9 +150,9 @@ La ejecución de cada batalla es la descrita en [battles.md](battles.md). El loa
 
 ## Clasificación y rating
 
-- **STAT_SEASON** (TD-029): la temporada activa es `ACTIVE_SEASON_ID = "season-1"` en `apps/tournament-worker/src/season.ts`, única fuente que usan API y worker; coincide con el `DEFAULT` de `tournaments.season_id` (un test lo compara).
-- `GET /standings?mode=&seasonId=` es anónimo, con caché de 60 s. `seasonId` ausente, vacío o `"current"` ⇒ la temporada activa; la respuesta la indica en la cabecera `X-S9-Season`. La web `#/ranking` no envía `seasonId` y ya ve lo que escribe el worker.
-- El worker puntúa en `tournaments.season_id` resuelto con la misma función (`ratings.ts`).
+- **STAT_SEASON** (TD-029): la temporada vigente es la oficial abierta de la tabla `seasons`, que API y worker leen con `apps/tournament-worker/src/season.ts`. Ver [seasons.md](seasons.md).
+- `GET /standings?mode=&seasonId=` es anónimo, con caché de 60 s. `seasonId` ausente, vacío o `"current"` ⇒ la temporada vigente (lista vacía si no hay ninguna); la respuesta la indica en la cabecera `X-S9-Season`. La web `#/ranking` no envía `seasonId` y ya ve lo que escribe el worker.
+- El worker puntúa en `tournaments.season_id` (`ratings.ts`), salvo que la temporada esté cerrada o el torneo sea amistoso o de prueba (`purpose`).
 
 ### Bye (D-OP-24)
 

@@ -205,6 +205,22 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // v1x:A · Administración → Temporadas (crear, activar, cerrar y pasar a pruebas).
+  {
+    href: "#/seasons",
+    label: "Temporadas",
+    testId: "seasons-link",
+    operations: [
+      "listAdminSeasons",
+      "createSeason",
+      "updateSeason",
+      "previewSeasonAction",
+      "activateSeason",
+      "closeSeason",
+      "convertSeason",
+    ],
+    minRole: "admin",
+  },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con motivo y caducidad; reset previo a V1).
   {
     href: "#/maintenance",

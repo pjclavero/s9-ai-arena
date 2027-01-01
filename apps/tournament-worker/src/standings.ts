@@ -23,6 +23,8 @@ import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } 
 import { applyBattleRating, revertBattleRatingInTrx, seasonRatings, INITIAL_RATING } from "./ratings.js";
 import type { JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
+import { seasonAcceptsResults } from "./season.js";
+import { countsForOfficial } from "../../../packages/competition/contracts.js";
 import { maintenanceActive } from "./maintenance.js";
 
 export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): Promise<void> {
@@ -43,6 +45,11 @@ export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): P
  * de resultados OFICIALES realmente DISPUTADOS, no del estado administrativo del torneo.
  */
 export const STANDINGS_POLICY = "official_played_not_reverted" as const;
+
+/** Puntos por enfrentamiento de la clasificación de una temporada. */
+export const STANDINGS_POINTS = { win: 3, draw: 1, loss: 0 } as const;
+/** Y sus desempates, en orden (`sortTable`). Los dos se copian en la temporada al activarla. */
+export const STANDINGS_TIEBREAKERS = ["points", "head_to_head", "score_difference", "seed"] as const;
 
 /**
  * ¿Batalla REVERTIDA? La autoridad es la marca propia de la batalla (`battles.reverted_at`,
@@ -66,6 +73,7 @@ async function revertedBattleIds(db: Knex, battleIds: string[]): Promise<Set<str
  *  - OFICIALES, TERMINADAS, del modo y de un torneo de esa temporada;
  *  - de torneos que no estén en `draft` (open/running/finished/cancelled sí: cancelar NO
  *    borra lo disputado);
+ *  - de torneos OFICIALES: ni amistosos ni de prueba (v1x:A, `countsForOfficial`);
  *  - que no terminaron por la salvaguarda técnica (`technical_limit`, ADR-022);
  *  - que no estén REVERTIDAS (`battles.reverted_at`; ver `revertedBattleIds`).
  * Unidad de V-D-E: el ENFRENTAMIENTO, resuelto con SUS juegos que cuentan
@@ -78,7 +86,7 @@ async function revertedBattleIds(db: Knex, battleIds: string[]): Promise<Set<str
  * puntuación, mejor seed de inscripción, id. Determinista e independiente del orden.
  */
 export async function seasonTable(db: Knex, seasonId: string, mode: string): Promise<TableRow[]> {
-  const battles = (await db("battles")
+  const played = (await db("battles")
     .join("tournaments", "tournaments.id", "battles.tournament_id")
     .where({
       "tournaments.season_id": seasonId,
@@ -90,10 +98,19 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
     .whereNull("battles.reverted_at")
     .whereNotNull("battles.match_id")
     .orderBy([{ column: "battles.match_id" }, { column: "battles.game_index" }, { column: "battles.id" }])
-    .select("battles.id", "battles.match_id", "battles.game_index", "battles.result", "tournaments.format")) as Record<
-    string,
-    any
-  >[];
+    .select(
+      "battles.id",
+      "battles.match_id",
+      "battles.game_index",
+      "battles.result",
+      "battles.official",
+      "tournaments.format",
+      "tournaments.purpose",
+      "tournaments.state",
+    )) as Record<string, any>[];
+  const battles = played.filter((b) =>
+    countsForOfficial({ purpose: b.purpose, battleOfficial: b.official, tournamentState: b.state }),
+  );
   const reverted = await revertedBattleIds(
     db,
     battles.map((b) => b.id as string),
@@ -158,10 +175,10 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
         const r = row(id);
         r.scoreDiff += scoreDiff;
         if (series.draw) {
-          r.points += 1;
+          r.points += STANDINGS_POINTS.draw;
           r.draws++;
         } else if (won) {
-          r.points += 3;
+          r.points += STANDINGS_POINTS.win;
           r.wins++;
           for (const o of rivals) h2h.set(`${id}|${o}`, (h2h.get(`${id}|${o}`) ?? 0) + 1);
         } else {
@@ -198,10 +215,11 @@ async function sidesByMatch(
 
 /**
  * Recalcula y ESCRIBE la clasificación de (temporada, modo) dentro de una transacción con
- * cerrojo consultivo por (temporada, modo). Idempotente.
+ * cerrojo consultivo por (temporada, modo). Idempotente. Una temporada CERRADA no se toca: queda como se cerró.
  */
 export async function recomputeSeasonStandings(db: Knex, seasonId: string, mode: string): Promise<void> {
   await db.transaction(async (trx) => {
+    if (!(await seasonAcceptsResults(trx, seasonId))) return;
     await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", [`standings|${seasonId}|${mode}`]);
     const table = await seasonTable(trx, seasonId, mode);
     const ratings = await seasonRatings(trx, seasonId, mode);
@@ -278,6 +296,8 @@ export type RevertOutcome =
   | "reverted"
   /** Ya estaba revertida: no cambia nada (idempotente). */
   | "already_reverted"
+  /** Su temporada está cerrada: no cambia nada. */
+  | "season_closed"
   /** No había nada que revertir: no existe, no es oficial, no ha terminado o es técnica. */
   | "nothing_to_revert";
 
@@ -295,11 +315,13 @@ export async function revertOfficialBattle(db: Knex, battleId: string): Promise<
     const b = await trx("battles").where({ id: battleId }).forUpdate().first();
     if (!b || !b.official || b.status !== "finished" || isTechnicalLimit(b.result)) return "nothing_to_revert";
     if (b.reverted_at) return "already_reverted";
+    const t = b.tournament_id ? await trx("tournaments").where({ id: b.tournament_id }).first("season_id") : undefined;
+    if (t && !(await seasonAcceptsResults(trx, t.season_id as string))) return "season_closed";
     await trx("battles").where({ id: battleId }).update({ reverted_at: trx.fn.now() });
     await revertBattleRatingInTrx(trx, battleId);
     return "reverted";
   });
-  if (outcome === "nothing_to_revert") return outcome;
+  if (outcome === "nothing_to_revert" || outcome === "season_closed") return outcome;
   const t = await db("battles")
     .join("tournaments", "tournaments.id", "battles.tournament_id")
     .where({ "battles.id": battleId })

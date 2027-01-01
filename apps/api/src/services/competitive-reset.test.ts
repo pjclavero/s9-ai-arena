@@ -87,6 +87,7 @@ async function seed(db: Db): Promise<void> {
     invited_by: U1,
     expires_at: new Date(Date.now() + 86400e3),
   });
+  await db("championships").insert({ season_id: "season-1", name: "Copa", participant_kind: "bot" });
   await db("catalog_versions").insert({ catalog_version: "c1", module_count: 1 });
   await db("module_definitions").insert({
     catalog_version: "c1",
@@ -664,7 +665,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
+    expect(r.guardFailures.join()).toContain(`sobran [${EXPECTED_MIGRATIONS.at(-1)}]`);
   });
 });
 

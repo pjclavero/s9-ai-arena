@@ -136,6 +136,9 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_replay: "INSERT (actor_id, action, target, detail, correlation_id)",
   },
   // v1x:A · temporadas
+  // El worker sólo las LEE: el cierre se coordina con un cerrojo consultivo (tournament-worker/src/season.ts).
+  seasons: { s9_api: RIU, s9_worker: R },
+  championships: { s9_api: RIU },
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones

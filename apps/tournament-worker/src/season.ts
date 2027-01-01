@@ -1,38 +1,56 @@
 /**
- * STAT_SEASON — ÚNICA fuente de la temporada activa (TD-029).
+ * v1x:A · Temporadas: ÚNICA fuente de «¿qué temporada es?» (TD-029), para la API y el worker.
  *
- * Antes había tres respuestas distintas a «¿qué temporada es?»:
- *  - la API (`GET /standings`) consultaba `season_id = 'current'` por defecto,
- *  - el worker (`ratings.ts`) escribía en `tournaments.season_id ?? 'season-1'`,
- *  - la migración 008 pone `tournaments.season_id DEFAULT 'season-1'`.
- * Ninguna fila tenía jamás `season_id = 'current'`, así que la clasificación
- * pública salía SIEMPRE vacía aunque hubiera torneos jugados.
- *
- * Contrato (lo consumen API, worker y, a través de la API, la web):
- *  - `ACTIVE_SEASON_ID` es la temporada activa. Coincide con el DEFAULT de la
- *    columna `tournaments.season_id` (migración 008): un torneo creado sin
- *    temporada explícita puntúa en la activa.
- *  - `"current"` (o ausencia del parámetro) es un ALIAS de la activa en la API;
- *    nunca se escribe en la BD.
- *  - Cualquier otro valor es un id de temporada literal (p. ej. histórico).
- *
- * Cambiar de temporada = cambiar esta constante Y el DEFAULT de la columna en
- * una migración nueva, en el mismo cambio (hay un test que las compara).
+ * La temporada vigente es la fila OFICIAL y ACTIVA de `seasons` (migración 039), y como mucho hay una. Se lee de la base
+ * de datos cada vez: activar otra desde la web vale en el acto, sin desplegar ni reiniciar.
+ * `"current"` es un alias público de la vigente; nunca se escribe en la base de datos.
  */
+import type { Knex } from "knex";
+import type { TournamentCompetition, TournamentPurpose } from "../../../packages/competition/contracts.js";
 
-/** Temporada activa. Debe coincidir con el DEFAULT de `tournaments.season_id`. */
-export const ACTIVE_SEASON_ID = "season-1";
+/** La temporada de la V1, y el DEFAULT de `tournaments.season_id` (hay un test que los compara). */
+export const V1_SEASON_ID = "season-1";
 
-/** Alias público de la temporada activa (parámetro `seasonId` de la API). */
+/** Alias público de la temporada vigente (parámetro `seasonId` de la API). */
 export const CURRENT_SEASON_ALIAS = "current";
 
+/** La oficial activa, o `null` si no hay ninguna (entre el cierre de una y la apertura de la siguiente). */
+export async function activeSeasonId(db: Knex): Promise<string | null> {
+  const row = await db("seasons").where({ kind: "official", state: "active" }).first("id");
+  return (row?.id as string | undefined) ?? null;
+}
+
+/** Ausente, vacío o `"current"` ⇒ la vigente (`null` si no hay); otro valor, tal cual. */
+export async function resolveSeasonId(db: Knex, raw: unknown): Promise<string | null> {
+  const v = typeof raw === "string" ? raw.trim() : "";
+  return v === "" || v === CURRENT_SEASON_ALIAS ? activeSeasonId(db) : v;
+}
+
+/** Cerrojo consultivo de una temporada: lo comparten los resultados y lo toma en exclusiva su cierre. */
+export const seasonLockKey = (seasonId: string) => `season|${seasonId}`;
+
 /**
- * Traduce el `seasonId` recibido (query string, dato de BD) a un id real:
- * ausente, vacío o `"current"` ⇒ la temporada activa; si no, el valor tal cual.
+ * ¿Admite resultados? Dentro de la transacción que los escribe: el cierre espera a que termine, y lo que llegue después
+ * ve la temporada cerrada. Una cerrada no cambia nunca más, ni su Elo ni su clasificación. Cerrojo consultivo y no de
+ * fila porque el worker sólo tiene permiso de lectura sobre `seasons`.
  */
-export function resolveSeasonId(raw: unknown): string {
-  if (typeof raw !== "string") return ACTIVE_SEASON_ID;
-  const v = raw.trim();
-  if (v === "" || v === CURRENT_SEASON_ALIAS) return ACTIVE_SEASON_ID;
-  return v;
+export async function seasonAcceptsResults(trx: Knex.Transaction, seasonId: string): Promise<boolean> {
+  await trx.raw("SELECT pg_advisory_xact_lock_shared(hashtext(?))", [seasonLockKey(seasonId)]);
+  const row = await trx("seasons").where({ id: seasonId }).first("state");
+  return row !== undefined && row.state !== "closed";
+}
+
+/** Puerto `tournamentCompetition` del contrato: para qué es un torneo y dónde cuenta. `null` = no existe. */
+export async function tournamentCompetition(db: Knex, tournamentId: string): Promise<TournamentCompetition | null> {
+  const t = await db("tournaments")
+    .where({ id: tournamentId })
+    .first("id", "purpose", "season_id", "championship_id", "stage");
+  if (!t) return null;
+  return {
+    tournamentId: t.id as string,
+    purpose: t.purpose as TournamentPurpose,
+    seasonId: t.season_id as string,
+    championshipId: (t.championship_id as string | null) ?? null,
+    stage: (t.stage as number | null) ?? null,
+  };
 }

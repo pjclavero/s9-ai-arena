@@ -16,7 +16,8 @@
  *    construcción), también en batallas por equipos.
  */
 import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
-import { resolveSeasonId } from "./season.js";
+import { activeSeasonId, seasonAcceptsResults } from "./season.js";
+import { countsForOfficial } from "../../../packages/competition/contracts.js";
 import type { Knex } from "knex";
 
 export const INITIAL_RATING = 1000;
@@ -111,10 +112,19 @@ export async function applyBattleRating(
   }
 
   const tournament = battle.tournament_id ? await db("tournaments").where({ id: battle.tournament_id }).first() : null;
-  // EQ2c · STANDINGS_POLICY: draft no aporta, ni a la clasificación ni al Elo.
-  if (tournament?.state === "draft") return false;
-  // TD-029 · STAT_SEASON: la temporada sale de la ÚNICA fuente (season.ts).
-  const seasonId = resolveSeasonId(tournament?.season_id);
+  // EQ2c · STANDINGS_POLICY: draft no aporta, ni a la clasificación ni al Elo. v1x:A · ni un amistoso ni una prueba.
+  if (
+    tournament &&
+    !countsForOfficial({
+      purpose: tournament.purpose,
+      battleOfficial: battle.official,
+      tournamentState: tournament.state,
+    })
+  )
+    return false;
+  // TD-029 · STAT_SEASON: la del torneo; sin torneo, la vigente (season.ts).
+  const seasonId = (tournament?.season_id as string | undefined) ?? (await activeSeasonId(db));
+  if (!seasonId) return false;
   const mode = battle.mode as string;
   const k = (tournament?.elo_k as number) ?? DEFAULT_K;
 
@@ -122,6 +132,7 @@ export async function applyBattleRating(
     // Candado por batalla: serializa aplicaciones concurrentes y la reversión.
     const locked = await trx("battles").where({ id: battleId }).forUpdate().first("reverted_at");
     if (!locked || locked.reverted_at) return false; // revertida antes de puntuar
+    if (!(await seasonAcceptsResults(trx, seasonId))) return false; // v1x:A · una temporada cerrada no cambia
     // Idempotencia por battle_id.
     const existing = await trx("rating_events").where({ battle_id: battleId }).first();
     if (existing) return false;

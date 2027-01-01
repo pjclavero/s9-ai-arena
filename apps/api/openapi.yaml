@@ -298,6 +298,7 @@ tags:
   - name: battles
   - name: replays
   - name: standings
+  - name: seasons # v1x:A
   - name: admin
   - name: streaming
   - name: system
@@ -4268,6 +4269,232 @@ paths:
               schema: { $ref: '#/components/schemas/RbacMatrix' }
 
   # v1x:A · temporadas
+  /seasons:
+    get:
+      tags: [seasons]
+      operationId: listSeasons
+      summary: 'Temporadas oficiales, abiertas o cerradas, de la más reciente a la más antigua. Un organizador ve también las de pruebas. Nunca los borradores.'
+      x-min-role: visitor
+      security: []
+      responses:
+        '200':
+          description: Temporadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currentSeasonId, items]
+                properties:
+                  currentSeasonId: { type: string, nullable: true, description: 'La oficial abierta; null si no hay ninguna' }
+                  items: { type: array, items: { $ref: '#/components/schemas/Season' } }
+
+  /admin/seasons:
+    get:
+      tags: [seasons, admin]
+      operationId: listAdminSeasons
+      summary: 'Todas las temporadas, con borradores y uso.'
+      x-min-role: admin
+      responses:
+        '200':
+          description: Temporadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currentSeasonId, items]
+                properties:
+                  currentSeasonId: { type: string, nullable: true }
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminSeason' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [seasons, admin]
+      operationId: createSeason
+      summary: 'Crea un borrador. No cambia nada hasta que se activa.'
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name: { type: string, maxLength: 64 }
+                kind: { enum: [official, test] }
+                startsAt: { type: string, format: date-time, nullable: true, description: 'Fecha prevista. Informativa: se abre a mano' }
+      responses:
+        '201': { description: Borrador creado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/seasons/{seasonId}:
+    patch:
+      tags: [seasons, admin]
+      operationId: updateSeason
+      summary: 'Cambia el nombre. En borrador, también el tipo y la fecha prevista.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer }
+                name: { type: string, maxLength: 64 }
+                kind: { enum: [official, test] }
+                startsAt: { type: string, format: date-time, nullable: true }
+      responses:
+        '200': { description: Temporada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_not_empty', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/preview:
+    post:
+      tags: [seasons, admin]
+      operationId: previewSeasonAction
+      summary: 'Qué pasaría al activarla, cerrarla o pasarla a pruebas, y qué lo impide. No cambia nada.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { enum: [activate, close, convert] }
+      responses:
+        '200': { description: Vista previa, content: { application/json: { schema: { $ref: '#/components/schemas/SeasonPlan' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/seasons/{seasonId}/activate:
+    post:
+      tags: [seasons, admin]
+      operationId: activateSeason
+      summary: 'Abre un borrador. Si es oficial, cierra a la vez la oficial que hubiera.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                closesSeasonId: { type: string, nullable: true, description: 'La oficial que se cierra, según la vista previa; null si ninguna. Si ya es otra, 409' }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/close:
+    post:
+      tags: [seasons, admin]
+      operationId: closeSeason
+      summary: 'Cierra una temporada sin torneos por terminar. No se puede volver a abrir y su clasificación no cambia más.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/convert:
+    post:
+      tags: [seasons, admin]
+      operationId: convertSeason
+      summary: 'Pasa a pruebas una temporada oficial, una sola vez y sin vuelta. No toca torneos, Elo ni clasificación.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                name: { type: string, maxLength: 64, description: 'Nombre nuevo, opcional' }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/season:
+    put:
+      tags: [seasons, tournaments]
+      operationId: setTournamentSeason
+      summary: 'Cambia de temporada un torneo que no ha jugado ninguna batalla. Sólo quien lo creó o el personal.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seasonId]
+              properties:
+                seasonId: { type: string }
+      responses:
+        '200': { description: Torneo, content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'tournament_season_locked · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+
   # v1x:B · reglamento
   # v1x:C · Elo
   # v1x:D · alineaciones
@@ -4296,6 +4523,7 @@ components:
     JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    SeasonId: { name: seasonId, in: path, required: true, schema: { type: string } } # v1x:A
 
   responses:
     Unauthorized:
@@ -4371,6 +4599,59 @@ components:
 
   schemas:
     # v1x:A · temporadas
+    Season:
+      type: object
+      required: [id, name, kind, state, startsAt, closedAt, rulesSummary, ratingProfileId, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { enum: [official, test] }
+        state: { enum: [draft, active, closed] }
+        startsAt: { type: string, format: date-time, nullable: true, description: 'En borrador, la prevista' }
+        closedAt: { type: string, format: date-time, nullable: true }
+        rulesSummary: { type: object, nullable: true, description: 'Con qué reglas puntúa: se copian al abrirla (`initial`, `k`, `points`, `tiebreakers`)' }
+        ratingProfileId: { type: string, nullable: true }
+        version: { type: integer, description: 'Se envía al modificarla' }
+    AdminSeason:
+      allOf:
+        - $ref: '#/components/schemas/Season'
+        - type: object
+          required: [tournaments, battles, rankedBots, convertedAt, closeReason]
+          properties:
+            tournaments: { type: integer }
+            battles: { type: integer }
+            rankedBots: { type: integer }
+            convertedAt: { type: string, format: date-time, nullable: true, description: 'Cuándo pasó de oficial a pruebas' }
+            closeReason: { type: string, nullable: true }
+    SeasonPlan:
+      type: object
+      required: [action, season, allowed, problem, blockers, closes, tournaments, battles, rankedBots, leavesNoOfficial, confirmPhrase]
+      properties:
+        action: { enum: [activate, close, convert] }
+        season: { $ref: '#/components/schemas/Season' }
+        allowed: { type: boolean }
+        problem:
+          type: object
+          nullable: true
+          properties: { error: { type: string }, message: { type: string } }
+        blockers:
+          type: array
+          description: 'Torneos sin terminar (`tournament`) y resultados aún sin aplicar (`result`)'
+          items:
+            type: object
+            required: [kind, tournamentId, name, state, battles]
+            properties:
+              kind: { enum: [tournament, result] }
+              tournamentId: { type: string }
+              name: { type: string }
+              state: { type: string }
+              battles: { type: integer }
+        closes: { allOf: [{ $ref: '#/components/schemas/Season' }], nullable: true }
+        tournaments: { type: integer }
+        battles: { type: integer }
+        rankedBots: { type: integer }
+        leavesNoOfficial: { type: boolean, description: 'El ranking público se queda sin temporada vigente' }
+        confirmPhrase: { type: string }
     # v1x:B · reglamento
     # v1x:C · Elo
     # v1x:D · alineaciones
@@ -4928,6 +5209,9 @@ components:
         mapPool: { type: array, items: { type: string } }
         roundsPerPairing: { type: integer, minimum: 1, description: 'Con intercambio de lados (cap. 19.2). Si se omite, 1. Máximo configurable (TD-085): el vigente está en `creationLimits` de listTournaments.' }
         entriesCloseAt: { type: string, format: date-time }
+        # v1x:A · temporadas
+        seasonId: { type: string, description: 'Temporada en la que cuenta. Si se omite, la oficial abierta; sin ninguna, 409 season_closed' }
+        purpose: { enum: [official, friendly, test], default: official, description: 'Sólo `official` mueve el Elo y la clasificación de su temporada' }
         seedCommitment:
           type: string
           description: 'Hash del lote de semillas, publicado ANTES del cierre (commit-reveal, E9/T9.4).'
@@ -4969,6 +5253,9 @@ components:
             state: { enum: [draft, open, closed, running, finished, cancelled] }
             seedsRevealed: { type: array, items: { type: string }, description: '#264 · lote de semillas; sólo con el torneo `finished` o `cancelled`. Antes sale su compromiso (`seedCommitment`), que se fija como muy tarde al cerrar inscripciones.' }
             rules: { $ref: '#/components/schemas/BattleRules' }
+            # v1x:A · temporadas (`seasonId` y `purpose` están en TournamentInput)
+            championshipId: { type: string, nullable: true }
+            stage: { type: integer, nullable: true, description: 'Orden dentro del campeonato, desde 1' }
             battlePlan:
               type: object
               description: 'TD-085 · sólo en getTournament: batallas del torneo completo con lo inscrito ahora.'

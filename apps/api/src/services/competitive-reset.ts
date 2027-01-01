@@ -72,7 +72,7 @@ export interface TableSpec {
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
 
 /**
- * Inventario del esquema completo del código (001…038). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
+ * Inventario del esquema completo del código (001…039). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
  * migraciones 023-035 (cada una con su motivo) y lo comprueba contra el catálogo real en cada ejecución.
  */
 export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
@@ -98,6 +98,12 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
   },
+  // ---------------------------------------------------------------- PRESERVE (v1x:A)
+  seasons: {
+    klass: "PRESERVE",
+    reason: "temporadas (039): nombre, tipo, estado y reglas; no dependen de las batallas",
+  },
+  championships: { klass: "PRESERVE", reason: "campeonatos (039): configuración; se quedan sin los torneos borrados" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",

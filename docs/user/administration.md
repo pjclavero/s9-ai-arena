@@ -331,6 +331,19 @@ Nunca aparecen credenciales.
 
 Una restauración no caduca nunca: si había un mantenimiento manual, al terminar queda activo **sin caducidad** y se sale a mano.
 
+## Temporadas
+
+En **Administración → Temporadas**. El ranking público enseña la temporada **oficial** abierta, y sólo puede haber una. Las **de pruebas** llevan su propia cuenta, aparte.
+
+| Acción | Qué hace |
+|---|---|
+| **Crear borrador** | Le da nombre, tipo y una fecha prevista, que es sólo informativa. No cambia nada |
+| **Abrir** | Empieza a admitir torneos. Si es oficial, el ranking arranca vacío, todos los bots parten de 1000 y la oficial anterior se cierra en el mismo momento |
+| **Cerrar** | Su clasificación queda fija y se puede seguir consultando. **No se puede volver a abrir** |
+| **Pasar a pruebas** | Saca del ranking público una temporada oficial. Se puede hacer una sola vez y **no tiene vuelta**. Sus torneos, su Elo y su clasificación no cambian |
+
+Antes de abrir, cerrar o pasar a pruebas verás qué va a ocurrir, y tendrás que escribir una frase y tu contraseña. No se puede cerrar con torneos sin terminar o resultados sin aplicar: la pantalla dice cuáles son. Si se cierra la oficial sin abrir otra, el ranking público se queda vacío y no se pueden crear torneos oficiales.
+
 ## Mantenimiento y reset previo a V1
 
 **Administración → Mantenimiento** (`#/maintenance`) reúne el modo mantenimiento (las mismas acciones que en «Backups», con su motivo y su caducidad) y el **reset previo a V1**.

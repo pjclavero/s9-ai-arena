@@ -53,6 +53,7 @@ import { leagueTable } from "../../../tournament-worker/src/results.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
+import { openSeasonFor, purposeOf } from "../services/seasons.js"; // v1x:A
 import {
   assertBattlesWithinLimit,
   assertTournamentCreatable,
@@ -151,6 +152,11 @@ export function tournamentToJson(t: Record<string, unknown>) {
     enrollment: enrollmentOf(t),
     // ADR-022 · copia inmutable de las reglas (ausente en torneos anteriores).
     rules: rulesToJson(rulesOf(t)),
+    // v1x:A · dónde cuenta y para qué es. Un amistoso o una prueba no mueven ninguna clasificación.
+    seasonId: t.season_id,
+    purpose: t.purpose,
+    championshipId: t.championship_id ?? null,
+    stage: t.stage ?? null,
   };
 }
 
@@ -266,6 +272,8 @@ export function tournamentRoutes(
       rules,
       broadcast,
       enrollment,
+      seasonId,
+      purpose: rawPurpose,
     } = req.body ?? {};
     if (typeof name !== "string" || !name || name.length > 64)
       throw badRequest("Escribe un nombre para el torneo, de hasta 64 caracteres");
@@ -316,6 +324,7 @@ export function tournamentRoutes(
     if (enrollment !== undefined && !isEnrollmentMode(enrollment)) {
       throw badRequest(`enrollment debe ser uno de ${ENROLLMENT_MODES.join(", ")}`);
     }
+    const purpose = purposeOf(rawPurpose);
     // V1 MOD-WEB · un catálogo o un mapa RETIRADOS no se eligen para torneos NUEVOS (409 catalog_retired / map_retired).
     await assertCatalogSelectable(db, catalogVersion);
     await assertMapPoolSelectable(db, mapPool);
@@ -344,9 +353,13 @@ export function tournamentRoutes(
       if (forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
       // TD-085 · nace con el límite vigente y lo conserva: cambiar el ajuste no toca los torneos ya creados.
       snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
+      // v1x:A · la temporada se queda abierta hasta que el torneo existe (o el alta espera a su cierre y se rechaza).
+      const season = await openSeasonFor(trx, seasonId);
       const [row] = await trx("tournaments")
         .insert({
           name,
+          season_id: season.id,
+          purpose,
           format,
           mode,
           rules: JSON.stringify(snapshot),
@@ -367,7 +380,7 @@ export function tournamentRoutes(
         actorId: req.auth!.userId,
         action: "tournament.created",
         target: `tournament:${row.id}`,
-        detail: { broadcast: row.broadcast === true, enrollment: enrollmentOf(row) },
+        detail: { broadcast: row.broadcast === true, enrollment: enrollmentOf(row), seasonId: season.id, purpose },
         correlationId: req.correlationId,
       });
       return row;
