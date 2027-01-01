@@ -54,6 +54,8 @@ import { InfrastructureFailure, toInfrastructureFailure } from "./errors.js";
 import type { AgentsKind, BattleContext, BattleExecution, BattleExecutor } from "./battle-runner.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
 import { BattleResourceRegistry, defaultBattleResources } from "./battle-resources.js";
+import type { MemoryOffer } from "../../../packages/competition/memory.js";
+import type { CollectedMemory } from "../../arena-engine/src/protocol-server.js";
 import { defaultReplayLimits, type ReplayLimitsConfig } from "./replay-limits.js";
 import { workerMetrics } from "./worker-metrics.js";
 
@@ -83,6 +85,8 @@ export interface AgentDriverInput {
   signal?: AbortSignal;
   /** OLA2-MF · titular de la reserva (`battles.claimed_by`): va en la label del contenedor. */
   owner?: string | null;
+  /** v1x:F · memoria de cada bot en esta batalla, por botId. Ausente = sin memoria. */
+  memory?: Readonly<Record<string, MemoryOffer>>;
 }
 
 export interface AgentDriverOutput {
@@ -91,6 +95,8 @@ export interface AgentDriverOutput {
   cpuMsByBot?: Record<string, number | null>;
   /** UX-06 · diagnóstico de arranque/transporte/contenedor por botId; ausente si el driver no lo sabe. */
   diagnosticsByBot?: Record<string, BotRunDiagnostics>;
+  /** v1x:F · lo que cada bot pidió guardar al acabar, por botId y sin validar. */
+  memoryByBot?: Record<string, CollectedMemory>;
 }
 
 /** Engancha agentes a los vehículos y hace avanzar la batalla hasta su final. */
@@ -503,6 +509,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
           catalogVersion: effectiveCatalogVersion,
           signal: ctx.signal,
           owner: battle.claimed_by ?? null,
+          ...(ctx.memory ? { memory: ctx.memory } : {}),
           ...(recorder ? { recordingDrain: () => recorder.drain() } : {}),
         });
         ok = true;
@@ -584,6 +591,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
         ...(recording ? { recording } : {}),
         ...(out.cpuMsByBot ? { cpuMsByBot: out.cpuMsByBot } : {}),
         ...(out.diagnosticsByBot ? { diagnosticsByBot: out.diagnosticsByBot } : {}),
+        ...(out.memoryByBot ? { memoryByBot: out.memoryByBot } : {}),
         agents: driver.kind,
       };
     } catch (err) {

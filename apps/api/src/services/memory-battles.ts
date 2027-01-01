@@ -313,6 +313,8 @@ export async function pinBattleMemory(
 export interface BotMemoryOutput {
   memorySchema: string;
   writes: unknown[];
+  /** Mandó un mensaje tan grande que no llegó a guardarse. */
+  tooBig?: boolean;
 }
 
 /** Motivos del registro, uno por ámbito. La web los traduce. */
@@ -437,6 +439,10 @@ async function learn(trx: Db, input: CommitInput, f: Frozen): Promise<Map<string
       continue;
     }
     const out = Object.hasOwn(input.outputs, b.botId) ? input.outputs[b.botId] : null;
+    if (out?.tooBig) {
+      settle("too_big");
+      continue;
+    }
     if (!out || out.writes.length === 0) {
       settle("nothing");
       continue;

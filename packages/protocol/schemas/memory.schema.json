@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://s9.arena/schemas/arena/1/memory.schema.json",
+  "title": "MEMORY · Bot → Motor",
+  "description": "Lo que el bot quiere recordar. Sólo se admite después de SHUTDOWN, dentro de su gracePeriodMs, y sólo si WELCOME trajo el campo memory. Antes o después se ignora. El servidor lo vuelve a validar entero antes de guardarlo.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "individual": {
+      "$ref": "#/$defs/changes",
+      "description": "Cambios en la memoria de esta versión del bot."
+    },
+    "team": {
+      "$ref": "#/$defs/changes",
+      "description": "Cambios en la memoria del equipo. Se funden con los de los compañeros en un orden fijo: no influye quién los envía antes. Sin memoria de equipo en esta batalla, se ignoran."
+    },
+    "log": {
+      "type": "array",
+      "maxItems": 50,
+      "items": { "type": "string", "maxLength": 200 },
+      "description": "Líneas para que las lea el dueño del bot. Ningún bot las recibe."
+    }
+  },
+  "$defs": {
+    "changes": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Se aplican en este orden: remove, set, add.",
+      "properties": {
+        "set": { "type": "object", "additionalProperties": true, "maxProperties": 1000, "description": "Claves que se escriben, con cualquier valor JSON." },
+        "add": {
+          "type": "object",
+          "maxProperties": 1000,
+          "additionalProperties": { "type": "number" },
+          "description": "Contadores a los que se suma. Una clave que no existe parte de 0."
+        },
+        "remove": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "description": "Claves que se borran."
+        }
+      }
+    }
+  }
+}

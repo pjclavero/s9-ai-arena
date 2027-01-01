@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,9 @@ class LocalSimulator:
         # Acelera el bucle (por defecto tiempo real ~33 ms/tick). Útil para correr
         # muchas batallas seguidas en un test sin esperar en tiempo real.
         self.tick_interval_ms = tick_interval_ms
+        # Memoria de cada bot que declara memory_schema, por bot_id. Se actualiza al acabar cada run(), así
+        # que dos run() seguidos del mismo simulador aprenden. {"individual": {...}, "team": {...}}.
+        self.memory: dict[str, dict[str, Any]] = {}
         self._proc: subprocess.Popen | None = None
 
     def run(self, bots: list[tuple[ArenaBot, str]], stub_bots: list[tuple[str, str, str]] | None = None) -> dict[str, Any]:
@@ -69,10 +73,19 @@ class LocalSimulator:
         if self.tick_interval_ms is not None:
             cmd += ["--tick-interval-ms", str(self.tick_interval_ms)]
 
+        memory = {b.bot_id: {"memorySchema": b.memory_schema, **self.memory.get(b.bot_id, {})}
+                  for b, _ in bots if b.memory_schema is not None}
+        if memory:
+            cmd.append("--memory-stdin")
+
         self._proc = subprocess.Popen(
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=str(repo_root()),
+            cmd, stdin=subprocess.PIPE if memory else None, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, cwd=str(repo_root()),
         )
         assert self._proc.stdout is not None
+        if self._proc.stdin is not None:
+            self._proc.stdin.write(json.dumps(memory))
+            self._proc.stdin.close()
 
         ready_line = self._proc.stdout.readline()
         if not ready_line:
@@ -94,6 +107,9 @@ class LocalSimulator:
             data = json.loads(line)
             if data.get("event") == "result":
                 result = data["result"]
+                self.memory.update(data.get("memory", {}))
+                for bot_id, problem in data.get("memoryProblems", {}).items():
+                    warnings.warn(f"Memoria de {bot_id}: {problem}", stacklevel=2)
                 break
 
         for t in threads:

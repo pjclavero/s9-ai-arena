@@ -25,6 +25,7 @@ const TARGETS = [
   ["command.schema.json", "CommandPayload"],
   ["event.schema.json", "EventPayload"],
   ["shutdown.schema.json", "ShutdownPayload"],
+  ["memory.schema.json", "MemoryPayload"],
 ];
 
 async function main() {

@@ -9,6 +9,7 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 ## Índice
 
 - [Ciclo de una batalla](#ciclo-de-una-batalla)
+- [Protocolo](#protocolo)
 - [Espacios y aislamiento](#espacios-y-aislamiento)
 - [Cómo se funden las aportaciones](#cómo-se-funden-las-aportaciones)
 - [Qué no enseña nada](#qué-no-enseña-nada)
@@ -26,6 +27,19 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 4. **Al acabar**, las aportaciones se validan y se guardan en la misma transacción que cierra la batalla. Si la batalla no se cierra, no se aprende nada.
 
 Si falla el almacenamiento de la memoria, se deshace sólo la memoria: el resultado deportivo se guarda igual y el registro dice `storage_failed`.
+
+## Protocolo
+
+Todo es opcional y se añade a `arena/1` sin cambiar lo que había:
+
+- **`HELLO.memorySchema`**: lo envía sólo un bot que usa memoria.
+- **`WELCOME.memory`**: la copia autorizada. Sólo va a quien declaró `memorySchema`, y sólo si la batalla tiene memoria.
+- **`MEMORY`**: mensaje nuevo del bot, después de `SHUTDOWN`. Antes se ignora.
+- **`SHUTDOWN.gracePeriodMs`**: 2000 ms para un bot con memoria; 500 ms para el resto, como siempre.
+
+La batalla espera las aportaciones hasta que cada bot con memoria se desconecta o gasta sus mensajes, y como mucho 2 segundos. `ProtocolServer` las recoge sin interpretarlas; las valida quien las guarda. La memoria no entra en el motor ni en la grabación, así que no aparece en los replays.
+
+Los dos SDK juegan el mismo guion contra el motor real ([`memory-scenario.json`](../../sdks/shared-contract-tests/memory-scenario.json)) y tienen que recibir y dejar lo mismo.
 
 ## Espacios y aislamiento
 
@@ -90,6 +104,7 @@ Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprend
 
 ## Documentación relacionada
 
+- [Memoria entre batallas, para autores de bots](../user/bots/memoria.md)
 - [Contratos de competición](competition-contracts.md)
 - [Base de datos](database.md)
 - [Seguridad](security.md)
