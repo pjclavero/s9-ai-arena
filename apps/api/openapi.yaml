@@ -293,6 +293,7 @@ tags:
   - name: bots
   - name: builds
   - name: maps
+  - name: deployment
   - name: catalog
   - name: tournaments
   - name: battles
@@ -4272,6 +4273,113 @@ paths:
   # v1x:C · Elo
   # v1x:D · alineaciones
   # v1x:E · mapas y despliegue
+  /formations:
+    get:
+      tags: [deployment]
+      operationId: listFormations
+      summary: 'Formaciones propias y de tus equipos.'
+      x-min-role: user
+      responses:
+        '200': { description: Formaciones, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Formation' } } } } } } }
+        '401': { description: 'Sin sesión', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    post:
+      tags: [deployment]
+      operationId: createFormation
+      summary: 'Guarda una formación propia o, con `teamId`, de un equipo del que eres miembro.'
+      x-min-role: user
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FormationInput' } } } }
+      responses:
+        '201': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/Formation' } } } }
+        '400': { description: 'formation_invalid: puestos, tamaños o mapa no válidos (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'No eres miembro de ese equipo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /formations/{formationId}:
+    put:
+      tags: [deployment]
+      operationId: updateFormation
+      summary: 'Cambia una formación. Los torneos que ya la usan conservan su copia.'
+      x-min-role: user
+      parameters: [{ name: formationId, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FormationInput' } } } }
+      responses:
+        '200': { description: Cambiada, content: { application/json: { schema: { $ref: '#/components/schemas/Formation' } } } }
+        '400': { description: 'formation_invalid: puestos, tamaños o mapa no válidos (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'formation_not_found: no existe o es ajena', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'version_conflict: alguien la cambió antes', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [deployment]
+      operationId: deleteFormation
+      summary: 'Borra una formación. Los torneos que ya la usan conservan su copia.'
+      x-min-role: user
+      parameters: [{ name: formationId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Borrada }
+        '404': { description: 'formation_not_found: no existe o es ajena', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/map-policy:
+    get:
+      tags: [deployment]
+      operationId: getTournamentMapPolicy
+      summary: 'Cómo se eligen mapas y bandos. Con mapa secreto, el mapa fijo y los de cada jornada sólo los ve quien organiza. `nonce` se publica al terminar.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Política; `config` nula si el torneo juega como siempre, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMapPolicy' } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    put:
+      tags: [deployment]
+      operationId: setTournamentMapPolicy
+      summary: 'Fija la política de mapas y bandos, o la quita con `config: null`. Sólo quien creó el torneo o el staff, y con las inscripciones sin cerrar.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version, config], properties: { version: { type: integer, minimum: 0 }, config: { nullable: true, allOf: [{ $ref: '#/components/schemas/MapPolicyConfig' }] } } } } } }
+      responses:
+        '200': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMapPolicy' } } } }
+        '400': { description: 'map_policy_invalid (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'Ni quien creó el torneo ni staff', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'deployment_locked o version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/setups:
+    get:
+      tags: [deployment]
+      operationId: listTournamentSetups
+      summary: 'Preparación de tus participantes en el torneo. La de un rival no aparece nunca.'
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Tus participantes, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/TournamentSetup' } } } } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/setups/{participantId}:
+    put:
+      tags: [deployment]
+      operationId: saveTournamentSetup
+      summary: 'Guarda preferencias de mapa y formaciones de un participante tuyo, con las inscripciones sin cerrar.'
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }, { name: participantId, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentSetupInput' } } } }
+      responses:
+        '200': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentSetup' } } } }
+        '400': { description: 'formation_invalid o map_policy_invalid (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'No existe o no es tuyo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'deployment_locked o version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/map-decisions:
+    get:
+      tags: [deployment]
+      operationId: listTournamentMapDecisions
+      summary: 'Mapa y bando de cada juego. Un mapa secreto sale como `map: null` hasta que empieza su batalla.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Juegos ya programados que puedes ver, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/MapDecisionView' } } } } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /battles/{battleId}/deployment:
+    get:
+      tags: [deployment]
+      operationId: getBattleDeployment
+      summary: 'Salida real de cada bot, con lo que hubo que adaptar. Sólo con la batalla terminada y si llevó formaciones.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '200': { description: Salida, content: { application/json: { schema: { $ref: '#/components/schemas/BattleDeployment' } } } }
+        '404': { description: 'No existe, no es visible, no ha terminado o salió como siempre', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   # v1x:F · memoria
 
 components:
@@ -4375,6 +4483,181 @@ components:
     # v1x:C · Elo
     # v1x:D · alineaciones
     # v1x:E · mapas y despliegue
+    FormationSlot:
+      type: object
+      description: 'Metros y radianes desde el centro de la zona de salida; `forward` apunta al rival.'
+      required: [slot, forward, right, heading, turretHeading]
+      properties:
+        slot: { type: integer, minimum: 1, maximum: 8 }
+        forward: { type: number }
+        right: { type: number }
+        heading: { type: number }
+        turretHeading: { type: number }
+    FormationMap:
+      type: object
+      nullable: true
+      required: [mapId, mapVersion]
+      properties:
+        mapId: { type: string }
+        mapVersion: { type: integer, minimum: 1 }
+    Formation:
+      type: object
+      required: [id, ownerTeamId, name, shape, slots, map, version]
+      properties:
+        id: { type: string }
+        ownerTeamId: { type: string, nullable: true }
+        name: { type: string, maxLength: 64 }
+        shape: { enum: [line, column, wedge, custom] }
+        slots: { type: array, items: { $ref: '#/components/schemas/FormationSlot' } }
+        map: { $ref: '#/components/schemas/FormationMap' }
+        version: { type: integer }
+    FormationInput:
+      type: object
+      required: [name, shape, slots]
+      properties:
+        name: { type: string, maxLength: 64 }
+        shape: { enum: [line, column, wedge, custom] }
+        slots: { type: array, minItems: 1, maxItems: 8, items: { $ref: '#/components/schemas/FormationSlot' } }
+        map: { $ref: '#/components/schemas/FormationMap' }
+        teamId: { type: string, nullable: true, description: Sólo al crear }
+        version: { type: integer, description: 'Obligatoria al cambiar: la que leíste' }
+    MapPolicyConfig:
+      type: object
+      required: [schema, policy, sidePolicy, secret]
+      properties:
+        schema: { enum: [1] }
+        policy: { enum: [fixed, draw, rotation, per_round, home_choice, veto, generated] }
+        sidePolicy: { enum: [fixed, draw, swap, home_away, opponent_of_map_choice] }
+        secret: { type: boolean }
+        fixedMapId: { type: string }
+        byRound: { type: array, maxItems: 64, items: { type: string } }
+        chooser: { enum: [home, alternate] }
+        generated:
+          type: object
+          required: [widthM, heightM, wallDensity]
+          properties:
+            widthM: { type: number, minimum: 60, maximum: 200 }
+            heightM: { type: number, minimum: 50, maximum: 150 }
+            wallDensity: { type: number, minimum: 0, maximum: 1 }
+    TournamentMapPolicy:
+      type: object
+      required: [config, version, pool, games, editable]
+      properties:
+        config: { nullable: true, allOf: [{ $ref: '#/components/schemas/MapPolicyConfig' }] }
+        version: { type: integer, description: '0 = sin política' }
+        pool: { type: array, items: { type: string } }
+        games: { type: integer, description: Juegos por enfrentamiento }
+        commitment: { type: string, description: 'SHA-256 de `nonce`, público desde el principio' }
+        nonce: { type: string, description: 'Semilla de los sorteos; sólo con el torneo terminado o cancelado' }
+        editable: { type: boolean }
+    MapPreferences:
+      type: object
+      required: [favourites, vetoes, side]
+      properties:
+        favourites: { type: array, items: { type: string } }
+        vetoes: { type: array, items: { type: string } }
+        side: { type: string, nullable: true, enum: [red, blue, null] }
+    ChosenFormation:
+      type: object
+      nullable: true
+      required: [formationId, name, version]
+      properties:
+        formationId: { type: string }
+        name: { type: string }
+        version: { type: integer }
+    TournamentSetup:
+      type: object
+      required: [participantId, name, bots, preferences, formation, formationByMap, mapWarnings, editable, version]
+      properties:
+        participantId: { type: string, description: Bot o equipo }
+        name: { type: string }
+        bots:
+          type: array
+          items:
+            type: object
+            required: [slot, botId, name, radiusM]
+            properties:
+              slot: { type: integer }
+              botId: { type: string }
+              name: { type: string }
+              radiusM: { type: number, nullable: true }
+        preferences: { $ref: '#/components/schemas/MapPreferences' }
+        formation: { $ref: '#/components/schemas/ChosenFormation' }
+        formationByMap: { type: object, additionalProperties: { $ref: '#/components/schemas/ChosenFormation' } }
+        mapWarnings:
+          type: array
+          nullable: true
+          description: 'Lo que se adaptará en cada mapa conocido. Nulo con mapa secreto o generado: no se ha mirado ninguno.'
+          items:
+            type: object
+            required: [mapId, side, message]
+            properties:
+              mapId: { type: string }
+              side: { type: string }
+              message: { type: string }
+        editable: { type: boolean }
+        version: { type: integer, description: '0 = sin guardar' }
+    TournamentSetupInput:
+      type: object
+      required: [version, preferences]
+      properties:
+        version: { type: integer, minimum: 0 }
+        preferences: { $ref: '#/components/schemas/MapPreferences' }
+        formationId: { type: string, nullable: true }
+        formationByMap: { type: object, additionalProperties: { type: string } }
+    MapDecisionView:
+      type: object
+      required: [battleId, matchId, round, gameIndex, homeTeam, map, trace]
+      properties:
+        battleId: { type: string }
+        matchId: { type: string }
+        round: { type: integer }
+        gameIndex: { type: integer }
+        homeTeam: { enum: [A, B], description: 'Bando del local: A = rojo, B = azul' }
+        map:
+          type: object
+          nullable: true
+          properties:
+            mapId: { type: string }
+            mapVersion: { type: integer }
+            name: { type: string }
+        trace:
+          type: array
+          nullable: true
+          description: 'Pasos de la elección. Nulo mientras quede un juego del enfrentamiento con mapa secreto.'
+          items:
+            type: object
+            required: [step, by]
+            properties:
+              step: { type: string }
+              by: { enum: [home, away, system] }
+              mapId: { type: string }
+    BattleDeployment:
+      type: object
+      required: [schema, poses, adjustments, hash]
+      properties:
+        schema: { enum: [1] }
+        poses:
+          type: array
+          items:
+            type: object
+            required: [botId, x, y, heading, turretHeading]
+            properties:
+              botId: { type: string }
+              x: { type: number }
+              y: { type: number }
+              heading: { type: number }
+              turretHeading: { type: number }
+        adjustments:
+          type: array
+          items:
+            type: object
+            required: [botId, reason, fallback]
+            properties:
+              botId: { type: string }
+              reason: { type: string }
+              fallback: { enum: [nearest_valid, map_spawn] }
+        hash: { type: string }
     # v1x:F · memoria
     Error:
       type: object
@@ -5060,7 +5343,7 @@ components:
         status: { enum: [scheduled, running, finished, failed] }
         official: { type: boolean, description: 'Las no oficiales no afectan al rating.' }
         mode: { type: string }
-        mapId: { type: string }
+        mapId: { type: string, description: 'Falta en una batalla con mapa secreto que no ha empezado.' }
         mapVersion: { type: integer }
         rulesetId: { type: string }
         mapName: { type: string, description: 'UX-D · nombre del mapa para la UI.' }

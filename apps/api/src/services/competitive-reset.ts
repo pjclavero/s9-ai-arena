@@ -98,6 +98,12 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
   },
+  // v1x:E · mapas y despliegue (043)
+  tournament_map_policies: { klass: "RESET", reason: "política de mapas de torneos borrados (043, FK CASCADE)" },
+  tournament_setups: { klass: "RESET", reason: "preferencias y formaciones por torneo borrado (043, FK CASCADE)" },
+  map_decisions: { klass: "RESET", reason: "mapa y bando por enfrentamiento borrado (043, FK CASCADE)" },
+  battle_deployments: { klass: "RESET", reason: "salida de cada batalla borrada (043, FK CASCADE)" },
+  formations: { klass: "PRESERVE", reason: "formaciones guardadas de personas y equipos (043)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -202,10 +208,14 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "rating_events", sql: "DELETE FROM rating_events" },
   { table: "battle_stats", sql: "DELETE FROM battle_stats" },
   { table: "participants", sql: "DELETE FROM participants" },
+  { table: "battle_deployments", sql: "DELETE FROM battle_deployments" },
   { table: "battles", sql: "DELETE FROM battles" },
+  { table: "map_decisions", sql: "DELETE FROM map_decisions" },
   { table: "matches", sql: "DELETE FROM matches" },
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
   { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
+  { table: "tournament_setups", sql: "DELETE FROM tournament_setups" },
+  { table: "tournament_map_policies", sql: "DELETE FROM tournament_map_policies" },
   { table: "entries", sql: "DELETE FROM entries" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },

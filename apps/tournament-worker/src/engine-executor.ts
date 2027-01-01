@@ -28,6 +28,7 @@ import { resolveVehicle } from "../../../packages/module-catalog/resolve/index.j
 import type { LoadoutInput, ModuleDefinition } from "../../../packages/module-catalog/types.js";
 import { getCatalog, latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { toEngineMap } from "../../map-service/src/to-engine-map.js";
+import { deployBattle } from "./deployment.js";
 import type { InternalMap } from "../../map-service/src/types.js";
 import { buildHeaderV2, runningVersions } from "../../arena-engine/src/replay.js";
 import {
@@ -381,6 +382,9 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       participants: engineParticipants,
       recordReplay: true,
     };
+    // Formaciones del torneo. Sin ellas `initialPoses` no existe y la batalla es la de siempre.
+    const deployment = await deployBattle(db, battle, config);
+    if (deployment) config.initialPoses = deployment.poses;
     // V1 REPLAYS PR-3 · grabador S9R/1 por intento (parciales identificados por batalla, intento y
     // titular). Si no se puede crear (disco), la batalla no arranca: fallo técnico, sin contenedores.
     let recorder: ReplayRecorder | null = null;

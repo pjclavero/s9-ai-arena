@@ -59,6 +59,7 @@ import { standingsRoutes } from "./routes/standings.js";
 // v1x:C · Elo
 // v1x:D · alineaciones
 // v1x:E · mapas y despliegue
+import { deploymentRoutes } from "./routes/deployment.js";
 // v1x:F · memoria
 import { tournamentRoutes } from "./routes/tournaments.js";
 import { mapRoutes } from "./routes/maps.js";
@@ -391,6 +392,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
+  app.use(deploymentRoutes(cfg.db, visibility));
   // v1x:F · memoria
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 

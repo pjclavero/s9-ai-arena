@@ -54,6 +54,7 @@ import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js
 import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
 import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
 import { isTournamentCancelled } from "./scheduler.js";
+import { revealSecretMap } from "../../api/src/services/map-decisions.js";
 import type { HandlerContext, JobHandler } from "./worker.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
 import {
@@ -76,6 +77,8 @@ export interface BattleRow {
   ruleset_id: string | null;
   map_id: string;
   map_version: number;
+  game_index: number;
+  home_team?: string | null;
   seed: string | null;
   result: unknown;
   /** E9/008: 'delayed' (anti-coaching E8.M) o 'visible' (la final, en claro). */
@@ -246,9 +249,32 @@ export async function claimBattle(
   owner: string,
   leaseMs: number = DEFAULT_LEASE_MS,
 ): Promise<BattleRow | null> {
+  const pending = await db("battles").where({ id: battleId }).whereNull("map_id").first("id");
+  if (!pending) return reserveBattle(db, battleId, owner, leaseMs, null);
+  // Mapa secreto: se pone en la misma transacción que la reserva. Si no se reserva, se deshace y sigue oculto.
+  const trx = await db.transaction();
+  try {
+    const claimed = await reserveBattle(trx, battleId, owner, leaseMs, await revealSecretMap(trx, battleId));
+    await (claimed ? trx.commit() : trx.rollback());
+    return claimed;
+  } catch (e) {
+    await trx.rollback();
+    throw e;
+  }
+}
+
+async function reserveBattle(
+  db: Knex,
+  battleId: string,
+  owner: string,
+  leaseMs: number,
+  secretMap: { mapId: string; mapVersion: number } | null,
+): Promise<BattleRow | null> {
   const res = await db.raw(
     `
     UPDATE battles SET
+      map_id = COALESCE(map_id, :mapId),
+      map_version = COALESCE(map_version, :mapVersion),
       status = 'running',
       started_at = now(),
       finished_at = NULL,
@@ -269,7 +295,7 @@ export async function claimBattle(
       AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
     RETURNING *
     `,
-    { owner, leaseMs, battleId },
+    { owner, leaseMs, battleId, mapId: secretMap?.mapId ?? null, mapVersion: secretMap?.mapVersion ?? null },
   );
   return (res.rows?.[0] as BattleRow | undefined) ?? null;
 }

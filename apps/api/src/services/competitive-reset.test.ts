@@ -349,10 +349,14 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "rating_events",
       "battle_stats",
       "participants",
+      "battle_deployments",
       "battles",
+      "map_decisions",
       "matches",
       "team_entry_consents",
       "tournament_invitations",
+      "tournament_setups",
+      "tournament_map_policies",
       "entries",
       "tournaments",
       "ratings",
@@ -664,7 +668,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
+    expect(r.guardFailures.join()).toMatch(/sobran \[043_deployment\]/);
   });
 });
 

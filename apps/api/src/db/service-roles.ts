@@ -62,8 +62,8 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   team_entry_consents: { s9_api: RW },
   team_invitations: { s9_api: RW },
   tournament_invitations: { s9_api: RW },
-  maps: { s9_api: RIU },
-  map_versions: { s9_api: RIU, s9_worker: R },
+  maps: { s9_api: RIU, s9_worker: RI },
+  map_versions: { s9_api: RIU, s9_worker: RI },
   catalog_versions: { s9_api: RIU, s9_worker: R },
   module_definitions: { s9_api: RI, s9_worker: R },
   loadout_modules: { s9_api: RI },
@@ -85,7 +85,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   battles: {
     s9_api: RW,
     s9_worker:
-      "SELECT, INSERT, UPDATE (status, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
+      "SELECT, INSERT, UPDATE (status, map_id, map_version, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
       "failure_kind, result, final_state_hash, engine_versions, replay_ref, replay_hash)",
     s9_replay: "SELECT, UPDATE (replay_ref, replay_hash)",
   },
@@ -140,6 +140,11 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
+  formations: { s9_api: RW, s9_worker: R },
+  tournament_map_policies: { s9_api: RW, s9_worker: R },
+  tournament_setups: { s9_api: RW, s9_worker: R },
+  map_decisions: { s9_api: RD, s9_worker: RI },
+  battle_deployments: { s9_api: RD, s9_worker: RIU },
   // v1x:F · memoria
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },

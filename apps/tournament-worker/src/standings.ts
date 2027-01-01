@@ -17,6 +17,7 @@
  * El rating es el Elo del libro mayor rating_events (T9.3), ya por temporada y modo;
  * mientras un bot no tenga eventos, su rating es el inicial (1000).
  */
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import type { Knex } from "knex";
 import { invalidateStandingsCache, updateStandings } from "../../api/src/services/standings.js";
 import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } from "./results.js";
@@ -90,10 +91,14 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
     .whereNull("battles.reverted_at")
     .whereNotNull("battles.match_id")
     .orderBy([{ column: "battles.match_id" }, { column: "battles.game_index" }, { column: "battles.id" }])
-    .select("battles.id", "battles.match_id", "battles.game_index", "battles.result", "tournaments.format")) as Record<
-    string,
-    any
-  >[];
+    .select(
+      "battles.id",
+      "battles.match_id",
+      "battles.game_index",
+      "battles.home_team",
+      "battles.result",
+      "tournaments.format",
+    )) as Record<string, any>[];
   const reverted = await revertedBattleIds(
     db,
     battles.map((b) => b.id as string),
@@ -175,7 +180,7 @@ export async function seasonTable(db: Knex, seasonId: string, mode: string): Pro
   return sortTable(rows.values(), h2h);
 }
 
-/** Bots de cada bando (`home`/`away`) en los juegos dados, por match. Juego impar: home = A (T9.4). */
+/** Bots de cada bando (`home`/`away`) en los juegos dados, por match. */
 async function sidesByMatch(
   db: Knex,
   battles: Record<string, any>[],
@@ -190,7 +195,7 @@ async function sidesByMatch(
   for (const p of parts) {
     const b = byId.get(p.battle_id)!;
     const sides = out.get(b.match_id) ?? { home: new Set<string>(), away: new Set<string>() };
-    sides[p.team === (b.game_index % 2 === 1 ? "A" : "B") ? "home" : "away"].add(p.bot_id);
+    sides[p.team === homeTeamOf(b as SidedBattle) ? "home" : "away"].add(p.bot_id);
     out.set(b.match_id, sides);
   }
   return out;

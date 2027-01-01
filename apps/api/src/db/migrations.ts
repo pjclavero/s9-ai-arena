@@ -15,6 +15,7 @@ import type { Knex } from "knex";
 // v1x:C · Elo · import de la migración 041
 // v1x:D · alineaciones · import de la migración 042
 // v1x:E · mapas y despliegue · import de la migración 043
+import { m043_deployment } from "./migration-043.js";
 // v1x:F · memoria · import de la migración 044
 
 export interface Migration {
@@ -2097,6 +2098,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:C · Elo · migración 041
   // v1x:D · alineaciones · migración 042
   // v1x:E · mapas y despliegue · migración 043
+  m043_deployment,
   // v1x:F · memoria · migración 044
 ];
 
@@ -2225,6 +2227,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:C · Elo · migración 041, si se puede revertir por nombre
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
+  // Tablas y columna propias, y el NOT NULL del mapa de `battles`, que su vuelta atrás restaura.
+  "043_deployment",
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
 ]);
 

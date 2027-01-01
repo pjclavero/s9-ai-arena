@@ -180,9 +180,9 @@ export function battleToJson(
     official: b.official,
     mode: b.mode,
     rulesetId: b.ruleset_id ?? undefined,
-    mapId: b.map_id,
+    mapId: b.map_id ?? undefined, // mapa secreto sin empezar
     mapName: b.map_name ?? undefined,
-    mapVersion: b.map_version,
+    mapVersion: b.map_version ?? undefined,
     participants: participants.map((p) => {
       const mine = viewer !== undefined && canSeeBotDiagnostics(viewer ?? undefined, p.bot_owner_id as string | null);
       return {
@@ -788,7 +788,11 @@ export function battleRoutes(
       // #264 · semilla y prueba, sólo cuando ya no queda nada en juego (seed-disclosure.ts).
       ...battleSeedFields(battle, tournament),
       versions: battle.engine_versions ?? {},
-      map: { mapId: battle.map_id, version: battle.map_version, checksum: map?.checksum ?? undefined },
+      map: {
+        mapId: battle.map_id ?? undefined,
+        version: battle.map_version ?? undefined,
+        checksum: map?.checksum ?? undefined,
+      },
       artifacts,
       finalStateHash: battle.final_state_hash ?? undefined,
     });

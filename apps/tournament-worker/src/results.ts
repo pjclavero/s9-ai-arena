@@ -12,6 +12,7 @@
 import type { Knex } from "knex";
 import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
 import { generateSwissRound, recommendedSwissRounds, type Pairing, type SwissStanding } from "./formats.js";
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import { buildMaterializeContext, materializeBattles, type MaterializeContext } from "./scheduler.js";
 import { enqueueJob, type JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
@@ -43,8 +44,7 @@ interface SeriesOutcome {
 
 /**
  * Resuelve la serie de un match cuyos juegos han terminado todos. El lado
- * (home/away) de cada juego se recupera del intercambio de lados de T9.4:
- * juego impar → home era el equipo A del motor; juego par → el B.
+ * (home/away) de cada juego lo dice `homeTeamOf`: el intercambio de T9.4 o la política de mapas.
  */
 async function resolveSeries(db: Knex, match: MatchRow, p: Pairing): Promise<SeriesOutcome> {
   const battles = await db("battles").where({ match_id: match.id }).orderBy("game_index", "asc");
@@ -77,8 +77,8 @@ export function seriesOutcome(
     if (b.status === "failed") continue;
     const result = typeof b.result === "string" ? JSON.parse(b.result) : (b.result ?? {});
     if (isTechnicalLimit(result)) continue; // ADR-022 · sin resultado deportivo
-    const homeTeam = b.game_index % 2 === 1 ? "A" : "B";
-    const awayTeam = b.game_index % 2 === 1 ? "B" : "A";
+    const homeTeam = homeTeamOf(b as SidedBattle);
+    const awayTeam = homeTeam === "A" ? "B" : "A";
     if (result.winner === homeTeam) homeWins++;
     else if (result.winner === awayTeam) awayWins++;
     homeScore += Number(result.score?.[homeTeam] ?? 0);
@@ -447,8 +447,8 @@ export async function leagueTableDetailed(
       const result = typeof b.result === "string" ? JSON.parse(b.result) : (b.result ?? {});
       // Coherente con `seriesOutcome`: un juego sin resultado deportivo no aporta puntuación (ni parcial).
       if (isTechnicalLimit(result)) continue;
-      const homeTeam = b.game_index % 2 === 1 ? "A" : "B";
-      const awayTeam = b.game_index % 2 === 1 ? "B" : "A";
+      const homeTeam = homeTeamOf(b as SidedBattle);
+      const awayTeam = homeTeam === "A" ? "B" : "A";
       home.scoreDiff += Number(result.score?.[homeTeam] ?? 0) - Number(result.score?.[awayTeam] ?? 0);
       away.scoreDiff += Number(result.score?.[awayTeam] ?? 0) - Number(result.score?.[homeTeam] ?? 0);
     }
