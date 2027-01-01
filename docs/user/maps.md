@@ -28,6 +28,7 @@ La paleta del editor tiene estas herramientas:
 | **Bandera** (roja y azul) | Una bandera con su equipo; se recoge acercándose. |
 
 - Si un bando tiene más vehículos que puntos de aparición, el motor coloca los demás alrededor de los del mapa, nunca más cerca del rival.
+- Puedes preparar dónde sale cada bot con una [formación de salida](formations.md).
 - Una **base** rectangular cuenta como el círculo inscrito (manda la dimensión menor); una **zona** también.
 - Las zonas de tipo «no entrar» o «cobertura» sólo cuentan para validar el mapa, no llegan a la batalla.
 - Una caja tiene vida según su material. Un mapa no debe depender de romper cajas para llegar a los objetivos, salvo que lo declare.

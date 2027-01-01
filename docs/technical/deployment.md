@@ -1,0 +1,69 @@
+# Mapas, bandos y despliegue
+
+Cómo se elige el mapa y el bando de cada juego y dónde sale cada bot. Contrato común: [competition-contracts.md](competition-contracts.md). Uso: [formaciones](../user/formations.md).
+
+**Estado:** en desarrollo (v1x, equipo E). Un torneo sin política de mapas ni formaciones se juega como en la V1.
+
+## Piezas
+
+| Fichero de `packages/competition` | Qué hace | Navegador |
+|---|---|---|
+| `formation.ts` | Geometría, formas de manual, validación, fichero de intercambio | sí |
+| `map-policy.ts` | Política de mapas del torneo y preferencias: tipos y validación | sí |
+| `deployment.ts` | Coloca las formaciones en el mapa de la batalla | no |
+| `map-selection.ts` | Decide mapa y bando de cada juego de un enfrentamiento | no |
+| `hash.ts` | Huellas y sorteos con semilla | no |
+
+Todas son funciones puras: la misma entrada da la misma salida.
+
+## Zona de salida
+
+Un mapa no declara zonas: se calcula una por bando.
+
+- **Centro:** la media de sus salidas.
+- **`forward`:** hacia el centro de las salidas rivales.
+- **`right`:** `forward` + 90° (`-sin`, `cos`). Es la derecha tal como dibuja la web, que pinta `y` hacia abajo.
+- **Radio:** 12 m, o un tercio de la distancia al rival si es menor. Así dos zonas nunca se tocan.
+
+## Encaje en el mapa
+
+1. Sale donde se pidió si cabe (1 m de hueco, la regla `isClearOfMap` del motor), está en la zona y puede salir de ahí.
+2. Si no, en el punto válido más cercano de una rejilla de medio metro.
+3. Si no hay, en una salida libre del mapa de su bando.
+4. Si tampoco, **todo el bando** sale como en la V1.
+
+Primero se coloca quien cabe donde pidió: un recolocado no le quita el sitio. «Puede salir» quiere decir que hay camino sin cruzar muros hasta una salida del mapa; las cajas no cuentan, porque se rompen. Cada bando se resuelve sin mirar al otro. Cada cambio queda en `adjustments` con su motivo.
+
+La torreta sale orientada sin pasar del arco de su montura.
+
+## Elección del mapa
+
+| Política | Cómo |
+|---|---|
+| `fixed` | Siempre el mismo |
+| `draw` | Sorteo sin repetir dentro del enfrentamiento mientras queden mapas |
+| `rotation` | Lista barajada una vez; toda la jornada juega lo mismo y no se repite hasta dar la vuelta |
+| `per_round` | Uno por jornada |
+| `home_choice` | El favorito del local, o por turnos (`chooser: alternate`) |
+| `veto` | Vetos y elecciones por turnos; con juegos impares el último que queda es el desempate |
+| `generated` | Uno nuevo por juego, del generador vigente |
+
+Mejor de tres con siete mapas: dos vetos, dos elecciones, dos vetos y desempate. Empieza quien diga el sorteo.
+
+Nadie elige en directo: valen las preferencias guardadas (`favourites`, `vetoes`, `side`). A quien no dejó ninguna se le elige por sorteo.
+
+## Bandos
+
+| Política | Cómo |
+|---|---|
+| `fixed` | El local siempre rojo |
+| `draw` | Sorteo por juego |
+| `swap` | Rojo en los impares, azul en los pares (la regla de la V1) |
+| `home_away` | En liga, rojo en casa. Sin partido de vuelta, media serie en cada bando |
+| `opponent_of_map_choice` | Elige quien no eligió el mapa; sin preferencia o en el desempate, sorteo |
+
+`red` es el equipo `A` del motor: le toca el primer grupo de salidas del mapa.
+
+## Traza
+
+`MapDecision.trace` guarda cada paso (`veto`, `pick`, `pick_by_draw`, `decider`, `side_choice:blue`…) y quién lo dio. Con la semilla y las preferencias se puede repetir la decisión.

@@ -55,6 +55,7 @@ import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administra
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
+import { FormationsPage } from "./pages/competition/FormationsPage.js";
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
 import { ReplaysPage } from "./pages/ReplaysPage.js"; // R7-A · listado global de replays
@@ -193,6 +194,7 @@ export type StaticPanelRoute =
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
+  | "formations"
   // v1x:F · memoria
   | "account"
   | "recoveryKit"
@@ -236,6 +238,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
+  { name: "formations", pattern: /^#\/formations(?:[/?].*)?$/ },
   // v1x:F · memoria
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
@@ -570,6 +573,8 @@ export function App() {
       // v1x:C · Elo
       // v1x:D · alineaciones
       // v1x:E · mapas y despliegue
+      case "formations":
+        return <FormationsPage />;
       // v1x:F · memoria
       case "account":
         return (
