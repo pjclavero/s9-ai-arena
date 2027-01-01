@@ -101,7 +101,17 @@ export const m041_scoped_ratings: Migration = {
       );
     `);
   },
-  // Vuelta atrás: se pierden los Elo de versión y de equipo y los perfiles. El Elo individual no cambia.
+  /** Empieza vacía y no se rellena del pasado: lo que tenga no se puede reconstruir. */
+  async rollbackLoss(db: Knex) {
+    const { rows } = await db.raw(`
+      SELECT (SELECT count(*)::int FROM scoped_ratings) + (SELECT count(*)::int FROM scoped_rating_events) AS ratings,
+             (SELECT count(*)::int FROM rating_profiles) + (SELECT count(*)::int FROM rating_season_profiles) AS profiles`);
+    const { ratings, profiles } = rows[0];
+    return ratings + profiles === 0
+      ? null
+      : `hay ${ratings} registros de Elo de versiones y equipos y ${profiles} de perfiles de Elo`;
+  },
+  // Vuelta atrás: sólo con las tablas vacías. El Elo individual no cambia.
   async down(db: Knex) {
     await db.raw(`
       DROP TABLE IF EXISTS rating_season_profiles, rating_profiles, scoped_rating_events, scoped_ratings;

@@ -176,14 +176,31 @@ export const m040_rule_templates: Migration = {
       });
     }
   },
-  // Vuelta atrás: se pierden las plantillas y las reglas elegidas. Un torneo que no usara las de V1 vuelve a puntuar
-  // con ellas; sus resultados, su campeón y el Elo no cambian. Un campeonato abierto conserva su copia de las reglas.
+  /** Reaplicarla sólo siembra las plantillas de fábrica: lo elegido, lo editado y los campeones por equipos no vuelven. */
+  async rollbackLoss(db) {
+    const { rows } = await db.raw(`
+      SELECT (SELECT count(*)::int FROM tournament_rules WHERE scoring IS NOT NULL) AS tournaments,
+             (SELECT count(*)::int FROM championships WHERE template_id IS NOT NULL) AS championships,
+             (SELECT count(*)::int FROM tournaments WHERE champion_team_id IS NOT NULL) AS champions`);
+    const { tournaments, championships, champions } = rows[0];
+    const templates = await db("rule_templates").select("kind", "name", "scope", "version", "archived_at");
+    const untouched = SEEDED_TEMPLATES.filter((s) =>
+      templates.some(
+        (t) => t.scope === "platform" && t.version === 1 && !t.archived_at && t.kind === s.kind && t.name === s.name,
+      ),
+    );
+    const own = templates.length - untouched.length;
+    return tournaments + championships + champions + own === 0
+      ? null
+      : `hay ${tournaments} torneos y ${championships} campeonatos con reglas elegidas, ${own} plantillas creadas o ` +
+          `cambiadas y ${champions} campeones por equipos`;
+  },
+  // Vuelta atrás: se van las plantillas de fábrica. Los torneos, sus resultados y el Elo no cambian.
   async down(db) {
     await db.raw(`
       DROP TRIGGER IF EXISTS championships_rules_frozen ON championships;
       DROP FUNCTION IF EXISTS championships_rules_frozen();
       ALTER TABLE championships DROP CONSTRAINT IF EXISTS championships_template_fk;
-      UPDATE championships SET template_id = NULL, template_version = NULL;
       ALTER TABLE tournaments DROP COLUMN IF EXISTS champion_team_id;
       DROP TABLE IF EXISTS tournament_rules;
       DROP TABLE IF EXISTS rule_template_versions;
