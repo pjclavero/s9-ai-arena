@@ -338,7 +338,7 @@ export function Radio() {
         <code>radio_dropped</code>.
       </p>
       <Note>
-        El mensaje sólo llega a los compañeros que están dentro del alcance de tu radio, medido desde donde lo emitiste (ver{" "}
+        El mensaje sólo llega a los compañeros que están dentro del alcance de tu radio cuando lo emites (ver{" "}
         <a href={helpHref("equipamiento", "radio")}>Equipamiento → Radio</a>). Si no llega, nadie te avisa.
       </Note>
       <SchemaFields
