@@ -343,7 +343,7 @@ describe("actualizar un bot inscrito", () => {
 
 describe("sustitución al empezar", () => {
   /** Bloquea con los inscritos, estropea al titular 1 y juega: entra el primer suplente y consta el motivo. */
-  async function played(breakStarter: (t: string, bot: string) => Promise<Partial<BattleRunnerDeps> | void>) {
+  async function played(breakStarter: (t: string, bot: string) => Promise<Partial<BattleRunnerDeps> | undefined>) {
     const { red } = f;
     const db = f.h.db;
     const t = await f.openTournament(policyOf());
@@ -388,6 +388,7 @@ describe("sustitución al empezar", () => {
           const verdict = await evaluateTournamentBudget(db, [ref], 1);
           const [{ costCredits }] = [...verdict.values()];
           await db("tournaments").where({ id: t }).update({ budget_credits: costCredits });
+          return undefined;
         }),
       ).toEqual(["over_budget"]);
     } finally {
@@ -408,6 +409,7 @@ describe("sustitución al empezar", () => {
           await db("bot_loadouts")
             .where({ id: row.id })
             .update({ modules: JSON.stringify(noAmmo) });
+          return undefined;
         }),
       ).toEqual(["loadout_not_eligible"]);
     } finally {
