@@ -65,6 +65,7 @@ test.describe("@fase1 EQ4 navegación y organización", () => {
       "Moderación", // V1 MOD-WEB
       "Versiones no elegibles", // W-03
       "Catálogo y mapas", // V1 MOD-WEB
+      "Temporadas", // v1x:A
       "Mantenimiento", // ADM-7
     ]);
     await sub.getByRole("link", { name: "Roles y permisos" }).click();
