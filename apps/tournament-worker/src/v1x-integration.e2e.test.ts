@@ -200,6 +200,9 @@ describe("mejor de tres 4v4 con todo activado", () => {
     const late = { ...body, slots: presetSlots("line", 4), version: 1 };
     await ok(call("put", `/formations/${formation.id}`, red.captain, late));
     await ok(call("delete", `/formations/${formation.id}`, red.captain), 204);
+    // Bloqueada la alineación, pero antes de la hora: el mapa sigue sin verse.
+    expect(await claimBattle(await h.as("s9_worker"), battles[0].id, "x")).toBeNull();
+    expect((await battlesOf(t))[0].map_id).toBeNull();
   }, 120_000);
 
   it("se juega sola: suplente en su puesto, bandos, mapas, y un corte que no repite nada", async () => {
