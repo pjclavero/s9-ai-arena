@@ -10,7 +10,7 @@
  * La exportación e importación del panel (W-18) se prueba en portable-panel.test.ts.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
@@ -626,7 +626,11 @@ describe("W-20 · límites de uso", () => {
   }
   const signIn = (email: string, target: Express) =>
     request(target).post("/auth/login").send({ email, password: "no-es-esta-clave" });
+  // Los límites cuentan por ventana fija de reloj (minuto u hora en punto): si la prueba cruzaba el cambio de
+  // minuto, el contador volvía a cero y el último intento no se rechazaba. El reloj se para durante cada prueba.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.now() }));
   afterEach(async () => {
+    vi.useRealTimers();
     await h.db("system_settings").where("key", "like", "limits.%").delete();
     await h.db("api_usage").delete();
   });
