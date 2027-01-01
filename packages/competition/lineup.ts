@@ -10,31 +10,18 @@
  *
  * Guía: docs/technical/lineups.md.
  */
-import { ROSTER_POLICIES, type BotVersionRef, type Lineup, type LineupSlot, type RosterPolicy } from "./contracts.js";
-
-/** Partes de un bot que se pueden actualizar por separado. */
-export const COMPONENTS = ["code", "chassis", "weapons", "equipment"] as const;
-export type Component = (typeof COMPONENTS)[number];
-
-/** Periodo en que se admite actualizar una parte. `null` = sin límite por ese lado. */
-export interface UpdateWindow {
-  from: string | null;
-  until: string | null;
-}
-
-/** Qué puede preparar el capitán: sólo la alineación por defecto, la próxima jornada o cualquier enfrentamiento. */
-export const LINEUP_SCOPES = ["default_only", "next_round", "any_match"] as const;
-export type LineupScope = (typeof LINEUP_SCOPES)[number];
-
-/** `RosterPolicy` del contrato más lo que hace falta para aplicarla sin esperas. */
-export interface RosterPolicyConfig extends RosterPolicy {
-  scope: LineupScope;
-  windows: Partial<Record<Component, UpdateWindow>>;
-  /** Primer enfrentamiento previsto; `null` = en cuanto haya calendario. */
-  firstMatchAt: string | null;
-  /** Minutos entre el inicio previsto de una jornada y el de la siguiente. */
-  roundIntervalMinutes: number;
-}
+import {
+  COMPONENTS,
+  LINEUP_SCOPES,
+  ROSTER_POLICIES,
+  type BotVersionRef,
+  type Component,
+  type Lineup,
+  type LineupScope,
+  type LineupSlot,
+  type RosterPolicy,
+  type UpdateWindow,
+} from "./contracts.js";
 
 export const POLICY_LIMITS = Object.freeze({
   maxReserves: 12,
@@ -69,7 +56,7 @@ const SCOPE_OF: Record<Exclude<RosterPolicy["policy"], "custom">, LineupScope> =
 export function parseRosterPolicy(
   raw: unknown,
   starters: number,
-): { policy: RosterPolicyConfig; errors: [] } | { policy: null; errors: string[] } {
+): { policy: RosterPolicy; errors: [] } | { policy: null; errors: string[] } {
   if (!isObject(raw)) return { policy: null, errors: ["La política no tiene la forma esperada"] };
   const errors: string[] = [];
   const kind = raw.policy as RosterPolicy["policy"];
@@ -88,7 +75,7 @@ export function parseRosterPolicy(
   const rawAllow = raw.allow ?? {};
   const allow = { code: false, chassis: false, weapons: false, equipment: false };
   const rawWindows = raw.windows ?? {};
-  const windows: RosterPolicyConfig["windows"] = {};
+  const windows: RosterPolicy["windows"] = {};
   if (!isObject(rawAllow) || !isObject(rawWindows)) errors.push("Las actualizaciones permitidas no son válidas");
   else
     for (const c of COMPONENTS) {
@@ -151,7 +138,7 @@ const LABEL: Record<Component, string> = {
 };
 
 /** La alineación por defecto deja de poder cambiarse al cerrar inscripciones: si no, sería un atajo del límite. */
-export function defaultFrozenAfterClose(p: Pick<RosterPolicyConfig, "scope" | "maxChanges">): boolean {
+export function defaultFrozenAfterClose(p: Pick<RosterPolicy, "scope" | "maxChanges">): boolean {
   return p.scope === "default_only" || p.maxChanges !== null;
 }
 
@@ -164,7 +151,7 @@ export function changedComponents(a: VersionParts, b: VersionParts): Component[]
   return COMPONENTS.filter((c) => a[c] !== b[c]);
 }
 
-export function componentOpen(p: Pick<RosterPolicyConfig, "allow" | "windows">, c: Component, now: Date): boolean {
+export function componentOpen(p: Pick<RosterPolicy, "allow" | "windows">, c: Component, now: Date): boolean {
   if (!p.allow[c]) return false;
   const w = p.windows[c];
   if (!w) return true;
@@ -176,7 +163,7 @@ export function componentOpen(p: Pick<RosterPolicyConfig, "allow" | "windows">, 
  * Partes que impiden añadir `next`. Se compara con cada versión ya admitida y manda la más favorable: un cambio de
  * código admitido en su periodo no impide después un cambio de armas.
  */
-export function updateBlockers(p: RosterPolicyConfig, admitted: VersionParts[], next: VersionParts, now: Date) {
+export function updateBlockers(p: RosterPolicy, admitted: VersionParts[], next: VersionParts, now: Date) {
   const options = admitted.map((v) => changedComponents(v, next).filter((c) => !componentOpen(p, c, now)));
   return options.sort((a, b) => a.length - b.length)[0] ?? [...COMPONENTS];
 }
@@ -217,7 +204,7 @@ export function countChanges(base: LineupChoice, next: LineupChoice): number {
 
 /** `base`: alineación de referencia para el límite de cambios; sin ella no se cuenta (es la propia referencia). */
 export function validateLineup(
-  p: Pick<RosterPolicyConfig, "starters" | "maxReserves" | "maxChanges">,
+  p: Pick<RosterPolicy, "starters" | "maxReserves" | "maxChanges">,
   roster: RosterBot[],
   choice: LineupChoice,
   base?: LineupChoice,
@@ -323,7 +310,7 @@ export function resolveLineup(
  * bloqueo desde `now`: los dos bandos tienen siempre el mismo margen.
  */
 export function matchTimes(
-  p: Pick<RosterPolicyConfig, "firstMatchAt" | "roundIntervalMinutes" | "lockMinutesBefore">,
+  p: Pick<RosterPolicy, "firstMatchAt" | "roundIntervalMinutes" | "lockMinutesBefore">,
   round: number,
   now: Date,
 ): { startsAt: Date; lockAt: Date } {

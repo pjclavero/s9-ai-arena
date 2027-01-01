@@ -16,6 +16,7 @@ import { preferenceProblems, type MapPreferences } from "../../../../packages/co
 import { findModule } from "../../../../packages/module-catalog/types.js";
 import { hiddenBotIds, PRIVATE_BOT_LABEL } from "../battle-access.js";
 import { getCatalog } from "./catalog.js";
+import { formationChanged } from "./lineups.js";
 import { mapPolicyOf } from "./map-decisions.js";
 
 type Viewer = { userId: string; rank: number };
@@ -131,11 +132,12 @@ export async function updateFormation(db: Db, userId: string, id: string, body: 
       .where({ id: cur.id })
       .update({ ...row, version: cur.version + 1, updated_at: tx.fn.now() })
       .returning("*");
+    await formationChanged(tx, f);
     return f;
   });
 }
 
-/** Los torneos que ya la usan guardan su copia: borrarla no les afecta. */
+/** Los torneos y las alineaciones que ya la usan guardan su copia: borrarla no les afecta. */
 export async function deleteFormation(db: Db, userId: string, id: string): Promise<void> {
   await db.transaction(async (tx) => {
     const f = await ownFormation(tx, id, userId, true);

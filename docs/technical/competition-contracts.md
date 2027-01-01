@@ -58,7 +58,7 @@ Cada equipo escribe sólo debajo de su marca `v1x:<letra>` en `migrations.ts`, `
 
 ## Puertos
 
-`CompetitionPorts` dice qué ofrece cada equipo a los demás. Mientras el dueño no entregue el suyo, se usa `V1_DEFAULTS`, que responde `null`: comportamiento de la V1.
+`CompetitionPorts` dice qué ofrece cada equipo a los demás. Mientras el dueño no entregue el suyo, se usa `V1_DEFAULTS`, que responde `null`: comportamiento de la V1. Los reales se juntan en `competitionPorts` (`apps/api/src/services/competition-ports.ts`).
 
 ## Cómo se cambia el contrato
 

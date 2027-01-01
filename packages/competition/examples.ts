@@ -121,6 +121,10 @@ export const EXAMPLES = {
     maxChanges: null,
     allow: { code: false, chassis: false, weapons: false, equipment: false },
     reveal: "at_start",
+    scope: "default_only",
+    windows: {},
+    firstMatchAt: null,
+    roundIntervalMinutes: 60,
   } satisfies RosterPolicy,
   lineup: {
     id: IDS.lineup,

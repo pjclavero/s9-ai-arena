@@ -16,6 +16,7 @@
  */
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { Knex } from "knex";
+import { battleStarters } from "./lineups.js";
 import { canonicalHashInput, versionSubject, type MemoryPolicy } from "../../../../packages/competition/contracts.js";
 import {
   checkData,
@@ -177,13 +178,24 @@ async function loadFrozen(trx: Db, battleId: string): Promise<Frozen | null> {
     : null;
 }
 
+/** Puerto `CompetitionPorts.memoryPolicy`. `null` = este torneo no usa memoria (V1). */
+export async function memoryPolicy(db: Db, tournamentId: string): Promise<MemoryPolicy | null> {
+  const row = await db("memory_tournament_policies").where({ tournament_id: tournamentId }).first("policy");
+  return row ? asJson<MemoryPolicy>(row.policy) : null;
+}
+
 async function freezeTournamentMemory(trx: Db, battle: BattleRef, participants: Participant[]): Promise<Frozen | null> {
   if (!battle.tournament_id || !battle.official) return null;
-  const row = await trx("memory_tournament_policies").where({ tournament_id: battle.tournament_id }).first("policy");
-  const policy = row ? asJson<MemoryPolicy>(row.policy) : null;
+  const policy = await memoryPolicy(trx, battle.tournament_id);
   if (!policy?.enabled) return null;
   const t = await trx("tournaments").where({ id: battle.tournament_id }).first("format");
   const bots = await memoryBots(trx, participants, { id: battle.tournament_id, byTeams: t.format === "teams" });
+  // Un suplente no está en `entries`: su equipo es aquel con el que juega, no el que tenga hoy su bot.
+  for (const side of await battleStarters(trx, battle.id)) {
+    const team = await trx("teams").where({ id: side.teamId }).first("captain_id");
+    const ids = new Set(side.starters.map((s) => s.bot.botId));
+    for (const b of bots) if (ids.has(b.botId)) Object.assign(b, { teamId: side.teamId, teamOwnerId: team.captain_id });
+  }
   const context = `official:${battle.tournament_id}`;
   await trx("memory_battles").insert({
     battle_id: battle.id,

@@ -4991,7 +4991,7 @@ components:
               botId: { type: string }
               version: { type: integer, minimum: 1 }
         reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }
-        formationId: { type: [string, 'null'] }
+        formationId: { type: [string, 'null'], description: 'Del equipo y para cualquier mapa. Se guarda una copia' }
         version: { type: integer, minimum: 0, description: 'La que se leyó; 0 si no había nada guardado' }
     LineupChoice:
       type: object
@@ -5012,6 +5012,7 @@ components:
         - type: object
           properties:
             formationId: { type: [string, 'null'] }
+            formation: { $ref: '#/components/schemas/ChosenFormation', description: 'Copia que se usará, aunque la formación se borre' }
             state: { type: string, enum: [draft, locked] }
             lockedAt: { type: [string, 'null'], format: date-time }
             resolution: { type: [object, 'null'], additionalProperties: true }

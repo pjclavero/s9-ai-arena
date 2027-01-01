@@ -13,6 +13,8 @@ Las dos alineaciones se bloquean a la vez. Después no se puede cambiar nada.
 
 **Si un titular no puede jugar** (versión retirada, equipamiento no válido, suspensión), entra en su puesto el primer suplente disponible, en el orden que pusiste. El motivo queda en el historial del equipo. Si no quedan suplentes, juegan los que pueden y el ausente queda descalificado.
 
+**Formación de salida.** Puedes elegir una de las formaciones del equipo que valgan para cualquier mapa. Cada titular sale en su puesto, y un suplente, en el de quien sustituye. Cuando se bloquea la alineación, la formación también: cambiarla o borrarla después no afecta a esa batalla. Si no eliges ninguna, se usa la de la preparación del torneo. Cómo se hacen: [formaciones de salida](maps.md#formaciones-de-salida).
+
 **Configuraciones guardadas.** Guarda una alineación con nombre, bando y mapa para reutilizarla. Guarda los bots, no sus versiones.
 
 ## Si eres dueño de un bot inscrito

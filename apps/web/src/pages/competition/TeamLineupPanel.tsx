@@ -1,5 +1,6 @@
 /** v1x:D · Lo que prepara un equipo: suplentes, versiones, alineación por defecto, cada enfrentamiento e historial. */
 import { useState } from "react";
+import type { Formation } from "../../../../../packages/competition/contracts.js";
 import { api } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, LiveStatus, Panel, StatusBadge } from "../../ui/primitives.js";
@@ -32,6 +33,8 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
   const [view, reload] = useResource(() => api<TeamLineups>("GET", `${base}/lineups`), [base]);
   const [presets, reloadPresets] = useResource(() => api<{ items: Preset[] }>("GET", presetsPath), [presetsPath]);
   const list = presets.status === "ready" ? presets.data.items : [];
+  const [mine] = useResource(async () => (await api<{ items: Formation[] }>("GET", "/formations")).items, []);
+  const formations = mine.status === "ready" ? mine.data.filter((f) => f.ownerTeamId === props.team.id) : [];
   // El editor se vuelve a montar con lo guardado: la confirmación vive aquí para que no se pierda.
   const [done, setDone] = useState(false);
   const saved = () => {
@@ -85,7 +88,8 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
                   policy={data.policy}
                   roster={data.roster}
                   initial={current}
-                  formationId={data.default.lineup?.formationId ?? null}
+                  formation={data.default.lineup?.formation}
+                  formations={formations}
                   version={data.default.lineup?.version ?? 0}
                   presets={list}
                   path={`${base}/lineups/default`}
@@ -125,6 +129,7 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
                   match={m}
                   data={data}
                   presets={list}
+                  formations={formations}
                   base={base}
                   name={name}
                   onSaved={saved}
@@ -194,6 +199,7 @@ function MatchCard(props: {
   match: TeamMatch;
   data: TeamLineups;
   presets: Preset[];
+  formations: Formation[];
   base: string;
   name: (id: string) => string;
   onSaved: () => void;
@@ -240,6 +246,7 @@ function MatchCard(props: {
           {name(s.in)} sustituye a {name(s.out)}: {reasonText(s.reason)}.
         </p>
       ))}
+      {m.lineup?.formation && <p>Formación: {m.lineup.formation.name}.</p>}
       <Issues data={m.lineup} name={name} />
       <FormError error={error} />
       {m.editable && (
@@ -257,7 +264,8 @@ function MatchCard(props: {
               policy={data.policy}
               roster={data.roster}
               initial={m.lineup ?? data.default.lineup ?? data.default.fallback}
-              formationId={m.lineup?.formationId ?? data.default.lineup?.formationId ?? null}
+              formation={(m.lineup ?? data.default.lineup)?.formation}
+              formations={props.formations}
               version={m.lineup?.version ?? 0}
               presets={props.presets}
               path={path}

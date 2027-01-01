@@ -108,6 +108,14 @@ describe("migración 042_lineups", () => {
     expect(await code(row().update({ state: "draft", locked_at: null, resolution: null }))).toBe("23514");
   });
 
+  it("[MIG042_APLICADA] no hay formación elegida sin su copia, ni copia sin elegir", async () => {
+    const id = "00000000-0000-4000-8000-000000000001";
+    const insert = (extra: object) => code(h.db("team_lineups").insert(lineup(extra as Record<string, unknown>)));
+    expect(await insert({ formation_id: id })).toBe("23514");
+    expect(await insert({ formation: "{}" })).toBe("23514");
+    expect(await insert({ formation_id: id, formation: "{}" })).toBe("admitido");
+  });
+
   it("[MIG042_APLICADA] una alineación por defecto, una por enfrentamiento y un bot en una sola plantilla", async () => {
     expect(await code(h.db("team_lineups").insert(lineup()))).toBe("admitido");
     expect(await code(h.db("team_lineups").insert(lineup()))).toBe("23505");

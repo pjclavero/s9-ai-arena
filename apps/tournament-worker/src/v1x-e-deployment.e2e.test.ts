@@ -509,7 +509,7 @@ describe("formaciones", () => {
     expect(seen[0].x < map.widthM / 2).not.toBe(seen[1].x < map.widthM / 2);
   });
 
-  it("[E_PENDIENTE] si falta la formación que eligió la alineación, no se sale con otra", async () => {
+  it("[E_PENDIENTE] con alineación y sin puestos fijados no se sale con los de la inscripción", async () => {
     const slots = presetSlots("line", 1);
     const f = await call("post", "/formations", dev, { name: "Del torneo", shape: "line", slots }, 201);
     const t = await tournament({ maps: ["e-uno"] });
@@ -519,9 +519,9 @@ describe("formaciones", () => {
     const [b] = await battlesOf(t.id);
     const config = { participants: [{ team: "A" }, { team: "B" }] } as Parameters<typeof deployBattle>[2];
     const ports = {
-      lockedLineup: async () => ({ starters: [], formationId: "00000000-0000-4000-8000-000000000000" }),
+      lockedLineup: async () => ({ starters: [] }),
     } as unknown as Parameters<typeof deployBattle>[3];
-    await expect(deployBattle(workerDb, b as BattleRow, config, ports)).rejects.toThrow(/engine_start_failure/);
+    await expect(deployBattle(workerDb, b as BattleRow, config, ports)).rejects.toThrow(/lineup_pending/);
     expect(await h.db("battle_deployments").where({ battle_id: b.id })).toEqual([]);
     await drain();
   });

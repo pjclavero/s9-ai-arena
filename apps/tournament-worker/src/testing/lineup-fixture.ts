@@ -39,8 +39,11 @@ export interface LineupFixture {
   tokens: { user: string; organizer: string; moderator: string; admin: string };
   red: FixtureTeam;
   blue: FixtureTeam;
-  /** Torneo 4v4 abierto, con política y los dos equipos inscritos con sus suplentes. */
-  openTournament(policy: object, opts?: { games?: number; reserves?: boolean }): Promise<string>;
+  /** Torneo 4v4 abierto, con los dos equipos inscritos con sus suplentes. `policy: null` = como en la V1. */
+  openTournament(
+    policy: object | null,
+    opts?: { games?: number; reserves?: boolean; maps?: string[] },
+  ): Promise<string>;
   close(tournamentId: string): Promise<{ matchId: string; battleIds: string[] }>;
   /** Adelanta el reloj de ese torneo: resta minutos a plazos y trabajos. */
   advance(tournamentId: string, minutes: number): Promise<void>;
@@ -121,7 +124,7 @@ export async function startLineupFixture(): Promise<LineupFixture> {
     tokens,
     red,
     blue,
-    async openTournament(policy, { games = 1, reserves = true } = {}) {
+    async openTournament(policy, { games = 1, reserves = policy !== null, maps } = {}) {
       const t = await must(
         call("post", "/tournaments", tokens.organizer, {
           name: `alineaciones-${randomUUID().slice(0, 8)}`,
@@ -130,10 +133,12 @@ export async function startLineupFixture(): Promise<LineupFixture> {
           rulesetId: "team-deathmatch-mvp",
           rules: { preset: "team_deathmatch", teamSize: 4 },
           roundsPerPairing: games,
+          ...(maps ? { mapPool: maps } : {}),
         }),
         201,
       );
-      await must(call("put", `/tournaments/${t.id}/roster-policy`, tokens.organizer, { policy, version: 0 }), 200);
+      if (policy)
+        await must(call("put", `/tournaments/${t.id}/roster-policy`, tokens.organizer, { policy, version: 0 }), 200);
       for (const side of [red, blue]) {
         const members = refs(side.bots.slice(0, 4));
         await must(call("post", `/tournaments/${t.id}/team-entries`, side.captain, { teamId: side.id, members }), 201);

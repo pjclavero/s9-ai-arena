@@ -99,9 +99,9 @@ Migración `043_deployment`:
 2. **Al empezar** (`claimBattle`), una batalla con mapa secreto recibe su mapa en la misma transacción que la reserva.
 3. **Antes de crear el motor** (`deployBattle`), se juntan las formaciones de los dos bandos, se adaptan y se guarda la salida. Repetir la batalla da la misma.
 
-Lo pendiente no es «como en la V1»: si a una batalla secreta le falta su decisión, o a una alineación la formación que eligió, la batalla no empieza y queda como fallo técnico.
+Lo pendiente no es «como en la V1»: si a una batalla secreta le falta su decisión, o a una alineación sus puestos, la batalla no empieza y queda como fallo técnico.
 
-El orden de los puestos es el de inscripción. Si hay alineación bloqueada (equipo D), mandan su orden y su formación; hoy ese puerto responde `null`.
+El orden de los puestos es el de inscripción. En un torneo con [alineaciones](lineups.md) mandan los puestos de `battle_lineups`, con los suplentes que hayan entrado, y la copia de la formación con la que se bloqueó. Si esa alineación no eligió formación, vale la de la preparación.
 
 ## Mapa secreto
 
@@ -128,3 +128,4 @@ El orden de los puestos es el de inscripción. Si hay alineación bloqueada (equ
 - `apps/arena-engine/tests/deployment.test.ts`: motor y replay.
 - `apps/api/src/db/migration-043.test.ts`: migración.
 - `apps/tournament-worker/src/v1x-e-deployment.e2e.test.ts`: de la API al replay, con los roles reales de la base.
+- `apps/tournament-worker/src/v1x-integration.e2e.test.ts`: junto con alineaciones y memoria, en un 4v4 al mejor de tres.

@@ -1,8 +1,12 @@
 /** v1x:D · Datos y frases de las pantallas de alineaciones. El servidor decide siempre; aquí sólo se explica. */
-import type { BotVersionRef, LineupSlot, RosterPolicy } from "../../../../../packages/competition/contracts.js";
-import type { Component, RosterPolicyConfig } from "../../../../../packages/competition/lineup.js";
+import type {
+  BotVersionRef,
+  Component,
+  LineupSlot,
+  RosterPolicy,
+} from "../../../../../packages/competition/contracts.js";
 
-export type { Component, RosterPolicyConfig };
+export type { Component, RosterPolicy };
 
 export interface Choice {
   starters: LineupSlot[];
@@ -15,6 +19,8 @@ export interface Substitution {
 }
 export interface SavedLineup extends Choice {
   formationId: string | null;
+  /** La copia que se usará: sigue valiendo aunque la formación se borre. */
+  formation?: { formationId: string; name: string; version: number } | null;
   state: "draft" | "locked";
   resolution: { source: "chosen" | "default" | "entry"; substitutions: Substitution[] } | null;
   version: number;
@@ -51,7 +57,7 @@ export interface TeamLineups {
   tournament: { id: string; name: string; state: string; mode: string };
   team: { id: string; name: string };
   serverTime: string;
-  policy: RosterPolicyConfig;
+  policy: RosterPolicy;
   canEdit: boolean;
   roster: RosterBotView[];
   reservesEditable: boolean;
@@ -83,7 +89,7 @@ export const COMPONENT_LABEL: Record<Component, string> = {
   weapons: "Armas",
   equipment: "Equipamiento",
 };
-export const SCOPE_LABEL: Record<RosterPolicyConfig["scope"], string> = {
+export const SCOPE_LABEL: Record<RosterPolicy["scope"], string> = {
   default_only: "Sólo la alineación por defecto",
   next_round: "Sólo el próximo enfrentamiento",
   any_match: "Cualquier enfrentamiento",

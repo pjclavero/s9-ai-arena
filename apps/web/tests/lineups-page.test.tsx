@@ -73,6 +73,7 @@ beforeEach(() => {
     [`GET /tournaments/${T}/matches`]: { matches: [{ id: "m1", round: 1, slot: "R1M1" }] },
     [`GET /tournaments/${T}/teams/${TEAM}/lineups`]: view(),
     [`GET /teams/${TEAM}/lineup-presets`]: { items: [] },
+    "GET /formations": { items: [] },
   };
   vi.mocked(api).mockImplementation(async (method: string, path: string, body?: unknown) => {
     calls.push({ method, path, body });
@@ -111,6 +112,50 @@ describe("pantalla de alineaciones", () => {
       formationId: null,
       version: 0,
     });
+  });
+
+  it("elige una formación del equipo que valga, y conserva la copia de una borrada", async () => {
+    const user = userEvent.setup();
+    const slot = (n: number) => ({ slot: n, forward: 0, right: n, heading: 0, turretHeading: 0 });
+    const form = (id: string, extra: object = {}) => ({
+      id,
+      ownerTeamId: TEAM,
+      name: `Forma ${id}`,
+      shape: "custom",
+      slots: [slot(1), slot(2)],
+      map: null,
+      version: 1,
+      ...extra,
+    });
+    answers["GET /formations"] = {
+      items: [
+        form("buena"),
+        form("ajena", { ownerTeamId: null }),
+        form("corta", { slots: [slot(1)] }),
+        form("mapa", { map: { mapId: "m", mapVersion: 1 } }),
+      ],
+    };
+    const formation = { formationId: "vieja", name: "Cuña", version: 2 };
+    const lineup = { ...choice, formationId: "vieja", formation, state: "draft", resolution: null, version: 3 };
+    answers[`GET /tournaments/${T}/teams/${TEAM}/lineups`] = view({
+      default: { editable: true, lineup: { ...lineup, issues: [] }, fallback: choice },
+    });
+    const save = `/tournaments/${T}/teams/${TEAM}/lineups/default`;
+    answers[`PUT ${save}`] = view();
+    show();
+    const panel = within(await screen.findByTestId("lineup-default"));
+    const select = (await panel.findByLabelText("Formación de salida")) as HTMLSelectElement;
+    await panel.findByRole("option", { name: "Forma buena" });
+    expect([...select.options].map((o) => o.text)).toEqual([
+      "La de la preparación del torneo",
+      "Forma buena",
+      "Cuña (copia guardada)",
+    ]);
+    expect(select.value).toBe("vieja");
+    await user.selectOptions(select, "buena");
+    await user.click(panel.getByRole("button", { name: "Guardar alineación" }));
+    await waitFor(() => expect(calls.some((c) => c.path === save)).toBe(true));
+    expect(calls.find((c) => c.path === save)!.body).toMatchObject({ formationId: "buena", version: 3 });
   });
 
   it("si llega tarde, enseña el motivo del servidor y no dice que se guardó", async () => {

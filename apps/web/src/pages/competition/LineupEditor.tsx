@@ -1,5 +1,6 @@
 /** v1x:D · Editor de una alineación: un selector por puesto y los suplentes en orden de entrada. Se usa con teclado y móvil. */
 import { useState } from "react";
+import type { Formation } from "../../../../../packages/competition/contracts.js";
 import { api } from "../../api.js";
 import { Button, Field, FormError } from "../../ui/primitives.js";
 import {
@@ -10,7 +11,8 @@ import {
   type Choice,
   type Preset,
   type RosterBotView,
-  type RosterPolicyConfig,
+  type RosterPolicy,
+  type SavedLineup,
 } from "./lineup-model.js";
 
 interface Draft {
@@ -18,7 +20,7 @@ interface Draft {
   reserves: string[];
 }
 const pad = (xs: string[], n: number) => Array.from({ length: n }, (_, i) => xs[i] ?? "");
-const draftOf = (c: Choice, p: RosterPolicyConfig): Draft => ({
+const draftOf = (c: Choice, p: RosterPolicy): Draft => ({
   starters: pad(
     Array.from({ length: p.starters }, (_, i) => refValue(c.starters.find((s) => s.slot === i + 1)?.bot)),
     p.starters,
@@ -38,10 +40,12 @@ function options(roster: RosterBotView[]) {
 
 export function LineupEditor(props: {
   title: string;
-  policy: RosterPolicyConfig;
+  policy: RosterPolicy;
   roster: RosterBotView[];
   initial: Choice;
-  formationId: string | null;
+  formation: SavedLineup["formation"];
+  /** Las del equipo. */
+  formations: Formation[];
   /** Versión que se leyó; 0 si aún no había nada guardado. */
   version: number;
   presets: Preset[];
@@ -50,10 +54,13 @@ export function LineupEditor(props: {
 }) {
   const { policy, roster } = props;
   const [draft, setDraft] = useState<Draft>(() => draftOf(props.initial, policy));
+  const [formationId, setFormationId] = useState(props.formation?.formationId ?? "");
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const opts = options(roster);
+  const formations = props.formations.filter((f) => !f.map && f.slots.length >= policy.starters);
+  const kept = props.formation;
 
   const set = (part: keyof Draft, i: number, value: string) => {
     setNotice(null);
@@ -90,7 +97,7 @@ export function LineupEditor(props: {
       await api("PUT", props.path, {
         starters: draft.starters.map((v, i) => ({ slot: i + 1, ...parseRef(v)! })),
         reserves: draft.reserves.filter(Boolean).map((v) => parseRef(v)!),
-        formationId: props.formationId,
+        formationId: formationId || null,
         version: props.version,
       });
       props.onSaved();
@@ -143,6 +150,32 @@ export function LineupEditor(props: {
         </Field>
       )}
       {draft.starters.map((_, i) => picker("starters", i, `Titular ${i + 1}`, "Elige un bot"))}
+      <Field label="Formación de salida">
+        {(c) => (
+          <select
+            {...c}
+            value={formationId}
+            onChange={(e) => setFormationId(e.target.value)}
+            style={{ maxWidth: "100%" }}
+          >
+            <option value="">La de la preparación del torneo</option>
+            {formations.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+            {kept && !formations.some((f) => f.id === kept.formationId) && (
+              <option value={kept.formationId}>{kept.name} (copia guardada)</option>
+            )}
+          </select>
+        )}
+      </Field>
+      <p>
+        <small>
+          Cada titular sale en su puesto de la formación; si entra un suplente, ocupa el puesto de quien sustituye.{" "}
+          <a href="#/formations">Formaciones del equipo</a>
+        </small>
+      </p>
       {draft.reserves.map((_, i) => picker("reserves", i, `Suplente ${i + 1}`, "Nadie"))}
       {policy.maxReserves > 0 && (
         <p>

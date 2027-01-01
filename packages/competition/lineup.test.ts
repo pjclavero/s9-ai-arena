@@ -1,5 +1,6 @@
 /** v1x:D · Reglas puras de la plantilla y de la alineación. */
 import { describe, expect, it } from "vitest";
+import type { RosterPolicy } from "./contracts.js";
 import { EXAMPLES, IDS } from "./examples.js";
 import {
   componentOpen,
@@ -12,7 +13,6 @@ import {
   validateLineup,
   type LineupChoice,
   type RosterBot,
-  type RosterPolicyConfig,
 } from "./lineup.js";
 
 const [A, B, C, D, R1, R2] = IDS.redBots;
@@ -29,7 +29,7 @@ const out =
 
 const NOW = new Date("2027-01-10T10:00:00Z");
 const FIRST = "2027-01-10T12:00:00Z";
-const ok = (raw: Record<string, unknown>): RosterPolicyConfig => {
+const ok = (raw: Record<string, unknown>): RosterPolicy => {
   const r = parseRosterPolicy(
     { maxReserves: 2, lockMinutesBefore: 10, firstMatchAt: FIRST, roundIntervalMinutes: 60, ...raw },
     4,

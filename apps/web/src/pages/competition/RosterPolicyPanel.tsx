@@ -3,19 +3,12 @@ import { useState, type FormEvent } from "react";
 import { api } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, Field, FormError, Panel } from "../../ui/primitives.js";
-import {
-  COMPONENT_LABEL,
-  KIND_LABEL,
-  SCOPE_LABEL,
-  when,
-  type Component,
-  type RosterPolicyConfig,
-} from "./lineup-model.js";
+import { COMPONENT_LABEL, KIND_LABEL, SCOPE_LABEL, when, type Component, type RosterPolicy } from "./lineup-model.js";
 
 export interface PolicyState {
   tournamentId: string;
   teamSize: number | null;
-  policy: RosterPolicyConfig | null;
+  policy: RosterPolicy | null;
   version: number;
   editable: boolean;
 }
@@ -63,7 +56,7 @@ export function RosterPolicyPanel(props: { tournamentId: string; canManage: bool
   );
 }
 
-function PolicySummary({ policy: p }: { policy: RosterPolicyConfig }) {
+function PolicySummary({ policy: p }: { policy: RosterPolicy }) {
   const allowed = PARTS.filter((c) => p.allow[c]).map((c) => {
     const w = p.windows[c];
     const limits = [w?.from && `desde ${when(w.from)}`, w?.until && `hasta ${when(w.until)}`].filter(Boolean);
@@ -96,9 +89,9 @@ const toIso = (local: string) => (local ? new Date(local).toISOString() : null);
 
 function PolicyForm(props: { path: string; state: PolicyState; onSaved: () => void }) {
   const p = props.state.policy;
-  const [kind, setKind] = useState<RosterPolicyConfig["policy"]>(p?.policy ?? "strategic");
-  const [scope, setScope] = useState<RosterPolicyConfig["scope"]>(p?.scope ?? "any_match");
-  const [reveal, setReveal] = useState<RosterPolicyConfig["reveal"]>(p?.reveal ?? "at_start");
+  const [kind, setKind] = useState<RosterPolicy["policy"]>(p?.policy ?? "strategic");
+  const [scope, setScope] = useState<RosterPolicy["scope"]>(p?.scope ?? "any_match");
+  const [reveal, setReveal] = useState<RosterPolicy["reveal"]>(p?.reveal ?? "at_start");
   const [numbers, setNumbers] = useState({
     maxReserves: String(p?.maxReserves ?? 2),
     lockMinutesBefore: String(p?.lockMinutesBefore ?? 10),

@@ -84,14 +84,13 @@ export interface BattleRow {
   ruleset_id: string | null;
   map_id: string;
   map_version: number;
+  /** Juego dentro de la serie, desde 1. */
   game_index: number;
   home_team?: string | null;
   seed: string | null;
   result: unknown;
   /** E9/008: 'delayed' (anti-coaching E8.M) o 'visible' (la final, en claro). */
   spectator_mode?: string;
-  /** Juego dentro de la serie (desde 1): decide el bando del local. */
-  game_index?: number | null;
   claimed_by?: string | null;
   /** Nº de reclamaciones (lo incrementa `claimBattle`): identifica el INTENTO en los ficheros del replay. */
   run_attempts?: number;
@@ -309,6 +308,13 @@ async function reserveBattle(
       AND NOT EXISTS (
         SELECT 1 FROM tournaments tc WHERE tc.id = battles.tournament_id AND tc.state = 'cancelled'
       )
+      -- v1x:D+E · con la alineación aún abierta no empieza: si empezara, el mapa secreto se vería antes del bloqueo.
+      AND (
+        NOT EXISTS (SELECT 1 FROM tournament_roster_policies p WHERE p.tournament_id = battles.tournament_id)
+        OR EXISTS (
+          SELECT 1 FROM match_lineup_windows w WHERE w.match_id = battles.match_id AND w.lock_at <= clock_timestamp()
+        )
+      )
       -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no empieza ninguna batalla (mismo UPDATE: sin ventana).
       -- V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta.
       AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
@@ -464,6 +470,11 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
       if (battle.status === "failed") return; // cerrada para revisión: nada que hacer
       // #288 · torneo cancelado: la batalla no se ejecuta ni se toca; el trabajo termina.
       if (await isTournamentCancelled(db, battle.tournament_id)) return;
+      if (battle.status === "scheduled")
+        throw new InfrastructureFailure(
+          "battle_busy",
+          `la batalla ${battleId} aún no ha llegado a su hora, o hay un mantenimiento`,
+        );
       // `running` con lease vivo de OTRO titular: este trabajo es un duplicado.
       throw new InfrastructureFailure(
         "battle_busy",

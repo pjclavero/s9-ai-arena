@@ -14,7 +14,8 @@
  * Guía: docs/technical/lineups.md.
  */
 import type { Knex } from "knex";
-import type { Lineup, LineupSlot, BotVersionRef } from "../../../../packages/competition/contracts.js";
+import type { Lineup, LineupSlot, BotVersionRef, RosterPolicy } from "../../../../packages/competition/contracts.js";
+import { homeTeamOf } from "../../../../packages/competition/sides.js";
 import {
   countChanges,
   defaultFrozenAfterClose,
@@ -28,7 +29,6 @@ import {
   type LineupSource,
   type ResolvedLineup,
   type RosterBot,
-  type RosterPolicyConfig,
   type VersionParts,
 } from "../../../../packages/competition/lineup.js";
 import { audit } from "../audit.js";
@@ -39,6 +39,7 @@ import { ROLE_RANK } from "../openapi.js";
 import { getMaintenance } from "./admin-backups.js";
 import type { Auth } from "./bots.js";
 import { getCatalog } from "./catalog.js";
+import type { ChosenFormation } from "./formations.js";
 import { managesTeam, type TeamActor } from "./team-membership.js";
 import { assertCanManageTournament } from "./tournament-access.js";
 import {
@@ -103,9 +104,9 @@ async function addHistory(
 export async function rosterPolicyOf(
   db: Db,
   tournamentId: string,
-): Promise<{ policy: RosterPolicyConfig; version: number } | null> {
+): Promise<{ policy: RosterPolicy; version: number } | null> {
   const row = await db("tournament_roster_policies").where({ tournament_id: tournamentId }).first("policy", "version");
-  return row ? { policy: row.policy as RosterPolicyConfig, version: Number(row.version) } : null;
+  return row ? { policy: row.policy as RosterPolicy, version: Number(row.version) } : null;
 }
 
 async function tournamentOr404(db: Db, tournamentId: string, lock?: "share" | "update"): Promise<Row> {
@@ -309,6 +310,49 @@ const choiceOf = (row: Row): LineupChoice => ({
   reserves: row.reserves as BotVersionRef[],
 });
 
+// ------------------------------------------------------------------------ formación
+
+const formationCols = (f: ChosenFormation | null) => ({
+  formation_id: f?.formationId ?? null,
+  formation: f ? json(f) : null,
+});
+
+/** Por qué una formación no vale para una alineación de `starters` bots. Los mapas concretos van en la preparación. */
+const formationProblem = (f: Row, starters: number): string | null =>
+  f.map
+    ? `«${f.name}» está hecha para un mapa concreto: aquí hace falta una que valga para cualquiera`
+    : f.slots.length < starters
+      ? `«${f.name}» tiene ${f.slots.length} puestos y hacen falta ${starters}`
+      : null;
+
+const copyOf = (f: Row): ChosenFormation => ({
+  formationId: f.id,
+  name: f.name,
+  version: Number(f.version),
+  slots: f.slots,
+});
+
+/**
+ * Una formación del equipo ha cambiado, en la misma transacción. Las alineaciones cuyo plazo ya pasó se escriben antes,
+ * con la copia que tenían; las abiertas pasan a la nueva, si les sigue valiendo.
+ */
+export async function formationChanged(trx: Db, f: Row): Promise<void> {
+  const ids: string[] = await trx("team_lineups")
+    .where({ formation_id: f.id, state: "draft" })
+    .distinct("tournament_id")
+    .orderBy("tournament_id")
+    .pluck("tournament_id");
+  for (const id of ids) {
+    await lockTournamentLineups(trx, id);
+    await lockDue(trx, await trx("tournaments").where({ id }).first());
+    const policy = (await rosterPolicyOf(trx, id))!.policy;
+    if (formationProblem(f, policy.starters)) continue;
+    await trx("team_lineups")
+      .where({ tournament_id: id, formation_id: f.id, state: "draft" })
+      .update(formationCols(copyOf(f)));
+  }
+}
+
 // ------------------------------------------------------------------------ bloqueo
 
 const sidesOf = (match: Row): string[] => [match.pairing?.home, match.pairing?.away].filter((x) => !!x) as string[];
@@ -346,9 +390,7 @@ async function lockDue(trx: Db, t: Row, matchId?: string): Promise<void> {
       const row = {
         starters: json(r.starters),
         reserves: json(r.reserves),
-        formation_id: { chosen: chosen?.formation_id, default: byDefault?.formation_id, entry: null }[
-          r.resolution.source
-        ],
+        ...formationCols({ chosen, default: byDefault, entry: null }[r.resolution.source]?.formation ?? null),
         state: "locked",
         locked_at: now,
         resolution: json(r.resolution),
@@ -415,7 +457,8 @@ export interface BattleToSettle {
   id: string;
   tournament_id: string | null;
   match_id: string | null;
-  game_index?: number | null;
+  game_index: number;
+  home_team?: string | null;
 }
 
 /**
@@ -444,8 +487,7 @@ export async function settleBattleLineups(
     if (!lockedAt) return false;
     const match = await trx("matches").where({ id: battle.match_id }).first("pairing");
     const [home, away] = sidesOf(match);
-    // Igual que V1: el local es el bando A en los juegos impares.
-    const homeIsA = (battle.game_index ?? 1) % 2 === 1;
+    const homeIsA = homeTeamOf(battle) === "A";
     for (const teamId of [home, away]) {
       const locked = await trx("team_lineups").where({ match_id: battle.match_id, team_id: teamId }).first();
       const roster = await teamRoster(trx, t, teamId);
@@ -519,6 +561,14 @@ export async function lockedLineup(db: Db, matchId: string, teamId: string): Pro
   };
 }
 
+/** Copia de la formación con la que se bloqueó, o `null` si no eligió ninguna. */
+export async function lockedFormation(db: Db, matchId: string, teamId: string): Promise<ChosenFormation | null> {
+  const row = await db("team_lineups")
+    .where({ match_id: matchId, team_id: teamId, state: "locked" })
+    .first("formation");
+  return row?.formation ?? null;
+}
+
 /** Puesto real de cada bot en una batalla, tras las sustituciones de última hora. Vacío en un torneo de V1. */
 export async function battleStarters(db: Db, battleId: string): Promise<{ teamId: string; starters: LineupSlot[] }[]> {
   const rows: Row[] = await db("battle_lineups").where({ battle_id: battleId }).orderBy("team_id");
@@ -530,7 +580,7 @@ export async function battleStarters(db: Db, battleId: string): Promise<{ teamId
 interface TeamContext {
   t: Row;
   team: Row;
-  policy: RosterPolicyConfig;
+  policy: RosterPolicy;
   canEdit: boolean;
 }
 
@@ -587,6 +637,10 @@ const lineupJson = (row: Row | undefined, issues: LineupIssue[] = []) =>
     ? {
         ...choiceOf(row),
         formationId: row.formation_id ?? null,
+        // La copia que se usará, aunque la formación se haya borrado.
+        formation: row.formation
+          ? { formationId: row.formation.formationId, name: row.formation.name, version: row.formation.version }
+          : null,
         state: row.state,
         lockedAt: iso(row.locked_at),
         resolution: row.resolution ?? null,
@@ -671,11 +725,11 @@ async function teamMatches(db: Db, t: Row, teamId: string): Promise<Row[]> {
     .select("w.*", "m.round", "m.pairing");
 }
 
-const defaultIsFrozen = (t: Row, p: RosterPolicyConfig) =>
+const defaultIsFrozen = (t: Row, p: RosterPolicy) =>
   t.state !== "draft" && t.state !== "open" && defaultFrozenAfterClose(p);
 
 /** Por qué no se puede preparar ahora un enfrentamiento; `null` si se puede. `matches` en orden de plazo. */
-function matchClosedReason(p: RosterPolicyConfig, matches: Row[], match: Row, now: Date): string | null {
+function matchClosedReason(p: RosterPolicy, matches: Row[], match: Row, now: Date): string | null {
   if (match.locked_at || now >= new Date(match.lock_at)) return "El plazo ya ha pasado: la alineación está bloqueada";
   if (p.scope === "default_only") return "En este torneo sólo se prepara la alineación por defecto";
   if (p.scope === "next_round") {
@@ -720,8 +774,13 @@ export async function saveTeamLineup(
   body: Row,
 ) {
   await db.transaction(async (trx) => {
-    const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId);
     const choice = parseChoice(body);
+    // Antes que el cerrojo del torneo, en el mismo orden que quien cambia la formación.
+    const live: Row | undefined =
+      choice.formationId && isUuid(teamId)
+        ? await trx("formations").where({ id: choice.formationId, team_id: teamId }).forShare().first()
+        : undefined;
+    const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId);
     const where = { tournament_id: t.id, team_id: team.id };
     await assertOpenForChanges(trx, t, team.id, policy, matchId);
     const current = await trx("team_lineups")
@@ -733,11 +792,21 @@ export async function saveTeamLineup(
     const saved = matchId && (await trx("team_lineups").where(where).whereNull("match_id").first());
     const base = matchId ? (saved ? choiceOf(saved) : roster.entry) : undefined;
     assertValid(validateLineup(policy, roster.bots, choice, base));
+    let formation: ChosenFormation | null = null;
+    if (choice.formationId) {
+      const problem = live && formationProblem(live, policy.starters);
+      if (problem) throw new ApiError(400, "formation_invalid", problem);
+      // Ya elegida y después borrada: sigue valiendo la copia.
+      const kept = [current, saved].find((r) => r && r.formation_id === choice.formationId)?.formation;
+      formation = live ? copyOf(live) : (kept ?? null);
+      // Inexistente o de otra persona o equipo: la misma respuesta.
+      if (!formation) throw new ApiError(404, "formation_not_found", "La formación no existe o no es de tu equipo");
+    }
 
     const row = {
       starters: json(choice.starters),
       reserves: json(choice.reserves),
-      formation_id: choice.formationId,
+      ...formationCols(formation),
       updated_at: trx.fn.now(),
     };
     if (current)
@@ -762,13 +831,7 @@ export async function saveTeamLineup(
 }
 
 /** Con el cerrojo: primero se escribe lo ya vencido (un cambio tardío no puede alcanzarlo) y luego se mira el plazo. */
-async function assertOpenForChanges(
-  trx: Db,
-  t: Row,
-  teamId: string,
-  policy: RosterPolicyConfig,
-  matchId: string | null,
-) {
+async function assertOpenForChanges(trx: Db, t: Row, teamId: string, policy: RosterPolicy, matchId: string | null) {
   await lockDue(trx, t);
   if (matchId === null) {
     if (defaultIsFrozen(t, policy))

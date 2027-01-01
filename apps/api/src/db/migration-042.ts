@@ -86,14 +86,17 @@ export const m042_lineups = {
         match_id      uuid REFERENCES matches(id) ON DELETE CASCADE,
         starters      jsonb NOT NULL CHECK (jsonb_typeof(starters) = 'array'),
         reserves      jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(reserves) = 'array'),
+        -- La copia es la que juega: cambiar o borrar la formación después del plazo no le afecta (sin FK, por eso).
         formation_id  uuid,
+        formation     jsonb CHECK (jsonb_typeof(formation) = 'object'),
         state         text NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'locked')),
         locked_at     timestamptz,
         resolution    jsonb,
         version       integer NOT NULL DEFAULT 1 CHECK (version >= 1),
         updated_at    timestamptz NOT NULL DEFAULT now(),
         CHECK ((state = 'locked') = (locked_at IS NOT NULL AND resolution IS NOT NULL)),
-        CHECK (state = 'draft' OR match_id IS NOT NULL)
+        CHECK (state = 'draft' OR match_id IS NOT NULL),
+        CHECK ((formation_id IS NULL) = (formation IS NULL))
       );
       CREATE UNIQUE INDEX team_lineups_default_uq ON team_lineups (tournament_id, team_id) WHERE match_id IS NULL;
       CREATE UNIQUE INDEX team_lineups_match_uq ON team_lineups (match_id, team_id) WHERE match_id IS NOT NULL;

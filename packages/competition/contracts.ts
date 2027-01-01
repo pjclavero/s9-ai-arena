@@ -39,6 +39,7 @@ export const COMPETITION_ERRORS = {
   lineup_invalid: 400,
   lineup_not_visible: 404,
   lineup_change_limit: 409,
+  lineup_presets_limit: 409,
   formation_invalid: 400,
   formation_not_found: 404,
   map_policy_invalid: 400,
@@ -49,6 +50,8 @@ export const COMPETITION_ERRORS = {
   memory_incompatible: 409,
   memory_not_found: 404,
   memory_protected: 409,
+  /** Otra persona guardó antes: vale para cualquier pieza con `version`. */
+  version_conflict: 409,
 } as const;
 export type CompetitionErrorCode = keyof typeof COMPETITION_ERRORS;
 
@@ -233,6 +236,17 @@ export function versionSubject(ref: Pick<BotVersionRef, "botId" | "version">): s
 // ──────────────────────────── D · Plantilla inscrita y alineación ────────────────────────────
 
 export const ROSTER_POLICIES = ["closed", "evolving", "per_round", "strategic", "custom"] as const;
+/** Partes de un bot que se pueden actualizar por separado. */
+export const COMPONENTS = ["code", "chassis", "weapons", "equipment"] as const;
+export type Component = (typeof COMPONENTS)[number];
+/** Periodo en que se admite actualizar una parte. `null` = sin límite por ese lado. */
+export interface UpdateWindow {
+  from: Instant | null;
+  until: Instant | null;
+}
+/** Qué puede preparar el capitán: sólo la alineación por defecto, la próxima jornada o cualquier enfrentamiento. */
+export const LINEUP_SCOPES = ["default_only", "next_round", "any_match"] as const;
+export type LineupScope = (typeof LINEUP_SCOPES)[number];
 export interface RosterPolicy {
   policy: (typeof ROSTER_POLICIES)[number];
   starters: number;
@@ -241,9 +255,16 @@ export interface RosterPolicy {
   lockMinutesBefore: number;
   /** Cambios por enfrentamiento; `null` = sin límite. */
   maxChanges: number | null;
-  allow: { code: boolean; chassis: boolean; weapons: boolean; equipment: boolean };
+  allow: Record<Component, boolean>;
   /** Cuándo ve el rival la alineación. */
   reveal: "at_lock" | "at_start";
+  scope: LineupScope;
+  /** Parte sin periodo = siempre que esté permitida. */
+  windows: Partial<Record<Component, UpdateWindow>>;
+  /** Primer enfrentamiento previsto; `null` = en cuanto haya calendario. */
+  firstMatchAt: Instant | null;
+  /** Minutos entre el inicio previsto de una jornada y el de la siguiente. */
+  roundIntervalMinutes: number;
 }
 
 export interface LineupSlot {
