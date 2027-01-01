@@ -74,8 +74,11 @@ describe("Ficha del torneo · al cambiar de torneo", () => {
     go(MINE);
     render(<App />);
     expect(await screen.findByTestId("tournament-dry-run")).toBeTruthy();
-    expect(requests).toContain(`GET /tournaments/${MINE}/actions/dry-run`); // control: en el propio sí
+    // control: en el propio sí. El panel se pinta antes de que su efecto lance la petición: se espera a la petición.
+    await vi.waitFor(() => expect(requests).toContain(`GET /tournaments/${MINE}/actions/dry-run`));
     await fromMineToOther();
+    // y se deja correr a los efectos de la ficha nueva, para que la ausencia signifique que no se pidió
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
     expect(requests).not.toContain(`GET /tournaments/${OTHER}/actions/dry-run`);
     expect(screen.queryByTestId("tournament-dry-run")).toBeNull();
   });
