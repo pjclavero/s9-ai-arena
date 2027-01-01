@@ -108,6 +108,8 @@ describe("migración 040_rule_templates", () => {
     expect(await change({ rules: null })).toBe("P0001");
     expect(await change({ template_id: null, template_version: null })).toBe("P0001");
     expect(await change({ name: "Otro nombre", state: "closed" })).toBe("admitido");
+    // Con un campeonato, la 039 ya no se deshace: lo dice antes de pedir que se pierdan la 041 y la 040.
+    await expect(rollbackNamed(h.db, "039_seasons")).rejects.toThrow("039_seasons ya no se puede revertir");
     await rollbackNamed(h.db, NAME);
     expect(await h.db("championships").where({ id: c.id }).first()).toMatchObject({ rules: frozen, template_id: null });
     await migrateNamed(h.db, NAME);

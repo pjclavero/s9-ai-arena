@@ -86,9 +86,15 @@ export async function listSeasons(db: Db, o: { staff: boolean }) {
   return { currentSeasonId: await activeSeasonId(db), items: await Promise.all(rows.map((s) => seasonToJson(db, s))) };
 }
 
+/** PostgreSQL no admite el carácter nulo en un texto: sin esto, un identificador con él acababa en 500. */
+export function seasonIdOf(v: string): string {
+  if (v.includes("\0")) throw badRequest("El identificador de la temporada no es válido");
+  return v;
+}
+
 /** La temporada de una consulta pública: 404 si no existe o es un borrador; `null` si se pide la vigente y no hay. */
 export async function seasonForQuery(db: Db, raw: unknown): Promise<string | null> {
-  const id = await resolveSeasonId(db, raw);
+  const id = await resolveSeasonId(db, typeof raw === "string" ? seasonIdOf(raw) : raw);
   if (id && !(await db("seasons").where({ id }).whereNot({ state: "draft" }).first("id"))) throw seasonNotFound();
   return id;
 }
@@ -123,7 +129,7 @@ export async function listAdminSeasons(db: Db) {
 // ------------------------------------------------------------- crear y editar
 
 function nameOf(v: unknown): string {
-  if (typeof v !== "string" || !v.trim() || v.trim().length > 64)
+  if (typeof v !== "string" || !v.trim() || v.trim().length > 64 || v.includes("\0"))
     throw badRequest("Escribe un nombre para la temporada, de hasta 64 caracteres");
   return v.trim();
 }
@@ -153,6 +159,10 @@ const changed = () =>
   fail("season_version_conflict", "Las temporadas han cambiado desde que las abriste: vuelve a cargarlas");
 
 const touch = (trx: Knex.Transaction) => ({ version: trx.raw("version + 1"), updated_at: trx.fn.now() });
+
+/** Para la auditoría: el nombre anterior y el nuevo, si cambia. */
+export const renamed = (previousName: string, newName: string) =>
+  previousName === newName ? {} : { previousName, newName };
 
 export async function createSeason(db: Db, ctx: SeasonCtx, body: Row) {
   const name = nameOf(body.name);
@@ -187,7 +197,12 @@ export async function updateSeason(db: Db, ctx: SeasonCtx, id: string, body: Row
       .where({ id })
       .update({ ...patch, ...touch(trx) })
       .returning("*");
-    await audit(trx, { ...ctx, action: "season.updated", target: `season:${id}`, detail: { kind: u.kind } });
+    await audit(trx, {
+      ...ctx,
+      action: "season.updated",
+      target: `season:${id}`,
+      detail: { kind: u.kind, ...renamed(s.name, u.name) },
+    });
     return adminJson(trx, u);
   });
 }
@@ -211,6 +226,8 @@ export interface SeasonPlan {
   problem: { error: CompetitionErrorCode; message: string } | null;
   /** Lo que impide el cierre de la temporada que se cerraría. */
   blockers: SeasonBlocker[];
+  /** Al pasar a pruebas: torneos y campeonatos sin terminar, que siguen en ella. No lo impiden. */
+  unfinished: SeasonBlocker[];
   /** La oficial que se cierra al activar ésta. */
   closes: Season | null;
   tournaments: number;
@@ -226,7 +243,7 @@ export interface SeasonPlan {
  * Torneos sin terminar y, después, resultados que faltan en los terminados o cancelados: batallas aún en marcha y las que
  * el worker no ha aplicado (o están por revisar). Sin esto se perderían: una temporada cerrada no los admite.
  */
-async function blockersOf(db: Db, id: string): Promise<SeasonBlocker[]> {
+async function blockersOf(db: Db, id: string, championshipStates = ["active"]): Promise<SeasonBlocker[]> {
   const { rows } = (await db.raw(
     `SELECT 'tournament' AS kind, t.id, t.name, t.state,
             (SELECT count(*)::int FROM battles b WHERE b.tournament_id = t.id) AS battles
@@ -248,7 +265,8 @@ async function blockersOf(db: Db, id: string): Promise<SeasonBlocker[]> {
     { id },
   )) as { rows: Row[] };
   const championships = (await db("championships")
-    .where({ season_id: id, state: "active" })
+    .where({ season_id: id })
+    .whereIn("state", championshipStates)
     .orderBy("name")
     .select(db.raw("'championship' AS kind"), "id", "name", "state", db.raw("0 AS battles"))) as Row[];
   return [...rows, ...pending.rows, ...championships].map((r) => ({
@@ -302,6 +320,10 @@ async function planOf(db: Db, s: Row, action: SeasonAction): Promise<SeasonPlan>
     allowed: problem === null,
     problem,
     blockers,
+    unfinished:
+      action === "convert" && !problem
+        ? (await blockersOf(db, s.id, ["draft", "active"])).filter((b) => b.kind !== "result")
+        : [],
     closes: closes ? await seasonToJson(db, closes) : null,
     ...(await usage(db, s.id)),
     leavesNoOfficial: action !== "activate" && current?.id === s.id,
@@ -318,7 +340,7 @@ export async function previewSeason(db: Db, id: string, action: unknown): Promis
 }
 
 function reasonOf(v: unknown): string {
-  if (typeof v !== "string" || !v.trim() || v.trim().length > 256)
+  if (typeof v !== "string" || !v.trim() || v.trim().length > 256 || v.includes("\0"))
     throw badRequest("Escribe el motivo, de hasta 256 caracteres");
   return v.trim();
 }
@@ -390,7 +412,7 @@ export async function runSeasonAction(db: Db, ctx: SeasonCtx, id: string, action
         ...ctx,
         action: "season.converted",
         target: `season:${id}`,
-        detail: { from: "official", to: "test", reason },
+        detail: { from: "official", to: "test", reason, ...renamed(s.name, rename ?? s.name) },
       });
     }
     return adminJson(trx, (await trx("seasons").where({ id }).first()) as Row);
@@ -408,6 +430,7 @@ export async function runSeasonAction(db: Db, ctx: SeasonCtx, id: string, action
 export async function openSeasonFor(trx: Knex.Transaction, requested: unknown): Promise<Row> {
   if (requested !== undefined && (typeof requested !== "string" || !requested))
     throw badRequest("seasonId debe ser el identificador de una temporada");
+  if (requested !== undefined) seasonIdOf(requested);
   const where = requested === undefined ? { kind: "official", state: "active" } : { id: requested };
   const find = async () => (await trx("seasons").where(where).forShare().first()) as Row | undefined;
   // Si la vigente se estaba cerrando, al soltarse su fila ya no encaja: la segunda lectura ve la que la sustituye.

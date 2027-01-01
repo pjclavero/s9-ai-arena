@@ -17,7 +17,11 @@ import type { JobRow } from "../../tournament-worker/src/queue.js";
 import { applyBattleRating } from "../../tournament-worker/src/ratings.js";
 import { handleProcessResult } from "../../tournament-worker/src/results.js";
 import { seasonAcceptsResults } from "../../tournament-worker/src/season.js";
-import { handleUpdateStandings, recomputeSeasonStandings } from "../../tournament-worker/src/standings.js";
+import {
+  handleUpdateStandings,
+  recomputeSeasonStandings,
+  revertOfficialBattle,
+} from "../../tournament-worker/src/standings.js";
 import { createBots, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
 
 let h: TestDbHandle;
@@ -173,7 +177,21 @@ describe("v1x:A · temporadas", () => {
 
   it("la V1 pasa a pruebas una sola vez, sin tocar lo jugado, y sus torneos abiertos siguen en ella", async () => {
     const open = (await newTournament({ name: "abierto" })).body.id as string;
-    expect(await preview("season-1", "convert")).toMatchObject({ allowed: true, leavesNoOfficial: true, battles: 1 });
+    const [cup] = await h
+      .db("championships")
+      .insert({ season_id: "season-1", name: "Copa", participant_kind: "bot" })
+      .returning("id");
+    // Lo que sigue sin terminar se enseña, y no lo impide.
+    expect(await preview("season-1", "convert")).toMatchObject({
+      allowed: true,
+      leavesNoOfficial: true,
+      battles: 1,
+      blockers: [],
+      unfinished: [
+        { kind: "tournament", id: open, name: "abierto", state: "open" },
+        { kind: "championship", id: cup.id, name: "Copa", state: "draft" },
+      ],
+    });
     const r = await run("season-1", "convert", { name: "Pruebas de la V1" });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body).toMatchObject({ name: "Pruebas de la V1", kind: "test", state: "active" });
@@ -192,6 +210,22 @@ describe("v1x:A · temporadas", () => {
     expect((await call("get", "/seasons", undefined, "organizer")).body.items).toHaveLength(1);
     expect((await newTournament()).body.error).toBe("season_closed");
     await call("post", `/tournaments/${open}/actions/cancel`, {}, "organizer");
+  });
+
+  it("un carácter nulo es una petición mal hecha, no un fallo del servidor", async () => {
+    const bad = "a\u0000b";
+    for (const [method, path, body] of [
+      ["post", "/admin/seasons", { name: bad, kind: "test" }],
+      ["patch", "/admin/seasons/season-1", { version: 2, name: bad }],
+      ["patch", "/admin/seasons/a%00b", { version: 1, name: "x" }],
+      ["get", "/standings?mode=deathmatch&seasonId=a%00b", undefined],
+      ["get", "/championships?seasonId=a%00b", undefined],
+      ["post", "/championships", { name: bad, participantKind: "bot", seasonId: "season-1" }],
+      ["post", "/championships", { name: "x", participantKind: "bot", seasonId: bad }],
+    ] as const)
+      expect((await call(method, path, body)).status, `${method} ${path}`).toBe(400);
+    expect((await run("season-1", "close", { reason: bad })).status).toBe(400);
+    expect((await newTournament({ seasonId: bad })).status).toBe(400);
   });
 
   it("de dos activaciones a la vez sólo vale una, y la otra no cambia nada", async () => {
@@ -296,12 +330,29 @@ describe("v1x:A · temporadas", () => {
     expect(await seasonAcceptsResults(writing, season.id)).toBe(true);
     const closing = run(season.id, "close");
     expect(await waits(closing)).toBe(true);
+    // El worker, que es otro proceso, escribe mientras la API tiene la tabla en su caché: el cierre la vacía.
+    const cached = async (): Promise<Body[]> =>
+      (await call("get", `/standings?mode=deathmatch&seasonId=${season.id}`, undefined, "anon")).body;
+    clearStandingsCache();
+    const before = (await cached())[0];
+    const top = () => writing("standings").where({ season_id: season.id, mode: "deathmatch", rank: 1 });
+    const [row] = await top().delete().returning("*");
+    await writing("standings").insert({ ...row, rating: before.rating + 5 });
     await writing.commit();
     expect((await closing).status).toBe(200);
+    expect((await cached())[0].rating).toBe(before.rating + 5);
 
     const closed = await scored(season.id);
     expect(await applyBattleRating(worker, battleId)).toBe(false);
     await recomputeSeasonStandings(worker, season.id, "deathmatch");
+    expect(await scored(season.id)).toEqual(closed);
+  });
+
+  it("en una cerrada tampoco se anula una batalla: ni la marca, ni el Elo, ni la tabla", async () => {
+    const closed = await scored(season.id);
+    const e = await h.db("rating_events").where({ season_id: season.id }).first();
+    expect(await revertOfficialBattle(h.db, e.battle_id)).toBe("season_closed");
+    expect((await h.db("battles").where({ id: e.battle_id }).first()).reverted_at).toBeNull();
     expect(await scored(season.id)).toEqual(closed);
   });
 
@@ -321,6 +372,9 @@ describe("v1x:A · temporadas", () => {
     // Un torneo que se está creando retiene su temporada: el cierre espera y, al verlo, se niega.
     const creating = await h.db.transaction();
     await openSeasonFor(creating, undefined);
+    // Todavía sin insertar: sólo la retiene la lectura, no la clave ajena.
+    const activating = run(next.id, "activate");
+    expect(await waits(activating)).toBe(true);
     await creating("tournaments").insert({
       name: "naciendo",
       format: "league",
@@ -329,8 +383,6 @@ describe("v1x:A · temporadas", () => {
       state: "open",
       season_id: first.id,
     });
-    const activating = run(next.id, "activate");
-    expect(await waits(activating)).toBe(true);
     await creating.commit();
     expect((await activating).body.error).toBe("season_has_live_tournaments");
     expect(await seasonOf(next.id)).toMatchObject({ state: "draft" });
@@ -374,6 +426,10 @@ describe("v1x:A · temporadas", () => {
     expect(rows.find((r) => r.action === "tournament.season_changed")!.detail).toEqual({
       from: "season-1",
       to: season.id,
+    });
+    expect(rows.find((r) => r.action === "season.converted")!.detail).toMatchObject({
+      previousName: "Temporada de la V1",
+      newName: "Pruebas de la V1",
     });
     expect(JSON.stringify(rows)).not.toContain(DEV_PASSWORD);
   });

@@ -51,7 +51,7 @@ export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
      platform preset previousStatus purpose reauth requestedBy roles scheduleJobStatus seasonId severity startedBy state streamerState teamId
      tournamentId trigger vector via`,
   ),
-  ...kinds("text", "note previousReason reason summary"),
+  ...kinds("text", "newName note previousName previousReason reason summary"),
   ...kinds("texts", "failures guardFailures overwritten"),
   ...kinds("members", "members"),
   ...kinds("short", "snapshotId"),

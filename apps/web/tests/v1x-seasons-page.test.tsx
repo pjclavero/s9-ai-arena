@@ -54,6 +54,7 @@ const plan = (extra: Partial<SeasonPlan>): SeasonPlan => ({
   allowed: true,
   problem: null,
   blockers: [],
+  unfinished: [],
   closes: V1,
   tournaments: 0,
   battles: 0,
@@ -157,11 +158,23 @@ describe("v1x:A · Administración → Temporadas", () => {
   it("pasar a pruebas exige motivo, avisa de que el ranking se vacía y permite ponerle otro nombre", async () => {
     answer = (path) =>
       path.endsWith("/preview")
-        ? plan({ action: "convert", season: V1, closes: null, leavesNoOfficial: true, confirmPhrase: "PASAR" })
+        ? plan({
+            action: "convert",
+            season: V1,
+            closes: null,
+            leavesNoOfficial: true,
+            confirmPhrase: "PASAR",
+            unfinished: [
+              { kind: "tournament", id: "t1", name: "Copa", state: "open" },
+              { kind: "championship", id: "c1", name: "Gran Premio", state: "active" },
+            ],
+          })
         : {};
     render(<SeasonsPage me={ME} />);
     fireEvent.click(await screen.findByTestId("season-convert-season-1"));
     expect((await screen.findByTestId("confirm-impact-summary")).textContent).toContain("se queda vacío");
+    const pending = [...screen.getByTestId("season-unfinished").querySelectorAll("li")].map((l) => l.textContent);
+    expect(pending).toEqual(["Copa: inscripciones abiertas", "Gran Premio: campeonato en juego"]);
     type("confirm-phrase-input", "PASAR");
     type("confirm-password-input", "secreta");
     expect((screen.getByTestId("confirm-submit") as HTMLButtonElement).disabled).toBe(true);

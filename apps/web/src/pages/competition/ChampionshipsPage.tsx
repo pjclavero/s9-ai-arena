@@ -99,17 +99,17 @@ function ChampionshipCard(props: {
   onChanged: () => void;
 }) {
   const c = props.championship;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<"" | "name" | "tournaments">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const open = c.state === "draft" || c.state === "active";
 
-  async function send(method: "POST" | "PUT", path: string, body: Record<string, unknown>) {
+  async function send(method: "POST" | "PUT" | "PATCH", path: string, body: Record<string, unknown>) {
     setBusy(true);
     setError(null);
     try {
-      await api(method, `/championships/${encodeURIComponent(c.id)}/${path}`, { version: c.version, ...body });
-      setEditing(false);
+      await api(method, `/championships/${encodeURIComponent(c.id)}${path}`, { version: c.version, ...body });
+      setEditing("");
     } catch (e) {
       setError(e);
     } finally {
@@ -119,7 +119,7 @@ function ChampionshipCard(props: {
     }
   }
   const setState = (state: keyof typeof CONFIRM) => {
-    if (window.confirm(CONFIRM[state])) void send("POST", "state", { state });
+    if (window.confirm(CONFIRM[state])) void send("POST", "/state", { state });
   };
 
   return (
@@ -149,8 +149,11 @@ function ChampionshipCard(props: {
       <FormError error={error} data-testid="championship-error" />
       {props.isAdmin && open && !editing && (
         <p>
-          <Button onClick={() => setEditing(true)} data-testid={`championship-edit-${c.id}`}>
+          <Button onClick={() => setEditing("tournaments")} data-testid={`championship-edit-${c.id}`}>
             Elegir torneos…
+          </Button>{" "}
+          <Button onClick={() => setEditing("name")} data-testid={`championship-rename-${c.id}`}>
+            Cambiar el nombre
           </Button>{" "}
           {c.state === "draft" ? (
             <Button
@@ -175,13 +178,33 @@ function ChampionshipCard(props: {
           </Button>
         </p>
       )}
-      {props.isAdmin && open && editing && (
+      {props.isAdmin && open && editing === "name" && (
+        <form
+          key={`name-${c.version}`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send("PATCH", "", { name: String(new FormData(e.currentTarget).get("name")) });
+          }}
+        >
+          <label>
+            Nombre{" "}
+            <input name="name" required maxLength={64} defaultValue={c.name} data-testid="championship-new-name" />
+          </label>{" "}
+          <Button type="submit" disabled={busy} data-testid="championship-rename-save">
+            Guardar el nombre
+          </Button>{" "}
+          <Button variant="link" onClick={() => setEditing("")}>
+            Descartar
+          </Button>
+        </form>
+      )}
+      {props.isAdmin && open && editing === "tournaments" && (
         <StagePicker
           key={c.version}
           championship={c}
           busy={busy}
-          onSave={(tournamentIds) => void send("PUT", "tournaments", { tournamentIds })}
-          onCancel={() => setEditing(false)}
+          onSave={(tournamentIds) => void send("PUT", "/tournaments", { tournamentIds })}
+          onCancel={() => setEditing("")}
         />
       )}
     </div>

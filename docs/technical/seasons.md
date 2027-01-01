@@ -28,7 +28,7 @@ El estado va de `draft` a `active` y de ahí a `closed`, sin vuelta atrás. Un b
 
 - **Abrir** copia las reglas con las que puntúa (`rules_summary`). Si es oficial, cierra la anterior en la misma transacción.
 - **Cerrar** fija el Elo y la clasificación. No admite torneos nuevos.
-- **Pasar a pruebas** cambia el tipo de una oficial, abierta o cerrada, una sola vez. No toca torneos, Elo ni clasificación.
+- **Pasar a pruebas** cambia el tipo de una oficial, abierta o cerrada, una sola vez. La vista previa enseña los torneos y campeonatos sin terminar, que siguen en ella y no lo impiden. No toca torneos, Elo ni clasificación.
 
 Las tres piden la versión leída, la frase de la vista previa y la contraseña (y el código, con 2FA). Quedan en la auditoría.
 
@@ -75,6 +75,8 @@ Las tres valoraciones comprueban la temporada con el mismo cerrojo y dentro de s
 - Crea `championships` ([campeonatos](championships.md)).
 
 No cambia ni borra ninguna batalla, Elo ni clasificación.
+
+**No se puede deshacer** si hay otra temporada, si `season-1` ya no es oficial y abierta, o si existe algún torneo amistoso o de prueba o algún campeonato: habría que restaurar la copia ([actualizaciones](../operations/upgrades.md)).
 
 ## Para quien desarrolla
 
