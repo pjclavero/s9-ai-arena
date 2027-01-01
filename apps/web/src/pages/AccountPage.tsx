@@ -153,19 +153,21 @@ export function AccountPage(props: { me?: Me; onDisplayName?: (displayName: stri
               />
             </label>
           </p>
-          <p>
-            <label>
-              Código TOTP{" "}
-              <input
-                aria-label="totp"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                value={totp}
-                onChange={(e) => setTotp(e.target.value)}
-              />
-            </label>{" "}
-            <small>Sólo si tienes la verificación en dos pasos activada (o un código de recuperación).</small>
-          </p>
+          {props.me?.twoFactorAvailable !== false && (
+            <p>
+              <label>
+                Código TOTP{" "}
+                <input
+                  aria-label="totp"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={totp}
+                  onChange={(e) => setTotp(e.target.value)}
+                />
+              </label>{" "}
+              <small>Sólo si tienes la verificación en dos pasos activada (o un código de recuperación).</small>
+            </p>
+          )}
           {error && (
             <p className="error" role="alert" id="account-error" data-testid="account-error">
               {error}

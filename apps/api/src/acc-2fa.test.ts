@@ -582,12 +582,14 @@ describe("2FA apagada en Ajustes (accounts.two_factor_enabled)", () => {
     expect((await u.login(u.recoveryCodes[0])).status).toBe(200);
   });
 
-  it("APAGADA_NO_SE_ACTIVA: ni alta, ni confirmación, ni códigos nuevos ⇒ 409 two_factor_off", async () => {
+  it("APAGADA_NO_SE_TOCA: ni alta, ni confirmación, ni códigos nuevos, ni baja ⇒ 409 two_factor_off", async () => {
     const u = await newUser("apagada-alta");
     const s = await setup(u.access);
+    const conDosPasos = await enabledUser("apagada-baja");
     await store(false);
     const post = (path: string, body: object) => request(app).post(path).set(auth(u.access)).send(body);
     for (const r of [
+      await request(app).delete("/auth/2fa").set(auth(conDosPasos.access)).send({ password: PASSWORD }),
       await post("/auth/2fa/setup", { password: PASSWORD }),
       await post("/auth/2fa/confirm", {
         enrollmentToken: s.body.enrollmentToken,
@@ -599,6 +601,7 @@ describe("2FA apagada en Ajustes (accounts.two_factor_enabled)", () => {
       expect(r.body.error).toBe("two_factor_off");
     }
     expect((await h.db("users").where({ id: u.userId }).first()).totp_secret).toBeNull();
+    expect((await h.db("users").where({ id: conDosPasos.userId }).first()).totp_secret).toBe(conDosPasos.secret);
   });
 
   it("ILEGIBLE_SIGUE_PIDIENDO: un valor guardado que no se entiende no apaga la 2FA", async () => {

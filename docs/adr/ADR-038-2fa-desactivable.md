@@ -9,7 +9,7 @@ El operador quiere entrar sólo con email y contraseña, y que lo demás quede d
 ## Decisión
 
 - Ajuste `accounts.two_factor_enabled`, en Administración → Ajustes. Vale para la petición siguiente, sin reiniciar. Cambiarlo pide la contraseña del administrador.
-- Apagado, no se pide segundo factor en ninguna operación: ni al entrar, ni al confirmar acciones críticas, ni al usar el kit de recuperación. Tampoco se puede activar en una cuenta (409 `two_factor_off`), y la web deja de ofrecerla y de avisar de que falta.
+- Apagado, no se pide segundo factor en ninguna operación: ni al entrar, ni al confirmar acciones críticas, ni al usar el kit de recuperación. Tampoco se puede activar ni dar de baja en una cuenta (409 `two_factor_off`), y la web deja de ofrecerla y de avisar de que falta.
 - No se borra nada: cada cuenta conserva su secreto y sus códigos. Al encenderlo se vuelven a pedir.
 - De fábrica está encendido: la 2FA sigue siendo voluntaria para cada cuenta. Un valor guardado que no se entiende cuenta como encendido.
 

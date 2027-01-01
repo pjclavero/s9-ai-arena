@@ -654,8 +654,8 @@ export function authRoutes(deps: AuthDeps): Router {
     "disable2fa",
     async (req, res) => {
       const user = await db("users").where({ id: req.auth!.userId }).first();
+      await requireTwoFactorOn(db); // apagada no se pide código: no se puede borrar el que la cuenta conserva
       if (!user.totp_secret) throw conflict("totp_not_enabled", "El 2FA no está activo");
-      const second = await needsSecondFactor(db, user);
       await guarded2fa(req, user.id, "disable", () => requireStrongReauth(db, user, req.body ?? {}));
       await db("users")
         .where({ id: user.id })
@@ -665,7 +665,7 @@ export function authRoutes(deps: AuthDeps): Router {
         actorId: user.id,
         action: "auth.2fa.disabled",
         target: `user:${user.id}`,
-        detail: { otherSessionsRevoked: revoked, reauth: second ? "password+totp" : "password" },
+        detail: { otherSessionsRevoked: revoked, reauth: "password+totp" },
         correlationId: req.correlationId,
       });
       res.status(204).end();

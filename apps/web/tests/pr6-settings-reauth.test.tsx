@@ -87,6 +87,22 @@ describe("PR-6 · reautenticación de claves sensibles en Ajustes", () => {
     });
   });
 
+  it("[W4-sin-2fa] apagar la 2FA pide sólo la contraseña si no está en uso, y avisa para releer la cuenta", async () => {
+    const s = { ...base, key: "accounts.two_factor_enabled", value: true, default: true };
+    apiMock.mockImplementation(async (method: string) =>
+      method === "GET" ? { settings: [s] } : { settings: [s], changed: [], pendingRestart: [] },
+    );
+    const onTwoFactorChange = vi.fn();
+    render(<SettingsPage me={{ ...ME, twoFactorAvailable: false }} onTwoFactorChange={onTwoFactorChange} />);
+    fireEvent.click(await screen.findByTestId(`setting-input-${s.key}`));
+    fireEvent.click(screen.getByTestId(`setting-save-${s.key}`));
+    fireEvent.change(await screen.findByTestId("settings-reauth-password"), { target: { value: "secreta" } });
+    expect(screen.queryByTestId("settings-reauth-totp")).toBeNull();
+    expect(onTwoFactorChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("settings-reauth-confirm"));
+    await waitFor(() => expect(onTwoFactorChange).toHaveBeenCalledTimes(1));
+  });
+
   it("[W2-no-sensible] una clave normal se guarda sin pedir reautenticación", async () => {
     mount();
     fireEvent.change(await screen.findByTestId("setting-input-replays.quota.max_bytes"), { target: { value: "20" } });

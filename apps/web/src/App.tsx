@@ -534,7 +534,7 @@ export function App() {
       case "streaming":
         return admin(<StreamingPage me={me!} route={route} />);
       case "settings":
-        return admin(<SettingsPage me={me!} />);
+        return admin(<SettingsPage me={me!} onTwoFactorChange={() => void api<Me>("GET", "/users/me").then(setMe)} />);
       case "queue":
         return admin(<BattleQueuePage me={me!} />);
       case "adminReplays":

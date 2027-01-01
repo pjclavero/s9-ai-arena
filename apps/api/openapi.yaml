@@ -267,7 +267,7 @@ info:
   # práctica puede verla siempre. Sin migración.
   # 0.50.0 · 2FA desactivable para toda la plataforma (aditivo, sin operaciones nuevas): updateSystemSettings admite
   # `accounts.two_factor_enabled`. Apagada, no se pide segundo factor en ninguna operación; start2faEnrollment,
-  # confirm2faEnrollment y regenerateRecoveryCodes responden 409 `two_factor_off`, y getMe da `twoFactorAvailable: false`.
+  # confirm2faEnrollment, regenerateRecoveryCodes y disable2fa responden 409 `two_factor_off`, y getMe da `twoFactorAvailable: false`.
   version: 0.50.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).

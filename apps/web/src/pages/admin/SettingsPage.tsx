@@ -53,6 +53,7 @@ export function settingSection(key: string): string {
 }
 
 const CTF_KEY = "battles.ctf_enabled";
+const TWO_FACTOR_KEY = "accounts.two_factor_enabled";
 const REGISTRATION_KEY = "accounts.registration_open";
 const ACTIVATION_HOURS_KEY = "accounts.activation_link_hours";
 /** W-20 · límites de uso, en palabras. Los márgenes y los valores los da la API. */
@@ -325,7 +326,7 @@ function SettingRow(props: { s: SystemSetting; busy: boolean; onSave: (s: System
   );
 }
 
-export function SettingsPage(_props: { me: Me }) {
+export function SettingsPage(props: { me: Me; onTwoFactorChange?: () => void }) {
   const [settings, setSettings] = useState<SystemSetting[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -370,6 +371,8 @@ export function SettingsPage(_props: { me: Me }) {
       setPassword("");
       setTotp("");
       setSettings(r.settings);
+      // Las demás pantallas piden o no el código según `me`: hay que releerlo.
+      if (s.key === TWO_FACTOR_KEY) props.onTwoFactorChange?.();
       // El aviso de reinicio se ACUMULA hasta que el admin recarga la página: no se pierde con otro cambio.
       setPendingRestart((prev) => [...new Set([...prev, ...r.pendingRestart])]);
     } catch (e) {
@@ -431,8 +434,8 @@ export function SettingsPage(_props: { me: Me }) {
           }}
         >
           <p role="alert" className="warn">
-            «{reauthFor.s.key}» es un ajuste crítico ({criticalReason(reauthFor.s.key)}): confirma con tu contraseña y,
-            si tienes 2FA, con un código TOTP o de recuperación.
+            «{reauthFor.s.key}» es un ajuste crítico ({criticalReason(reauthFor.s.key)}): confirma con tu contraseña
+            {props.me.twoFactorAvailable !== false && " y, si tienes 2FA, con un código TOTP o de recuperación"}.
           </p>
           {reauthMsg && (
             <p role="alert" className="error" data-testid="settings-reauth-error">
@@ -449,16 +452,18 @@ export function SettingsPage(_props: { me: Me }) {
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>{" "}
-          <label>
-            TOTP{" "}
-            <input
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              data-testid="settings-reauth-totp"
-              value={totp}
-              onChange={(e) => setTotp(e.target.value)}
-            />
-          </label>{" "}
+          {props.me.twoFactorAvailable !== false && (
+            <label>
+              TOTP{" "}
+              <input
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                data-testid="settings-reauth-totp"
+                value={totp}
+                onChange={(e) => setTotp(e.target.value)}
+              />
+            </label>
+          )}{" "}
           <Button type="submit" data-testid="settings-reauth-confirm" disabled={busy || password === ""}>
             Confirmar y guardar
           </Button>{" "}
