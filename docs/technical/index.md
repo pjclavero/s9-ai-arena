@@ -163,6 +163,7 @@ clasificación.
 
 → [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
 → Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
+→ Elo de versión y de equipo, en desarrollo: [rating-scopes.md](rating-scopes.md)
 
 ### Replays
 
