@@ -263,8 +263,7 @@ describe("mejor de tres 4v4 con todo activado", () => {
 
   it("cada juego empieza con lo aprendido; el cortado no enseña nada y su repetición, una sola vez", async () => {
     const { h, red, blue } = f;
-    // Cuatro lanzamientos de ocho: juego 1 (cortado), 2, 3 y otra vez el 1. El 3 sólo sabe lo del 2, porque el corte no
-    // enseñó; y la repetición del 1 parte de lo mismo que su primer intento, aunque ya se hayan jugado los otros dos.
+    // Cuatro intentos de ocho bots. La cola no ordena los juegos de una serie, así que se sigue el orden real.
     expect(runner.launches).toHaveLength(32);
     const seen = [0, 8, 16, 24].map((i) =>
       runner.launches.slice(i, i + 8).map((l) => {
@@ -272,7 +271,18 @@ describe("mejor de tres 4v4 con todo activado", () => {
         return [m.individual?.jugadas ?? 0, m.team?.aportes ?? 0];
       }),
     );
-    expect(seen).toEqual([Array(8).fill([0, 0]), Array(8).fill([0, 0]), Array(8).fill([1, 4]), Array(8).fill([0, 0])]);
+    // Cada batalla parte de lo que enseñaron las YA terminadas cuando empezó por primera vez: el corte no enseña, y la
+    // repetición no ve lo que otras hayan enseñado entretanto.
+    const start = new Map<string, number>();
+    let taught = 0;
+    const expected = attempts.slice(0, 4).map((id, i) => {
+      if (!start.has(id)) start.set(id, taught);
+      const cutHere = id === battles[0].id && attempts.indexOf(id) === i;
+      if (!cutHere) taught++;
+      return Array(8).fill([start.get(id)!, 4 * start.get(id)!]);
+    });
+    expect(taught).toBe(3);
+    expect(seen).toEqual(expected);
     const heads: Row[] = await h
       .db("memory_spaces as s")
       .join("memory_snapshots as x", (j) => j.on("x.space_id", "s.id").andOn("x.n", "s.last_n"))
