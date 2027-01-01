@@ -177,6 +177,8 @@ No lleva detalles del sandbox (perfil seccomp, red, proxy, tokens, rutas ni mens
 
 Un `COMMAND` con forma inválida ya no se descarta en silencio (`apps/arena-engine/src/protocol-server.ts`): no se aplica, se cuenta en el diagnóstico y el bot recibe `EVENT rejected_action` con `reason: "invalid_command: <ruta> <regla>"` (p. ej. `invalid_command: /move/throttle maximum`), como mucho un aviso por ciclo y truncado a 64 caracteres. El dueño ve el recuento y el primer motivo en el diagnóstico del detalle de la batalla.
 
+Un mensaje de un bot admite hasta 1 MiB (`MAX_BOT_MESSAGE_BYTES`, `packages/protocol/limits.ts`), muy por encima de cualquier mensaje legítimo. Si lo supera, se cierra la conexión de ese bot y se aplica la regla de desconexión de siempre; los demás siguen.
+
 ## Autoridad única de ejecución
 
 | Paso | Quién | Dónde |
