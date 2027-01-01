@@ -60,7 +60,7 @@ El 2027-01-01 se desplegó `4f8116e3` (#404): imágenes de Node sin dependencias
 - **Emisión y batalla a la vez, sólo grabando:** tres 4v4 seguidas a 1080p30 con 4,5 CPU, a 30 FPS. Se pierde el 0,86 %, el 0,10 % y el 1,57 % de los fotogramas: **una de las tres supera el 1 % admitido**, y en esa la presión de CPU llegó un momento al 16 % (límite, 10 %) ([medición](../operations/streaming.md#medicion-2027-01-01)).
 - **No comprobado:** una restauración sobre la base de datos activa.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
-- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). Volver a las imágenes de bots anteriores exige cambiar antes la lista que admite el proxy de Docker.
+- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). Volver a `13ea6c57` no exige tocar la lista que admite el proxy de Docker, porque usa las mismas imágenes de bots; volver a una versión anterior a esa exige cambiarla antes.
 
 ## Estado por área
 
