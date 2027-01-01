@@ -16,7 +16,8 @@ import { describeRules, type RuleTemplate } from "./rules-labels.js";
 interface TournamentRules {
   state: "default" | "chosen" | "frozen";
   version: number;
-  template: { templateId: string; version: number; name: string; kind: TemplateKind } | null;
+  /** Sin nombre ni identificador si es de un organizador y quien mira no es su dueño. */
+  template: { templateId: string | null; version: number; name: string | null; kind: TemplateKind } | null;
   customized: boolean;
   scoring: ScoringRules;
   availableKinds: TemplateKind[];
@@ -26,6 +27,7 @@ interface TournamentRules {
 interface TablePayload {
   rows: PointsTableRow[];
   champion: { name: string } | null;
+  championDiffers: boolean;
   battlesWithoutStats: number;
 }
 
@@ -50,7 +52,13 @@ function Content(props: { tournamentId: string; canManage: boolean; isAdmin: boo
           <p>
             {r.template ? (
               <>
-                Plantilla <strong>{r.template.name}</strong>, versión {r.template.version}
+                {r.template.name === null ? (
+                  "Las de una plantilla propia de quien organiza"
+                ) : (
+                  <>
+                    Plantilla <strong>{r.template.name}</strong>, versión {r.template.version}
+                  </>
+                )}
                 {r.customized && ", con ajustes para este torneo"}.
               </>
             ) : (
@@ -183,6 +191,12 @@ function ExplainedTable(props: { path: string }) {
           {t.champion && (
             <p>
               Campeón: <strong>{t.champion.name}</strong>
+            </p>
+          )}
+          {t.championDiffers && (
+            <p className="warn" data-testid="champion-differs">
+              Después de terminar se anuló alguna batalla y la tabla ha cambiado. El campeón sigue siendo el de
+              entonces.
             </p>
           )}
           <PointsTable rows={t.rows} caption="Puntos de cada participante" />

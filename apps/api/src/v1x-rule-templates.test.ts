@@ -324,6 +324,53 @@ describe("reglas de un torneo", () => {
     expect(closed.detail.rulesHash).toBe(frozen.hash);
   });
 
+  it("volver a las de siempre no reinicia el contador: quien leyó las anteriores recibe 409", async () => {
+    const t = await mkTournament();
+    const put = (expectedVersion: number) =>
+      call("organizer", "put", `/tournaments/${t}/rules`, { templateId: null, expectedVersion });
+    expect((await choose("organizer", t, "league", { expectedVersion: 0 })).body.version).toBe(1);
+    expect((await put(1)).body).toMatchObject({ state: "default", version: 2, template: null, customized: false });
+    const stale = await choose("organizer", t, "league", { expectedVersion: 0 });
+    expect([stale.status, stale.body.error]).toEqual([409, "template_version_conflict"]);
+    expect((await choose("organizer", t, "league", { expectedVersion: 2 })).body.version).toBe(3);
+    expect((await put(3)).body.version).toBe(4);
+    await enter(t, [await mkBot(), await mkBot()]);
+    expect((await closing(t)).status).toBe(200);
+    expect((await call(null, "get", `/tournaments/${t}/rules`)).body.state).toBe("default");
+    expect(await frozenRules(h.db, t)).toBeNull();
+  });
+
+  it("la plantilla de un organizador no se nombra ante terceros; las reglas sí se ven", async () => {
+    const t = await mkTournament();
+    const own = await copy("organizer");
+    await choose("organizer", t, "league", { templateId: own.templateId, templateVersion: 1 });
+    for (const who of [null, "developer", "other"] as const) {
+      const r = await call(who, "get", `/tournaments/${t}/rules`);
+      expect(r.text).not.toContain(own.templateId);
+      expect(r.text).not.toContain(own.name);
+      expect(r.body).toMatchObject({ state: "chosen", template: { templateId: null, name: null }, scoring: V1_RULES });
+    }
+    for (const who of ["organizer", "admin"] as const)
+      expect((await call(who, "get", `/tournaments/${t}/rules`)).body.template.name).toBe(own.name);
+  });
+
+  it("anular después de terminar conserva el campeón y la tabla avisa", async () => {
+    const t = await mkTournament();
+    const [a, b] = [await mkBot(), await mkBot()];
+    await choose("organizer", t, "league");
+    await enter(t, [a, b]);
+    await closing(t);
+    await h.db("tournaments").where({ id: t }).update({ state: "running" });
+    await played(t, 1, a, b, a);
+    await rescueStuckTournaments(h.db, { tournamentId: t });
+    const table = async () => (await call(null, "get", `/tournaments/${t}/points-table`)).body;
+    expect(await table()).toMatchObject({ champion: { id: a }, championDiffers: false });
+    await h.db("battles").where({ tournament_id: t }).update({ reverted_at: new Date() });
+    const after = await table();
+    expect(after).toMatchObject({ champion: { id: a }, championDiffers: true });
+    expect(after.rows.map((r: any) => r.total)).toEqual([0, 0]);
+  });
+
   it("cerrar y cambiar las reglas a la vez nunca deja un torneo cerrado con reglas sin congelar", async () => {
     for (let i = 0; i < 4; i++) {
       const t = await mkTournament();
@@ -366,8 +413,7 @@ describe("reglas de un torneo", () => {
     expect(await status(choose("admin", t, "league", { scoring: rules({ multiplier: 5 }) }))).toBe("200 ");
   });
 
-  it("un torneo amistoso admite la plantilla de amistoso (con el propósito de la migración 039)", async () => {
-    await h.db.raw("ALTER TABLE tournaments ADD COLUMN IF NOT EXISTS purpose text NOT NULL DEFAULT 'official'");
+  it("un torneo amistoso admite la plantilla de amistoso", async () => {
     const t = await mkTournament();
     await h.db("tournaments").where({ id: t }).update({ purpose: "friendly" });
     expect((await choose("organizer", t, "friendly")).status).toBe(200);

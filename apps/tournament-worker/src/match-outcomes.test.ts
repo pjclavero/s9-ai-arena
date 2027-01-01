@@ -159,6 +159,45 @@ describe("de las filas a los enfrentamientos", () => {
     expect(x).toMatchObject({ formality: true, final: true, outcome: { winner: "home" } });
   });
 
+  it("el local es el que guardó la batalla; sin dato, la paridad", () => {
+    const score = (home_team?: string | null) => {
+      const b = { id: "b1", match_id: "m1", game_index: 1, status: "finished", home_team };
+      const [x] = toTournamentMatches(
+        t,
+        [m({ winner_bot_id: "x" })],
+        [{ ...b, result: { winner: "B", score: { A: 1, B: 4 } } }],
+        new Map([["b1", [{ botId: "x", team: "B", stats: { kills: 4 } }]]]),
+      );
+      return [x!.outcome.scoreHome, x!.outcome.scoreAway, x!.outcome.objectives![0]!.count];
+    };
+    expect(score("B")).toEqual([4, 1, 4]);
+    for (const none of [undefined, null]) expect(score(none)).toEqual([1, 4, 0]);
+  });
+
+  it("anuladas: sin plantilla cuentan como en V1; con reglas congeladas, decide el resto de la serie", () => {
+    const g = (i: number, winner: string, reverted_at: string | null = null) => ({
+      id: `b${i}`,
+      match_id: "m1",
+      game_index: i,
+      status: "finished",
+      reverted_at,
+      result: { winner, score: { A: winner === "A" ? 1 : 0, B: winner === "B" ? 1 : 0 } },
+    });
+    // x gana el 1 y el 2 (en el 2 juega en B), y gana el 3: 2-1 con el 2 para y.
+    const at = "2027-01-02T00:00:00Z";
+    const match = [m({ winner_bot_id: "x" })];
+    const one = [g(1, "A", at), g(2, "A"), g(3, "A", at)];
+    expect(toTournamentMatches(t, match, one)[0]!.outcome).toMatchObject({
+      winner: "home",
+      scoreHome: 2,
+      scoreAway: 1,
+    });
+    const [x] = toTournamentMatches(t, match, one, new Map(), { excludeReverted: true });
+    expect(x).toMatchObject({ advances: "home", outcome: { winner: "away", scoreHome: 0, scoreAway: 1 } });
+    const [none] = toTournamentMatches(t, match, [g(1, "A", at)], new Map(), { excludeReverted: true });
+    expect(none).toMatchObject({ advances: "home", outcome: { kind: "no_result", winner: null } });
+  });
+
   it("bajas, supervivientes y descalificados van al lado correcto también en la vuelta", () => {
     const battle = (i: number, result: Row) => ({
       id: `b${i}`,

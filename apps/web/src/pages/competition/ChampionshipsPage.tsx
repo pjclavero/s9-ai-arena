@@ -1,6 +1,6 @@
 /**
  * v1x:A · Campeonatos (#/championships): cualquiera los ve; un administrador los crea, les pone los torneos en orden y los
- * abre, cierra o cancela. Qué torneos valen y qué ya no se puede mover lo decide la API.
+ * abre, cierra o cancela. Las reglas y la clasificación, en ChampionshipRules.tsx. Qué torneos valen y qué ya no se puede mover lo decide la API.
  */
 import { useState, type FormEvent } from "react";
 import type { Championship } from "../../../../../packages/competition/contracts.js";
@@ -8,6 +8,7 @@ import { api, type Me } from "../../api.js";
 import { TOURNAMENT_STATE_NAME, labelOf } from "../../battle-result.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, FormError, Panel, StatusBadge } from "../../ui/primitives.js";
+import { ChampionshipStandings, ChooseChampionshipRules } from "./ChampionshipRules.js";
 import { loadSeasons, seasonLabel, type Season } from "./seasons.js";
 
 interface Stage {
@@ -16,7 +17,7 @@ interface Stage {
   state: string;
   stage: number;
 }
-export type ChampionshipView = Championship & { tournaments: Stage[] };
+export type ChampionshipView = Championship & { templateName: string | null; tournaments: Stage[] };
 interface TournamentRow {
   id: string;
   name: string;
@@ -34,7 +35,7 @@ const STATE_NAME: Record<Championship["state"], string> = {
   cancelled: "Cancelado",
 };
 const CONFIRM: Record<"active" | "closed" | "cancelled", string> = {
-  active: "¿Abrir el campeonato? Pasará a verlo todo el mundo.",
+  active: "¿Abrir el campeonato? Pasará a verlo todo el mundo y sus reglas de puntos ya no se podrán cambiar.",
   closed: "¿Cerrar el campeonato? No se podrá volver a abrir ni cambiar.",
   cancelled:
     "¿Cancelar el campeonato? No se podrá volver a abrir. Los torneos que no han jugado quedan sueltos; no se borra ningún resultado.",
@@ -140,6 +141,10 @@ function ChampionshipCard(props: {
             </li>
           ))}
         </ol>
+      )}
+      {c.tournaments.length > 0 && <ChampionshipStandings championship={c} />}
+      {props.isAdmin && c.state === "draft" && (
+        <ChooseChampionshipRules key={c.version} championship={c} onSaved={props.onChanged} />
       )}
       <FormError error={error} data-testid="championship-error" />
       {props.isAdmin && open && !editing && (

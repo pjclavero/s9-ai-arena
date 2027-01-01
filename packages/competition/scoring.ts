@@ -39,7 +39,7 @@ export interface TournamentMatch {
   final: boolean;
   /** Se cerró sin jugarse (segunda gran final innecesaria): dice quién es campeón, pero no es una victoria. */
   formality?: boolean;
-  /** Eliminatoria sin resultado: quién siguió adelante. */
+  /** Eliminatoria sin resultado, o con partidas anuladas después: quién siguió adelante de verdad. */
   advances?: Side | null;
   /** Descalificaciones de cada lado, sumadas las partidas de la serie. */
   disqualified?: { home: number; away: number };
@@ -356,7 +356,7 @@ function bracketTable(
     }
     // En la doble eliminación, caer del cuadro de ganadores no elimina; y la gran final la cierra la segunda.
     if (!away || m.bracket === "grand_final" || (double && m.bracket === "winners")) continue;
-    const goesOn = winner ?? m.advances;
+    const goesOn = m.advances ?? winner;
     if (goesOn) reached.set(goesOn === "home" ? away : home, m.round);
   }
   const stage = (key: string) => (key === champion ? ALIVE : (reached.get(key) ?? (champion ? 1e9 : ALIVE)));

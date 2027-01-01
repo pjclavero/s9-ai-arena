@@ -8,8 +8,10 @@ import {
   assertSeasonExists,
   createChampionship,
   getChampionship,
+  getChampionshipTable,
   listChampionships,
   renameChampionship,
+  setChampionshipRules,
   setChampionshipState,
   setChampionshipTournaments,
 } from "../services/championships.js";
@@ -30,6 +32,14 @@ export function championshipRoutes(db: Db): Router {
   defineOperation(router, "getChampionship", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");
     res.json(await getChampionship(db, id(req), { admin: admin(req) }));
+  });
+  defineOperation(router, "getChampionshipTable", async (req, res) => {
+    res.setHeader("Cache-Control", "private, no-store"); // los bots privados salen según quién pregunta
+    res.json(await getChampionshipTable(db, req.auth, id(req), { admin: admin(req) }));
+  });
+  defineOperation(router, "setChampionshipRules", async (req, res) => {
+    const actor = { userId: req.auth!.userId, rank: req.auth!.rank };
+    res.json(await setChampionshipRules(db, ctx(req), actor, id(req), body(req)));
   });
   defineOperation(router, "createChampionship", async (req, res) => {
     res.status(201).json(await createChampionship(db, ctx(req), body(req)));

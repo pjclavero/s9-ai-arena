@@ -17,6 +17,7 @@ import {
   type FrozenRules,
   type PointsRow,
   type ScoringRules,
+  type TemplateRef,
 } from "../../../../packages/competition/contracts.js";
 import {
   KIND_FORMATS,
@@ -315,8 +316,7 @@ type Tournament = Record<string, unknown>;
 
 /** Tipos que admite un torneo. Un amistoso o un entrenamiento no puede ser a la vez un torneo oficial. */
 function availableKinds(t: Tournament): TemplateKind[] {
-  // `purpose` llega con las temporadas (equipo A, migración 039). Sin ella todo torneo es oficial, como en V1.
-  const official = (t.purpose ?? "official") === "official";
+  const official = t.purpose === "official";
   return TEMPLATE_KINDS.filter(
     (k) =>
       KIND_FORMATS[k].includes(t.format as CompetitionFormat) && !(official && (k === "friendly" || k === "training")),
@@ -325,28 +325,63 @@ function availableKinds(t: Tournament): TemplateKind[] {
 
 const CHOOSING_STATES = ["draft", "open"];
 
-export async function tournamentRulesToJson(db: Db, t: Tournament) {
+/** La plantilla que se elige (`templateId` y `templateVersion`): visible, sin archivar y en la versión que se ha leído. */
+async function usableTemplate(trx: Db, actor: Actor, body: Record<string, unknown>): Promise<TemplateRow> {
+  const chosen = await visibleTemplate(trx, actor, body.templateId);
+  if (chosen.archived_at) throw invalid([{ field: "templateId", message: "Está archivada" }]);
+  // Se usa exactamente lo que se ha visto: si salió otra versión mientras tanto, hay que mirarla.
+  if (body.templateVersion !== chosen.version) {
+    throw fail("template_version_conflict", "La plantilla tiene una versión más nueva: revísala antes de usarla", {
+      currentVersion: chosen.version,
+    });
+  }
+  return chosen;
+}
+
+/** Plantilla para un campeonato. Sus ajustes se hacen en la propia plantilla: el campeonato sólo guarda cuál es. */
+export async function championshipTemplate(trx: Db, actor: Actor, body: Record<string, unknown>): Promise<TemplateRef> {
+  const chosen = await usableTemplate(trx, actor, body);
+  if (chosen.kind !== "championship") {
+    throw invalid([{ field: "templateId", message: "No es una plantilla de campeonato" }]);
+  }
+  // La ficha del campeonato es pública y dice cuál usa: la de un organizador es sólo suya.
+  if (chosen.scope !== "platform") {
+    throw invalid([{ field: "templateId", message: "Tiene que ser de la plataforma: duplícala" }]);
+  }
+  return { templateId: chosen.id, version: chosen.version };
+}
+
+/** `viewer`: quién mira. Las reglas son públicas; de qué plantilla de un organizador salen, sólo para quien la ve. */
+export async function tournamentRulesToJson(db: Db, t: Tournament, viewer: Actor | null) {
   const row = await db("tournament_rules as r")
-    .join("rule_templates as t", "t.id", "r.template_id")
+    .leftJoin("rule_templates as t", "t.id", "r.template_id")
     .where("r.tournament_id", t.id as string)
-    .select("r.*", "t.name", "t.kind")
+    .select("r.*", "t.name", "t.kind", "t.scope", "t.owner_id")
     .first();
   const base = { availableKinds: availableKinds(t), canChange: CHOOSING_STATES.includes(t.state as string) };
-  if (!row) {
-    return { ...base, state: "default", version: 0, template: null, customized: false, scoring: V1_RULES };
+  if (!row?.template_id) {
+    return {
+      ...base,
+      state: "default",
+      version: (row?.version as number | undefined) ?? 0,
+      template: null,
+      customized: false,
+      scoring: V1_RULES,
+    };
   }
   const frozen = row.frozen ? verifyFrozenRules(row.frozen as FrozenRules, `el torneo ${t.id}`) : null;
   const source = await db("rule_template_versions")
     .where({ template_id: row.template_id, version: row.template_version })
     .first("scoring");
+  const visible = row.scope === "platform" || (viewer !== null && canEdit(viewer, row));
   return {
     ...base,
     state: frozen ? "frozen" : "chosen",
     version: row.version as number,
     template: {
-      templateId: row.template_id as string,
+      templateId: visible ? (row.template_id as string) : null,
       version: row.template_version as number,
-      name: row.name as string,
+      name: visible ? (row.name as string) : null,
       kind: row.kind as TemplateKind,
     },
     customized: canonicalHashInput(row.scoring) !== canonicalHashInput(source.scoring),
@@ -371,20 +406,15 @@ export async function chooseTournamentRules(trx: Db, actor: Actor, t: Tournament
       currentVersion: current?.version ?? 0,
     });
   }
+  const version = (current?.version ?? 0) + 1;
   if (body.templateId === null) {
+    // La fila se queda: si el contador volviera a cero, quien leyó unas reglas anteriores podría pisar las de ahora.
     await trx("tournament_rules")
       .where({ tournament_id: t.id as string })
-      .delete();
+      .update({ template_id: null, template_version: null, scoring: null, version, updated_at: trx.fn.now() });
     return;
   }
-  const chosen = await visibleTemplate(trx, actor, body.templateId);
-  if (chosen.archived_at) throw invalid([{ field: "templateId", message: "Está archivada" }]);
-  // Se usa exactamente lo que se ha visto: si salió otra versión mientras tanto, hay que mirarla.
-  if (body.templateVersion !== chosen.version) {
-    throw fail("template_version_conflict", "La plantilla tiene una versión más nueva: revísala antes de usarla", {
-      currentVersion: chosen.version,
-    });
-  }
+  const chosen = await usableTemplate(trx, actor, body);
   if (!availableKinds(t).includes(chosen.kind)) {
     throw invalid(
       [{ field: "templateId", message: "No sirve para el formato de este torneo, o es para torneos no oficiales" }],
@@ -400,7 +430,7 @@ export async function chooseTournamentRules(trx: Db, actor: Actor, t: Tournament
     template_id: chosen.id,
     template_version: chosen.version,
     scoring: JSON.stringify(scoring),
-    version: (current?.version ?? 0) + 1,
+    version,
     updated_at: trx.fn.now(),
   };
   await trx("tournament_rules")
@@ -412,7 +442,7 @@ export async function chooseTournamentRules(trx: Db, actor: Actor, t: Tournament
 /** Fija las reglas al cerrar inscripciones, en la transacción del cierre. Sin reglas elegidas no hace nada: es V1. */
 export async function freezeTournamentRules(trx: Db, tournamentId: string): Promise<FrozenRules | null> {
   const row = await trx("tournament_rules").where({ tournament_id: tournamentId }).first();
-  if (!row) return null;
+  if (!row?.template_id) return null;
   const frozen = buildFrozenRules({ templateId: row.template_id, version: row.template_version }, row.scoring);
   await trx("tournament_rules")
     .where({ tournament_id: tournamentId })

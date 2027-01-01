@@ -53,7 +53,9 @@ export function PointsTable(props: { rows: PointsTableRow[]; caption: string }) 
                 {r.wins}-{r.losses}-{r.draws}
               </td>
               <td data-label="Diferencia">{num(r.scoreDiff)}</td>
-              <td data-label="Desempate">{r.tiebreak ? TIEBREAK_LABEL[r.tiebreak.rule] : "No hizo falta"}</td>
+              <td data-label="Desempate">
+                {r.tiebreak ? TIEBREAK_LABEL[r.tiebreak.rule] : unexplained(r) ? "—" : "No hizo falta"}
+              </td>
               <td data-label="Detalle">
                 <button
                   type="button"
@@ -80,7 +82,11 @@ export function PointsTable(props: { rows: PointsTableRow[]; caption: string }) 
   );
 }
 
+/** En un campeonato, la cuenta de un bot privado ajeno no llega: bastaría para reconocerlo. */
+const unexplained = (r: PointsTableRow) => r.participantId === null && (r.participations ?? 0) > 0;
+
 function Contributions({ row }: { row: PointsTableRow }) {
+  if (unexplained(row)) return <p>Es un bot privado: su cuenta no se enseña.</p>;
   if (row.contributions.length === 0) return <p>Todavía no ha jugado.</p>;
   return (
     <>

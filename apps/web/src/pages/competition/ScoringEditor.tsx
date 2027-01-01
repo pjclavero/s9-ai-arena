@@ -55,7 +55,8 @@ export function ScoringEditor(props: {
     const l = limits[field];
     if (!l) return "La administración no permite cambiarlo";
     if (l.min !== undefined && l.max !== undefined) return `Entre ${num(l.min)} y ${num(l.max)}`;
-    return undefined;
+    if (l.min !== undefined) return `Como mínimo ${num(l.min)}`;
+    return l.max === undefined ? undefined : `Como máximo ${num(l.max)}`;
   };
   const group = (field: string, title: string, children: ReactNode) => (
     <fieldset disabled={locked(field)}>

@@ -47,7 +47,7 @@ export async function tableWithRules(
   frozen: FrozenRules | null,
 ): Promise<TableRow[]> {
   if (!frozen) return leagueTable(db, tournament.id, tournament.format === "teams");
-  const { rows } = await computeTournamentTable(db, tournament, frozen.scoring);
+  const { rows } = await computeTournamentTable(db, tournament, frozen.scoring, { excludeReverted: true });
   return rows.map((r) => ({
     id: r.participant.kind === "team" ? r.participant.teamId : r.participant.botId,
     points: r.total,
@@ -61,9 +61,16 @@ export async function tableWithRules(
   }));
 }
 
+const NO_TABLE: Awaited<ReturnType<typeof computeTournamentTable>> = {
+  rows: [],
+  champion: null,
+  headToHead: new Map(),
+  battlesWithoutStats: 0,
+};
+
 /**
  * Tabla de un campeonato a partir de sus torneos. Cada uno aporta con SUS reglas congeladas y su multiplicador; `rules`
- * son las del campeonato. Los amistosos, las pruebas y los torneos sin terminar salen en `skipped`.
+ * son las del campeonato. Las batallas anuladas no suman en ninguno. Los amistosos, las pruebas y los torneos sin terminar salen en `skipped`.
  */
 export async function championshipTable(
   db: Knex,
@@ -76,10 +83,15 @@ export async function championshipTable(
     stage: number;
   }[],
   rules: ScoringRules,
-): Promise<ChampionshipTable> {
+): Promise<ChampionshipTable & { battlesWithoutStats: number }> {
   const stages: ChampionshipStage[] = [];
+  let battlesWithoutStats = 0;
   for (const t of tournaments) {
     const scoring = (await frozenRules(db, t.id))?.scoring ?? V1_RULES;
+    // El de un torneo sin terminar no se usa: no se calcula.
+    const table =
+      t.state === "finished" ? await computeTournamentTable(db, t, scoring, { excludeReverted: true }) : NO_TABLE;
+    battlesWithoutStats += table.battlesWithoutStats;
     stages.push({
       tournamentId: t.id,
       label: t.name,
@@ -87,8 +99,8 @@ export async function championshipTable(
       purpose: t.purpose,
       state: t.state,
       multiplier: scoring.multiplier,
-      table: await computeTournamentTable(db, t, scoring),
+      table,
     });
   }
-  return scoreChampionship({ stages, rules });
+  return { ...scoreChampionship({ stages, rules }), battlesWithoutStats };
 }

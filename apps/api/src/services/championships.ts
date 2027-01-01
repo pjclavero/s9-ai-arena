@@ -1,6 +1,6 @@
 /**
  * v1x:A · Campeonatos: torneos ordenados de una misma temporada (docs/technical/championships.md). Aquí sólo está su
- * estructura y su ciclo; los puntos son del reglamento. Un torneo no necesita campeonato, y ninguna acción de aquí toca
+ * estructura, su ciclo y con qué reglas suma; las cuentas son del reglamento (competition-scoring.md). Un torneo no necesita campeonato, y ninguna acción de aquí toca
  * sus batallas, su Elo ni la clasificación de la temporada.
  *
  * Un torneo que ya ha jugado ni entra, ni sale, ni cambia de puesto: el orden puede decidir cuánto vale.
@@ -12,11 +12,17 @@ import type { Db } from "../db/connection.js";
 import { badRequest, conflict } from "../errors.js";
 import { audit } from "../audit.js";
 import { isUuid } from "../params.js";
+import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
+import { V1_RULES } from "../../../../packages/competition/templates.js";
+import { buildFrozenRules, championshipTable, verifyFrozenRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { championshipTemplate, pointsRowToJson, type Actor } from "./rule-templates.js";
 import { fail, openSeasonFor, seasonNotFound, type SeasonCtx } from "./seasons.js";
 import {
   CHAMPIONSHIP_STATES,
   type Championship,
   type FrozenRules,
+  type ScoringRules,
+  type TournamentPurpose,
 } from "../../../../packages/competition/contracts.js";
 
 type Row = Record<string, any>;
@@ -27,7 +33,11 @@ export interface ChampionshipStage {
   state: string;
   stage: number;
 }
-export type ChampionshipView = Championship & { tournaments: ChampionshipStage[] };
+export type ChampionshipView = Championship & {
+  /** Para enseñarla: las plantillas sólo las lee quien organiza. */
+  templateName: string | null;
+  tournaments: ChampionshipStage[];
+};
 
 const notFound = () => fail("championship_not_found", "Ese campeonato no existe");
 
@@ -42,13 +52,21 @@ async function toJson(db: Db, rows: Row[]): Promise<ChampionshipView[]> {
     )
     .orderBy("stage")
     .select("id", "name", "state", "stage", "championship_id")) as Row[];
+  const names = new Map(
+    (
+      await db("rule_templates")
+        .whereIn("id", rows.map((c) => c.template_id).filter(Boolean))
+        .select("id", "name")
+    ).map((t) => [t.id, t.name as string]),
+  );
   return rows.map((c) => ({
     id: c.id,
     seasonId: c.season_id,
     name: c.name,
     state: c.state,
     participantKind: c.participant_kind,
-    template: c.template_id ? { templateId: c.template_id, version: c.template_version } : null,
+    template: templateOf(c),
+    templateName: names.get(c.template_id) ?? null,
     rules: (c.rules as FrozenRules | null) ?? null,
     version: c.version,
     tournaments: stages
@@ -70,9 +88,12 @@ export async function listChampionships(db: Db, o: { seasonId?: string; admin: b
 }
 
 export async function getChampionship(db: Db, id: string, o: { admin: boolean }): Promise<ChampionshipView> {
+  return one(db, await visible(db, id, o));
+}
+async function visible(db: Db, id: string, o: { admin: boolean }): Promise<Row> {
   const c = isUuid(id) ? ((await db("championships").where({ id }).first()) as Row | undefined) : undefined;
   if (!c || (c.state === "draft" && !o.admin)) throw notFound();
-  return one(db, c);
+  return c;
 }
 
 function nameOf(v: unknown): string {
@@ -136,6 +157,96 @@ export async function renameChampionship(db: Db, ctx: SeasonCtx, id: string, bod
   });
 }
 
+const templateOf = (c: Row) =>
+  c.template_id ? { templateId: c.template_id as string, version: c.template_version as number } : null;
+
+/** Con qué reglas suma: la copia congelada al abrirlo o, en un borrador, su plantilla. Sin plantilla, las de la V1. */
+async function scoringOf(db: Db, c: Row): Promise<ScoringRules> {
+  if (c.rules) return verifyFrozenRules(c.rules as FrozenRules, `el campeonato ${c.id}`).scoring;
+  if (!c.template_id) return V1_RULES;
+  const v = await db("rule_template_versions")
+    .where({ template_id: c.template_id, version: c.template_version })
+    .first("scoring");
+  return v.scoring as ScoringRules;
+}
+
+/** Elige la plantilla (`templateId: null` = las de siempre). Sólo en un borrador: al abrirlo se congelan. */
+export async function setChampionshipRules(
+  db: Db,
+  ctx: SeasonCtx,
+  actor: Actor,
+  id: string,
+  body: Row,
+): Promise<ChampionshipView> {
+  return db.transaction(async (trx) => {
+    const c = await lock(trx, id, body.version);
+    assertOpen(c);
+    if (c.state !== "draft")
+      throw fail("rules_frozen", "Las reglas quedaron fijadas al abrir el campeonato: ya no cambian");
+    const t = body.templateId === null ? null : await championshipTemplate(trx, actor, body);
+    const u = await save(trx, c, { template_id: t?.templateId ?? null, template_version: t?.version ?? null });
+    await audit(trx, {
+      ...ctx,
+      action: "championship.rules_changed",
+      target: `championship:${id}`,
+      detail: { template: t },
+    });
+    return one(trx, u);
+  });
+}
+
+/**
+ * Clasificación explicada del campeonato: qué aportó cada torneo, qué se descartó y qué decidió cada empate. Un bot que
+ * quien pregunta no puede identificar sale como «Bot privado» y sin su cuenta: con el puesto de cada torneo bastaría para
+ * reconocerlo. No vale que uno de los torneos se emita: la fila los junta todos.
+ */
+export async function getChampionshipTable(
+  db: Db,
+  auth: Parameters<typeof hiddenBotIds>[1],
+  id: string,
+  o: { admin: boolean },
+) {
+  const c = await visible(db, id, o);
+  const tournaments = (await db("tournaments")
+    .where({ championship_id: id })
+    .orderBy("stage")
+    .select("id", "name", "format", "state", "purpose", "stage")) as {
+    id: string;
+    name: string;
+    format: string;
+    state: string;
+    purpose: TournamentPurpose;
+    stage: number;
+  }[];
+  const scoring = await scoringOf(db, c);
+  const table = await championshipTable(db, tournaments, scoring);
+  const ids = table.rows.map((r) => (r.participant.kind === "team" ? r.participant.teamId : r.participant.botId));
+  const teams = c.participant_kind === "team";
+  const names = new Map(
+    (
+      await db(teams ? "teams" : "bots")
+        .whereIn("id", ids)
+        .select("id", "name")
+    ).map((x) => [x.id, x.name as string]),
+  );
+  const hidden = teams ? new Set<string>() : await hiddenBotIds(db, auth, ids);
+  const who = (x: string) =>
+    hidden.has(x) ? { id: null, name: PRIVATE_BOT_LABEL } : { id: x, name: names.get(x) ?? "Sin nombre" };
+  const state = new Map(tournaments.map((t) => [t.id, t.state]));
+  return {
+    state: c.state as Championship["state"],
+    unit: c.participant_kind as Championship["participantKind"],
+    frozen: c.rules !== null,
+    scoring,
+    rows: table.rows.map((r) => {
+      const row = pointsRowToJson(r, who);
+      return row.participantId === null ? { ...row, contributions: [], tiebreak: null } : row;
+    }),
+    skipped: table.skipped.map((s) => ({ ...s, state: state.get(s.tournamentId)! })),
+    battlesWithoutStats: table.battlesWithoutStats,
+  };
+}
+
 /** Borrador → en juego → cerrado. Cancelar se puede desde los dos primeros: suelta los torneos que no han jugado. */
 const NEXT: Record<string, string[]> = { draft: ["active", "cancelled"], active: ["closed", "cancelled"] };
 
@@ -150,6 +261,7 @@ export async function setChampionshipState(db: Db, ctx: SeasonCtx, id: string, b
       throw badRequest(
         state === "active" ? `«${c.name}» ya está en juego` : "Un borrador no se cierra: ábrelo antes o cancélalo",
       );
+    const patch: Row = { state };
     const live = (await trx("tournaments")
       .where({ championship_id: id })
       .whereNotIn("state", ["finished", "cancelled"])
@@ -163,6 +275,7 @@ export async function setChampionshipState(db: Db, ctx: SeasonCtx, id: string, b
       if (!(await trx("tournaments").where({ championship_id: id }).first("id")))
         throw badRequest("Añade al menos un torneo antes de abrir el campeonato");
       await openSeasonFor(trx, c.season_id);
+      patch.rules = JSON.stringify(buildFrozenRules(templateOf(c), await scoringOf(trx, c)));
     }
     if (state === "cancelled") {
       const mine = await trx("tournaments").where({ championship_id: id }).orderBy("id").forUpdate().pluck("id");
@@ -171,7 +284,7 @@ export async function setChampionshipState(db: Db, ctx: SeasonCtx, id: string, b
         .whereNotExists(trx("battles").whereRaw("battles.tournament_id = tournaments.id").select(trx.raw("1")))
         .update({ championship_id: null, stage: null });
     }
-    const u = await save(trx, c, { state });
+    const u = await save(trx, c, patch);
     await audit(trx, {
       ...ctx,
       action: "championship.state_changed",

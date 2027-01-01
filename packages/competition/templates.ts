@@ -1,5 +1,5 @@
 /**
- * v1x:B · Plantillas de reglamento: las de fábrica, su validación y los límites del administrador. Puro.
+ * v1x:B · Plantillas de reglamento: su validación y los límites del administrador. Puro.
  * Guía: docs/technical/competition-scoring.md.
  *
  * Qué regla se usa dónde. En un TORNEO: puntos por enfrentamiento, bonificaciones, penalizaciones, desempate y
@@ -41,72 +41,6 @@ export const KIND_FORMATS: Readonly<Record<TemplateKind, readonly CompetitionFor
   training: ["league", "round_robin", "swiss", "teams", "single_elimination", "double_elimination"],
   teams: ["teams"],
 });
-
-const TIEBREAK_LIMIT = { allowed: [...TIEBREAKERS] };
-const MATCH_LIMITS: OrganizerLimits = {
-  "perMatch.win": { min: 1, max: 5 },
-  "perMatch.draw": { min: 0, max: 3 },
-  "perMatch.loss": { min: 0, max: 1 },
-  "perMatch.bye": { min: 0, max: 3 },
-  bonuses: { min: 0.5, max: 10, allowed: Object.keys(OBJECTIVE_LABELS) },
-  penalties: { min: 0.5, max: 10, allowed: Object.keys(PENALTY_LABELS) },
-  tiebreakers: TIEBREAK_LIMIT,
-};
-
-export interface FactoryTemplate {
-  kind: TemplateKind;
-  name: string;
-  scoring: ScoringRules;
-  organizerLimits: OrganizerLimits;
-}
-
-/**
- * Versión 1 de las plantillas de plataforma. La migración 040 la copia en la base: no se edita. Un cambio posterior se
- * hace desde la web, como versión nueva.
- */
-export const FACTORY_TEMPLATES: readonly FactoryTemplate[] = Object.freeze([
-  {
-    kind: "league",
-    name: "Liga clásica",
-    scoring: V1_RULES,
-    organizerLimits: { ...MATCH_LIMITS, multiplier: { min: 0.5, max: 2 } },
-  },
-  {
-    kind: "championship",
-    name: "Campeonato por posiciones",
-    scoring: {
-      ...V1_RULES,
-      byPosition: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
-      bestResults: 6,
-      minParticipation: 1,
-      tiebreakers: ["points", "best_position", "wins", "head_to_head", "score_difference", "seed"],
-    },
-    organizerLimits: {
-      byPosition: { min: 0, max: 100 },
-      bestResults: { min: 1, max: 50 },
-      minParticipation: { min: 0, max: 50 },
-      tiebreakers: TIEBREAK_LIMIT,
-    },
-  },
-  {
-    kind: "cup",
-    name: "Copa",
-    scoring: V1_RULES,
-    organizerLimits: {
-      multiplier: { min: 0.5, max: 2 },
-      bonuses: MATCH_LIMITS.bonuses!,
-      penalties: MATCH_LIMITS.penalties!,
-    },
-  },
-  { kind: "friendly", name: "Amistoso", scoring: V1_RULES, organizerLimits: MATCH_LIMITS },
-  { kind: "training", name: "Entrenamiento", scoring: V1_RULES, organizerLimits: MATCH_LIMITS },
-  {
-    kind: "teams",
-    name: "Liga de equipos",
-    scoring: V1_RULES,
-    organizerLimits: { ...MATCH_LIMITS, multiplier: { min: 0.5, max: 2 } },
-  },
-]);
 
 // ───────────────────────────────────────── Validación ─────────────────────────────────────────
 

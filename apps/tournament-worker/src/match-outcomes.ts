@@ -1,6 +1,6 @@
 /**
- * v1x:B · De las filas de un torneo (matches y battles) a sus `MatchOutcome`. ÚNICO sitio que lo hace: el cálculo de
- * puntos y el de Elo parten de aquí y nadie más vuelve a interpretar una batalla.
+ * v1x:B · De las filas de un torneo (matches y battles) a sus `MatchOutcome`. ÚNICO sitio que lo hace para
+ * los puntos. El Elo no pasa por aquí: va por batalla, no por enfrentamiento (`official-battle.ts`).
  *
  * Mismas reglas que `leagueTableDetailed`: el ganador es el que fijó el cierre del enfrentamiento, las partidas
  * `failed` no cuentan, las que no tienen resultado deportivo tampoco, y un descanso no es una victoria.
@@ -14,8 +14,9 @@ import {
   type TournamentMatch,
   type TournamentTable,
 } from "../../../packages/competition/scoring.js";
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import { addBotToTeam, emptyTeamStats } from "../../replay-service/src/team-stats.js";
-import { isTechnicalLimit, pairingOf } from "./results.js";
+import { isTechnicalLimit, pairingOf, seriesOutcome } from "./results.js";
 
 type Row = Record<string, any>;
 
@@ -24,12 +25,21 @@ export type BattleDetail = Map<string, { botId: string; team: string; stats: Row
 
 const parsed = (x: unknown): Row => (typeof x === "string" ? JSON.parse(x) : x) ?? {};
 
+export interface MatchOptions {
+  /**
+   * Las partidas anuladas no cuentan: la serie se decide con las demás y, sin ninguna, queda sin resultado. Lo piden
+   * las reglas congeladas y los campeonatos. Sin plantilla cuentan, como en la tabla de V1.
+   */
+  excludeReverted?: boolean;
+}
+
 /** Enfrentamientos CERRADOS de un torneo. Puro. Sin `detail` no hay objetivos ni descalificados por bando. */
 export function toTournamentMatches(
   tournament: { id: string; format: string },
   matches: Row[],
   battles: Row[],
   detail: BattleDetail = new Map(),
+  o: MatchOptions = {},
 ): TournamentMatch[] {
   const ref = (id: string): ParticipantRef =>
     tournament.format === "teams" ? { kind: "team", teamId: id } : { kind: "bot", botId: id };
@@ -42,7 +52,9 @@ export function toTournamentMatches(
     const p = pairingOf(m as never);
     const winnerId = tournament.format === "teams" ? m.winner_team_id : m.winner_bot_id;
     const all = byMatch.get(m.id) ?? [];
-    const games = all.filter((b) => b.status !== "failed");
+    const kept = o.excludeReverted ? all.filter((b) => !b.reverted_at) : all;
+    const annulled = kept.length < all.length;
+    const games = kept.filter((b) => b.status !== "failed");
     const ends = all.map((b) => b.finished_at).filter(Boolean);
     const finishedAt = new Date(
       ends.length ? Math.max(...ends.map((d) => new Date(d).getTime())) : m.created_at,
@@ -57,19 +69,21 @@ export function toTournamentMatches(
       continue;
     }
     const sides = { home: ref(p.home), away: ref(p.away) };
-    const winner = winnerId === p.home ? "home" : winnerId === p.away ? "away" : null;
-    if (m.state === "failed" || (games.length > 0 && games.every((b) => isTechnicalLimit(b.result)))) {
-      out.push({ ...where, advances: winner, outcome: { ...base, ...sides, kind: "no_result", winner: null } });
+    const sideOf = (id: string | null) => (id === p.home ? "home" : id === p.away ? "away" : null);
+    const closedWith = sideOf(winnerId);
+    const nothingValid = games.every((b) => isTechnicalLimit(b.result));
+    if (m.state === "failed" || (nothingValid && (games.length > 0 || annulled))) {
+      out.push({ ...where, advances: closedWith, outcome: { ...base, ...sides, kind: "no_result", winner: null } });
       continue;
     }
+    const winner = annulled ? sideOf(seriesOutcome(games, p).winner) : closedWith;
     const outcome: MatchOutcome = { ...base, ...sides, kind: winner ? "decided" : "draw", winner };
     const disqualified = { home: 0, away: 0 };
     const objectives = { home: emptyTeamStats("home", 0), away: emptyTeamStats("away", 0) };
     for (const b of games) {
       const result = parsed(b.result);
       if (isTechnicalLimit(result)) continue;
-      // Juego impar: el local es el bando A; par: el B (T9.4).
-      const team = b.game_index % 2 === 1 ? { home: "A", away: "B" } : { home: "B", away: "A" };
+      const team = homeTeamOf(b as SidedBattle) === "A" ? { home: "A", away: "B" } : { home: "B", away: "A" };
       outcome.scoreHome += Number(result.score?.[team.home] ?? 0);
       outcome.scoreAway += Number(result.score?.[team.away] ?? 0);
       const expelled: unknown[] = Array.isArray(result.disqualified) ? result.disqualified : [];
@@ -86,7 +100,13 @@ export function toTournamentMatches(
       ]);
     }
     const formality = all.length === 0 && where.bracket !== "main";
-    out.push({ ...where, outcome, disqualified, ...(formality ? { formality } : {}) });
+    out.push({
+      ...where,
+      outcome,
+      disqualified,
+      ...(annulled ? { advances: closedWith } : {}),
+      ...(formality ? { formality } : {}),
+    });
   }
   return out;
 }
@@ -95,7 +115,7 @@ export function toTournamentMatches(
 export async function loadTournamentMatches(
   db: Knex,
   tournament: { id: string; format: string },
-  o: { detail?: boolean } = {},
+  o: MatchOptions & { detail?: boolean } = {},
 ): Promise<{ matches: TournamentMatch[]; battlesWithoutStats: number }> {
   const matches = (await db("matches").where({ tournament_id: tournament.id })) as Row[];
   const battles = (await db("battles").where({ tournament_id: tournament.id }).whereNotNull("match_id")) as Row[];
@@ -121,11 +141,12 @@ export async function loadTournamentMatches(
       (b) =>
         b.status === "finished" &&
         b.replay_ref &&
+        !(o.excludeReverted && b.reverted_at) &&
         !isTechnicalLimit(b.result) &&
         (detail.get(b.id) ?? []).every((x) => x.stats === null),
     ).length;
   }
-  return { matches: toTournamentMatches(tournament, matches, battles, detail), battlesWithoutStats };
+  return { matches: toTournamentMatches(tournament, matches, battles, detail, o), battlesWithoutStats };
 }
 
 /** Inscritos (bots o equipos) con su cabeza de serie: el orden de inscripción, como en V1. */
@@ -147,16 +168,16 @@ export async function computeTournamentTable(
   db: Knex,
   tournament: { id: string; format: string; state: string },
   rules: ScoringRules,
-  o: { finished?: boolean } = {},
+  o: MatchOptions = {},
 ): Promise<TournamentTable & { battlesWithoutStats: number }> {
   const detail = rules.bonuses.length > 0 || rules.penalties.length > 0;
-  const { matches, battlesWithoutStats } = await loadTournamentMatches(db, tournament, { detail });
+  const { matches, battlesWithoutStats } = await loadTournamentMatches(db, tournament, { ...o, detail });
   const table = scoreTournament({
     format: tournament.format as CompetitionFormat,
     competitors: await loadCompetitors(db, tournament),
     matches,
     rules,
-    finished: o.finished ?? tournament.state === "finished",
+    finished: tournament.state === "finished",
   });
   return { ...table, battlesWithoutStats: rules.bonuses.length > 0 ? battlesWithoutStats : 0 };
 }

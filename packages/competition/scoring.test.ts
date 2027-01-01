@@ -10,7 +10,8 @@ import {
   type Competitor,
   type TournamentMatch,
 } from "./scoring.js";
-import { FACTORY_TEMPLATES, V1_RULES, limitProblems, parseLimits, parseScoring } from "./templates.js";
+import { SEEDED_TEMPLATES } from "../../apps/api/src/db/migration-040.js";
+import { V1_RULES, limitProblems, parseLimits, parseScoring } from "./templates.js";
 
 const bot = (id: string): ParticipantRef => ({ kind: "bot", botId: id });
 const name = (p: ParticipantRef | null) => (p?.kind === "bot" ? p.botId : null);
@@ -41,7 +42,7 @@ const play = (
     ...extra.outcome,
   } as MatchOutcome,
 });
-const factory = (kind: string) => FACTORY_TEMPLATES.find((t) => t.kind === kind)!.scoring;
+const factory = (kind: string) => SEEDED_TEMPLATES.find((t) => t.kind === kind)!.scoring;
 
 describe("liga clásica", () => {
   it("cada total es la suma de lo que se enseña, y el círculo se resuelve por diferencia", () => {
@@ -306,7 +307,7 @@ describe("plantillas", () => {
   it("las de fábrica son válidas, caben en sus propios límites y la de liga es la de V1", () => {
     expect(V1_RULES).toEqual(V1_SCORING);
     expect(factory("league")).toEqual(V1_SCORING);
-    for (const t of FACTORY_TEMPLATES) {
+    for (const t of SEEDED_TEMPLATES) {
       expect(parseScoring(t.kind, t.scoring).problems).toEqual([]);
       expect(parseLimits(t.organizerLimits).problems).toEqual([]);
     }

@@ -9,7 +9,8 @@ import { api } from "../src/api.js";
 import { ApiRequestError } from "../src/errors.js";
 import { RuleTemplatesPage } from "../src/pages/competition/RuleTemplatesPage.js";
 import { TournamentRulesPanel } from "../src/pages/competition/TournamentRulesPanel.js";
-import { FACTORY_TEMPLATES, V1_RULES } from "../../../packages/competition/templates.js";
+import { SEEDED_TEMPLATES } from "../../../apps/api/src/db/migration-040.js";
+import { V1_RULES } from "../../../packages/competition/templates.js";
 import { previewTemplate } from "../../../packages/competition/preview.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
@@ -18,7 +19,7 @@ let handlers: Record<string, Handler>;
 const calls = (key: string) =>
   apiMock.mock.calls.filter(([m, p]: string[]) => `${m} ${p}` === key).map((c: unknown[]) => c[2] as any);
 
-const platform = FACTORY_TEMPLATES.map((t, i) => ({
+const platform = SEEDED_TEMPLATES.map((t, i) => ({
   ...t,
   templateId: `p${i}`,
   version: 1,
@@ -99,7 +100,7 @@ describe("plantillas", () => {
   });
 
   it("lo que la administración no deja cambiar sale bloqueado", async () => {
-    const fixed = { ...mine, organizerLimits: { "perMatch.win": { min: 1, max: 5 } } };
+    const fixed = { ...mine, organizerLimits: { "perMatch.win": { max: 5 }, bonuses: { min: 0.5 } } };
     handlers["GET /rule-templates"] = () => ({ items: [fixed] });
     render(<RuleTemplatesPage />);
     fireEvent.click(await screen.findByRole("checkbox", { name: /Modo avanzado/ }));
@@ -107,7 +108,10 @@ describe("plantillas", () => {
     fireEvent.click(within(own).getByRole("button", { name: "Editar" }));
     expect((within(own).getByLabelText("Victoria") as HTMLInputElement).disabled).toBe(false);
     expect((within(own).getByLabelText("Empate") as HTMLInputElement).disabled).toBe(true);
-    expect(within(own).getByRole("group", { name: "Bonificaciones" })).toHaveProperty("disabled", true);
+    expect(within(own).getByRole("group", { name: "Penalizaciones" })).toHaveProperty("disabled", true);
+    // Un límite por un solo lado también se explica.
+    expect(own.textContent).toContain("Como máximo 5");
+    expect(own.textContent).toContain("Como mínimo 0,5");
   });
 
   it("un fichero que no es JSON se rechaza sin llamar a la API", async () => {
@@ -163,18 +167,28 @@ describe("reglas de un torneo", () => {
     expect(calls("GET /rule-templates")).toEqual([]);
   });
 
+  it("las de una plantilla privada de otro se ven sin su nombre", async () => {
+    const template = { templateId: null, name: null, version: 3, kind: "league" };
+    handlers["GET /tournaments/t1/rules"] = () => ({ ...open, state: "chosen", version: 1, template });
+    show(false);
+    expect(await screen.findByText(/Las de una plantilla propia de quien organiza/)).toBeTruthy();
+    expect(screen.queryByText(/null|versión 3/)).toBeNull();
+  });
+
   it("empezado: ya no se elige; se ve la tabla y el criterio que deshizo cada empate", async () => {
     handlers["GET /tournaments/t1/rules"] = () => ({ ...open, state: "frozen", canChange: false, hash: "ab" });
     const table = rows("league", V1_RULES);
     handlers["GET /tournaments/t1/points-table"] = () => ({
       rows: table,
       champion: { name: table[0]!.name },
+      championDiffers: true,
       battlesWithoutStats: 1,
     });
     show(true);
     expect(await screen.findAllByTestId("points-row")).toHaveLength(5);
     expect(screen.queryByTestId("choose-rules")).toBeNull();
     expect(screen.getByText(/Faltan las estadísticas de 1 batalla/)).toBeTruthy();
+    expect(screen.getByTestId("champion-differs").textContent).toContain("sigue siendo el de entonces");
     expect(screen.getByTestId("points-table").textContent).toMatch(/Enfrentamiento directo|Mejor diferencia/);
   });
 });

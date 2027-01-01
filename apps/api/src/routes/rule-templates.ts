@@ -116,7 +116,13 @@ export function ruleTemplateRoutes(db: Db): Router {
 
   defineOperation(router, "getTournamentRules", async (req, res) => {
     res.setHeader("Cache-Control", NO_STORE);
-    res.json(await tournamentRulesToJson(db, await tournament(db, pathParam(req, "tournamentId"))));
+    res.json(
+      await tournamentRulesToJson(
+        db,
+        await tournament(db, pathParam(req, "tournamentId")),
+        req.auth ? actorOf(req) : null,
+      ),
+    );
   });
 
   defineOperation(router, "setTournamentRules", async (req, res) => {
@@ -124,7 +130,7 @@ export function ruleTemplateRoutes(db: Db): Router {
       const t = await tournament(trx, pathParam(req, "tournamentId"), true);
       assertCanManageTournament(req.auth, t);
       await chooseTournamentRules(trx, actorOf(req), t, bodyOf(req));
-      const json = await tournamentRulesToJson(trx, t);
+      const json = await tournamentRulesToJson(trx, t, actorOf(req));
       await audit(trx, {
         actorId: req.auth!.userId,
         action: "tournament.rules",
@@ -140,7 +146,9 @@ export function ruleTemplateRoutes(db: Db): Router {
   defineOperation(router, "getTournamentPointsTable", async (req, res) => {
     const t = await tournament(db, pathParam(req, "tournamentId"));
     const frozen = await frozenRules(db, t.id);
-    const table = await computeTournamentTable(db, t, frozen?.scoring ?? V1_RULES);
+    const table = await computeTournamentTable(db, t, frozen?.scoring ?? V1_RULES, {
+      excludeReverted: frozen !== null,
+    });
     const ids = table.rows.map((r) => (r.participant.kind === "team" ? r.participant.teamId : r.participant.botId));
     const teams = t.format === "teams";
     const names = new Map(
@@ -153,13 +161,18 @@ export function ruleTemplateRoutes(db: Db): Router {
     const hidden = teams ? new Set<string>() : await hiddenBotIds(db, req.auth, ids, { tournamentId: t.id });
     const who = (id: string) =>
       hidden.has(id) ? { id: null, name: PRIVATE_BOT_LABEL } : { id, name: names.get(id) ?? "Sin nombre" };
-    const { champion } = table;
+    const computed = table.champion && (table.champion.kind === "team" ? table.champion.teamId : table.champion.botId);
+    // El campeón de un torneo terminado es el que se guardó al terminar: una anulación posterior no lo cambia.
+    // El de un torneo por equipos no se guarda: sale siempre de la tabla.
+    const stored = t.champion_bot_id as string | null;
+    const champion = stored ?? computed;
     res.setHeader("Cache-Control", NO_STORE);
     res.json({
       state: t.state,
       unit: teams ? "team" : "bot",
       rows: table.rows.map((r) => pointsRowToJson(r, who)),
-      champion: champion && who(champion.kind === "team" ? champion.teamId : champion.botId),
+      champion: champion && who(champion),
+      championDiffers: stored !== null && stored !== computed,
       battlesWithoutStats: table.battlesWithoutStats,
     });
   });

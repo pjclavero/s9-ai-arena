@@ -19,6 +19,7 @@ import {
   competitionBody,
 } from "../src/pages/competition/TournamentCompetition.js";
 import type { Season } from "../src/pages/competition/seasons.js";
+import { V1_RULES } from "../../../packages/competition/templates.js";
 
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 const season = (id: string, name: string, extra: Partial<Season> = {}): Season => ({
@@ -165,6 +166,7 @@ describe("v1x:A · campeonatos", () => {
     state: "draft",
     participantKind: "bot",
     template: null,
+    templateName: null,
     rules: null,
     version: 3,
     tournaments: [
@@ -174,6 +176,80 @@ describe("v1x:A · campeonatos", () => {
   };
   const T = { id: "t3", name: "Tres", state: "open", format: "league", seasonId: "season-2", purpose: "official" };
   const admin = { id: "me", roles: ["admin"] } as never;
+  const template = (templateId: string, name: string, kind: string, bestResults: number | null) => ({
+    templateId,
+    name,
+    kind,
+    version: 2,
+    archived: false,
+    scoring: { ...V1_RULES, byPosition: [25, 18], bestResults },
+  });
+  beforeEach(() => {
+    routes["GET /rule-templates"] = {
+      items: [template("p1", "Por puestos", "championship", 6), template("p2", "Liga", "league", null)],
+    };
+  });
+
+  it("la clasificación enseña la cuenta, lo descartado y lo que aún no suma; la de un bot privado, no", async () => {
+    const line = { rank: 1, wins: 2, draws: 0, losses: 0, scoreDiff: 3, tiebreak: null, classified: true };
+    routes["GET /championships"] = {
+      items: [{ ...CUP, state: "active", templateName: "Por puestos", template: { templateId: "p1", version: 2 } }],
+    };
+    routes["GET /championships/c1/table"] = {
+      frozen: true,
+      scoring: template("p1", "", "", 1).scoring,
+      battlesWithoutStats: 0,
+      rows: [
+        {
+          ...line,
+          name: "Alfa",
+          participantId: "b1",
+          total: 50,
+          participations: 2,
+          contributions: [
+            { ref: "t1", label: "Uno · puesto 2", raw: 18, multiplied: 18, counted: false },
+            { ref: "t2", label: "Dos · puesto 1 · ×2", raw: 25, multiplied: 50, counted: true },
+          ],
+        },
+        { ...line, rank: 2, name: "Bot privado", participantId: null, total: 36, participations: 1, contributions: [] },
+      ],
+      skipped: [{ tournamentId: "t3", label: "Tres", reason: "not_finished", state: "open" }],
+    };
+    render(<ChampionshipsPage me={null} />);
+    fireEvent.click(await screen.findByTestId("championship-table-c1"));
+    const table = await screen.findByTestId("championship-standings");
+    expect(table.textContent).toContain("Plantilla Por puestos, versión 2. Fijadas al abrir el campeonato");
+    expect(screen.getByTestId("championship-skipped").textContent).toBe("Tres · inscripciones abiertas");
+    fireEvent.click(screen.getByLabelText("Ver la cuenta de Alfa"));
+    expect([...screen.getByTestId("points-detail").querySelectorAll("li")].map((l) => l.textContent)).toEqual([
+      "Uno · puesto 2: 18 · descartado, no suma",
+      "Dos · puesto 1 · ×2: 25 → 50",
+    ]);
+    fireEvent.click(screen.getByLabelText("Ver la cuenta de Bot privado"));
+    expect(screen.getByTestId("points-detail").textContent).toContain("su cuenta no se enseña");
+  });
+
+  it("las reglas se eligen en el borrador, sólo entre las de campeonato, y abierto ya no se ofrecen", async () => {
+    routes["GET /championships"] = { items: [CUP] };
+    routes["PUT /championships/c1/rules"] = CUP;
+    render(<ChampionshipsPage me={admin} />);
+    const form = await screen.findByTestId("championship-rules");
+    const select = form.querySelector("select")!;
+    expect([...select.options].map((o) => o.value)).toEqual(["", "p1"]);
+    fireEvent.change(select, { target: { value: "p1" } });
+    expect(form.textContent).toContain("Cuentan los 6 mejores resultados");
+    fireEvent.click(screen.getByTestId("championship-rules-save"));
+    await waitFor(() => expect(calls("PUT")).toHaveLength(1));
+    expect(calls("PUT")[0].slice(1)).toEqual([
+      "/championships/c1/rules",
+      { version: 3, templateId: "p1", templateVersion: 2 },
+    ]);
+    cleanup();
+    routes["GET /championships"] = { items: [{ ...CUP, state: "active" }] };
+    render(<ChampionshipsPage me={admin} />);
+    await screen.findByTestId("championship-close-c1");
+    expect(screen.queryByTestId("championship-rules")).toBeNull();
+  });
 
   it("quien no es administrador los ve sin botones", async () => {
     routes["GET /championships"] = { items: [CUP] };
@@ -183,7 +259,8 @@ describe("v1x:A · campeonatos", () => {
       "Uno · inscripciones abiertas",
       "Dos · inscripciones abiertas",
     ]);
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    // Sólo puede mirar la clasificación.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Ver la clasificación y las reglas"]);
     expect(screen.queryByTestId("championship-create")).toBeNull();
   });
 
