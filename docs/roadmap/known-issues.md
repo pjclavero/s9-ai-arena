@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-31 y el 2027-01-01 en lo que cambió con los despliegues de `13ea6c57` y `4f8116e3`.
+- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-31 y el 2027-01-01 en lo que cambió con los despliegues de `13ea6c57`, `4f8116e3` y `2e4f9bdd` y con la activación de la captura de bandera en prácticas.
 - Los síntomas de la auditoría de octubre que ya están resueltos se han archivado en
   [../history/status/known-issues-2026-10.md](../history/status/known-issues-2026-10.md).
 - «Sin re-comprobar» = viene de una auditoría anterior y ningún cambio posterior de `main` lo cita.
@@ -24,7 +24,6 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 |---|---|---|
 | Los replays de batallas jugadas **antes de 0.5.0** aparecen «sin replay» | 0.5.0 sólo reproduce el formato S9R/1; el formato anterior no se convierte (decisión D-OP-30). Los ficheros no se borran | (decisión, sin deuda) |
 | Si olvidas la contraseña no llega ningún correo: un administrador te da un token de recuperación de un solo uso (caduca a los 30 min) por un canal aparte; también puede restablecer tu 2FA | la plataforma no envía correo; el registro está abierto por defecto | [TD-012](technical-debt.md#td-012) |
-| No se pueden crear batallas de captura de bandera (la web no ofrece el modo; `POST /battles` y `POST /battles/rules-check` responden 400 `mode_disabled`). Las ya existentes y sus replays siguen visibles | bloqueo **temporal**: la causa (el worker agotaba su memoria en las batallas largas) está corregida y [validada en el servidor](../operations/ctf-validation.md#resultados-del-2026-12-31); lo levanta el operador en **Administración → Ajustes** o, sin valor guardado, con `S9_CTF_PRACTICE_ENABLED=1` | (temporal) |
 | Captura de bandera y control de zona no se admiten en torneos: `POST /tournaments` responde 400 `tournament_mode_not_allowed`. Los torneos antiguos con esos modos siguen visibles pero no avanzan (cierre 409, calendario a revisión; se pueden cancelar) | los bandos del torneo son A/B y los mapas CTF usan red/blue; el mapa por defecto no tiene zonas. Fuera de V1 | [TD-070](technical-debt.md#td-070) |
 | La validación puede rechazar un bot correcto con «decisión p95 … ms > 100 ms» (visto una vez, sin reproducir). Se resuelve enviándolo de nuevo | el tiempo se mide en el servidor e incluye sus propias esperas; el límite no cambia | (P3) |
 | Si un moderador suspende una versión de tu bot, no ves el motivo | el motivo queda en la auditoría, pero la web no se lo muestra al dueño | (P3, post-V1) |
@@ -55,7 +54,6 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | YouTube avisa de bitrate bajo durante la emisión, sobre todo con la escena quieta | `libx264` trata la tasa como un techo. Corregido (#372) y desplegado el 2026-12-23. La tasa configurada sigue en 4500 kbit/s; hay que fijar 6800. Falta comprobarlo en una emisión real | #372 |
 | Las grabaciones MP4 sólo se borran si se activa su retención (Administración → Streaming → Grabaciones) | la retención nace apagada | (decisión, sin deuda) |
 | La máquina se congela a ratos, hasta unos 30 s: se corta el directo o la emisión, y algún trabajo puede reintentarse | presión de memoria del hipervisor, no de la arena; disparador sin identificar | incidencia de infraestructura ([detalle](current-status.md#incidencia-de-infraestructura-abierta)) |
-| Cuatro batallas CTF del 22-nov siguen en `needs_review` y mantienen un aviso en «Estado y avisos» | agotaron sus intentos por fallos de infraestructura. Se pueden **descartar** desde Batallas y cola; reencolarlas se rechaza mientras CTF esté deshabilitado (#376, desplegado el 2026-12-30) | [TD-076](technical-debt.md#td-076) |
 | Readiness y el escáner de deriva se ejecutan por consola, y su resultado no llega a la web: **Versiones y comprobaciones** (#384) enseña lo que la plataforma ve y marca el resto como no comprobable. Activar la ejecución de batallas, restaurar secretos o montar en un host nuevo también son de consola | administración de host fuera de la web | [TD-023](technical-debt.md#td-023) |
 | La auditoría no recoge renombrar o retirar un bot entero, importar mapas, bots o equipos, las inscripciones individuales ni las batallas de práctica | esas rutas no escriben en la auditoría; visto en la validación del 2026-12-31 | (P3, post-V1) |
 | El replay-service ya no acepta replays: `REPLAY_SERVICE_URL` sólo sirve para preguntar su salud y su versión, y las variables `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |

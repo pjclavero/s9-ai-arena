@@ -59,7 +59,7 @@ Lo que **no** es V1, con su motivo y su versión objetivo, está en el
 [roadmap de V1](docs/roadmap/v1-roadmap.md). En particular:
 
 - **Captura de bandera y control de zona en torneos: fuera de V1 y no funcionales.** Las batallas
-  sueltas de esos modos las soporta el motor (pruebas de motor y de la API); los torneos que los usan se crean y no pueden jugarse.
+  sueltas de esos modos las soporta el motor (pruebas de motor y de la API); la API rechaza crear torneos con ellos.
 - Doble eliminación y liga existen en el calendario, pero no tienen prueba de ciclo completo.
 - No hay recuperación de contraseña por correo.
 
