@@ -197,11 +197,13 @@ function parseChanges(raw: unknown): MemoryChanges | null {
 
 /** Texto para personas: sin caracteres de control ni marcas que cambian el sentido de la lectura. */
 function cleanLine(line: string): string {
-  return line
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ")
-    .replace(/[\ud800-\udfff]/gu, "\ufffd") // medio emoji, p. ej. de un texto recortado: PostgreSQL lo rechaza
-    .trim();
+  return (
+    line
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ")
+      .replace(/[\ud800-\udfff]/gu, "\ufffd") // medio emoji, p. ej. de un texto recortado: PostgreSQL lo rechaza
+      .trim()
+  );
 }
 
 export function parseWrite(raw: unknown): MemoryWrite {
