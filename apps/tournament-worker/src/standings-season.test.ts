@@ -636,8 +636,17 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
     return t.id as string;
   }
 
-  /** Enfrentamiento de equipos; cada juego es [puntos de home, puntos de away]. El juego par cambia de lado. */
-  async function teamMatch(tid: string, home: Team, away: Team, games: [number, number][]): Promise<string[]> {
+  /**
+   * Enfrentamiento de equipos; cada juego es [puntos de home, puntos de away]. El juego par cambia de lado, salvo que
+   * `homeTeams` diga en cuál jugó el local (política de mapas: `battles.home_team`).
+   */
+  async function teamMatch(
+    tid: string,
+    home: Team,
+    away: Team,
+    games: [number, number][],
+    homeTeams?: ("A" | "B")[],
+  ): Promise<string[]> {
     const slot = `T${Math.random().toString(36).slice(2, 8)}`;
     const [m] = await h
       .db("matches")
@@ -651,7 +660,8 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
       .returning("id");
     const ids: string[] = [];
     for (const [i, [hs, as]] of games.entries()) {
-      const [H, A] = i % 2 === 0 ? ["A", "B"] : ["B", "A"];
+      const H = homeTeams?.[i] ?? (i % 2 === 0 ? "A" : "B");
+      const A = H === "A" ? "B" : "A";
       const winner = hs > as ? H : hs < as ? A : "draw";
       const [b] = await h
         .db("battles")
@@ -665,6 +675,7 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
           map_id: "mvp-arena-01",
           map_version: 1,
           game_index: i + 1,
+          home_team: homeTeams?.[i] ?? null,
           result: JSON.stringify({ winner, score: { [H]: hs, [A]: as }, endReason: "completed" }),
         })
         .returning("id");
@@ -711,6 +722,21 @@ describe("V-04 · clasificación de Deathmatch por equipos", () => {
     await update(t);
     expect(await table("V04A", MODE)).toEqual(rows);
     expect(rows.some((x) => [r.id, b.id, c.id].includes(x.id))).toBe(false);
+  });
+
+  it("v1x:E · con un reparto de bandos que no alterna, cada bot sigue con los suyos", async () => {
+    const [r, b] = [await team("reparto1"), await team("reparto2")];
+    const t = await teamTournament("V04S", [r, b]);
+    const games: [number, number][] = [
+      [3, 0],
+      [4, 1],
+      [0, 2],
+    ];
+    await teamMatch(t, r, b, games, ["B", "B", "A"]);
+    const rows = await seasonTable(h.db, "V04S", MODE);
+    const of = (x: TestBot) => rows.find((y) => y.id === x.botId)!;
+    for (const x of r.bots) expect([of(x).points, of(x).wins, of(x).losses, of(x).scoreDiff]).toEqual([3, 1, 0, 4]);
+    for (const x of b.bots) expect([of(x).points, of(x).wins, of(x).losses, of(x).scoreDiff]).toEqual([0, 0, 1, -4]);
   });
 
   it("puntos y diferencia por bot, contando el cambio de lado", async () => {

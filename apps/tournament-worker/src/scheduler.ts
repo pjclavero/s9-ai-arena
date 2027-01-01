@@ -34,7 +34,7 @@ import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
 import { openLineupWindow } from "../../api/src/services/lineups.js";
 import { decideMatchMaps } from "../../api/src/services/map-decisions.js";
-import { teamOfSide } from "../../../packages/competition/sides.js";
+import { homeTeamOf, teamOfSide } from "../../../packages/competition/sides.js";
 import { tournamentBattleLimit, tournamentBattles } from "../../../packages/game-rules/tournament-size.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
@@ -245,7 +245,7 @@ export async function materializeBattles(
     // motor; en pares, el B. Así cada emparejamiento juega el mismo número de
     // veces por lado (con rounds_per_pairing par; test de T9.4).
     // Una política de mapas puede repartir los bandos de otra forma: queda en `battles.home_team`.
-    const homeTeam = decision ? teamOfSide(decision.homeSide) : g % 2 === 1 ? "A" : "B";
+    const homeTeam = homeTeamOf({ game_index: g, home_team: decision && teamOfSide(decision.homeSide) });
     const awayTeam = homeTeam === "A" ? "B" : "A";
     if (!lineup) {
       await db("participants").insert([
