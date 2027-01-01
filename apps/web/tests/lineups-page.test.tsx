@@ -41,6 +41,7 @@ const view = (extra: object = {}) => ({
     versions: [{ version: 1, unavailable: null }],
   })),
   reservesEditable: false,
+  reservesVersion: 0,
   default: { editable: true, lineup: null, fallback: choice },
   matches: [
     {

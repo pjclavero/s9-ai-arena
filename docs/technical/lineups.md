@@ -52,7 +52,7 @@ Un suplente necesita la autorización de su dueño (`team_entry_consents`), igua
 1. **Política.** Quien gestiona el torneo la fija con `putRosterPolicy` antes de que se inscriba ningún equipo. Después no cambia (`rules_frozen`).
 2. **Inscripción.** Los titulares entran como en V1. El capitán registra suplentes con `putTeamReserves` mientras las inscripciones están abiertas.
 3. **Calendario.** `materializeBattles` crea el plazo del enfrentamiento y sus batallas **sin participantes**, y encola cada `run_battle` para su hora (`run_after`).
-4. **Preparación.** El capitán guarda la alineación por defecto o la de un enfrentamiento. Cada escritura lleva la versión que leyó: si otra persona cambió algo, recibe `version_conflict`.
+4. **Preparación.** El capitán guarda la alineación por defecto o la de un enfrentamiento. Guardar o quitar una alineación y registrar suplentes llevan la versión que se leyó: si otra persona cambió algo, 409 `version_conflict`.
 5. **Bloqueo.** Manda el reloj de la base. Pasado `lock_at` nadie puede cambiar nada, aunque todavía no se haya escrito el resultado. Lo escribe quien llegue primero —una lectura, otro cambio o el inicio—, los dos bandos en la misma transacción y con un cerrojo por torneo. No hay ninguna tarea que deba llegar a tiempo.
 6. **Inicio.** `settleBattleLineups` vuelve a comprobar a cada bot con las reglas de V1 (versión, equipamiento, presupuesto, suspensión y firma), sustituye si hace falta y crea los participantes. Un reintento de la misma batalla reutiliza `battle_lineups`: una batalla empezada no cambia.
 
@@ -78,7 +78,7 @@ La prueba lee cada vía con dos alineaciones secretas distintas y sin ninguna, y
 
 ## Para otros equipos
 
-- `lockedLineup(tx, matchId, teamId)`: el puerto del contrato. `null` si no hay política o aún no se ha bloqueado.
+- `lockedLineup(tx, matchId, teamId)`: el puerto del contrato. `null` sólo si el torneo no usa alineaciones. Si las usa y aún no hay una bloqueada, falla con `lineup_pending`: no se puede seguir como en V1.
 - `battleStarters(db, battleId)`: el puesto real de cada bot tras las sustituciones del inicio. Es lo que debe usar el despliegue.
 - `formationId` se guarda con la alineación, pero aquí no se comprueba que la formación exista.
 

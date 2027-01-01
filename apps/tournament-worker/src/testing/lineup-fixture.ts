@@ -140,7 +140,7 @@ export async function startLineupFixture(): Promise<LineupFixture> {
         if (!reserves) continue;
         const consent = { teamId: side.id, version: 1 };
         await must(call("put", `/tournaments/${t.id}/team-consents/${side.bots[5]}`, side.mate, consent), 200);
-        const body = { reserves: refs(side.bots.slice(4)) };
+        const body = { reserves: refs(side.bots.slice(4)), version: 0 };
         await must(call("put", `/tournaments/${t.id}/teams/${side.id}/roster`, side.captain, body), 200);
       }
       return t.id;

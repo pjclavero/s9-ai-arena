@@ -48,7 +48,14 @@ export function lineupRoutes(db: Db): Router {
     saveTeamLineup(db, actorOf(req), at(req, "tournamentId"), at(req, "teamId"), at(req, "matchId"), req.body ?? {}),
   );
   op("deleteMatchLineup", (req) =>
-    deleteMatchLineup(db, actorOf(req), at(req, "tournamentId"), at(req, "teamId"), at(req, "matchId")),
+    deleteMatchLineup(
+      db,
+      actorOf(req),
+      at(req, "tournamentId"),
+      at(req, "teamId"),
+      at(req, "matchId"),
+      /^\d{1,9}$/.test(String(req.query.version)) ? Number(req.query.version) : NaN,
+    ),
   );
   op("addRosterBotVersion", (req) =>
     admitBotVersion(db, actorOf(req), at(req, "tournamentId"), at(req, "teamId"), at(req, "botId"), req.body?.version),

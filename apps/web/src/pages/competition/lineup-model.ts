@@ -55,6 +55,7 @@ export interface TeamLineups {
   canEdit: boolean;
   roster: RosterBotView[];
   reservesEditable: boolean;
+  reservesVersion: number;
   default: { editable: boolean; lineup: SavedLineup | null; fallback: Choice };
   matches: TeamMatch[];
   history: HistoryItem[];

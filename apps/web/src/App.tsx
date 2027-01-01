@@ -713,6 +713,8 @@ function ShellNav(props: {
               </span>
               {link("#/bots", "Mis bots")}
               {link("#/teams", "Equipos")}
+              {/* v1x:D */}
+              {link("#/lineups", "Alineaciones")}
             </span>
             {link("#/tournaments", "Torneos")}
             {link("#/battles", "Batallas")}

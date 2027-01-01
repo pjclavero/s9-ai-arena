@@ -1,6 +1,6 @@
 # Alineaciones y suplentes
 
-En algunos torneos por equipos puedes inscribir suplentes y elegir quién juega cada enfrentamiento. Todo se hace en la pantalla **Alineaciones** (`#/lineups`). Si el torneo no usa alineaciones, juegan los bots inscritos, como siempre.
+En algunos torneos por equipos puedes inscribir suplentes y elegir quién juega cada enfrentamiento. Todo se hace en la pantalla **Alineaciones**: está en el menú, dentro de «Bots y equipos», y enlazada en la ficha de cada torneo por equipos. Si el torneo no usa alineaciones, juegan los bots inscritos, como siempre.
 
 ## Si eres capitán
 

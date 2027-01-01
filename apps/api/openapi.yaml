@@ -4347,13 +4347,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [reserves], properties: { reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } } } }
+            schema: { type: object, required: [reserves, version], properties: { reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }, version: { type: integer, minimum: 0, description: '`reservesVersion` leída' } } }
       responses:
         '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'entries_closed · team_bot_not_member · team_consent_required · already_entered · bot_retired · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'entries_closed · version_conflict · team_bot_not_member · team_consent_required · already_entered · bot_retired · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /tournaments/{tournamentId}/teams/{teamId}/roster/{botId}/versions:
     post:
@@ -4432,11 +4432,13 @@ paths:
         - { $ref: '#/components/parameters/TournamentId' }
         - { $ref: '#/components/parameters/TeamId' }
         - { name: matchId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, description: 'Versión leída de la alineación, o 0 si no había', schema: { type: integer, minimum: 0 } }
       responses:
         '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
-        '409': { description: 'lineup_locked', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'lineup_locked · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /teams/{teamId}/lineup-presets:
     get:
@@ -4684,7 +4686,7 @@ components:
     TeamLineups:
       type: object
       description: Sólo para miembros del equipo y administradores
-      required: [tournament, team, serverTime, policy, canEdit, roster, reservesEditable, default, matches, history]
+      required: [tournament, team, serverTime, policy, canEdit, roster, reservesEditable, reservesVersion, default, matches, history]
       properties:
         tournament: { type: object, additionalProperties: true }
         team: { type: object, additionalProperties: true }
@@ -4692,6 +4694,7 @@ components:
         policy: { $ref: '#/components/schemas/RosterPolicy' }
         canEdit: { type: boolean }
         reservesEditable: { type: boolean }
+        reservesVersion: { type: integer }
         roster:
           type: array
           items:

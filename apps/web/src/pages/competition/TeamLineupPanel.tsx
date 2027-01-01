@@ -205,7 +205,7 @@ function MatchCard(props: {
   async function clear() {
     setError(null);
     try {
-      await api("DELETE", path);
+      await api("DELETE", `${path}?version=${m.lineup?.version ?? 0}`);
       props.onSaved();
     } catch (e) {
       setError(e);
@@ -308,7 +308,10 @@ function ReservesForm(props: { base: string; data: TeamLineups; team: TeamOption
     setSaving(true);
     setError(null);
     try {
-      await api("PUT", `${props.base}/roster`, { reserves: chosen.filter(Boolean).map((v) => parseRef(v)!) });
+      await api("PUT", `${props.base}/roster`, {
+        reserves: chosen.filter(Boolean).map((v) => parseRef(v)!),
+        version: data.reservesVersion,
+      });
       props.onSaved();
     } catch (e) {
       setError(e);

@@ -1,6 +1,7 @@
 /** v1x:D · Alineaciones por la API: permisos, plazos, límites, actualizaciones, concurrencia y un torneo de V1 intacto. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { lockedLineup } from "../../api/src/services/lineups.js";
 import {
   pick,
   policyOf,
@@ -74,7 +75,10 @@ describe("plantilla y permisos", () => {
     const { red, blue } = f;
     const t = await f.openTournament(policyOf(), { reserves: false });
     const path = `/tournaments/${t}/teams/${red.id}/roster`;
-    const put = (token: string, ids: string[]) => f.call("put", path, token, { reserves: refs(ids) });
+    const put = async (token: string, ids: string[]) => {
+      const version = (await f.call("get", url(t, red), red.captain)).body.reservesVersion;
+      return f.call("put", path, token, { reserves: refs(ids), version });
+    };
     const err = async (token: string, ids: string[]) => (await put(token, ids)).body.error;
     expect((await put(red.mate, [red.bots[4]])).status).toBe(403);
     expect((await put(blue.captain, [red.bots[4]])).status).toBe(404);
@@ -205,6 +209,15 @@ describe("límites y plazos", () => {
     expect(b).toEqual({ status: "scheduled", claimed_by: null });
     expect(await f.h.db("participants").where({ battle_id: battleIds[0] })).toEqual([]);
   });
+
+  it("pendiente no es «sin política»: ni el puerto ni el inicio siguen como en V1", async () => {
+    const t = await f.openTournament(policyOf());
+    const { matchId, battleIds } = await f.close(t);
+    await expect(lockedLineup(f.h.db, matchId, f.red.id)).rejects.toThrow(/lineup_pending/);
+    await f.h.db("match_lineup_windows").where({ match_id: matchId }).delete();
+    await expect(f.play(battleIds[0])).rejects.toThrow(/aún no ha llegado a su hora/);
+    expect((await f.h.db("battles").where({ id: battleIds[0] }).first("status")).status).toBe("scheduled");
+  });
 });
 
 describe("actualizar un bot inscrito", () => {
@@ -262,6 +275,29 @@ describe("concurrencia", () => {
     expect(both.find((r) => r.status === 409)!.body.error).toBe("version_conflict");
   });
 
+  it("suplentes: dos a la vez con la misma versión, uno guarda y el otro recibe 409", async () => {
+    const { red } = f;
+    const t = await f.openTournament(policyOf(), { reserves: false });
+    const save = (ids: string[], version?: number) =>
+      f.call("put", `/tournaments/${t}/teams/${red.id}/roster`, red.captain, { reserves: refs(ids), version });
+    const both = await Promise.all([save([red.bots[4]], 0), save([], 0)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(both.find((r) => r.status === 409)!.body).toMatchObject({ error: "version_conflict", currentVersion: 1 });
+    expect((await save([])).status).toBe(400);
+  });
+
+  it("quitar una alineación no borra la que otra persona acaba de guardar", async () => {
+    const { red } = f;
+    const t = await f.openTournament(policyOf());
+    const { matchId } = await f.close(t);
+    const path = url(t, red, `/${matchId}`);
+    await f.call("put", path, red.captain, { starters: oneChange(red), version: 0 });
+    await f.call("put", path, red.captain, { starters: twoChanges(red), version: 1 });
+    expect((await f.call("delete", `${path}?version=1`, red.captain)).body.error).toBe("version_conflict");
+    expect((await f.call("delete", path, red.captain)).status).toBe(400);
+    expect((await f.call("delete", `${path}?version=2`, red.captain)).status).toBe(200);
+  });
+
   it("al vencer el plazo, guardar, leer e iniciar a la vez dejan una sola alineación bloqueada por bando", async () => {
     const { red, blue } = f;
     const db = f.h.db;
@@ -315,6 +351,7 @@ describe("torneo sin política", () => {
     const job = await db("jobs").whereRaw("payload->>'battleId' = ?", [battleIds[0]]).first("run_after");
     expect(new Date(job.run_after).getTime()).toBeLessThanOrEqual(Date.now() + 1000);
     await f.play(battleIds[0]);
+    expect(await lockedLineup(db, matchId, red.id)).toBeNull();
     for (const table of ["match_lineup_windows", "team_lineups", "lineup_history"])
       expect(await db(table).where({ tournament_id: t }), table).toEqual([]);
     expect(await db("battle_lineups").where({ battle_id: battleIds[0] })).toEqual([]);

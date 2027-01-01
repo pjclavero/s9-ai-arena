@@ -72,7 +72,9 @@ async function sameForEverySecret(paths: string[], tokens: Record<string, string
   const a = await snapshot(paths, tokens);
   await put(two);
   const b = await snapshot(paths, tokens);
-  expect((await f.call("delete", `${own}/lineups/${matchId}`, f.red.captain)).status).toBe(200);
+  const mine = (await f.call("get", `${own}/lineups`, f.red.captain)).body.matches;
+  const { version } = mine.find((m: { matchId: string }) => m.matchId === matchId).lineup;
+  expect((await f.call("delete", `${own}/lineups/${matchId}?version=${version}`, f.red.captain)).status).toBe(200);
   const none = await snapshot(paths, tokens);
   expect(b).toEqual(a);
   expect(none).toEqual(a);
@@ -165,8 +167,8 @@ describe("la alineación no se deduce antes de tiempo", () => {
         await f.call("put", mine, blue.captain, body),
         await f.call("put", `${own}/lineups/${matchId}`, blue.captain, body),
         await f.call("put", `${own}/lineups/default`, blue.captain, body),
-        await f.call("delete", `${own}/lineups/${matchId}`, blue.captain),
-        await f.call("put", `${own}/roster`, blue.captain, { reserves: [] }),
+        await f.call("delete", `${own}/lineups/${matchId}?version=1`, blue.captain),
+        await f.call("put", `${own}/roster`, blue.captain, { reserves: [], version: 1 }),
         await f.call("post", `${own}/roster/${red.bots[0]}/versions`, blue.captain, { version: 1 }),
       ];
       return out.map((r) => `${r.status} ${r.text.replace(VOLATILE, "")}`);
