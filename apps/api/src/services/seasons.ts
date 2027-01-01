@@ -430,7 +430,7 @@ export async function runSeasonAction(db: Db, ctx: SeasonCtx, id: string, action
 export async function openSeasonFor(trx: Knex.Transaction, requested: unknown): Promise<Row> {
   if (requested !== undefined && (typeof requested !== "string" || !requested))
     throw badRequest("seasonId debe ser el identificador de una temporada");
-  if (requested !== undefined) seasonIdOf(requested);
+  if (typeof requested === "string") seasonIdOf(requested);
   const where = requested === undefined ? { kind: "official", state: "active" } : { id: requested };
   const find = async () => (await trx("seasons").where(where).forShare().first()) as Row | undefined;
   // Si la vigente se estaba cerrando, al soltarse su fila ya no encaja: la segunda lectura ve la que la sustituye.
