@@ -11,7 +11,7 @@ Cómo se **programa** un bot (ciclo, observaciones, órdenes, sensores, radio) e
 
 Pulsa el nombre del bot para abrirlo a la derecha de la lista (ver [Navegación del bot](#navegación-del-bot)). Un bot recién creado se abre directamente en **Equipamiento**, que es el siguiente paso.
 
-**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. Para retirar sólo una versión, ver [Retirar una versión](#retirar-una-versión). No hay forma de borrar un bot; su nombre sí se puede [cambiar](#cambiar-el-nombre). La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
+**Retirar un bot.** En **Resumen**, «Retirar bot» lo pasa a la lista de **Retirados**: no borra versiones, batallas ni replays ni cambia qué versión juega; «Reactivar bot» lo devuelve a Activos. Sólo ordena tu lista: el bot sigue en el ranking, se puede elegir para batallas de práctica y se puede inscribir solo en un torneo (en una inscripción por equipos, no). Para retirar sólo una versión, ver [Retirar una versión](#retirar-una-versión). No hay forma de borrar un bot; su nombre sí se puede [cambiar](#cambiar-el-nombre). La **visibilidad del bot** y la **del código**, versión a versión, se cambian juntas en la sección **Visibilidad** ([Visibilidad](visibility.md)).
 
 ## Navegación del bot
 
@@ -24,7 +24,7 @@ Hay una sola pantalla: **[lista de tus bots] | [el bot elegido: menú de seccion
 | **Equipamiento** | El editor de loadout y el historial de revisiones («usada por vN»). |
 | **Código** | El editor para crear una versión nueva, el visor del código de cualquier versión y la comparación entre dos versiones. |
 | **Versiones y build** | La versión que estás mirando, el diagnóstico si fue rechazada, la tabla de versiones con sus acciones y el pipeline de build con etapas, registros, métricas y artefacto. |
-| **Batallas** | Las últimas batallas del bot y el enlace a todas en «Batallas». |
+| **Batallas** | Las batallas del bot que estén entre las **20 más recientes** de la plataforma (de las que puedes ver). Si jugó antes, puede decir que todavía no ha jugado ninguna aunque no sea cierto. |
 | **Replays** | Sus últimos replays y el enlace a todos en «Replays». |
 | **Puntuación** | Cómo ha cambiado su puntuación, batalla a batalla, en la temporada y el modo que elijas. Sólo puntúan las batallas de torneo. |
 

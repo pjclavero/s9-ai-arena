@@ -239,7 +239,11 @@ La topología **sigue** en ficheros que no son documentación de esta consolidac
 
 Comentarios y mensajes de código, workflows y configuración que citan rutas de `docs/` que ya no
 existen (ninguno lee el fichero; sólo `backup.test.ts`, que se respetó). No se tocaron porque están
-fuera de `docs/`; quedan como deuda menor para un PR de código:
+fuera de `docs/`.
+
+**Actualización 2027-01-01:** los comentarios ya apuntan a la ruta actual. Sólo quedan las citas que
+están dentro de mensajes o datos de programa y la del prototipo v1; las sigue
+[TD-099](roadmap/technical-debt.md#td-099). La tabla se conserva como equivalencia de rutas:
 
 | Ruta citada | Ruta actual | Citada en |
 |---|---|---|

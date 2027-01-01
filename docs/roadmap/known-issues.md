@@ -38,6 +38,8 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | **Cambio de contrato (ACC-2FA):** cada código TOTP vale UNA vez por usuario y paso de 30 s; repetirlo da 401 `totp_code_reused`. Dos acciones sensibles en menos de 30 s necesitan dos códigos distintos. El alta de 2FA es `POST /auth/2fa/setup` + `POST /auth/2fa/confirm` (`POST /auth/2fa` responde 410) | anti-replay del segundo factor | (decisión, sin deuda) |
 | **Cambio de contrato (torneos por invitación):** en un torneo `invitation`, inscribir sin el `invitationToken` vigente da 403 `invitation_required` / `invitation_invalid`. Todos los torneos se siguen listando | decisión del operador ([tournament-invitations.md](../technical/tournament-invitations.md)) | (decisión, sin deuda) |
 | **Cambio de contrato (replays S9R/1):** el índice de `GET /api/v1/replays/{id}/index` ya no lleva `debugOpen` y ningún segmento trae `commands`; `battles.result.endReason` admite `recording_limit` (`winner: null`, sin Elo) | el visor nunca sirvió comandos; el tope de grabación es nuevo | (decisión, sin deuda) |
+| «Batallas» y la sección «Batallas» de un bot sólo miran las 20 más recientes de la plataforma: un bot que jugó antes puede aparecer como si no hubiera jugado | la web no pide más páginas y filtra por bot en el navegador | [MB-013](../planning/backlog/v1-1.md#mb-013) |
+| Un bot retirado sigue en el ranking y se puede elegir para batallas | retirar sólo ordena la lista de su dueño | [MB-003](../planning/backlog/v1-1.md#mb-003) |
 
 ## Operador
 
@@ -56,8 +58,11 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Cuatro batallas CTF del 22-nov siguen en `needs_review` y mantienen un aviso en «Estado y avisos» | agotaron sus intentos por fallos de infraestructura. Se pueden **descartar** desde Batallas y cola; reencolarlas se rechaza mientras CTF esté deshabilitado (#376, desplegado el 2026-12-30) | [TD-076](technical-debt.md#td-076) |
 | Readiness y el escáner de deriva se ejecutan por consola, y su resultado no llega a la web: **Versiones y comprobaciones** (#384) enseña lo que la plataforma ve y marca el resto como no comprobable. Activar la ejecución de batallas, restaurar secretos o montar en un host nuevo también son de consola | administración de host fuera de la web | [TD-023](technical-debt.md#td-023) |
 | La auditoría no recoge renombrar o retirar un bot entero, importar mapas, bots o equipos, las inscripciones individuales ni las batallas de práctica | esas rutas no escriben en la auditoría; visto en la validación del 2026-12-31 | (P3, post-V1) |
-| El replay-service ya no acepta replays y las variables `REPLAY_SERVICE_URL`, `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |
+| El replay-service ya no acepta replays: `REPLAY_SERVICE_URL` sólo sirve para preguntar su salud y su versión, y las variables `REPLAY_INGEST_REQUIRED` y `REPLAY_INGEST_SECRET[_FILE]` del compose no tienen efecto | el único productor de replays es el tournament-worker (S9R/1); limpiar las variables queda para después de V1 | (post-V1) |
 | `GET /api/healthz` responde 200 aunque la API esté caída | lo contestaba la web; la salud real es `/api/v1/healthz`. Corregido (#393), desplegado el 2026-12-31 | [TD-020](technical-debt.md#td-020) |
+| En la emisión, los bots de los dos equipos salen blancos; sólo los distingue un aro rojo o un rombo azul | el color necesita WebGL y el navegador del streamer no lo tiene ([#256](../operations/streaming.md#emisión-en-blanco-256)). En la web normal se ven bien | [MB-019](../planning/backlog/v1-1.md#mb-019) |
+| «Hallazgos de seguridad» está siempre vacía | la validación de bots no guarda ahí lo que detecta | [MB-062](../planning/backlog/v1-1.md#mb-062) |
+| El reset previo a V1 se niega a ejecutarse | exige que no haya ningún registro de replay, y se conservan aunque se borre el fichero | [v1-reset.md](../operations/v1-reset.md) |
 | El worker tarda hasta ~1 s en tomar trabajo | el aviso por Redis nunca se emite (`notify()` sin llamadas) | [TD-026](technical-debt.md#td-026) |
 
 Diagnóstico y procedimientos: [docs/operations/diagnostics.md](../operations/diagnostics.md) y

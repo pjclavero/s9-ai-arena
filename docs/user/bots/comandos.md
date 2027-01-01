@@ -29,7 +29,7 @@ return {
 
 - `throttle` de `-1` (marcha atrás a fondo) a `1` (avance a fondo). `0` es parar.
 - `steer` de `-1` (girar a la derecha a fondo) a `1` (girar a la izquierda a fondo).
-- Es un control **arcade**: tú das la intención y el motor la convierte en velocidad según tu módulo de movimiento y tu masa (ver [Movimiento](../equipment-catalog.md#movimiento)). Aceleras y giras poco a poco, no instantáneamente.
+- Es un control **arcade**: tú das la intención y el motor la convierte en velocidad según tu módulo de movimiento y tu masa (ver [Movimiento](../equipment-catalog.md#movimiento)). La velocidad cambia poco a poco, según tu aceleración; el giro del chasis, en cambio, responde en el acto. El rozamiento hace que la velocidad punta real quede alrededor de un 15 % por debajo de la cifra del catálogo, y el giro, alrededor de un 12 %.
 - Si no mandas `move`, el vehículo **sigue con el último**. Para pararte tienes que ordenar `throttle: 0`.
 - Sin un módulo de movimiento operativo el vehículo queda inmóvil (la torreta sigue funcionando).
 
@@ -48,7 +48,7 @@ Da **una** de estas dos cosas (las dos a la vez es un error):
 - `targetHeading`: un ángulo absoluto en radianes (`[-π, π]`).
 - `targetPoint`: un punto `{x, y}` del mapa; el motor calcula el ángulo desde tu posición.
 
-La torreta **gira a su velocidad** (rad/s, depende del arma) hacia ese objetivo: no se teletransporta. Como el proyectil sale **hacia donde apunta la torreta en ese momento** (más una pequeña dispersión), dispara cuando `turretHeading` ya esté cerca del ángulo que quieres. Si no mandas `turret`, mantiene el último objetivo. Un punto con valores no numéricos se ignora.
+La torreta **gira a su velocidad** (rad/s, depende del **chasis**: 2,2 en el ligero y 1,0 en el medio y el pesado; baja si el arma está dañada) hacia ese objetivo: no se teletransporta. Como el proyectil sale **hacia donde apunta la torreta en ese momento** (más una pequeña dispersión), dispara cuando `turretHeading` ya esté cerca del ángulo que quieres. Si no mandas `turret`, mantiene el último objetivo. Un punto con valores no numéricos se ignora.
 
 ## Disparo: `fire`
 

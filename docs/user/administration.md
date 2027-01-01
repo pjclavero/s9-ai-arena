@@ -10,7 +10,7 @@ Los usuarios se gestionan desde la sección **«Usuarios»** de la pantalla *Usu
 
 - **Usuarios**: listado, búsqueda, roles, bloqueo y recuperación de cuentas (sección siguiente).
 - **Catálogo importado**: las versiones del catálogo de equipamiento, con su número de piezas.
-- **Hallazgos de seguridad**: lo que detecta la validación de bots (dependencias no permitidas, secretos en el código…), con fecha, tipo, gravedad y detalle.
+- **Hallazgos de seguridad**: la tabla existe, pero hoy **siempre está vacía**: la validación de bots no guarda en ella lo que detecta. El motivo de un rechazo se ve en la versión del bot, en «Versiones y build».
 - **Auditoría (solo inserción)**: las últimas acciones registradas.
 
 ## Usuarios
@@ -34,7 +34,7 @@ Todas las acciones quedan en la **auditoría** con quién las hizo (`admin.user.
 No hay correo: el token se entrega **en persona o por un canal que controle el usuario**.
 
 1. En la fila del usuario, **«Token de recuperación»**, escribe la frase y tu contraseña. Aparece el **token** una sola vez, con su caducidad (**30 minutos**). Si ya había uno vigente, queda anulado. No hay token para tu propia cuenta (usa «Mi cuenta»).
-2. Dáselo al usuario. Él abre **«¿Has olvidado la contraseña?… canjéalo aquí»** en la pantalla de acceso (`#/reset`), pega el token y **elige él su contraseña** (mínimo 12 caracteres): tú nunca la conoces. El token vale **una sola vez**; al canjearlo se **cierran todas sus sesiones**. Si tiene 2FA, sigue necesitando su código para entrar, **salvo** que al emitir hayas marcado **«Restablecer también la 2FA»** (casilla visible si la cuenta tiene 2FA; por defecto desmarcada): entonces, al canjear, se desactiva la 2FA y se borran sus códigos (la activación de la 2FA tiene hoy su operación en la API; la pantalla propia llega con ACC-2FA, #351). Pide la frase `RESTABLECER 2FA <email>` en lugar de `RECUPERAR <email>`.
+2. Dáselo al usuario. Él abre **«¿Has olvidado la contraseña?… canjéalo aquí»** en la pantalla de acceso (`#/reset`), pega el token y **elige él su contraseña** (mínimo 12 caracteres): tú nunca la conoces. El token vale **una sola vez**; al canjearlo se **cierran todas sus sesiones**. Si tiene 2FA, sigue necesitando su código para entrar, **salvo** que al emitir hayas marcado **«Restablecer también la 2FA»** (casilla visible si la cuenta tiene 2FA; por defecto desmarcada): entonces, al canjear, se desactiva la 2FA y se borran sus códigos (el usuario puede volver a activarla en «Mi cuenta»). Pide la frase `RESTABLECER 2FA <email>` en lugar de `RECUPERAR <email>`.
 3. Un token caducado, usado, anulado (por un cambio de roles o de estado de la cuenta) o de una cuenta bloqueada se rechaza siempre con el mismo mensaje.
 
 La **consola** (`reset-password`) es sólo el último recurso, para cuando ningún admin puede entrar: ver [recuperación de cuentas](../operations/account-recovery.md).
@@ -337,6 +337,8 @@ Una restauración no caduca nunca: si había un mantenimiento manual, al termina
 
 El reset borra el historial competitivo anterior a V1: batallas, participantes, Elo, clasificaciones, partidas, torneos, inscripciones, invitaciones y la cola de esos trabajos. **Conserva** las cuentas, los bots, sus versiones (las congeladas siguen congeladas), loadouts, equipos, mapas, la configuración y la auditoría entera. Es **irreversible** salvo restaurando la copia, y se hace **una sola vez**: si después restauras la copia de **antes** del reset (desde «Backups»), el reset vuelve a estar disponible. Restaurar una copia de **después** del reset no lo reabre.
 
+> **Hoy no se puede ejecutar en una plataforma que ya haya grabado replays con la versión 0.5.0 o posterior.** El reset se pensó para antes del primero: si hay algún registro de replay, el servidor se niega y no borra nada. Borrar los replays desde la web no lo cambia, porque su registro se conserva.
+
 Antes de poder simularlo, la pantalla comprueba:
 
 1. **Modo mantenimiento manual activo** y sin caducar.
@@ -402,6 +404,13 @@ No son pantallas de administración, pero exigen roles altos:
 
 ## Lo que no se hace desde la web
 
-Activar la ejecución de batallas. Tampoco restaurar los secretos ni montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)). Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
+- Activar la ejecución de batallas.
+- Instalar, desplegar, actualizar y volver a una versión anterior.
+- Restaurar los secretos o montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)).
+- Descargar o borrar una grabación de vídeo concreta: la web las lista y aplica su retención.
+- Recibir avisos fuera de la web: hay que entrar a mirar «Estado y avisos».
+- Retirar datos de prueba (cuentas, bots, batallas) y limpiar el disco del servidor.
+
+Esas tareas son del operador del servidor: ver [operaciones](../operations/index.md) y [configuración](../operations/configuration.md).
 
 Siguiente: [Cuentas](accounts.md).

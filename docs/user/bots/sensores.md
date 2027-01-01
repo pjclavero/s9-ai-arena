@@ -64,7 +64,7 @@ Alcances, campos de visión, costes y consumo de cada sensor: [Catálogo de equi
 
 - `kind` es `gunshot` (disparo), `engine` (motor en marcha) o `explosion`; `intensity` baja con la distancia.
 - `bearing` es una dirección **absoluta**. **Nunca** da posición: sólo «el sonido viene de ahí». Con dos lecturas desde sitios distintos puedes triangular.
-- Oye los sonidos del ciclo anterior.
+- Oye los sonidos del ciclo anterior, **también los tuyos**: tu motor y tus disparos salen en la lista, y ningún sonido dice de quién es.
 
 ## Consejos
 

@@ -32,7 +32,7 @@ El usuario de desarrollo **no está en el grupo docker** (sin sudo). La suite es
 **no se ha ejecutado aquí**. La lógica que SÍ es verificable sin Docker —los flags
 generados, el parser de `docker inspect` y el escáner del Compose— tiene tests reales en
 `apps/bot-manager/tests/container-runner.test.ts` y `compose-scan.test.ts`. Ver
-`docs/historial/entrega-E6.md` para el desglose "verificado vs pendiente de entorno".
+`docs/history/entregas/entrega-E6.md` para el desglose "verificado vs pendiente de entorno".
 
 El test `apps/bot-manager/tests/sandbox-escape-suite.test.ts` verifica de verdad que la
 suite está **completa** (los 7 vectores presentes y consistentes con el manifiesto).

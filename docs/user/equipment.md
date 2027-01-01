@@ -44,6 +44,8 @@ Junto a cada ranura y a cada propiedad, el editor muestra una insignia:
 | **PARTIAL · efecto parcial** | Sólo cuenta para validar el loadout (coste, tamaño, carga máxima, límites por vehículo). |
 | **FUTURE · sin efecto en batalla** | Ningún código lo usa todavía: no cambia nada. |
 
+La velocidad y el giro del catálogo son los que se piden al simulador; el rozamiento los deja algo por debajo (alrededor de un 15 % la velocidad punta y un 12 % el giro).
+
 Al elegir una pieza, «Efecto real de cada propiedad» lista sus datos con su insignia. El alcance del arma y el de la radio **sí cuentan** (el proyectil sólo llega hasta su alcance y la radio sólo se oye dentro del suyo). El catálogo declara datos que **todavía no hacen nada** (las utilidades): la [lista actualizada](equipment-catalog.md#datos-que-no-cambian-la-batalla) está al final del catálogo.
 
 ## Presupuesto, peso y energía
@@ -82,7 +84,7 @@ Cuatro combinaciones válidas que usan los bots de ejemplo (y el simulador local
 - **Radar o lidar.** El radar tiene más alcance pero da la posición con error; el lidar es exacto pero de menor alcance y no distingue bandos. Para esquivar muros, el lidar.
 - **Cañón o ametralladora.** El cañón hace mucho daño por disparo pero recarga despacio; la ametralladora, poco daño muy seguido. Las cifras, en el [catálogo](equipment-catalog.md#armas).
 - **Orugas o ruedas.** Las ruedas son más rápidas; las orugas aguantan más peso sin frenarse.
-- **Blindaje.** Pon el grueso en el frente si tu bot ataca de cara.
+- **Blindaje.** Pon el grueso en el frente si tu bot ataca de cara. El chasis ligero tiene ranuras de blindaje, pero hoy **ninguna pieza cabe en ellas**: todas son de un tamaño mayor.
 - **Radio.** Sólo vale la pena en equipo: la radio permite compartir información con los bots de tu propio equipo. Los bots rivales no reciben estos mensajes ([Radio](bots/radio.md)).
 
 Siguiente: [Bots](bots.md) · [Guía de programación](bots/index.md).

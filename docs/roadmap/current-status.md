@@ -13,8 +13,8 @@ CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verd
 DESPLEGADO:      los 10 servicios propios en 4f8116e3 (medido el 2027-01-01); map-service, retirado
 MAIN VS PROD:    iguales en 4f8116e3; lo posterior es sólo documentación
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.50.0 (187 operaciones) · migraciones hasta la 038
-P0 / P1 / P2:    1 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    16 P3 y 4 P4 abiertos en el registro
+P0 / P1 / P2:    0 P0, 1 P1 y 14 P2 abiertos en el registro de deuda
+P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -102,13 +102,13 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 1 P0, 3 P1, 7 P2, 16 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 34 en total (0 P0, 1 P1, 14 P2, 13 P3 y 6 P4). Las prioridades se revisaron ese día. La tabla recoge las que eran P0 o P1.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
-| [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
-| [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
-| [TD-031](technical-debt.md#td-031) | P1 | PARCIAL | vulnerabilidades HIGH en imágenes de servicio; ninguna CRITICAL con arreglo |
+| [TD-007](technical-debt.md#td-007) | P2 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
+| [TD-025](technical-debt.md#td-025) | P2 | MEJORADA | fijar la periodicidad del ensayo de restauración |
+| [TD-031](technical-debt.md#td-031) | P2 | PARCIAL | vulnerabilidades HIGH en imágenes de servicio; ninguna CRITICAL con arreglo |
 | [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
 
 ## Blocked

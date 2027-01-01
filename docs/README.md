@@ -23,6 +23,7 @@ MAIN_SHA:   4f8116e30c55878a72d4a7a782001e9e72ed0389  (main a 2027-01-01)
 | [operations/](operations/index.md) | operador del servidor | Instalación, configuración, backup, restore, red, observabilidad, streaming. |
 | [development/](development/index.md), [overview/](overview/index.md), [technical/](technical/index.md) | desarrollador | Cómo trabajar en el código y cómo está construido el sistema. |
 | [roadmap/](roadmap/index.md) | quien decide | Estado actual, deuda técnica, problemas conocidos, funciones pendientes. |
+| [planning/](planning/index.md) | quien planifica | Backlog maestro, matriz de la web y análisis por tema. |
 | [audits/](audits/README.md), [testing/](testing/index.md), [adr/](adr/index.md) | desarrollador | Evidencia: auditorías, informes de pruebas y decisiones de arquitectura. Describen una fecha, no el presente. |
 | [history/](history/index.md) | archivo | DOCUMENTACIÓN HISTÓRICA: estados, entregas y diseños anteriores. No es vigente. |
 

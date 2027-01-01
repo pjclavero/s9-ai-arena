@@ -74,7 +74,7 @@ Autenticación:
   - `POST /auth/2fa` (alta directa) está **retirada**: responde `410 enable2fa_removed` y no cambia la cuenta;
   - `GET /users/me` añade `recoveryCodesRemaining` con la 2FA activa;
   - todo código TOTP o de recuperación vale una sola vez, también en el login (**cambio de contrato** V1); un TOTP de un paso igual o anterior al último usado da `401 totp_code_reused`, que no suma a los bloqueos.
-- **Cambio de contraseña**: no existe en `main`; lo añade el PR #315 (abierto).
+- **Cambio de contraseña**: `POST /auth/password` (extensión, rol `user`), con `{currentPassword, newPassword, totp?}`. Exige la contraseña actual (y el código, si la cuenta tiene 2FA), limita los fallos y cierra las demás sesiones.
 
 ## Autorización (RBAC)
 
@@ -108,9 +108,8 @@ Forma única (`errors.ts`): `{error: <código>, message, correlationId, …extra
 | 409 | varios | `illegal_transition` (con `currentState`, `allowedTransitions`), `bot_not_published`, `email_taken`, `immutable`, `already_entered`, `invalid_state`, `bot_version_not_eligible` (con `notEligible`), `entries_not_eligible` (con `notEligibleEntries`), `not_enough_participants` (cerrar inscripciones con menos de 2; con `required`, `current`, `unit`), `tournament_not_cancellable`, `entries_closed` |
 | 413 | `source_too_large` | Código > 10 MB |
 | 422 | `loadout_invalid` (`violations`), `map_invalid` (`checks`) | Validadores del catálogo y de mapas |
-| 429 | `too_many_requests`, `too_many_running_battles` | Límites |
+| 429 | `too_many_requests` | Límites |
 | 500 | `internal` | «Error interno»: excepciones no previstas, p. ej. importar el JSON del editor ([TD-010](../roadmap/technical-debt.md#td-010)) |
-| 503 | `real_battle_runs_disabled`, `runner_unavailable` | `/battles/{id}/run` |
 
 ## Recursos por área
 
@@ -207,8 +206,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 ## Rutas del contrato no recogidas en las tablas anteriores
 
-Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026). Estas operaciones de `apps/api/openapi.yaml` (contrato
-0.25.0, 106 operaciones, `main` `80f4952`, 2026-11-20; las 7 de ADM-1 del contrato 0.26.0 figuran en la tabla de Administración de arriba) existen y no aparecen arriba; el rol mínimo sale de `x-min-role`. El contrato manda sobre este documento.
+Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 187 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento.
 
 | operationId | Método y ruta | Rol mínimo |
 |---|---|---|
@@ -251,6 +249,53 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `createTournamentInvitation` | `POST /tournaments/{tournamentId}/invitation` | organizer (dueño del torneo o staff; token una sola vez) |
 | `revokeTournamentInvitation` | `DELETE /tournaments/{tournamentId}/invitation` | organizer (dueño del torneo o staff) |
 | `checkTournamentInvitation` | `POST /tournaments/{tournamentId}/invitation/check` | user |
+| `revokeOtherSessions` | `POST /auth/sessions/revoke-others` | user |
+| `getRecoveryKitStatus` | `GET /auth/recovery-kit` | admin |
+| `regenerateRecoveryKit` | `POST /auth/recovery-kit` | admin |
+| `redeemRecoveryKit` | `POST /auth/recovery-kit/redeem` | visitor |
+| `getSetupStatus` | `GET /setup/status` | visitor |
+| `createFirstAdmin` | `POST /setup/admin` | visitor |
+| `declineTeamInvitation` | `POST /users/me/team-invitations/{invitationId}/decline` | user |
+| `reinstateBotVersion` | `POST /bots/{botId}/versions/{version}/actions/reinstate` | moderator |
+| `setMapVersionRetirement` | `PUT /maps/{mapId}/versions/{version}/retirement` | admin |
+| `setCatalogVersionStatus` | `PUT /admin/catalog/{catalogVersion}/status` | admin |
+| `exportReplay` | `GET /replays/{battleId}/export` | visitor |
+| `confirmAdminOperation` | `POST /admin/operations/{id}/confirm` | admin |
+| `cancelAdminOperation` | `POST /admin/operations/{id}/cancel` | admin |
+| `revokeUserSessions` | `POST /admin/users/{userId}/sessions/revoke` | admin |
+| `replayCleanup` | `POST /admin/replays/cleanup` | admin |
+| `getReplayCleanupPlanItems` | `GET /admin/replays/cleanup/plans/{id}/items` | admin |
+| `getReplayJanitorStatus` | `GET /admin/replays/janitor` | admin |
+| `listAdminReplays` | `GET /admin/replays` | admin |
+| `getReplayStorageUsage` | `GET /admin/replays/usage` | admin |
+| `deleteAdminReplay` | `DELETE /admin/replays/{battleId}` | admin |
+| `restoreAdminReplay` | `POST /admin/replays/{battleId}/restore` | admin |
+| `purgeAdminReplay` | `POST /admin/replays/{battleId}/purge` | admin |
+| `protectAdminReplay` | `POST /admin/replays/{battleId}/protect` | admin |
+| `unprotectAdminReplay` | `POST /admin/replays/{battleId}/unprotect` | admin |
+| `getMaintenanceStatus` | `GET /maintenance` | visitor |
+| `setMaintenanceMode` | `PUT /admin/maintenance` | admin |
+| `getAdminResetStatus` | `GET /admin/maintenance/reset` | admin |
+| `previewAdminReset` | `POST /admin/maintenance/reset` | admin |
+| `confirmAdminReset` | `POST /admin/maintenance/reset/{id}/confirm` | admin |
+| `cancelAdminReset` | `POST /admin/maintenance/reset/{id}/cancel` | admin |
+| `getAdminBackups` | `GET /admin/backups` | admin |
+| `getAdminBackupOperation` | `GET /admin/backups/operations/{id}` | admin |
+| `runAdminBackup` | `POST /admin/backups/run` | admin |
+| `verifyAdminBackup` | `POST /admin/backups/verify` | admin |
+| `rehearseAdminRestore` | `POST /admin/backups/rehearsal` | admin |
+| `restoreAdminBackup` | `POST /admin/backups/restore` | admin |
+| `listAdminBattles` | `GET /admin/battles` | admin |
+| `cancelAdminBattle` | `POST /admin/battles/{battleId}/cancel` | admin |
+| `listAdminJobs` | `GET /admin/jobs` | admin |
+| `getAdminJob` | `GET /admin/jobs/{jobId}` | admin |
+| `requeueAdminJob` | `POST /admin/jobs/{jobId}/requeue` | admin |
+| `discardAdminJob` | `POST /admin/jobs/{jobId}/discard` | admin |
+| `getTournamentStuckReport` | `GET /admin/tournaments/{tournamentId}/stuck` | admin |
+| `unstickAdminTournament` | `POST /admin/tournaments/{tournamentId}/unstick` | admin |
+| `retryAdminTournamentSchedule` | `POST /admin/tournaments/{tournamentId}/schedule/retry` | admin |
+| `cancelAdminTournament` | `POST /admin/tournaments/{tournamentId}/cancel` | admin |
+| `getAdminOverview` | `GET /admin/overview` | admin |
 | `getStreamingAdmin` y las demás de `/admin/streaming…` | ver la tabla «Administración» | admin |
 
 ## Extensiones fuera del contrato
@@ -260,6 +305,7 @@ Están registradas con `defineExtension` y **no aparecen en `openapi.yaml`**. El
 | operationId | Método y ruta | Rol |
 |---|---|---|
 | `logout` | `POST /auth/logout` | visitor |
+| `changePassword` | `POST /auth/password` | user |
 | `resetPassword` | `POST /auth/reset` | visitor |
 | `getSigningPublicKey` | `GET /keys/artifact-signing` | visitor |
 | `listBotLoadouts` | `GET /bots/{botId}/loadouts` | user |
@@ -281,7 +327,6 @@ Los contadores se guardan en la tabla `api_usage`, compartidos entre réplicas.
 | `POST /bots/{id}/versions` y `submit` | 60/hora cada uno (`limits.bot_versions_per_hour`) |
 | Crear un torneo | 10 partidas por enfrentamiento y 150 batallas (`tournaments.max_rounds_per_pairing`, `tournaments.max_battles`; [ADR-032](../adr/ADR-032-tamano-de-los-torneos.md)) |
 | Rutas públicas anónimas | Cuota por ruta (300/hora por defecto), sólo para anónimos |
-| `/battles/{id}/run` | Techo de batallas `running` (1 por defecto) |
 
 ## Endpoints sin pantalla en la web
 
@@ -308,9 +353,9 @@ Verificado contra `27f70bb`.
 |---|---|---|
 | Rutas y roles del contrato (tablas anteriores) | CODE_VERIFIED | `apps/api/openapi.yaml` (operaciones con `x-min-role` volcadas con un script) |
 | El rol mínimo sale del contrato | CODE_VERIFIED | `apps/api/src/registry.ts:20-60` |
-| Rutas del contrato 0.25.0 que faltan en las tablas (sección actualizada el 2026-11-20; 106 operaciones a `80f4952`; contrato 0.26.0 = 113 con ADM-1) | CODE_VERIFIED (`80f4952`) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
+| Rutas del contrato que faltan en las tablas (0.50.0, 187 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
-| 8 extensiones con `defineExtension` | CODE_VERIFIED | `routes/auth.ts:297,384,399`; `routes/keys.ts:19`; `routes/bots.ts:217,236`; `routes/tournaments.ts:129,143` |
+| 8 extensiones con `defineExtension` | CODE_VERIFIED | `grep -rn "defineExtension(" apps/api/src/routes` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |
 | Registro con `user`+`developer`, que se puede cerrar | CODE_VERIFIED + TEST | `apps/api/src/routes/auth.ts` (`register`); `apps/api/src/admin-web-lote-d.test.ts` |
 | Bloqueo tras 20 fallos y límites de ritmo | CODE_VERIFIED | `apps/api/src/middleware/shared-rate-limit.ts:115-155`; `apps/api/src/app.ts:126-151` |

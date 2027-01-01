@@ -92,7 +92,7 @@ Mismos flags que el de Python (`--archetype`, `--opponent idle|hunter|circle|for
 misma salida: el `BattleResult` en JSON por stdout. Extra solo de JS:
 `--tick-interval-ms` acelera el bucle (por defecto corre a ritmo real, ~33 ms/tick).
 A diferencia de Python no hay subproceso: motor y bot comparten el proceso Node
-(ver `docs/sdk-paridad.md`).
+(ver `docs/history/disenos/sdk-paridad.md`).
 
 ## Simulador local sin la CLI
 
@@ -182,4 +182,4 @@ real, todos validados contra `packages/protocol/schemas/*.json`.
 
 ## Diferencias reales con el SDK de Python
 
-Ver [`docs/sdk-paridad.md`](../../docs/history/disenos/sdk-paridad.md).
+Ver [`docs/history/disenos/sdk-paridad.md`](../../docs/history/disenos/sdk-paridad.md).

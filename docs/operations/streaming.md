@@ -245,7 +245,9 @@ la imagen real y el mismo argv, 20 arranques seguidos en el mismo contenedor (co
 entre sesiones), ffmpeg capturando a la vez: **9/20 en blanco con los flags de R3.2, 0/20 con
 `--disable-gpu`** (p ≈ 0,0006), con la misma imagen en los visibles. También ocurrió en el primer
 arranque de un contenedor limpio en la CI. WebGL nunca funcionó en la imagen: Phaser ya pintaba
-por Canvas 2D, así que quitar el proceso GPU no cambia lo que se ve.
+por Canvas 2D, así que quitar el proceso GPU no cambió la imagen respecto a la de antes. Sí es distinta de la que
+ve un navegador normal: sin WebGL no se aplica el color de equipo y los bots salen **blancos**; sólo
+se distinguen por el aro rojo o el rombo azul que los rodea.
 
 | Hipótesis | Resultado | Prueba |
 |---|---|---|
@@ -489,7 +491,7 @@ un mutante sin las guardas falla las 4).
 | Vista `/broadcast` | `apps/web/src/pages/BroadcastPage.tsx`, `apps/web/src/broadcast/` | composición 1920×1080 sin controles ni cursor: el MISMO visor y HUD que el visor en directo, branding por parámetros (`event`, `logo`, `primary`, `accent`, `poll`), `?battle=<id>` o `?tournament=<id>` |
 | Director | `apps/web/src/broadcast/director.ts` | sondea la API **anónima** y decide la pantalla: espera, directo, intermedio, final |
 | Canal de espectador | `apps/api/src/spectate/gateway.ts` | WebSocket con ticket de un solo uso; `/broadcast` es un espectador más (no toca el motor ni el tick) |
-| Streamer | `apps/streamer/`, `infrastructure/docker/streamer/` | Xvfb + Chromium (kiosco, WebGL por SwiftShader) + FFmpeg `x11grab` → x264 → RTMPS o MP4; API interna de control |
+| Streamer | `apps/streamer/`, `infrastructure/docker/streamer/` | Xvfb + Chromium (kiosco, sin GPU: `--disable-gpu`, dibujo por Canvas 2D) + FFmpeg `x11grab` → x264 → RTMPS o MP4; API interna de control |
 | Servicio Compose | `streamer`, perfil `streaming` | **no** forma parte del perfil de producción ni de `servicios_esperados` de `infrastructure/deploy-contract.json` |
 
 ## Cronología
@@ -506,10 +508,17 @@ un mutante sin las guardas falla las 4).
 Leyenda: **PASS** con evidencia real · **FAIL** defecto real · **BLOCKED** no se
 puede probar sin algo externo · **NOT TESTED** no se ha probado.
 
+Esta tabla recoge lo medido el 2026-11-02. Ha cambiado desde entonces:
+
+- **Producción y YouTube:** el streamer está desplegado y hubo una emisión real el 2026-12-07.
+- **Retardo:** las batallas de torneo llevan 30 segundos, salvo las marcadas como visibles.
+- **Grabaciones:** tienen una retención que se activa en la web.
+- **Módulos:** el equipamiento es privado y ya no llega al público.
+
 | Aspecto | Estado | Evidencia (entorno local aislado salvo indicación) |
 |---|---|---|
 | `/broadcast` a 1920×1080 sin controles ni cursor | PASS | Chromium real: escenario 1920×1080, sin desbordamiento, `cursor: none`, 0 controles visibles (el único elemento interactivo es el enlace «Saltar al contenido», oculto), 0 peticiones con `Authorization` |
-| Mismo estado que el espectador | PASS | `/broadcast` usa el mismo `SpectatorClient` + gateway: marcador, reloj, equipos, vida y módulos llegan del snapshot público |
+| Mismo estado que el espectador | PASS | `/broadcast` usa el mismo `SpectatorClient` + gateway: marcador, reloj, equipos y vida llegan del snapshot público (los módulos, entonces públicos, ya no) |
 | Batalla suelta | PASS | espera → directo con HUD → final |
 | Torneo (autodirector) | PASS **tras corregir 2 defectos** | espera → directo B1 → intermedio → directo B2 → final. En `main` el director (1) leía sólo las 100 últimas batallas de TODA la plataforma y (2) anunciaba «Torneo terminado» con batallas pendientes, porque un visitante no ve las programadas |
 | Streamer: Xvfb + Chromium + FFmpeg x264 | PASS | imagen de `main` y de la rama, 1080p30, `libx264` veryfast/zerolatency, keyframe cada 2,0 s, ~28,5–30 fps, ~2,6 CPU y ~0,5 GB de RAM durante una batalla en directo |
@@ -1097,7 +1106,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 | EQ5-8 | P3 | NVENC imposible con la imagen actual | **abierto** (documentado) |
 | EQ5-9 | P3 | Sin retención de MP4 en modo grabación | **corregido** (EQ5b): retención por edad/tamaño desde la web, auditada |
 | EQ5-11 | P3 | Tras `failed` (corte > ~1 min) no hay reintento automático; cada reintento relanza también Chromium (recarga la página); `streamer_frames_total` vuelve a 0 en cada relanzamiento de FFmpeg | **abierto** |
-| EQ5-12 | P3 | El ticker de eventos rotula ids de vehículo (`v_blue destruido`) | **abierto** (texto del evento del motor) |
+| EQ5-12 | P3 | El ticker de eventos rotula ids de vehículo (hoy, `v_1 destruido`) | **abierto** (texto del evento del motor) |
 | EQ6b-P1 | P1 | El rechazo explícito de la ingesta (clave errónea: `BadName`; app rechazada) no llegaba al supervisor: «en directo» sin emitir, sin reintento ni `lastError` | **corregido** (EQ5c): todo fallo del arranque pasa por `fail()` |
 | EQ6b-P2-1 | P2 | Sin plazo tras el handshake: una ingesta muda colgaba el relé y `/control/test` | **corregido** (EQ5c): plazo por orden RTMP y plazo total de la prueba; se cierra el socket |
 | EQ6b-P2-2 | P2 | El sobre no estaba atado a su destino: con el secreto interno se publicaba la clave de YouTube en otra ingesta | **corregido** (EQ5c): sobre v2 atado a plataforma + ingesta (ADR-023) |
@@ -1134,7 +1143,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 | STR-8 (H2) | P3 | Con la clave rechazada por la ingesta, `lastError` acababa mostrando el ruido de la parada de ffmpeg (`Nothing was written into output file…`) en vez del rechazo | **corregido** (STREAMER-2): guarda de generación en el stderr de ffmpeg; ese ruido se registra (`superseded: true`) pero no sustituye la causa |
 | VIS-obs (#244) | P3 | Si el dueño pasa a privado un bot de una batalla suelta en emisión, la sesión no se para sola: `/broadcast` deja de leer la batalla (404) y el destino pasa a `broadcastable: false`, pero la parada es manual (RV-S3) | **abierto** (documentado; en torneos con `broadcast` no aplica) |
 | #256 | P1 | Emisión en YouTube **en blanco** con el relé publicando: Chromium no llegaba a pintar (renderer atascado al arrancar, intermitente) y ffmpeg emitía el fondo blanco de la ventana; además cada vídeo empezaba con 1-2 s en blanco | **corregido** en la rama `fix/256-streaming-blanco`: `--disable-gpu` (causa) + puerta BROADCAST_RENDER_READY, vigilante y alerta (defensa); ver [Emisión en blanco](#emisión-en-blanco-256) |
-| #256-webgl | P3 | En la imagen (Chromium 131 de Alpine) ANGLE/SwiftShader no inicializa: no hay WebGL y Phaser usa Canvas 2D, al contrario de lo que decía R3.2 | **asumido** con `--disable-gpu` (Canvas 2D explícito; la emisión se ve igual). WebGL en la emisión exigiría otra pila gráfica: fuera de #256 |
+| #256-webgl | P3 | En la imagen (Chromium 131 de Alpine) ANGLE/SwiftShader no inicializa: no hay WebGL y Phaser usa Canvas 2D, al contrario de lo que decía R3.2 | **asumido** con `--disable-gpu` (Canvas 2D explícito; la imagen no cambió con el ajuste, pero sin WebGL los bots salen blancos, sin el color de su equipo). WebGL en la emisión exigiría otra pila gráfica: fuera de #256 |
 | STR-9 (H3) | P3 | La documentación y la evidencia decían CBR, 0 frames descartados y «todas las líneas de log son JSON» (y `measure.sh` sólo miraba las que empiezan por `{`) | **corregido** (STREAMER-2): VBR con techo, descartes medidos, Xvfb declarado y `measure.sh` revisa todas las líneas |
 
 ## Cómo se verificó

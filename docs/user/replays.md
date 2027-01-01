@@ -15,7 +15,7 @@ Puedes ver el replay de una batalla (lista y reproductor) si:
 
 ### Qué ves: la proyección de competición
 
-Lo que reproduce el visor (y lo que entrega la descarga pública) es la **proyección de competición**: lo mismo que ve un espectador en directo (posiciones, vida, módulos, proyectiles, marcador, objetivos, eventos públicos y resultado). No incluye la semilla de la batalla, las órdenes de los bots (radio, minas, campo `debug`…), el equipamiento completo ni datos internos del almacén. La regla la aplica el servidor y no cambia aunque el acceso público a replays esté activado.
+Lo que reproduce el visor (y lo que entrega la descarga pública) es la **proyección de competición**: lo mismo que ve un espectador en directo (posiciones, vida, blindaje roto, proyectiles, marcador, objetivos, eventos públicos y resultado). No incluye la semilla de la batalla, las órdenes de los bots (radio, minas, campo `debug`…), el chasis ni el equipamiento, ni datos internos del almacén. La regla la aplica el servidor y no cambia aunque el acceso público a replays esté activado.
 
 El **fichero completo** del replay (con semilla y órdenes de todos los bots) sólo lo reciben **moderadores y administradores**, y tú si **todos** los bots de la batalla son tuyos. En una batalla contra bots de otras personas recibes la proyección, como el resto: el fichero llevaría también las órdenes y el equipamiento de tus rivales. Un organizador ve los replays de **sus** torneos, también proyectados (nunca el fichero completo); para comprobar una batalla está la verificación en servidor, que no necesita el fichero.
 

@@ -7,10 +7,11 @@ El **Ranking** (menú «Ranking») es una página pública —se ve sin cuenta�
 - **Sólo cuentan las batallas oficiales de torneo.** Las que creas con «Nueva batalla» son de práctica y **no cambian nada** en el ranking.
 - **Cada modo tiene su propio ranking**, y cada temporada el suyo: un bot tiene un rating distinto en Deathmatch, Deathmatch por equipos, Captura la bandera y Control de zona.
 - Una batalla de captura de bandera **detenida por el límite técnico** de la prórroga no tiene resultado deportivo: no cuenta ni para el rating ni para V-D-E.
-- Si una batalla se anula a posteriori, su efecto en el rating se **revierte** y deja de contar también en V-D-E y en la posición.
+- **Una batalla oficial terminada no se puede anular**: ni la web ni la API tienen esa opción, así que su resultado se queda.
+- **Un bot retirado sigue en el ranking** con lo que ya había jugado: retirarlo sólo lo cambia de sitio en tu lista.
 - **Inscribirse en un torneo no te hace aparecer** en la clasificación: hace falta haber disputado al menos un enfrentamiento oficial. Un torneo sin batallas jugadas no añade a nadie (nunca verás a un bot con 0-0-0 sólo por estar inscrito) y un torneo en borrador no aporta nada.
 - **Un torneo en marcha ya cuenta**: la clasificación refleja lo que se ha disputado hasta ahora, sin esperar a que termine.
-- **Un torneo cancelado conserva lo ya jugado**: cancelarlo no borra los resultados, salvo las batallas que se hayan anulado.
+- **Un torneo cancelado conserva lo ya jugado**: cancelarlo no borra los resultados.
 
 ## Las columnas
 

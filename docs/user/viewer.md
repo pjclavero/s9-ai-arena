@@ -23,11 +23,11 @@ Si la batalla no se puede ver, el visor lo dice y se detiene: no se queda en «c
 
 ## Qué muestra
 
-- vehículos con su nombre y chasis, y disparos con su trayectoria;
+- vehículos con su nombre, y disparos con su trayectoria. Todos tienen la misma silueta: el chasis y el equipamiento son privados y no se enseñan;
 - daño, y minas al explotar;
 - objetivos: banderas, bases y zonas;
 - marcador, reloj y fase de la batalla;
-- panel de equipos con vida y módulos;
+- panel de equipos con la vida de cada bot y un icono si se le ha roto algún blindaje;
 - registro de derribos y minimapa.
 
 ## Controles

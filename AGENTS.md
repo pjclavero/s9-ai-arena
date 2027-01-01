@@ -6,7 +6,7 @@
 - `npm run lint` (determinismo del motor) · `npm run typecheck` · `npm run format:check`
 - `npm test` (vitest) · `npm run test:pure` · `npm run test:db` (PostgreSQL embebido, `docs/adr/ADR-E7-002-postgres-embebido-en-tests.md`) · `npm run test:visual` (Playwright, `acceptance/visual`)
 - CI en `.github/workflows/`: `ci.yml`, `acceptance.yml`, `e6-security.yml`, `functional-e2e.yml`, `nightly.yml`, `runtimes-publish.yml`. Los contextos obligatorios para fusionar los fija la protección de `main` (no esta lista).
-- Compose oficial: `infrastructure/docker-compose.yml` (perfil `nucleo`). En la raíz sólo existe `docker-compose.demo.yml` (legado v1): no es el compose a usar.
+- Compose oficial: `infrastructure/docker-compose.yml` (perfil `production`, más `streaming` para emitir). En la raíz sólo existe `docker-compose.demo.yml` (legado v1): no es el compose a usar.
 
 **Dónde está**
 | Tema | Ruta |

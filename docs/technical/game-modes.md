@@ -235,8 +235,8 @@ Ningún mapa de serie soporta `zone_control`. Para jugarlo hay que crear un mapa
 |---|---|---|---|---|---|---|
 | deathmatch | Sí | Sí | Sí | Sí (202, E2E de navegador) | Sí | Sí |
 | team_deathmatch | Sí | Sí | Sí | Sí (ruleset de la BD) | Sí | Sí |
-| capture_the_flag | Sí | Sí | Sí | Sí (ruleset de la BD) | Sí | Sí |
-| zone_control | Sí | Sí | Sí | Sí, con un mapa que tenga zona de captura | Sí | Sí |
+| capture_the_flag | Sí | Según el ajuste de CTF (apagado de fábrica: `400 mode_disabled`) | No (`400 tournament_mode_not_allowed`) | Según el mismo ajuste | No | Sí |
+| zone_control | Sí | Sí | No (`400 tournament_mode_not_allowed`) | Sí, con un mapa que tenga zona de captura | No | Sí |
 | last_man_standing | Sí | No (`400 mode inválido`) | No (CHECK de BD) | No | No | No |
 | domination | Sí | No | No | No | No | No |
 | juggernaut | Sí | No | No | No | No | No |
@@ -246,7 +246,7 @@ En el visor, el HUD reconoce objetivos de bandera, zona y juggernaut (`apps/web/
 ## Errores / limitaciones
 
 - **Los bots deciden si persiguen objetivos**: los vehículos de plataforma los conduce el código de cada bot; un bot que no persiga banderas o zonas agota el tiempo y la batalla se decide por los desempates de la familia del modo ([rules.md](../user/rules.md)). La antigua observación sobre el stub `HunterBot` ya no aplica ([TD-002](../roadmap/technical-debt.md#td-002), cerrada).
-- **Incompatibilidad tratada como fallo técnico**: una batalla `zone_control` en un mapa sin zonas de captura se acepta en la API. El motor lanza en `createMode` y el worker lo trata como fallo técnico: 3 reintentos y `failed (infrastructure)`. Derivado del código; no ejecutado en esta consolidación.
+- **Incompatibilidad de modo y mapa**: la API rechaza al crear un mapa que no declara el modo (409 `map_mode_unsupported`, `checkBattleContent`). Si aun así llegara al motor una batalla `zone_control` en un mapa sin zonas de captura, el motor lanza en `createMode` y el worker lo trata como fallo técnico: 3 reintentos y `failed (infrastructure)`. Derivado del código; no ejecutado en esta consolidación.
 - **Deathmatch por equipos**: la web asigna `red`/`blue` a 2 bots, así que nunca choca con la regla de equipos de deathmatch. Por API, 3 bots en 2 equipos fallan igual que el caso anterior.
 
 ## Documentación relacionada
@@ -266,7 +266,7 @@ Verificado contra `27f70bb`. Las filas FC-C, la integración del cierre funciona
 | Requisitos por modo (equipos, respawn, banderas, zonas) | CODE_VERIFIED | `modes.ts:575-668` |
 | Deathmatch rechaza equipos compartidos | CODE_VERIFIED | `modes.ts:126-147` |
 | API práctica: 4 modos | CODE_VERIFIED | `apps/api/src/routes/battles.ts:394` |
-| Torneos: 4 modos en API y CHECK de BD | CODE_VERIFIED | `apps/api/src/routes/tournaments.ts:19`; `apps/api/src/db/migrations.ts:280` |
+| Torneos: 2 modos admitidos (`deathmatch`, `team_deathmatch`); el CHECK de la BD aún admite 4, para los torneos antiguos | CODE_VERIFIED (2027-01-01) | `apps/tournament-worker/src/tournament-modes.ts`; `apps/api/src/db/migrations.ts:280` |
 | Web de nueva batalla: modos y rulesets desde `GET /rulesets`, sin ids hardcodeados | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/web/src/pages/BattleNewPage.tsx` (`/rulesets`, `effectiveRuleset`); `tests/browser/specs/golden-path.spec.ts` (Chromium 1.48.2, fase golden de `npm run test:browser`, rc=0) |
 | `GET /rulesets` y los 4 rulesets sembrados, resolubles por `resolveBattleRuleset` | CODE_VERIFIED / RUNTIME_VERIFIED | `apps/api/src/routes/catalog.ts:133-140`; `apps/api/src/db/seeds/dev.ts:48`; `apps/api/src/routes/fc-c-content.test.ts:233` |
 | `checkBattleContent` rechaza ruleset y mapa incompatibles | CODE_VERIFIED / RUNTIME_VERIFIED | `catalog.ts:71-130`; `fc-c-content.test.ts:253` |
