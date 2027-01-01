@@ -122,6 +122,7 @@ Estados posibles:
 | [TD-088](#td-088) | Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero | P3 | Batallas | ABIERTA |
 | [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
 | [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
+| [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P3 | Batallas | ABIERTA |
 
 ---
 
@@ -1749,7 +1750,7 @@ Estados posibles:
 - **Evidencia:** al preparar los contenedores, el primer bot que falla por su culpa termina la batalla con un fallo deportivo y gana el rival. Si un bot se cae ya empezada la batalla, su equipo sigue ([ADR-036](../adr/ADR-036-motor-0-6-0-descalificacion.md)).
 - **Problema:** dos tratamientos distintos para casos parecidos. Si fallan bots de los dos bandos, gana uno que tampoco arrancó.
 - **Mitigación:** está dicho en la guía de los bots.
-- **Solución prevista:** decidir con el operador si el equipo sigue con los que arrancan, y tratar como empate el fallo de los dos bandos.
+- **Solución prevista:** el equipo sigue con los que arrancan y, si no arranca nadie de los dos bandos, no hay resultado. Aprobado en concepto por el operador para V1.1, sin implementar ([ADR-037](../adr/ADR-037-reglamento-equipos-v11.md)).
 - **Condición de cierre:** regla decidida y probada en los dos casos.
 
 <a id="td-089"></a>
@@ -1777,3 +1778,16 @@ Estados posibles:
 - **Mitigación:** invitar a alguien y cederle la capitanía. La web y la guía lo dicen.
 - **Solución prevista:** archivar el equipo sin perder el historial de sus torneos.
 - **Condición de cierre:** un capitán solo puede dejar un equipo con torneos terminados y las clasificaciones no cambian.
+
+<a id="td-091"></a>
+## TD-091 — Un fallo de la plataforma con el código guardado de un bot lo descalifica
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** batallas (`apps/tournament-worker/src/battle-runner.ts`, `apps/bot-manager/src/launch-verify.ts`)
+- **Detectado:** 2027-01-01, al diseñar el [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md) (lectura de código, sin reproducir)
+- **Evidencia:** si el artefacto de una versión falta, no tiene firma o está alterado, el bot queda descalificado antes de lanzar. Su autor no puede provocarlo. A mitad de batalla, 20 decisiones seguidas sin respuesta descalifican sin mirar si el fallo fue de la máquina.
+- **Problema:** contradice la regla aprobada de que la infraestructura nunca penaliza.
+- **Mitigación:** el artefacto dañado no se ejecuta, y el motivo queda en el resultado.
+- **Solución prevista:** la del ADR-037, en V1.1.
+- **Condición de cierre:** un artefacto ausente o dañado deja la batalla sin resultado, con su prueba, y la causa de una caída a mitad se distingue cuando hay evidencia de la plataforma.
