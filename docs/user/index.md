@@ -37,6 +37,7 @@ crear bot → programarlo → equiparlo → publicar una versión → batallas �
 | Lanzar una batalla | [Batallas](battles.md) |
 | Competir en un torneo | [Torneos](tournaments.md) |
 | Entender el ranking | [Ranking](rankings.md) |
+| Ver el Elo de bots, versiones y equipos | [Elo](elo.md) |
 | Crear o editar mapas | [Mapas](maps.md) |
 | Jugar con otras personas | [Equipos](teams.md) |
 | Ver una batalla en directo | [Visor y espectador](viewer.md) |
