@@ -23,7 +23,6 @@ export const m039_seasons: Migration = {
         starts_at         timestamptz,
         closed_at         timestamptz,
         rules_summary     jsonb,
-        rating_profile_id uuid,
         version           integer NOT NULL DEFAULT 1 CHECK (version >= 1),
         converted_at      timestamptz,
         close_reason      text,

@@ -3,7 +3,7 @@
  *  [MIG039_V1]            sobre datos de la V1: la temporada es la misma y oficial, y el ranking sale idéntico, también
  *                         recalculado por el worker;
  *  [MIG039_RESTRICCIONES] una sola oficial activa, temporada existente y campeonato de la misma temporada;
- *  [MIG039_VUELTA_ATRAS]  rollback por nombre: los torneos, el Elo y la clasificación conservan su temporada.
+ *  [MIG039_VUELTA_ATRAS]  rollback por nombre, tras la 041 y la 040: los torneos, el Elo y la clasificación conservan su temporada.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
@@ -41,7 +41,9 @@ beforeAll(async () => {
   await seedDev(h.db);
   bots = await createBots(h.db, 2, "m039");
   // Una base de la V1: sin la 039, con un torneo jugado, otro abierto y su clasificación.
-  await rollbackNamed(h.db, NAME);
+  // La 041 y la 040 usan sus tablas: con ellas aplicadas se niega.
+  await expect(rollbackNamed(h.db, NAME)).rejects.toThrow("041_scoped_ratings, 040_rule_templates");
+  for (const n of ["041_scoped_ratings", "040_rule_templates", NAME]) await rollbackNamed(h.db, n);
   finished = await newTournament({ state: "finished", created_at: new Date("2026-11-01T10:00:00Z") });
   await newTournament({ state: "open" });
   await newTournament({ state: "finished", season_id: "2025" });

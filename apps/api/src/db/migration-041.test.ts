@@ -6,7 +6,12 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
-import { createBots, insertScheduledBattle, type TestBot } from "../../../tournament-worker/src/testing/fixtures.js";
+import {
+  createBots,
+  insertScheduledBattle,
+  registerSeason,
+  type TestBot,
+} from "../../../tournament-worker/src/testing/fixtures.js";
 import { applyBattleRating } from "../../../tournament-worker/src/ratings.js";
 import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
 import { seedDev } from "./seeds/dev.js";
@@ -97,11 +102,13 @@ describe("migración 041_scoped_ratings", () => {
 
   it("[MIG041_RESTRICCIONES] una temporada no admite herencia parcial ni otra fórmula", async () => {
     const [{ id }] = await h.db("rating_profiles").insert({ name: "P", body: "{}" }).returning("id");
+    for (const s of ["a", "b", "c", "d"]) await registerSeason(h.db, s);
     const use = (season_id: string, body: unknown) =>
       code(h.db("rating_season_profiles").insert({ season_id, profile_id: id, body: JSON.stringify(body) }));
     expect(await use("a", { carry: { policy: "keep" }, formula: "elo_v1" })).toBe("admitido");
     expect(await use("b", { carry: { policy: "partial" }, formula: "elo_v1" })).toBe("23514");
     expect(await use("c", { carry: { policy: "reset" }, formula: "glicko2" })).toBe("23514");
     expect(await use("d", {})).toBe("23514");
+    expect(await use("no-existe", { carry: { policy: "keep" }, formula: "elo_v1" })).toBe("23503");
   });
 });

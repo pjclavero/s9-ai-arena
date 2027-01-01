@@ -29,9 +29,9 @@ describe("MIGRATIONS: numeración y orden", () => {
   // V1 ADM-8 · la 033 (service_heartbeats) va detrás de la 031 (ADM-6, #359). La 032 es un hueco PERMANENTE: estaba
   // reservada para ADM-2/ADM-4b (#356), que entró sin migración. No se reutiliza ni se renumera nada (la historia de la
   // BD ya conoce 031 y 033 en este orden): ninguna migración llevará el 032.
-  // v1x · 039 a 044 están repartidas entre los equipos A a F (docs/technical/competition-contracts.md). La rama de
+  // v1x · 042 a 044 están repartidas entre los equipos D a F (docs/technical/competition-contracts.md). La rama de
   // integración las quita de aquí: con todas dentro no queda ningún hueco.
-  const RESERVED_GAPS = new Set<number>([32, 39, 40, 41, 42, 43, 44]);
+  const RESERVED_GAPS = new Set<number>([32, 42, 43, 44]);
   // V1 MOD-WEB · la 034 va detrás de la 033 (ADM-8, #361).
   // V1 ADM-7 · la 035 va detrás de la 034 (#362).
 

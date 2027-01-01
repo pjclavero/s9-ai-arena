@@ -90,7 +90,7 @@ export const m041_scoped_ratings: Migration = {
       );
 
       CREATE TABLE rating_season_profiles (
-        season_id   text PRIMARY KEY,
+        season_id   text PRIMARY KEY REFERENCES seasons(id),
         profile_id  uuid NOT NULL REFERENCES rating_profiles(id) ON DELETE RESTRICT,
         body        jsonb NOT NULL,
         assigned_by uuid REFERENCES users(id) ON DELETE SET NULL,

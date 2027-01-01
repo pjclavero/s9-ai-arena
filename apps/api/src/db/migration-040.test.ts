@@ -7,7 +7,9 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
-import { FACTORY_TEMPLATES } from "../../../../packages/competition/templates.js";
+import { createHash } from "node:crypto";
+import { canonicalHashInput } from "../../../../packages/competition/contracts.js";
+import { SEEDED_TEMPLATES } from "./migration-040.js";
 import { buildFrozenRules, frozenRules } from "../../../tournament-worker/src/frozen-rules.js";
 import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
 
@@ -60,8 +62,11 @@ describe("migración 040_rule_templates", () => {
       .db("rule_templates as t")
       .join("rule_template_versions as v", "v.template_id", "t.id")
       .select("t.kind", "t.name", "t.scope", "t.version", "v.version as v", "v.scoring", "v.organizer_limits");
-    expect(rows).toHaveLength(FACTORY_TEMPLATES.length);
-    for (const f of FACTORY_TEMPLATES) {
+    expect(rows).toHaveLength(SEEDED_TEMPLATES.length);
+    // Una migración publicada no cambia de contenido.
+    const hash = createHash("sha256").update(canonicalHashInput(SEEDED_TEMPLATES)).digest("hex");
+    expect(hash).toBe("da7fc73d07e7f3398b4ab6d6c7878cee2807e5fd48e9f775a244a15c2ae955a6");
+    for (const f of SEEDED_TEMPLATES) {
       expect(rows.find((r) => r.kind === f.kind)).toEqual({
         kind: f.kind,
         name: f.name,
@@ -77,6 +82,8 @@ describe("migración 040_rule_templates", () => {
   it("[MIG040_INMUTABLE] la base impide cambiar una versión o unas reglas congeladas", async () => {
     expect(await code(h.db("rule_template_versions").update({ scoring: "{}" }))).toBe("P0001");
     expect(await code(h.db("rule_template_versions").delete())).toBe("P0001");
+    const half = await choose({ scoring: null });
+    expect(await code(h.db("tournament_rules").insert(half))).toBe("23514");
     expect(await code(choose({ template_version: 9 }).then((r) => h.db("tournament_rules").insert(r)))).toBe("23503");
     await h.db("tournament_rules").insert(await choose());
     const row = await h.db("tournament_rules").first();
@@ -87,6 +94,26 @@ describe("migración 040_rule_templates", () => {
     expect(await code(h.db("tournament_rules").update({ frozen: null }))).toBe("P0001");
   });
 
+  it("[MIG040_CAMPEONATO] abierto, sus reglas y su plantilla no cambian; la vuelta atrás conserva la copia", async () => {
+    const t = await h.db("rule_templates").where({ kind: "championship" }).first();
+    const [c] = await h
+      .db("championships")
+      .insert({ season_id: "season-1", name: "Copa", participant_kind: "bot", template_id: t.id, template_version: 1 })
+      .returning("id");
+    const change = (x: Record<string, unknown>) => code(h.db("championships").where({ id: c.id }).update(x));
+    expect(await change({ template_version: 9 })).toBe("23503");
+    const v = await h.db("rule_template_versions").where({ template_id: t.id }).first("scoring");
+    const frozen = buildFrozenRules({ templateId: t.id, version: 1 }, v.scoring);
+    expect(await change({ state: "active", rules: JSON.stringify(frozen) })).toBe("admitido");
+    expect(await change({ rules: null })).toBe("P0001");
+    expect(await change({ template_id: null, template_version: null })).toBe("P0001");
+    expect(await change({ name: "Otro nombre", state: "closed" })).toBe("admitido");
+    await rollbackNamed(h.db, NAME);
+    expect(await h.db("championships").where({ id: c.id }).first()).toMatchObject({ rules: frozen, template_id: null });
+    await migrateNamed(h.db, NAME);
+    expect(await change({ rules: null })).toBe("P0001");
+  });
+
   it("[MIG040_VUELTA_ATRAS] se deshace por nombre y se reaplica", async () => {
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
     await rollbackNamed(h.db, NAME);
@@ -95,7 +122,7 @@ describe("migración 040_rule_templates", () => {
     }
     expect(await h.db("tournaments").where({ id: tournament }).first("state")).toEqual({ state: "finished" });
     await migrateNamed(h.db, NAME);
-    expect(await h.db("rule_templates").select("id")).toHaveLength(FACTORY_TEMPLATES.length);
+    expect(await h.db("rule_templates").select("id")).toHaveLength(SEEDED_TEMPLATES.length);
     // Al borrar un torneo se van sus reglas.
     await h.db("tournament_rules").insert(await choose());
     await h.db("tournaments").where({ id: tournament }).delete();

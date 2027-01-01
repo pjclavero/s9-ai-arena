@@ -2226,12 +2226,10 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "037_pending_accounts",
   // TD-041 · tabla propia (team_invitations), sin dependencias posteriores.
   "038_team_invitations",
-  // v1x:A · temporadas · migración 039, si se puede revertir por nombre
-  // Tablas y columnas propias. Los torneos conservan su `season_id`.
+  // v1x:A · tablas y columnas propias. Los torneos conservan su `season_id`. Antes hay que revertir la 041 y la 040.
   "039_seasons",
-  // v1x:B · reglamento · migración 040, si se puede revertir por nombre
+  // v1x:B · tablas propias; en `championships` (039), sólo su clave ajena y su trigger.
   "040_rule_templates",
-  // v1x:C · Elo · migración 041, si se puede revertir por nombre
   // Tablas propias, sin dependencias posteriores (migration-041.test.ts).
   "041_scoped_ratings",
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
@@ -2256,6 +2254,9 @@ export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[
   "031_backup_admin": Object.freeze(["035_maintenance_reset"]),
   // Lote C · la 036 amplía el CHECK de `service_heartbeats.service` (tabla de la 033).
   "033_service_heartbeats": Object.freeze(["036_build_worker_heartbeat"]),
+  // v1x · la 040 ata las reglas de los campeonatos a su plantilla y las congela; la 041 guarda el perfil de Elo de cada
+  // temporada. `championships` y `seasons` son de la 039.
+  "039_seasons": Object.freeze(["040_rule_templates", "041_scoped_ratings"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */
