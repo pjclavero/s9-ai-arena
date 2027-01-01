@@ -1,6 +1,6 @@
 # Validar la captura de bandera antes de habilitarla
 
-La captura de bandera viene **deshabilitada**. El fallo que obligó a cerrarla (noviembre de 2026) era del
+La captura de bandera viene **deshabilitada** de fábrica. En esta instalación se activó el 2027-01-01, sólo en prácticas, tras validarla como se explica aquí. El fallo que obligó a cerrarla (noviembre de 2026) era del
 `tournament-worker`, no de las reglas: una batalla empatada dura hasta 45 000 ticks (25 min y medio), cinco veces más que
 un combate de 5 minutos, y el motor guardaba el replay entero en memoria. El proceso agotaba su heap, moría, y la cola
 volvía a lanzar la batalla. Hoy se graba por fragmentos y `ctf-long-battle.test.ts` juega una 4v4 completa con el heap a
