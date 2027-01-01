@@ -118,6 +118,7 @@ Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprend
 
 ## Límites conocidos
 
+- **Antes de encenderla hay que publicar los runtimes.** Los bots se ejecutan con las imágenes fijadas en [`DIGESTS.lock`](../../runtimes/DIGESTS.lock), que llevan el SDK anterior: no declara `memorySchema` ni tiene `save_memory`. Hasta publicarlas (en Python hay que resolver antes [TD-089](../roadmap/technical-debt.md#td-089)) y fijar los digests nuevos, un bot real no recibe ni guarda memoria, aunque la política esté encendida.
 - Anular después una batalla terminada no deshace lo que se aprendió en ella. Su dueño puede volver a una instantánea anterior.
 - La memoria de equipo es de un solo `memorySchema`: el de la primera aportación.
 
