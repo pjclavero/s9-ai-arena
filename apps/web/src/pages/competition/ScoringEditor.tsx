@@ -251,7 +251,7 @@ export function ScoringEditor(props: {
 /** Los puntos van siempre primero y la cabeza de serie, última: es la única que nunca empata. */
 function Tiebreakers(props: { value: Tiebreaker[]; options: Tiebreaker[]; onChange: (t: Tiebreaker[]) => void }) {
   const addId = useId();
-  const middle = props.value.filter((t) => t !== "points" && t !== "seed");
+  const middle: Tiebreaker[] = props.value.filter((t) => t !== "points" && t !== "seed");
   const save = (m: Tiebreaker[]) => props.onChange(["points", ...m, "seed"]);
   const free = props.options.filter((t) => !middle.includes(t));
   return (
