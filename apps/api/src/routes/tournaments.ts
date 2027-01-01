@@ -130,7 +130,7 @@ function rejectTournamentMode(mode: unknown, extra: Record<string, unknown> = {}
   });
 }
 
-export function tournamentToJson(t: Record<string, unknown>) {
+function tournamentToJson(t: Record<string, unknown>) {
   return {
     id: t.id,
     name: t.name,
@@ -158,6 +158,19 @@ export function tournamentToJson(t: Record<string, unknown>) {
     championshipId: t.championship_id ?? null,
     stage: t.stage ?? null,
   };
+}
+
+/** v1x:A · los torneos como los ve quien pregunta: un campeonato en borrador sólo existe para un administrador. */
+export async function tournamentsFor(db: Db, auth: Request["auth"], rows: Record<string, unknown>[]) {
+  const ids = rows.flatMap((t) => (t.championship_id ? [t.championship_id as string] : []));
+  const hidden = new Set<unknown>(
+    ids.length === 0 || (auth?.rank ?? 0) >= ROLE_RANK.admin
+      ? []
+      : await db("championships").whereIn("id", ids).where({ state: "draft" }).pluck("id"),
+  );
+  return rows.map((t) =>
+    tournamentToJson(hidden.has(t.championship_id) ? { ...t, championship_id: null, stage: null } : t),
+  );
 }
 
 /**
@@ -250,7 +263,7 @@ export function tournamentRoutes(
     const rows = await runCursorQuery(q, cursor);
     const page = rows.slice(0, limit);
     res.json({
-      items: page.map(tournamentToJson),
+      items: await tournamentsFor(db, req.auth, page),
       nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1], [page[page.length - 1].id]) : undefined,
       // TD-085 · lo que aplicará `createTournament`: el formulario lo enseña antes de enviar.
       creationLimits: await tournamentCreationLimits(db),
@@ -474,7 +487,7 @@ export function tournamentRoutes(
       // #291 · `viewerCanManage` depende de quién pregunta: nunca en una caché compartida.
       res.setHeader("Cache-Control", NO_STORE);
       res.json({
-        ...tournamentToJson(t),
+        ...(await tournamentsFor(db, req.auth, [t]))[0],
         entryCount: Number(entries?.n ?? 0),
         ...(await competitionOf(t)), // v1x:A
         battlePlan: await battlePlanOf(db, t),
@@ -573,7 +586,7 @@ export function tournamentRoutes(
       });
       return u as Record<string, unknown>;
     });
-    res.json(tournamentToJson(t));
+    res.json((await tournamentsFor(db, req.auth, [t]))[0]);
   });
 
   defineOperation(router, "getTournamentInvitation", async (req, res) => {
@@ -1106,7 +1119,7 @@ export function tournamentRoutes(
       });
       return updated;
     });
-    res.json(tournamentToJson(updated));
+    res.json((await tournamentsFor(db, req.auth, [updated]))[0]);
   });
 
   // ------------------------------------------------------------------------------------
@@ -1279,7 +1292,7 @@ export function tournamentRoutes(
       });
       return cancelled;
     });
-    res.json(tournamentToJson(result));
+    res.json((await tournamentsFor(db, req.auth, [result]))[0]);
   });
 
   defineOperation(router, "dryRunTournament", async (req, res) => {

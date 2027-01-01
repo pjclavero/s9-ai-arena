@@ -51,7 +51,7 @@
  * versiones quedan en `draft`: la validación en sandbox no se salta.
  */
 import { createDb } from "./connection.js";
-import { migrateToLatest, rollbackAll, rollbackLast, rollbackNamed } from "./migrations.js";
+import { migrateToLatest, rollbackAll, rollbackNamed, rollbackOne } from "./migrations.js";
 import { seedContent, seedDev } from "./seeds/dev.js";
 import { formatDemoTeamsResult, seedDemoTeams } from "./seeds/demo-teams.js";
 import { createAdmin, CreateAdminError } from "../services/create-admin.js";
@@ -113,7 +113,7 @@ try {
     await syncRoles(passwords);
     console.log("Migraciones aplicadas.");
   } else if (cmd === "rollback:1") {
-    await rollbackLast(db);
+    await rollbackOne(db);
     console.log("Última migración revertida (una migración, no un lote).");
   } else if (cmd === "rollback:name") {
     const name = process.argv[3];

@@ -78,6 +78,23 @@ export const m039_seasons: Migration = {
       CREATE INDEX tournaments_season_idx ON tournaments (season_id);
     `);
   },
+  /**
+   * Deshacerla y reaplicarla sólo es inocuo mientras todo siga como lo dejó: la reaplicación registra `season-1` como
+   * oficial abierta, las demás como de pruebas abiertas y todos los torneos como oficiales. Con algo más, reabriría
+   * temporadas cerradas y los amistosos empezarían a contar.
+   */
+  async rollbackLoss(db) {
+    const { rows } = await db.raw(`
+      SELECT (SELECT count(*)::int FROM seasons
+               WHERE id <> 'season-1' OR kind <> 'official' OR state <> 'active') AS seasons,
+             (SELECT count(*)::int FROM tournaments WHERE purpose <> 'official') AS tournaments,
+             (SELECT count(*)::int FROM championships) AS championships`);
+    const { seasons, tournaments, championships } = rows[0];
+    return seasons + tournaments + championships === 0
+      ? null
+      : `hay ${seasons} temporadas creadas, cerradas o pasadas a pruebas, ${tournaments} torneos amistosos o de prueba ` +
+          `y ${championships} campeonatos`;
+  },
   // Vuelta atrás: se pierden los nombres y estados de las temporadas, los campeonatos y el propósito de cada torneo. Cada
   // torneo, Elo y clasificación conserva su `season_id`. El código anterior sólo enseña `season-1`.
   async down(db) {

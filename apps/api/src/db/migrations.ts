@@ -22,6 +22,8 @@ export interface Migration {
   name: string;
   up(db: Knex): Promise<void>;
   down(db: Knex): Promise<void>;
+  /** v1x:A · qué se perdería sin remedio al deshacerla AHORA (`null` = nada). Con algo, sólo vale restaurar la copia. */
+  rollbackLoss?(db: Knex): Promise<string | null>;
 }
 
 export const ROLES = ["visitor", "user", "developer", "team_captain", "organizer", "moderator", "admin"] as const;
@@ -2130,6 +2132,20 @@ export async function rollbackLast(db: Knex): Promise<void> {
   await db.migrate.down(config);
 }
 
+/** v1x:A · se niega si deshacer esa migración destruye algo que al reaplicarla volvería cambiado. */
+async function assertNoRollbackLoss(db: Knex, name: string): Promise<void> {
+  const loss = await MIGRATIONS.find((m) => m.name === name)?.rollbackLoss?.(db);
+  if (loss) throw new Error(`La migración ${name} ya no se puede revertir: ${loss}. Restaura la copia de seguridad`);
+}
+
+/** v1x:A · `rollback:1` del operador: `rollbackLast` con la misma negativa que `rollbackNamed`. */
+export async function rollbackOne(db: Knex): Promise<void> {
+  const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
+  const last = MIGRATIONS.filter((m) => applied.has(m.name)).at(-1);
+  if (last) await assertNoRollbackLoss(db, last.name);
+  await rollbackLast(db);
+}
+
 /**
  * EQ5e (revisión ronda 3, R3-F) · Revierte UNA migración concreta por NOMBRE,
  * esté donde esté en la historia: no depende de que sea la última (con la 018
@@ -2164,6 +2180,8 @@ export async function rollbackNamed(db: Knex, name: string): Promise<void> {
       );
     }
   }
+  const rows: { name: string }[] = await db("knex_migrations").select("name");
+  if (rows.some((r) => r.name === name)) await assertNoRollbackLoss(db, name);
   await db.migrate.down({ ...config, name });
 }
 

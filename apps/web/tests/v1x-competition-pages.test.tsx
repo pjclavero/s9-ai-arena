@@ -217,6 +217,18 @@ describe("v1x:A · campeonatos", () => {
     ]);
   });
 
+  it("se le puede cambiar el nombre", async () => {
+    routes["GET /championships"] = { items: [CUP] };
+    routes["PATCH /championships/c1"] = CUP;
+    render(<ChampionshipsPage me={admin} />);
+    fireEvent.click(await screen.findByTestId("championship-rename-c1"));
+    choose("championship-new-name", "Gran Premio de Verano");
+    fireEvent.click(screen.getByTestId("championship-rename-save"));
+    await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+    expect(calls("PATCH")[0].slice(1)).toEqual(["/championships/c1", { version: 3, name: "Gran Premio de Verano" }]);
+    await waitFor(() => expect(screen.queryByTestId("championship-new-name")).toBeNull());
+  });
+
   it("abrir pide confirmación, y un rechazo se enseña y recarga", async () => {
     routes["GET /championships"] = { items: [CUP] };
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);

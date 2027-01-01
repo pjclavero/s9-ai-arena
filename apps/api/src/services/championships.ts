@@ -12,7 +12,7 @@ import type { Db } from "../db/connection.js";
 import { badRequest, conflict } from "../errors.js";
 import { audit } from "../audit.js";
 import { isUuid } from "../params.js";
-import { fail, openSeasonFor, seasonNotFound, type SeasonCtx } from "./seasons.js";
+import { fail, openSeasonFor, renamed, seasonIdOf, seasonNotFound, type SeasonCtx } from "./seasons.js";
 import {
   CHAMPIONSHIP_STATES,
   type Championship,
@@ -76,7 +76,7 @@ export async function getChampionship(db: Db, id: string, o: { admin: boolean })
 }
 
 function nameOf(v: unknown): string {
-  if (typeof v !== "string" || !v.trim() || v.trim().length > 64)
+  if (typeof v !== "string" || !v.trim() || v.trim().length > 64 || v.includes("\0"))
     throw badRequest("Escribe un nombre para el campeonato, de hasta 64 caracteres");
   return v.trim();
 }
@@ -131,7 +131,12 @@ export async function renameChampionship(db: Db, ctx: SeasonCtx, id: string, bod
     const c = await lock(trx, id, body.version);
     assertOpen(c);
     const u = await save(trx, c, { name });
-    await audit(trx, { ...ctx, action: "championship.updated", target: `championship:${id}` });
+    await audit(trx, {
+      ...ctx,
+      action: "championship.updated",
+      target: `championship:${id}`,
+      detail: renamed(c.name, name),
+    });
     return one(trx, u);
   });
 }
@@ -256,5 +261,10 @@ export async function setChampionshipTournaments(
 
 /** Comprueba el filtro de la lista: una temporada que no existe no es una lista vacía. */
 export async function assertSeasonExists(db: Db, id: string): Promise<void> {
-  if (!(await db("seasons").where({ id }).first("id"))) throw seasonNotFound();
+  if (
+    !(await db("seasons")
+      .where({ id: seasonIdOf(id) })
+      .first("id"))
+  )
+    throw seasonNotFound();
 }
