@@ -27,6 +27,7 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TeamStandings } from "./TeamStandings.js";
+import { TournamentMemory } from "./competition/TournamentMemory.js";
 import { TournamentDryRun } from "./TournamentDryRun.js";
 import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
@@ -577,6 +578,8 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       </div>
 
       {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
+
+      {detail.status === "ready" && <TournamentMemory tournamentId={props.id} />}
 
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
 

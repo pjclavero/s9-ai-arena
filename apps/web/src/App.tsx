@@ -76,6 +76,7 @@ import { captureInvitationFromLocation, clearAllInvitations, pendingInvitation }
 // V1 ADM-SETUP (D-OP-44) · asistente de primer arranque y kit de recuperación del admin.
 import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
+import { MemoryPage } from "./pages/competition/MemoryPage.js";
 
 /** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
 const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
@@ -194,6 +195,7 @@ export type StaticPanelRoute =
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
+  | "memory"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -237,6 +239,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
+  { name: "memory", pattern: /^#\/memory(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -571,6 +574,8 @@ export function App() {
       // v1x:D · alineaciones
       // v1x:E · mapas y despliegue
       // v1x:F · memoria
+      case "memory":
+        return <MemoryPage me={me!} route={route} />;
       case "account":
         return (
           <AccountPage
@@ -709,6 +714,7 @@ function ShellNav(props: {
               {link("#/bots", "Mis bots")}
               {link("#/teams", "Equipos")}
             </span>
+            {link("#/memory", "Memoria")}
             {link("#/tournaments", "Torneos")}
             {link("#/battles", "Batallas")}
             {link("#/replays", "Replays")}

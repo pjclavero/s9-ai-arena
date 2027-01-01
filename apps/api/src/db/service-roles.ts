@@ -144,7 +144,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // v1x:F · memoria
   memory_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
   memory_tournament_policies: { s9_api: RW, s9_worker: R },
-  memory_spaces: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (last_n)" },
+  memory_spaces: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (last_n, owner_id)" },
   memory_snapshots: { s9_api: RW, s9_worker: "SELECT, INSERT" },
   // El DELETE de la API es el del reset previo a V1.
   memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },

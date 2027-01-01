@@ -15,6 +15,7 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 - [Qué no enseña nada](#qué-no-enseña-nada)
 - [Política y topes](#política-y-topes)
 - [Fichero de intercambio](#fichero-de-intercambio)
+- [Gestión y permisos](#gestión-y-permisos)
 - [Tablas](#tablas)
 - [Límites conocidos](#límites-conocidos)
 - [Documentación relacionada](#documentación-relacionada)
@@ -91,6 +92,24 @@ Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan
 
 `sha256` es la huella del fichero entero sin ese campo, sobre JSON canónico: claves ordenadas por unidades UTF-16, sin espacios y con los números escritos como en JavaScript (`1`, no `1.0`). Detecta daños y cambios accidentales. No es una firma: no prueba quién hizo el fichero.
 
+## Gestión y permisos
+
+Operaciones `/memory/*` y `/tournaments/{id}/memory-policy` de [`openapi.yaml`](../../apps/api/openapi.yaml). Reglas en `apps/api/src/services/memory-admin.ts`.
+
+| Memoria | La ve | La gestiona |
+|---|---|---|
+| de prácticas o rama | su cuenta | su cuenta |
+| oficial de un bot | el dueño del bot | el dueño del bot |
+| oficial de un equipo | los miembros actuales | el capitán actual |
+
+- Para cualquier otra persona, también un administrador, el espacio no existe: `404 memory_not_found`.
+- Con `allowExport: false` no salen los datos por ninguna vía: ni descarga, ni comparación, ni copia a una rama.
+- La política de un torneo la cambia quien lo gestiona y sólo en `draft` u `open`. Importar a un torneo exige `open`, permiso e inscripción. Después, `rules_frozen`.
+- No se borra lo protegido, lo que usa una batalla `scheduled` o `running`, ni la última instantánea oficial de un torneo sin terminar (`memory_protected`).
+- Una memoria oficial no se restaura a mano: se copia a una rama. Así nadie cambia con qué se juega a mitad de torneo.
+- Si un equipo cambia de capitán, su memoria oficial cuenta en la cuota del capitán nuevo desde el siguiente guardado.
+- Política, importaciones y borrados quedan en la auditoría, sin los datos.
+
 ## Tablas
 
 Migración `044_bot_memory`: `memory_settings`, `memory_tournament_policies`, `memory_spaces`, `memory_snapshots`, `memory_battles` y `memory_journal`. El registro legible, los datos del programador y las instantáneas están separados. Las instantáneas se guardan comprimidas con gzip y se comprueba su huella al leerlas.
@@ -104,6 +123,7 @@ Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprend
 
 ## Documentación relacionada
 
+- [La pantalla «Memoria»](../user/memory.md)
 - [Memoria entre batallas, para autores de bots](../user/bots/memoria.md)
 - [Contratos de competición](competition-contracts.md)
 - [Base de datos](database.md)

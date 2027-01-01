@@ -522,6 +522,10 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
   }
   const space = await whereSpace(trx("memory_spaces"), f.context, t.ref).forUpdate().first();
   if (!space) return all("branch_deleted");
+  // El equipo cambió de capitán: la cuota pasa al de ahora.
+  if (space.owner_id !== t.ownerId) {
+    await trx("memory_spaces").where({ id: space.id }).update({ owner_id: t.ownerId });
+  }
 
   // Sin los datos: con el cerrojo puesto, esta lista ya no cambia.
   const snaps: { id: string; n: number; kind: string; battle_id: string | null }[] = await trx("memory_snapshots")

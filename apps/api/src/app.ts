@@ -60,6 +60,7 @@ import { standingsRoutes } from "./routes/standings.js";
 // v1x:D · alineaciones
 // v1x:E · mapas y despliegue
 // v1x:F · memoria
+import { memoryRoutes } from "./routes/memory.js";
 import { tournamentRoutes } from "./routes/tournaments.js";
 import { mapRoutes } from "./routes/maps.js";
 import { systemRoutes } from "./routes/system.js";
@@ -392,6 +393,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
+  app.use(memoryRoutes(cfg.db));
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 
   app.use((req: Request, res: Response) => {

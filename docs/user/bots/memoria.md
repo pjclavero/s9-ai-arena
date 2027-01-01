@@ -115,5 +115,6 @@ La misma memoria no garantiza la misma batalla: cambian la semilla, el mapa y el
 
 ## Siguiente
 
+- [Ver, copiar e importar la memoria en la web](../memory.md)
 - [Ejemplos](ejemplos.md)
 - [Volver al índice](index.md)
