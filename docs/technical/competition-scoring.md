@@ -1,0 +1,116 @@
+# Plantillas y puntos deportivos
+
+## Resumen
+
+Cómo se calculan las tablas de un torneo y de un campeonato y qué admite una plantilla de reglamento. El cálculo es puro y está en [`packages/competition/scoring.ts`](../../packages/competition/scoring.ts); las plantillas de fábrica y su validación, en [`templates.ts`](../../packages/competition/templates.ts). Un torneo sin plantilla puntúa igual que en la V1.
+
+**Estado:** en desarrollo, sin desplegar.
+
+## Índice
+
+- [Dos niveles](#dos-niveles)
+- [Torneo](#torneo)
+- [Campeonato](#campeonato)
+- [Desempate](#desempate)
+- [Qué admite una plantilla](#qué-admite-una-plantilla)
+- [Límites del administrador](#límites-del-administrador)
+- [De las batallas a los puntos](#de-las-batallas-a-los-puntos)
+- [Equivalencia con la V1](#equivalencia-con-la-v1)
+- [Pruebas](#pruebas)
+- [Documentación relacionada](#documentación-relacionada)
+
+## Dos niveles
+
+| Nivel | Qué suma | Función |
+|---|---|---|
+| Torneo | Puntos de cada enfrentamiento, bonificaciones y penalizaciones | `scoreTournament` |
+| Campeonato | Un resultado por torneo | `scoreChampionship` |
+
+Un enfrentamiento no cuenta dos veces:
+
+- Si el campeonato reparte puntos por puesto, cada torneo aporta los de su puesto, más sus bonificaciones y menos sus penalizaciones. Los puntos de los enfrentamientos sólo sirven para ordenar ese torneo.
+- Si no los reparte, cada torneo aporta su total. Nunca se suman las dos cosas.
+- La clasificación de la temporada sigue siendo la de la V1: cada enfrentamiento oficial, una vez. Ganar un campeonato no suma en ella.
+- El mismo enfrentamiento o el mismo torneo recibido dos veces cuenta una. Si llega con datos distintos, el cálculo se detiene con un error.
+
+## Torneo
+
+- **Formatos de liga** (liga, todos contra todos, suizo y equipos): se ordena por puntos y desempate. El campeón es el primero, si ha jugado algo.
+- **Eliminatorias:** manda la ronda alcanzada, no los puntos. Quienes caen en la misma ronda comparten puesto: los dos semifinalistas son terceros. El campeón es quien gana la final. Si la final queda sin resultado no hay campeón y los dos finalistas son segundos.
+- **Descanso:** vale lo que diga la plantilla. En la V1, cero. No es una victoria ni cuenta como partida.
+- **Sin resultado deportivo** (fallo técnico agotado): cero puntos para los dos. No es un empate.
+
+## Campeonato
+
+El orden es siempre el mismo:
+
+1. Resultado de cada torneo.
+2. **Multiplicador** del torneo.
+3. Elección de los mejores N.
+4. Suma.
+5. Desempate.
+
+**El multiplicador se aplica antes de elegir los mejores resultados.** Ejemplo con seis computables: siete torneos de 15 puntos y una final doble en la que se hacen 10. Multiplicando antes, la final vale 20 y entra: 5 × 15 + 20 = 95. Eligiendo antes, los 10 se descartarían y quedarían 6 × 15 = 90.
+
+- Sólo aportan los torneos oficiales y terminados. Amistosos, pruebas, cancelados y torneos en juego no aportan, y la tabla dice cuáles quedan fuera.
+- Un torneo cuenta como participación si se jugó al menos un enfrentamiento. Inscribirse no basta.
+- Quien no llega a la participación mínima aparece detrás de todos los clasificados, aunque tenga más puntos.
+- El multiplicador es de cada torneo, no del campeonato. Así una final puede valer doble.
+- Una penalización forma parte del resultado de su torneo: se multiplica y se descarta con él.
+
+## Desempate
+
+El orden es el de la plantilla. Empieza siempre por los puntos y acaba siempre en la cabeza de serie, el único criterio que nunca empata.
+
+| Criterio | Gana |
+|---|---|
+| `wins` | Más victorias |
+| `head_to_head` | El balance de los enfrentamientos directos. Si forman un círculo (A gana a B, B a C y C a A), se usa el balance dentro del círculo y, si sigue igual, el criterio siguiente |
+| `score_difference` | Mayor diferencia de puntuación en las batallas |
+| `score_for` | Más puntuación en las batallas |
+| `best_position` | Mejor puesto en un torneo (sólo campeonatos) |
+| `fewer_penalties` | Menos puntos perdidos por penalización |
+| `seed` | El primero en inscribirse |
+
+En un campeonato, victorias, directos y diferencias son los de todos sus torneos terminados, también los descartados. Cada fila empatada a puntos dice qué criterio la colocó y con qué valor.
+
+## Qué admite una plantilla
+
+| Campo | Torneo | Campeonato |
+|---|---|---|
+| Puntos por victoria, empate, derrota y descanso | sí | no: los fija cada torneo |
+| Bonificaciones y penalizaciones | sí | no: van en cada torneo |
+| Multiplicador | sí, salvo amistoso y entrenamiento | no: va en cada torneo |
+| Puntos por puesto, mejores N y participación mínima | no | sí |
+| Desempate | sí | sí |
+
+Un valor que no se iba a usar se rechaza en lugar de guardarse. También se rechaza que perder valga como ganar, que descansar valga más que ganar o que un puesto peor dé más puntos.
+
+Los puntos van de medio en medio y el multiplicador de cuarto en cuarto. Son exactos en binario, así que las sumas no arrastran decimales.
+
+**Objetivos que se pueden bonificar:** bajas de rivales y bots en pie al terminar. Son los que las estadísticas de batalla calculan en los modos permitidos en torneos. Banderas y zonas no están, porque esos modos siguen fuera de los torneos. **Penalizaciones:** bots descalificados. Las plantillas de fábrica no traen ninguna.
+
+## Límites del administrador
+
+Cada plantilla de plataforma dice qué puede cambiar un organizador y entre qué valores. Un campo sin límite declarado queda fijo. Dejar el valor de la plantilla siempre vale. Contar «todos los resultados» sólo se permite si no hay máximo.
+
+## De las batallas a los puntos
+
+[`apps/tournament-worker/src/match-outcomes.ts`](../../apps/tournament-worker/src/match-outcomes.ts) convierte las filas de un torneo en `MatchOutcome`. Es el único sitio que interpreta batallas para puntuar; quien calcule Elo parte de ahí (`loadTournamentMatches`).
+
+Las estadísticas de una batalla pueden llegar un poco después que su resultado. Con bonificaciones, `battlesWithoutStats` dice cuántas faltan.
+
+## Equivalencia con la V1
+
+La plantilla «Liga clásica» tiene los valores de la V1: 3, 1 y 0, descanso a cero y desempate por puntos, directos, diferencia y cabeza de serie. `match-outcomes.test.ts` la compara fila a fila con `leagueTable` en torneos al azar de los cuatro formatos de tabla, con empates, series, descansos, partidas fallidas y límites técnicos.
+
+## Pruebas
+
+- `packages/competition/scoring.test.ts`: liga clásica, copa, campeonato de ocho torneos con seis computables y final doble, desempates y validación.
+- `apps/tournament-worker/src/match-outcomes.test.ts`: equivalencia con la V1 y lectura de las filas.
+
+## Documentación relacionada
+
+- [Contratos de competición](competition-contracts.md)
+- [Torneos](tournaments.md)
+- [Reglamento de equipos, propuesto](../adr/ADR-037-reglamento-equipos-v11.md)
