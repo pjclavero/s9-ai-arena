@@ -348,7 +348,7 @@ export async function annulBattleInTrx(
   await trx("battles").where({ id: battleId }).update({ reverted_at: trx.fn.now() });
   return {
     outcome: "reverted",
-    championStatus: champion && (await reviewChampion(trx, t, champion, battleId, by)),
+    championStatus: champion ? await reviewChampion(trx, t, champion, battleId, by) : null,
   };
 }
 
