@@ -21,6 +21,7 @@ Un campeonato reúne, en orden, varios torneos de una misma temporada. Está en 
 - Sólo entran torneos oficiales, de la misma temporada y del mismo tipo de participante: bots o equipos.
 - **Un torneo que ya ha jugado ni entra, ni sale, ni cambia de puesto.** El orden puede decidir cuánto vale.
 - Mientras está en un campeonato, un torneo no cambia de temporada.
+- **El de una temporada de pruebas** no sale en la lista para visitantes ni usuarios; quien organiza sí lo ve. Su ficha se abre por identificador, con `seasonKind: "test"`.
 - Nada de esto toca batallas, Elo ni la clasificación de la temporada.
 
 ## Estados

@@ -127,6 +127,27 @@ describe("v1x:A · campeonatos", () => {
     expect(moved.body.error).toBe("tournament_season_locked");
   });
 
+  it("el de una temporada de pruebas no sale en la lista pública; su ficha se abre y dice que es de pruebas", async () => {
+    await registerSeason(h.db, "pruebas");
+    const open = async (seasonId: string) => {
+      const c = (await put(await create({ seasonId }), [await tournament({ season_id: seasonId })])).body;
+      return (await state(c, "active")).body as Body;
+    };
+    const [test, official] = [await open("pruebas"), await open("season-1")];
+    expect([test.seasonKind, official.seasonKind]).toEqual(["test", "official"]);
+    const listed = async (who: string, query = "") =>
+      (await call("get", `/championships${query}`, undefined, who)).body.items.map((c: Body) => c.id);
+    for (const who of ["anon", "user"]) {
+      expect(await listed(who)).toContain(official.id);
+      expect(await listed(who)).not.toContain(test.id);
+      expect(await listed(who, "?seasonId=pruebas")).toEqual([]);
+      expect((await call("get", `/championships/${test.id}`, undefined, who)).body).toEqual(test);
+    }
+    for (const who of ["organizer", "admin"]) expect(await listed(who, "?seasonId=pruebas")).toEqual([test.id]);
+    expect(await listed("anon", "?seasonId=current")).toContain(official.id);
+    for (const c of [test, official]) expect((await state(c, "cancelled")).status).toBe(200);
+  });
+
   it("nadie más sabe que un torneo está en un campeonato en borrador; abierto, lo dice la ficha", async () => {
     const t = await tournament();
     let c = (await put(await create({ name: "Secreta" }), [t])).body;
