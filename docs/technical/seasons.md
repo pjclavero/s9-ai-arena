@@ -40,11 +40,11 @@ Manda la temporada **del torneo**, no la fecha. Un torneo sólo cambia de tempor
 
 Sin ninguna oficial abierta, `GET /standings` sin `seasonId` devuelve una lista vacía y crear un torneo sin decir la temporada responde 409 `season_closed`. Pedir una temporada que no existe, o que aún es un borrador, responde 404 `season_not_found`.
 
-El ranking de la web pide siempre la temporada por su identificador. La caché de la API y la del navegador van por temporada: al abrir otra no se mezclan.
+El ranking de la web pide siempre la temporada por su identificador. La caché de la API y la del navegador van por temporada: al abrir otra no se mezclan. Un resultado aplicado por el worker, que es otro proceso, puede tardar hasta 60 segundos en verse, como en la V1.
 
 ## Cerrar mientras se juega
 
-El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar, un campeonato en juego o un resultado sin aplicar (trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
+El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar, un campeonato en juego o un resultado sin aplicar (una batalla todavía en marcha de un torneo cancelado, o trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
 
 Quien escribe un resultado toma un cerrojo compartido de la temporada, y quien la cierra, el exclusivo. Así, lo que ya se estaba escribiendo entra entero, y lo que llega después no cuenta. Crear un torneo bloquea la fila de su temporada, con el mismo efecto.
 
