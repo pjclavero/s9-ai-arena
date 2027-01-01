@@ -10,6 +10,12 @@
  * guarda `replay_ref` (ruta/URI del archivo comprimido de E8), hashes y metadatos.
  */
 import type { Knex } from "knex";
+// v1x:A · temporadas · import de la migración 039
+// v1x:B · reglamento · import de la migración 040
+// v1x:C · Elo · import de la migración 041
+// v1x:D · alineaciones · import de la migración 042
+// v1x:E · mapas y despliegue · import de la migración 043
+// v1x:F · memoria · import de la migración 044
 
 export interface Migration {
   name: string;
@@ -2086,6 +2092,12 @@ export const MIGRATIONS: Migration[] = [
   m036_build_worker_heartbeat,
   m037_pending_accounts,
   m038_team_invitations,
+  // v1x:A · temporadas · migración 039
+  // v1x:B · reglamento · migración 040
+  // v1x:C · Elo · migración 041
+  // v1x:D · alineaciones · migración 042
+  // v1x:E · mapas y despliegue · migración 043
+  // v1x:F · memoria · migración 044
 ];
 
 class ProgrammaticMigrationSource {
@@ -2208,6 +2220,12 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "037_pending_accounts",
   // TD-041 · tabla propia (team_invitations), sin dependencias posteriores.
   "038_team_invitations",
+  // v1x:A · temporadas · migración 039, si se puede revertir por nombre
+  // v1x:B · reglamento · migración 040, si se puede revertir por nombre
+  // v1x:C · Elo · migración 041, si se puede revertir por nombre
+  // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
+  // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
+  // v1x:F · memoria · migración 044, si se puede revertir por nombre
 ]);
 
 /**

@@ -188,6 +188,12 @@ export type StaticPanelRoute =
   | "checks"
   | "content"
   | "maintenance"
+  // v1x:A · temporadas
+  // v1x:B · reglamento
+  // v1x:C · Elo
+  // v1x:D · alineaciones
+  // v1x:E · mapas y despliegue
+  // v1x:F · memoria
   | "account"
   | "recoveryKit"
   | "admin";
@@ -225,6 +231,12 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
+  // v1x:A · temporadas
+  // v1x:B · reglamento
+  // v1x:C · Elo
+  // v1x:D · alineaciones
+  // v1x:E · mapas y despliegue
+  // v1x:F · memoria
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -553,6 +565,12 @@ export function App() {
         return admin(<ContentPage me={me!} />);
       case "maintenance":
         return admin(<MaintenancePage me={me!} />);
+      // v1x:A · temporadas
+      // v1x:B · reglamento
+      // v1x:C · Elo
+      // v1x:D · alineaciones
+      // v1x:E · mapas y despliegue
+      // v1x:F · memoria
       case "account":
         return (
           <AccountPage

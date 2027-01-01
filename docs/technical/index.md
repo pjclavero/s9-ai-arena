@@ -162,6 +162,7 @@ Inscripción, congelación de versiones, formatos, calendario, cuadro, series, r
 clasificación.
 
 → [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
+→ Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
 
 ### Replays
 

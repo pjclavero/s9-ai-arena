@@ -4267,6 +4267,13 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RbacMatrix' }
 
+  # v1x:A · temporadas
+  # v1x:B · reglamento
+  # v1x:C · Elo
+  # v1x:D · alineaciones
+  # v1x:E · mapas y despliegue
+  # v1x:F · memoria
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4363,6 +4370,12 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   schemas:
+    # v1x:A · temporadas
+    # v1x:B · reglamento
+    # v1x:C · Elo
+    # v1x:D · alineaciones
+    # v1x:E · mapas y despliegue
+    # v1x:F · memoria
     Error:
       type: object
       required: [error, message]

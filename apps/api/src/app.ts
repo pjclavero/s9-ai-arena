@@ -54,6 +54,12 @@ import type { PlatformCheckDeps } from "./services/platform-checks.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
+// v1x:A · temporadas
+// v1x:B · reglamento
+// v1x:C · Elo
+// v1x:D · alineaciones
+// v1x:E · mapas y despliegue
+// v1x:F · memoria
 import { tournamentRoutes } from "./routes/tournaments.js";
 import { mapRoutes } from "./routes/maps.js";
 import { systemRoutes } from "./routes/system.js";
@@ -380,6 +386,12 @@ export function createApp(cfg: AppConfig): express.Express {
     }),
   );
   app.use(mapRoutes(cfg.db));
+  // v1x:A · temporadas
+  // v1x:B · reglamento
+  // v1x:C · Elo
+  // v1x:D · alineaciones
+  // v1x:E · mapas y despliegue
+  // v1x:F · memoria
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 
   app.use((req: Request, res: Response) => {

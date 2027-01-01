@@ -135,6 +135,12 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_builder: "INSERT (action, target, detail)",
     s9_replay: "INSERT (actor_id, action, target, detail, correlation_id)",
   },
+  // v1x:A · temporadas
+  // v1x:B · reglamento
+  // v1x:C · Elo
+  // v1x:D · alineaciones
+  // v1x:E · mapas y despliegue
+  // v1x:F · memoria
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });
