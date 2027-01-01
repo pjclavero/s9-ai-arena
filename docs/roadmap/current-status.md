@@ -83,7 +83,7 @@ El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificaci�
 
 ## Cierre de V1
 
-V1 está cerrada para uso privado desde el 2027-01-01. Queda una comprobación que no la bloquea: el bitrate constante del streamer (#372) sólo se aplica al emitir y se validará en la próxima emisión, con 6800 kbit/s fijados en **Administración → Streaming**.
+V1 está cerrada para uso privado desde el 2027-01-01. Queda una comprobación que no la bloquea: el bitrate constante del streamer (#372) sólo se aplica al emitir. Antes de la próxima emisión hay que fijar 6800 kbit/s en **Administración → Streaming** (hoy, 4500).
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
 

@@ -78,9 +78,9 @@ Reglas que se aplican al clasificar:
 
 ## Pendientes por prioridad
 
-Lista única a 2026-12-31. Los bloques van en el orden propuesto; dentro de cada uno, de más a menos importante.
+Lista única a 2027-01-01. Los bloques van en el orden propuesto; dentro de cada uno, de más a menos importante.
 
-### 1. Cierre de V1
+### 1. Comprobación posterior al cierre de V1
 
 | Qué | Depende de | Referencias |
 |---|---|---|
