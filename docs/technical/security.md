@@ -258,7 +258,7 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 | Registro abierto con rol de desarrollador; límites por IP debilitados | CERRADO: el registro se puede cerrar desde la web y los límites usan la IP real (con `TRUST_PROXY_HOPS` acorde a los saltos) | [TD-012](../roadmap/technical-debt.md#td-012) |
 | Listado anónimo de equipos con identificadores de usuarios | CERRADO | [TD-011](../roadmap/technical-debt.md#td-011) |
 | Alta de miembros por correo: revelaba cuentas y no pedía consentimiento | CERRADO, desplegado el 2026-12-31 | [TD-041](../roadmap/technical-debt.md#td-041) |
-| Información de infraestructura en el repositorio público | PARCIAL: el árbol está limpio y la CI lo vigila; el historial de git no se reescribe | [TD-008](../roadmap/technical-debt.md#td-008) |
+| Información de infraestructura en el repositorio público | CERRADO (#404): el árbol está limpio y la CI lo vigila; el historial de git no se reescribe | [TD-008](../roadmap/technical-debt.md#td-008) |
 | Garantías documentadas no cableadas (verificación de firma y suspensiones) | CERRADO: `artifactGuard` activo en el worker, que tampoco lanza una versión suspendida | [TD-015](../roadmap/technical-debt.md#td-015) |
 | Pruebas que no detectan regresiones de seguridad | ABIERTO | [TD-018](../roadmap/technical-debt.md#td-018) |
 

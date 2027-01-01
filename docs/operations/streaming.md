@@ -784,6 +784,7 @@ Versión `4f8116e3`, con las mismas condiciones que la anterior y el límite nue
 |---|---|---|---|---|
 | Perdidos en el arranque (0-20 s) | 0 % | 0 % | 0 % | se informa |
 | Perdidos en régimen (desde 20 s) | 0,92 % | 0,11 % | **1,66 %** | ≤ 1 % |
+| Perdidos, sin los primeros 90 s | 1,20 % | 0,14 % | 2,16 % | se informa |
 | Perdidos, resultado completo | 0,86 % | 0,10 % | **1,57 %** | ≤ 1 % |
 | FPS | 30 | 30 | 30 | ≥ 29 |
 | CPU del streamer, en régimen | 2,26 | 2,26 | 2,26 | ≤ 3 |
@@ -794,12 +795,14 @@ Versión `4f8116e3`, con las mismas condiciones que la anterior y el límite nue
 | Latencia p95 de `/api/ready` | 1,8 ms | 2,3 ms | 1,8 ms | ≤ 10 % peor que 1,4 ms |
 | Duración de la 4v4 | 325 s | 321 s | 322 s | ±10 % de 321 s |
 
-- **El 1 % no se cumple siempre:** dos pruebas pasan y una no. Sumadas, se pierden 249 de 29 072 fotogramas (0,86 %).
+- **El 1 % no se cumple siempre:** dos pruebas pasan y una no. Quitando los primeros 90 segundos, en los que no se perdió
+  nada, pasan del 1 % dos de las tres. Sumadas, se pierden 249 de unos 29 300 fotogramas (0,85 %).
 - **Las pérdidas llegan en ráfagas:** en la prueba 3, 132 de los 154 caen en 5 segundos. No hubo frenado de la cuota
-  ni presión de memoria en el servidor. Sólo una ráfaga pequeña (17) coincide con paginación en el hipervisor. **La causa de
+  y la presión de memoria fue nula en las pruebas 2 y 3, y del 1,2 % como máximo en la 1. Sólo una ráfaga pequeña (17) coincide con paginación en el hipervisor. **La causa de
   las grandes está sin demostrar.**
+- **La presión de CPU tampoco cumple en la prueba 3:** llega al 16 % durante unos 10 segundos; el límite es el 10 %.
 - **La latencia supera el 10 %** de margen, pero son menos de 2,5 ms y ninguna petición falló.
-- El resto no empeora: las batallas duran lo mismo que sin grabar, los 12 servicios siguen sanos, sin reinicios ni falta de
+- El funcionamiento general no empeora: las batallas duran lo mismo que sin grabar, los 12 servicios siguen sanos, sin reinicios ni falta de
   memoria, y no queda ningún contenedor de bot. Por eso se mantiene el límite de 4,5 CPU.
 - **La barra del traductor ya no sale:** mirada en seis fotogramas de dos grabaciones, entre los segundos 3 y 250.
 - **No probado:** una emisión real con esta versión.

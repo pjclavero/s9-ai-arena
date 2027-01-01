@@ -111,7 +111,7 @@ la llevan a su base, defienden y devuelven la suya. Siete batallas seguidas, sin
 - Memoria del worker: 158 MB como máximo y 147 MB o menos al limpiar. Memoria libre del servidor: 4,9 GB como mínimo. 0
   contenedores de bot al acabar y ningún reinicio.
 - Ritmo: 36-39 ms por tick, contando el arranque de los contenedores. Consulta a la API durante las batallas: p95 1,4 ms.
-- Repetida la primera tras desplegar `4f8116e3`: mismo resultado (1 999 ticks, 3-0) y replay con el mismo hash.
+- Repetida la primera tras desplegar `4f8116e3`: mismo resultado (1 999 ticks, 3-0) y replay verificado.
 - **Ojo con las reglas:** si cada bando tiene la bandera del otro y los dos esperan en casa, nadie puede puntuar. Con empate,
   la partida acabaría en el límite técnico, 20 minutos después.
 
