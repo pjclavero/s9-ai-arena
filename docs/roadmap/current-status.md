@@ -7,11 +7,11 @@ Esta es la **fuente única del estado actual del proyecto**. Solo contiene el es
 **V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        4f8116e30c55878a72d4a7a782001e9e72ed0389  (merge del PR #404)
+MAIN_SHA:        2e4f9bddccc45d9ee3589b491a0cd552624b8e38  (merge del PR #408)
 REVISADO:        2027-01-01
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
-DESPLEGADO:      los 10 servicios propios en 4f8116e3 (medido el 2027-01-01); map-service, retirado
-MAIN VS PROD:    iguales en 4f8116e3; lo posterior es sólo documentación
+DESPLEGADO:      los 10 servicios propios en 2e4f9bdd (medido el 2027-01-01); map-service, retirado
+MAIN VS PROD:    iguales en 2e4f9bdd; lo posterior es sólo documentación
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.50.0 (187 operaciones) · migraciones hasta la 038
 P0 / P1 / P2:    0 P0, 1 P1 y 14 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
@@ -44,15 +44,16 @@ P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `4f8116e3` (merge del PR #404). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2027-01-01 |
-| Producción | 12 servicios, todos `healthy`: los 10 propios en `4f8116e3`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2027-01-01 |
+| `main` | `2e4f9bdd` (merge del PR #408). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2027-01-01 |
+| Producción | 12 servicios, todos `healthy`: los 10 propios en `2e4f9bdd`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2027-01-01 |
 
 Ningún servicio tiene ya etiqueta propia: todos usan la del mismo commit.
 
 ## Diferencia entre main y producción
 
-El 2027-01-01 se desplegó `4f8116e3` (#404): imágenes de Node sin dependencias de desarrollo, el streamer con 4,5 CPU y sin la barra del traductor, y defectos menores; sin migraciones. Antes, el 2026-12-31, `13ea6c57`: #388 a #400, con la migración 038, un rol de PostgreSQL por servicio, el secreto de los tickets, el motor 0.6.0 y sin `map-service` ([procedimiento](../operations/upgrades.md)).
+El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificación en dos pasos se puede apagar desde Ajustes ([ADR-038](../adr/ADR-038-2fa-desactivable.md)); sin migraciones. Esa mañana, `4f8116e3` (#404): imágenes de Node sin dependencias de desarrollo, el streamer con 4,5 CPU y sin la barra del traductor, y defectos menores; sin migraciones. Antes, el 2026-12-31, `13ea6c57`: #388 a #400, con la migración 038, un rol de PostgreSQL por servicio, el secreto de los tickets, el motor 0.6.0 y sin `map-service` ([procedimiento](../operations/upgrades.md)).
 
+- **Comprobado al desplegar `2e4f9bdd`:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, copia previa verificada y una batalla con contenedores y su replay verificado.
 - **Comprobado al desplegar `4f8116e3`:** 12 servicios `healthy`, el commit de cada uno, sin deriva en los 10 propios, los mismos datos que antes, copia previa verificada y una batalla con capturas de control. Terminada también la transición de las imágenes de los bots: el proxy de Docker sólo admite las vigentes, comprobado con una batalla entre un bot de Node y otro de Python.
 - **Comprobado al desplegar `13ea6c57`:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
 - **Comprobado en uso, el mismo día:** bots en Python y Node, batallas y replays (también los grabados con el motor 0.5.0), invitaciones a equipos, torneos, mapas sin `map-service`, ensayo aislado de restauración y administración. Sin defectos graves; seis menores.
