@@ -43,6 +43,9 @@ export function buildChromiumArgs(cfg: StreamerConfig, broadcastUrl: string): st
     // Chromium de la imagen va en inglés ⇒ la barra de Google Translate quedaba
     // FIJA en la esquina de la emisión. Y tras un reintento (SIGTERM + relanzar)
     // Chromium ofrece «restaurar páginas». Nada del navegador debe entrar en vídeo.
+    // OJO · desde Chromium 138 `Translate` ya no es una función y este argumento no hace
+    // nada: quien quita la barra es la política administrada de la imagen
+    // (infrastructure/docker/streamer/chromium-policy.json).
     "--lang=es",
     "--disable-features=Translate",
     "--hide-crash-restore-bubble",

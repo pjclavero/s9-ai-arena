@@ -104,6 +104,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 - Web: la copia encargada en **Backups** aparece en la lista en cuanto termina; **Mapas** distingue los retirados; el
   cuadro de un torneo por equipos agrupa a los compañeros; estados de cola, replays y copias en palabras; y el consejo
   correcto para un bot cuya última versión está retirada.
+- Emisión: la barra de Google Translate ya no sale en el vídeo. La autoprueba de la imagen del streamer mira el vídeo y
+  falla si el navegador pinta algo encima de la página.
 
 ### Cambiado
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira

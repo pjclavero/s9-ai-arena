@@ -91,6 +91,29 @@ export function splitGrayFrames(buf: Uint8Array, w = ANALYSIS_WIDTH, h = ANALYSI
 /** Filtro ffmpeg que deja el frame en gris a la resolución de análisis. */
 export const GRAY_FILTER = `scale=${ANALYSIS_WIDTH}:${ANALYSIS_HEIGHT}:flags=area,format=gray`;
 
+/** Rectángulo en celdas del frame de análisis (`x1`/`y1` excluidos). */
+export interface CellBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Celdas de FUERA de `content` cuya luma no es la del fondo de la página. Sirve para ver si el navegador pinta algo
+ * suyo (barra de traducción, avisos) encima de una página cuyo contenido cabe entero en `content`.
+ */
+export function foreignCells(gray: Uint8Array, background: number, content: CellBox, tolerance = 6): number {
+  let n = 0;
+  for (let i = 0; i < gray.length; i++) {
+    const x = i % ANALYSIS_WIDTH;
+    const y = Math.floor(i / ANALYSIS_WIDTH);
+    if (x >= content.x0 && x < content.x1 && y >= content.y0 && y < content.y1) continue;
+    if (Math.abs(gray[i] - background) > tolerance) n++;
+  }
+  return n;
+}
+
 export type ExecFileLike = (
   file: string,
   args: string[],

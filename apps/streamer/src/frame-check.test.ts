@@ -12,6 +12,7 @@ import {
   ANALYSIS_WIDTH,
   classifyFrame,
   describeFrame,
+  foreignCells,
   GRAY_FILTER,
   grabDisplayLuma,
   lumaStats,
@@ -50,6 +51,19 @@ describe("#256 · detector de frame blanco/uniforme", () => {
     const s = lumaStats(scene());
     expect(classifyFrame(s)).toBe("visible");
     expect(describeFrame("x", s)).toMatch(/^x verdict=VISIBLE luma_mean=\d+\.\d\d luma_stddev=\d+\.\d\d/);
+  });
+
+  it("foreignCells: ve la barra de traducción sobre el fondo e ignora el contenido de la página", () => {
+    const content = { x0: 28, y0: 38, x1: 132, y1: 75 };
+    const page = flat(20);
+    for (let y = 40; y < 60; y++) for (let x = 30; x < 120; x += 2) page[y * ANALYSIS_WIDTH + x] = 200;
+    // La última fila y columna salen algo más oscuras: la ventana mide un píxel menos que la pantalla.
+    for (let y = 0; y < ANALYSIS_HEIGHT; y++) page[y * ANALYSIS_WIDTH + ANALYSIS_WIDTH - 1] = 18;
+    expect(foreignCells(page, 20, content)).toBe(0);
+    // Medida real de la barra: píxeles 1553-1918 × 34-80.
+    for (let y = 4; y < 8; y++) for (let x = 156; x < 191; x++) page[y * ANALYSIS_WIDTH + x] = 250;
+    expect(foreignCells(page, 20, content)).toBe(4 * 35);
+    expect(foreignCells(flat(255), 20, content)).toBe(N - 104 * 37);
   });
 
   it("sin píxeles no hay frame: falla cerrado", () => {
