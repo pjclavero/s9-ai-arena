@@ -195,8 +195,8 @@ function ExplainedTable(props: { path: string }) {
           )}
           {t.championDiffers && (
             <p className="warn" data-testid="champion-differs">
-              Después de terminar se anuló alguna batalla y la tabla ha cambiado. El campeón sigue siendo el de
-              entonces.
+              El campeón se decidió al terminar el torneo y ya no es el que sale con la tabla de hoy. De momento se
+              conserva.
             </p>
           )}
           <PointsTable rows={t.rows} caption="Puntos de cada participante" />

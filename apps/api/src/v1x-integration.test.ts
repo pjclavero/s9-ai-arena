@@ -16,7 +16,7 @@ import { createApp } from "./app.js";
 import { V1_RULES } from "../../../packages/competition/templates.js";
 import type { JobRow } from "../../tournament-worker/src/queue.js";
 import { applyBattleRating } from "../../tournament-worker/src/ratings.js";
-import { handleProcessResult } from "../../tournament-worker/src/results.js";
+import { handleProcessResult, tournamentChampion } from "../../tournament-worker/src/results.js";
 import { applyScopedRatings } from "../../tournament-worker/src/scoped-ratings.js";
 import { handleUpdateStandings } from "../../tournament-worker/src/standings.js";
 import { createBots, registerSeason, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
@@ -275,7 +275,7 @@ describe("campeonato", () => {
     expect(t.skipped).toEqual([]);
   }, 120_000);
 
-  it("una batalla anulada deja de sumar en el campeonato y con reglas congeladas; sin plantilla, como en V1", async () => {
+  it("una batalla anulada deja de sumar en su torneo, con plantilla o sin ella, y en el campeonato", async () => {
     const points = async (id: string) =>
       (await ok("get", `/tournaments/${id}/points-table`)).rows.map((r: Body) => [r.participantId, r.total]);
     const undo: (() => Promise<unknown>)[] = [];
@@ -290,17 +290,25 @@ describe("campeonato", () => {
       await mark(new Date());
       undo.push(() => mark(null));
     };
-    const plain = await points(stages[0]);
     await annul(stages[0], A); // Ana–Blas, sin plantilla
     await annul(stages[0], A, 2); // Ana–Ciro: a Ana no le queda nada
     await annul(stages[7], C); // Ciro–Ana, en la final, con reglas congeladas
-    expect(await points(stages[0])).toEqual(plain);
+    expect(await points(stages[0])).toEqual([
+      [bots[B].botId, 3],
+      [bots[A].botId, 0],
+      [bots[C].botId, 0],
+    ]);
+    // El campeón guardado se conserva, y la tabla lo dice.
+    expect(await ok("get", `/tournaments/${stages[0]}/points-table`)).toMatchObject({
+      champion: { id: bots[A].botId },
+      championDiffers: true,
+    });
     expect((await points(stages[7])).map((r: unknown[]) => r[1])).toEqual([3, 3, 0]);
     const t = await tableOf(cup.id);
     const won = (i: number, ref: string) =>
       t.rows.find((r: Body) => r.participantId === bots[i].botId).contributions.find((c: Body) => c.ref === ref)
         ?.multiplied;
-    // El primero lo ganaba Ana. En el campeonato sólo queda Blas–Ciro; su propia tabla, sin plantilla, no cambia.
+    // El primero lo ganaba Ana. Sólo queda Blas–Ciro.
     expect([won(A, stages[0]), won(B, stages[0])]).toEqual([undefined, 25]);
     expect([won(A, stages[7]), won(C, stages[7])].sort()).toEqual([36, 50]);
     for (const u of undo) await u();
@@ -440,6 +448,31 @@ describe("equipos", () => {
     ]);
     expect(await scored("season-1")).toEqual(before);
     await sane("pruebas", "team_deathmatch");
+  });
+
+  it("el campeón de un torneo por equipos se guarda, y se sabe si una anulación lo cambia", async () => {
+    const id = await teamTournament("pruebas");
+    const check = async () => tournamentChampion(h.db, await h.db("tournaments").where({ id }).first());
+    expect(await check()).toEqual({ stored: teams[0], computed: teams[0], differs: false });
+    await h.db("battles").where({ tournament_id: id }).update({ reverted_at: new Date() });
+    expect(await check()).toEqual({ stored: teams[0], computed: null, differs: true });
+  });
+
+  it("una batalla anulada antes de cerrar el enfrentamiento lo deja sin resultado", async () => {
+    const id = await newTournament({ purpose: "friendly" });
+    await h.db("tournaments").where({ id }).update({ state: "running" });
+    const [x, y] = [A, B].map((i): Side => ({ id: bots[i].botId, bots: [bots[i]] }));
+    const battle = await battleOver(id, 1, x, y);
+    await h.db("battles").where({ id: battle }).update({ reverted_at: new Date() });
+    await settle([battle]);
+    expect(await h.db("matches").where({ tournament_id: id }).first("state", "winner_bot_id")).toEqual({
+      state: "failed",
+      winner_bot_id: null,
+    });
+    expect(await h.db("tournaments").where({ id }).first("state", "champion_bot_id")).toEqual({
+      state: "finished",
+      champion_bot_id: null,
+    });
   });
 
   it("un campeonato por equipos suma por equipo", async () => {

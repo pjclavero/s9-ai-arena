@@ -147,6 +147,9 @@ export const m040_rule_templates: Migration = {
       CREATE TRIGGER tournament_rules_frozen BEFORE UPDATE ON tournament_rules
         FOR EACH ROW EXECUTE FUNCTION tournament_rules_frozen();
 
+      -- Un torneo por equipos también guarda su campeón; en la V1 sólo lo hacía el individual. No se rellena el pasado.
+      ALTER TABLE tournaments ADD COLUMN champion_team_id uuid REFERENCES teams(id) ON DELETE SET NULL;
+
       -- La tabla es de la 039; lo que apunta a una plantilla empieza aquí.
       ALTER TABLE championships ADD CONSTRAINT championships_template_fk
         FOREIGN KEY (template_id, template_version) REFERENCES rule_template_versions(template_id, version);
@@ -181,6 +184,7 @@ export const m040_rule_templates: Migration = {
       DROP FUNCTION IF EXISTS championships_rules_frozen();
       ALTER TABLE championships DROP CONSTRAINT IF EXISTS championships_template_fk;
       UPDATE championships SET template_id = NULL, template_version = NULL;
+      ALTER TABLE tournaments DROP COLUMN IF EXISTS champion_team_id;
       DROP TABLE IF EXISTS tournament_rules;
       DROP TABLE IF EXISTS rule_template_versions;
       DROP TABLE IF EXISTS rule_templates;

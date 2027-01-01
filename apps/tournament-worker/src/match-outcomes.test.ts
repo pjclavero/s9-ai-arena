@@ -1,6 +1,6 @@
 /**
  * v1x:B · La plantilla «V1» da EXACTAMENTE la tabla que calcula el código de V1 (`leagueTable`), con torneos al azar
- * generados por los formatos de verdad: empates, series, descansos, partidas fallidas y límites técnicos.
+ * generados por los formatos de verdad: empates, series, descansos, partidas fallidas, anuladas y límites técnicos.
  */
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
@@ -8,7 +8,7 @@ import type { Knex } from "knex";
 import { V1_RULES } from "../../../packages/competition/templates.js";
 import { computeTournamentTable, toTournamentMatches } from "./match-outcomes.js";
 import { generateInitialSchedule, generateTeams, type Pairing } from "./formats.js";
-import { leagueTable, seriesOutcome } from "./results.js";
+import { leagueTable, seriesOutcome, swissStandings } from "./results.js";
 
 type Row = Record<string, any>;
 
@@ -30,11 +30,14 @@ function fakeDb(tables: Record<string, Row[]>): Knex {
 
 interface Game {
   kind: "ok" | "failed" | "technical";
+  /** Anulada después de cerrarse el enfrentamiento. */
+  reverted: boolean;
   a: number;
   b: number;
 }
 const game = fc.record<Game>({
   kind: fc.constantFrom("ok", "ok", "ok", "ok", "failed", "technical"),
+  reverted: fc.constantFrom(false, false, false, true),
   a: fc.integer({ min: 0, max: 2 }),
   b: fc.integer({ min: 0, max: 2 }),
 });
@@ -65,9 +68,11 @@ function tablesOf(format: string, pairings: Pairing[], ids: string[], series: Ga
                   ...(g.kind === "technical" ? { endReason: "technical_limit" } : {}),
                 },
         }));
-    battles.push(...games);
     const failed = !p.bye && series[i % series.length]!.every((g) => g.kind !== "ok");
     const winner = p.bye ? p.home : failed ? null : seriesOutcome(games, p).winner;
+    battles.push(
+      ...games.map((b, k) => ({ ...b, reverted_at: series[i % series.length]![k]!.reverted ? new Date() : null })),
+    );
     matches.push({
       id,
       tournament_id: T,
@@ -174,28 +179,56 @@ describe("de las filas a los enfrentamientos", () => {
     for (const none of [undefined, null]) expect(score(none)).toEqual([1, 4, 0]);
   });
 
-  it("anuladas: sin plantilla cuentan como en V1; con reglas congeladas, decide el resto de la serie", () => {
-    const g = (i: number, winner: string, reverted_at: string | null = null) => ({
-      id: `b${i}`,
-      match_id: "m1",
-      game_index: i,
-      status: "finished",
-      reverted_at,
-      result: { winner, score: { A: winner === "A" ? 1 : 0, B: winner === "B" ? 1 : 0 } },
-    });
-    // x gana el 1 y el 2 (en el 2 juega en B), y gana el 3: 2-1 con el 2 para y.
-    const at = "2027-01-02T00:00:00Z";
+  const at = "2027-01-02T00:00:00Z";
+  const g = (i: number, winner: string, reverted_at: string | null = null) => ({
+    id: `b${i}`,
+    tournament_id: T,
+    match_id: "m1",
+    game_index: i,
+    status: "finished",
+    reverted_at,
+    result: { winner, score: { A: winner === "A" ? 1 : 0, B: winner === "B" ? 1 : 0 } },
+  });
+
+  it("anuladas: decide el resto de la serie y se recuerda quién siguió; sin ninguna válida, sin resultado", () => {
+    // x ganó la serie 2-1; anuladas sus dos victorias, queda la de y.
     const match = [m({ winner_bot_id: "x" })];
-    const one = [g(1, "A", at), g(2, "A"), g(3, "A", at)];
-    expect(toTournamentMatches(t, match, one)[0]!.outcome).toMatchObject({
-      winner: "home",
-      scoreHome: 2,
-      scoreAway: 1,
-    });
-    const [x] = toTournamentMatches(t, match, one, new Map(), { excludeReverted: true });
+    const [x] = toTournamentMatches(t, match, [g(1, "A", at), g(2, "A"), g(3, "A", at)]);
     expect(x).toMatchObject({ advances: "home", outcome: { winner: "away", scoreHome: 0, scoreAway: 1 } });
-    const [none] = toTournamentMatches(t, match, [g(1, "A", at)], new Map(), { excludeReverted: true });
+    const [none] = toTournamentMatches(t, match, [g(1, "A", at)]);
     expect(none).toMatchObject({ advances: "home", outcome: { kind: "no_result", winner: null } });
+  });
+
+  it("anuladas: la tabla sin plantilla y los emparejamientos del suizo tampoco las cuentan", async () => {
+    const tables = (battles: Row[]) =>
+      fakeDb({
+        matches: [
+          m({ tournament_id: T, winner_bot_id: "x", pairing: { round: 1, bracket: "main", home: "x", away: "y" } }),
+        ],
+        battles,
+        entries: ["x", "y"].map((bot_id) => ({ tournament_id: T, bot_id, team_id: null })),
+      });
+    const points = async (battles: Row[]) => {
+      const db = tables(battles);
+      const league = (await leagueTable(db, T, false)).sort((a, b) => a.seed - b.seed);
+      const swiss = (await swissStandings(db, T)).standings.sort((a, b) => a.seed - b.seed);
+      return [league.map((r) => r.points), swiss.map((r) => r.points), league.map((r) => r.technical)];
+    };
+    expect(await points([g(1, "A")])).toEqual([
+      [3, 0],
+      [3, 0],
+      [0, 0],
+    ]);
+    expect(await points([g(1, "A", at), g(2, "A")])).toEqual([
+      [0, 3],
+      [0, 3],
+      [0, 0],
+    ]);
+    expect(await points([g(1, "A", at)])).toEqual([
+      [0, 0],
+      [0, 0],
+      [1, 1],
+    ]);
   });
 
   it("bajas, supervivientes y descalificados van al lado correcto también en la vuelta", () => {

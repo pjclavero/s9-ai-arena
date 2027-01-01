@@ -45,7 +45,7 @@ Datos principales de `tournaments`:
 | `budget_credits` | 200–5000 |
 | Otros | `catalog_version`, `map_pool` (jsonb), `rounds_per_pairing`, `entries_close_at`, `seed_commitment`, `seeds_revealed` |
 | Rating | `season_id` (por defecto `season-1`), `elo_k` (por defecto 24) |
-| Resultado | `champion_bot_id` |
+| Resultado | `champion_bot_id` y, en los de equipos, `champion_team_id` |
 | `state` | `draft`, `open`, `closed`, `running`, `finished`, `cancelled` |
 
 ## Ciclo de vida

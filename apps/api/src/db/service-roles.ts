@@ -79,7 +79,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   builds: { s9_api: RIU, s9_worker: R, s9_builder: "SELECT, UPDATE (status, stages, artifact_hash, updated_at)" },
   artifacts: { s9_api: RI, s9_worker: R, s9_builder: "INSERT" },
   // ── Competición ──
-  tournaments: { s9_api: RW, s9_worker: "SELECT, UPDATE (state, catalog_version, champion_bot_id)" },
+  tournaments: { s9_api: RW, s9_worker: "SELECT, UPDATE (state, catalog_version, champion_bot_id, champion_team_id)" },
   entries: { s9_api: RW, s9_worker: R },
   matches: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (state, pairing, winner_bot_id, winner_team_id)" },
   battles: {

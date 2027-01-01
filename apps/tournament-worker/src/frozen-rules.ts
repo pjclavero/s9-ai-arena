@@ -47,7 +47,7 @@ export async function tableWithRules(
   frozen: FrozenRules | null,
 ): Promise<TableRow[]> {
   if (!frozen) return leagueTable(db, tournament.id, tournament.format === "teams");
-  const { rows } = await computeTournamentTable(db, tournament, frozen.scoring, { excludeReverted: true });
+  const { rows } = await computeTournamentTable(db, tournament, frozen.scoring);
   return rows.map((r) => ({
     id: r.participant.kind === "team" ? r.participant.teamId : r.participant.botId,
     points: r.total,
@@ -70,7 +70,7 @@ const NO_TABLE: Awaited<ReturnType<typeof computeTournamentTable>> = {
 
 /**
  * Tabla de un campeonato a partir de sus torneos. Cada uno aporta con SUS reglas congeladas y su multiplicador; `rules`
- * son las del campeonato. Las batallas anuladas no suman en ninguno. Los amistosos, las pruebas y los torneos sin terminar salen en `skipped`.
+ * son las del campeonato. Los amistosos, las pruebas y los torneos sin terminar salen en `skipped`.
  */
 export async function championshipTable(
   db: Knex,
@@ -89,8 +89,7 @@ export async function championshipTable(
   for (const t of tournaments) {
     const scoring = (await frozenRules(db, t.id))?.scoring ?? V1_RULES;
     // El de un torneo sin terminar no se usa: no se calcula.
-    const table =
-      t.state === "finished" ? await computeTournamentTable(db, t, scoring, { excludeReverted: true }) : NO_TABLE;
+    const table = t.state === "finished" ? await computeTournamentTable(db, t, scoring) : NO_TABLE;
     battlesWithoutStats += table.battlesWithoutStats;
     stages.push({
       tournamentId: t.id,

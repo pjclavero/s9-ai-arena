@@ -188,7 +188,7 @@ describe("reglas de un torneo", () => {
     expect(await screen.findAllByTestId("points-row")).toHaveLength(5);
     expect(screen.queryByTestId("choose-rules")).toBeNull();
     expect(screen.getByText(/Faltan las estadísticas de 1 batalla/)).toBeTruthy();
-    expect(screen.getByTestId("champion-differs").textContent).toContain("sigue siendo el de entonces");
+    expect(screen.getByTestId("champion-differs").textContent).toContain("De momento se conserva");
     expect(screen.getByTestId("points-table").textContent).toMatch(/Enfrentamiento directo|Mejor diferencia/);
   });
 });

@@ -147,14 +147,14 @@ Un campeonato congela las suyas al abrirse ([campeonatos](championships.md#regla
 
 ## Batallas anuladas
 
-| Dónde | Qué pasa con una batalla anulada |
-|---|---|
-| Torneo sin plantilla | Sigue contando, como en la tabla de la V1 |
-| Torneo con reglas congeladas | No cuenta. La serie se decide con las demás partidas; sin ninguna válida, queda sin resultado |
-| Campeonato | No cuenta, tenga plantilla o no el torneo |
-| Elo y clasificación de la temporada | No cuenta, como en la V1 |
+Una batalla anulada no cuenta en ningún sitio: ni en la tabla de su torneo, con plantilla o sin ella, ni en el suizo, ni en un campeonato, ni en el Elo o la clasificación de la temporada. La serie se decide con las demás partidas; sin ninguna válida, el enfrentamiento queda sin resultado. Lo resuelve `countedMatch` ([`results.ts`](../../apps/tournament-worker/src/results.ts)).
 
-En una eliminatoria no se rehace el cuadro: quien pasó de ronda sigue habiendo pasado. El campeón guardado de un torneo terminado tampoco cambia: si ya no es el primero de la tabla, ésta lo avisa (`championDiffers`).
+La V1 sí las contaba en la tabla del torneo. Es un cambio aprobado por el propietario el 2027-01-01.
+
+Lo ya decidido no se rehace:
+
+- En una eliminatoria, quien pasó de ronda sigue habiendo pasado.
+- El campeón de un torneo terminado se conserva. `tournamentChampion` da el guardado, el que sale hoy y si difieren, también por equipos (`tournaments.champion_team_id`, desde la 040). La tabla lo avisa con `championDiffers`. Ratificarlo o rectificarlo desde la web está pendiente.
 
 ## Pruebas
 

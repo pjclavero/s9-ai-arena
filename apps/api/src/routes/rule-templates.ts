@@ -25,6 +25,7 @@ import { previewTemplate } from "../../../../packages/competition/preview.js";
 import { V1_RULES } from "../../../../packages/competition/templates.js";
 import { frozenRules } from "../../../tournament-worker/src/frozen-rules.js";
 import { computeTournamentTable } from "../../../tournament-worker/src/match-outcomes.js";
+import { tournamentChampion } from "../../../tournament-worker/src/results.js";
 
 const NO_STORE = "private, no-store";
 const actorOf = (req: Request): Actor => ({ userId: req.auth!.userId, rank: req.auth!.rank });
@@ -146,9 +147,7 @@ export function ruleTemplateRoutes(db: Db): Router {
   defineOperation(router, "getTournamentPointsTable", async (req, res) => {
     const t = await tournament(db, pathParam(req, "tournamentId"));
     const frozen = await frozenRules(db, t.id);
-    const table = await computeTournamentTable(db, t, frozen?.scoring ?? V1_RULES, {
-      excludeReverted: frozen !== null,
-    });
+    const table = await computeTournamentTable(db, t, frozen?.scoring ?? V1_RULES);
     const ids = table.rows.map((r) => (r.participant.kind === "team" ? r.participant.teamId : r.participant.botId));
     const teams = t.format === "teams";
     const names = new Map(
@@ -161,18 +160,16 @@ export function ruleTemplateRoutes(db: Db): Router {
     const hidden = teams ? new Set<string>() : await hiddenBotIds(db, req.auth, ids, { tournamentId: t.id });
     const who = (id: string) =>
       hidden.has(id) ? { id: null, name: PRIVATE_BOT_LABEL } : { id, name: names.get(id) ?? "Sin nombre" };
-    const computed = table.champion && (table.champion.kind === "team" ? table.champion.teamId : table.champion.botId);
-    // El campeón de un torneo terminado es el que se guardó al terminar: una anulación posterior no lo cambia.
-    // El de un torneo por equipos no se guarda: sale siempre de la tabla.
-    const stored = t.champion_bot_id as string | null;
-    const champion = stored ?? computed;
+    // Una anulación posterior no cambia el campeón guardado: se enseña ése y se avisa.
+    const champion = await tournamentChampion(db, t);
+    const shown = champion.stored ?? champion.computed;
     res.setHeader("Cache-Control", NO_STORE);
     res.json({
       state: t.state,
       unit: teams ? "team" : "bot",
       rows: table.rows.map((r) => pointsRowToJson(r, who)),
-      champion: champion && who(champion),
-      championDiffers: stored !== null && stored !== computed,
+      champion: shown && who(shown),
+      championDiffers: champion.differs,
       battlesWithoutStats: table.battlesWithoutStats,
     });
   });
