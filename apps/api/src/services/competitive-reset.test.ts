@@ -239,6 +239,21 @@ async function seed(db: Db): Promise<void> {
   await db("streaming_ingests").insert({ platform: "youtube", primary_ingest_url: "rtmps://a.example.test/live2" });
   await db("streaming_settings").where({ id: 1 }).update({ enabled: true, version: 3 });
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });
+  // v1x:D · alineaciones (042): una fila en cada tabla.
+  const LINEUP = { starters: JSON.stringify([{ slot: 1, bot: { botId: B1, version: 1 } }]) };
+  await db("tournament_roster_policies").insert({ tournament_id: T1, policy: JSON.stringify({ policy: "closed" }) });
+  await db("tournament_reserves").insert({ tournament_id: T1, team_id: TEAM, bot_id: B3, version: 1, position: 1 });
+  await db("tournament_bot_versions").insert({ tournament_id: T1, team_id: TEAM, bot_id: B2, version: 2 });
+  await db("match_lineup_windows").insert({
+    match_id: M1,
+    tournament_id: T1,
+    starts_at: new Date(0),
+    lock_at: new Date(0),
+  });
+  await db("team_lineups").insert({ tournament_id: T1, team_id: TEAM, match_id: M1, ...LINEUP });
+  await db("battle_lineups").insert({ battle_id: BA1, team_id: TEAM, ...LINEUP });
+  await db("team_lineup_presets").insert({ team_id: TEAM, name: "Defensiva", starters: JSON.stringify([B1]) });
+  await db("lineup_history").insert({ tournament_id: T1, team_id: TEAM, actor_id: U1, action: "default_saved" });
   // 023-035 (V1): una fila en cada tabla nueva (las de una fila ya las crea su migración).
   await db("tournament_invitations").insert({ tournament_id: T2, token_sha256: "ab".repeat(32), created_by: U1 });
   await db("system_settings").insert({ key: "replays.janitor.enabled", value: JSON.stringify(false), updated_by: U1 });
@@ -360,10 +375,19 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "rating_events",
       "battle_stats",
       "participants",
+      // v1x:D · alineaciones (042): antes que sus batallas, enfrentamientos y torneos.
+      "battle_lineups",
+      // v1x:E (043)
       "battle_deployments",
       "battles",
+      "lineup_history",
+      "team_lineups",
+      "match_lineup_windows",
       "map_decisions",
       "matches",
+      "tournament_bot_versions",
+      "tournament_reserves",
+      "tournament_roster_policies",
       "team_entry_consents",
       "tournament_invitations",
       "tournament_setups",

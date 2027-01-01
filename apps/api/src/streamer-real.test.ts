@@ -444,6 +444,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "037_pending_accounts",
       // TD-041 · team_invitations: tabla propia (migration-038.test.ts).
       "038_team_invitations",
+      // v1x:D · alineaciones: tablas propias (migration-042.test.ts).
+      "042_lineups",
       // v1x:E · tablas propias y el mapa opcional de una batalla sin empezar (migration-043.test.ts).
       "043_deployment",
     ]);

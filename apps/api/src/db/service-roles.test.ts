@@ -91,11 +91,12 @@ describe("[ROLES-MATRIZ] lo declarado", () => {
   it("las tablas que alcanza cada servicio expuesto son exactamente estas", () => {
     const tables = (role: ServiceRole) => [...new Set(privilegesOf(role).map((p) => p.table))].sort().join(" ");
     expect(tables("s9_worker")).toBe(
-      "app_runtime_settings artifacts audit_log battle_deployments battle_stats battles bot_loadouts bot_versions bots builds " +
-        "catalog_versions entries formations jobs maintenance_state map_decisions map_versions maps matches " +
-        "module_definitions participants " +
-        "rating_events ratings replay_artifacts rulesets service_heartbeats standings system_settings " +
-        "tournament_map_policies tournament_setups tournaments",
+      "app_runtime_settings artifacts audit_log battle_deployments battle_lineups battle_stats battles " +
+        "bot_loadouts bot_versions bots builds catalog_versions entries formations jobs lineup_history " +
+        "maintenance_state map_decisions map_versions maps match_lineup_windows matches module_definitions " +
+        "participants rating_events ratings replay_artifacts rulesets service_heartbeats standings " +
+        "system_settings team_lineups tournament_bot_versions tournament_map_policies tournament_reserves " +
+        "tournament_roster_policies tournament_setups tournaments",
     );
     expect(tables("s9_builder")).toBe(
       "artifacts audit_log bot_loadouts bot_versions bots builds jobs maintenance_state service_heartbeats",

@@ -4272,6 +4272,222 @@ paths:
   # v1x:B · reglamento
   # v1x:C · Elo
   # v1x:D · alineaciones
+  /tournaments/{tournamentId}/roster-policy:
+    get:
+      tags: [tournaments]
+      operationId: getRosterPolicy
+      summary: >-
+        Política de plantilla del torneo. `policy` nulo: juega quien está inscrito, como en V1.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+      responses:
+        '200': { description: Política y versión, content: { application/json: { schema: { $ref: '#/components/schemas/RosterPolicyState' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [tournaments]
+      operationId: putRosterPolicy
+      summary: >-
+        Fija la política, o la quita con `policy` nulo. Sólo quien gestiona el torneo y antes de que se inscriba ningún equipo.
+      x-min-role: organizer
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RosterPolicyInput' }
+      responses:
+        '200': { description: Política guardada, content: { application/json: { schema: { $ref: '#/components/schemas/RosterPolicyState' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rules_frozen · version_conflict · not_a_team_tournament', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/matches/{matchId}/lineups:
+    get:
+      tags: [tournaments]
+      operationId: getMatchLineups
+      summary: >-
+        Plazos de un enfrentamiento y, cuando la política lo permite (`at_lock` o `at_start`), quién juega. Antes no dice ni si alguien ha preparado algo. 404 si el torneo no tiene política.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Plazos y alineaciones reveladas, content: { application/json: { schema: { $ref: '#/components/schemas/MatchLineups' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups:
+    get:
+      tags: [tournaments]
+      operationId: getTeamLineups
+      summary: >-
+        Plantilla, alineaciones, plazos e historial del PROPIO equipo. Para cualquier otra persona, 404 siempre igual (`lineup_not_visible`), también para quien organiza.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      responses:
+        '200': { description: Estado del equipo, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/teams/{teamId}/roster:
+    put:
+      tags: [tournaments]
+      operationId: putTeamReserves
+      summary: >-
+        El capitán registra los suplentes, en orden, con las inscripciones abiertas. Los de otros dueños necesitan su autorización (`putTeamEntryConsent`).
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reserves, version], properties: { reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }, version: { type: integer, minimum: 0, description: '`reservesVersion` leída' } } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'entries_closed · version_conflict · team_bot_not_member · team_consent_required · already_entered · bot_retired · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/roster/{botId}/versions:
+    post:
+      tags: [tournaments]
+      operationId: addRosterBotVersion
+      summary: >-
+        El dueño de un bot de la plantilla añade otra versión publicada. Sólo vale si cambia únicamente las partes (código, chasis, armas, equipamiento) que la política admite hoy.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { $ref: '#/components/parameters/BotId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [version], properties: { version: { type: integer, minimum: 1 } } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rules_frozen · lineup_locked · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups/default:
+    put:
+      tags: [tournaments]
+      operationId: putDefaultLineup
+      summary: >-
+        Guarda la alineación por defecto. Con límite de cambios, o si sólo se prepara ésta, queda fija al cerrar inscripciones.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupInput' }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups/{matchId}:
+    put:
+      tags: [tournaments]
+      operationId: putMatchLineup
+      summary: >-
+        Guarda la alineación de un enfrentamiento antes de su plazo.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupInput' }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · lineup_change_limit · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [tournaments]
+      operationId: deleteMatchLineup
+      summary: >-
+        Quita la alineación de un enfrentamiento antes de su plazo; vuelve a valer la de por defecto.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, description: 'Versión leída de la alineación, o 0 si no había', schema: { type: integer, minimum: 0 } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /teams/{teamId}/lineup-presets:
+    get:
+      tags: [teams]
+      operationId: listLineupPresets
+      summary: >-
+        Configuraciones reutilizables del propio equipo.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+      responses:
+        '200': { description: Configuraciones por nombre, content: { application/json: { schema: { $ref: '#/components/schemas/LineupPresets' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [teams]
+      operationId: putLineupPreset
+      summary: >-
+        Crea o sustituye la configuración con ese nombre (hasta 20). Guarda bots, no versiones.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupPreset' }
+      responses:
+        '200': { description: Configuraciones por nombre, content: { application/json: { schema: { $ref: '#/components/schemas/LineupPresets' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'team_bot_not_member · lineup_presets_limit', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /teams/{teamId}/lineup-presets/{presetId}:
+    delete:
+      tags: [teams]
+      operationId: deleteLineupPreset
+      summary: >-
+        Borra una configuración.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: presetId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # v1x:E · mapas y despliegue
   /formations:
     get:
@@ -4482,6 +4698,191 @@ components:
     # v1x:B · reglamento
     # v1x:C · Elo
     # v1x:D · alineaciones
+    RosterPolicy:
+      type: object
+      required: [policy, starters, maxReserves, lockMinutesBefore, maxChanges, allow, reveal, scope, windows, firstMatchAt, roundIntervalMinutes]
+      properties:
+        policy: { type: string, enum: [closed, evolving, per_round, strategic, custom] }
+        starters: { type: integer, description: Lo fijan las reglas del torneo }
+        maxReserves: { type: integer, minimum: 0, maximum: 12 }
+        lockMinutesBefore: { type: integer, minimum: 0, maximum: 10080 }
+        maxChanges: { type: [integer, 'null'], minimum: 0, maximum: 16 }
+        allow:
+          type: object
+          properties:
+            code: { type: boolean }
+            chassis: { type: boolean }
+            weapons: { type: boolean }
+            equipment: { type: boolean }
+        reveal: { type: string, enum: [at_lock, at_start] }
+        scope: { type: string, enum: [default_only, next_round, any_match] }
+        windows:
+          type: object
+          description: Periodo por parte (code, chassis, weapons, equipment); ausente = siempre que esté permitida
+          additionalProperties:
+            type: object
+            properties:
+              from: { type: [string, 'null'], format: date-time }
+              until: { type: [string, 'null'], format: date-time }
+        firstMatchAt: { type: [string, 'null'], format: date-time }
+        roundIntervalMinutes: { type: integer, minimum: 0, maximum: 43200 }
+    RosterPolicyInput:
+      type: object
+      required: [policy, version]
+      properties:
+        policy:
+          type: [object, 'null']
+          description: Los campos de RosterPolicy; `starters` se ignora. Nulo = sin política (V1)
+          additionalProperties: true
+        version: { type: integer, minimum: 0, description: 'La que se leyó; 0 si no había política' }
+    RosterPolicyState:
+      type: object
+      required: [tournamentId, teamSize, policy, version, editable]
+      properties:
+        tournamentId: { type: string }
+        teamSize: { type: [integer, 'null'] }
+        policy: { anyOf: [{ $ref: '#/components/schemas/RosterPolicy' }, { type: 'null' }] }
+        version: { type: integer }
+        editable: { type: boolean, description: 'Aún no hay equipos inscritos' }
+    LineupBotRef:
+      type: object
+      required: [botId, version]
+      properties:
+        botId: { type: string }
+        version: { type: integer, minimum: 1 }
+    LineupInput:
+      type: object
+      required: [starters, version]
+      properties:
+        starters:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [slot, botId, version]
+            properties:
+              slot: { type: integer, minimum: 1 }
+              botId: { type: string }
+              version: { type: integer, minimum: 1 }
+        reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }
+        formationId: { type: [string, 'null'] }
+        version: { type: integer, minimum: 0, description: 'La que se leyó; 0 si no había nada guardado' }
+    LineupChoice:
+      type: object
+      required: [starters, reserves]
+      properties:
+        starters:
+          type: array
+          items:
+            type: object
+            required: [slot, bot]
+            properties:
+              slot: { type: integer }
+              bot: { $ref: '#/components/schemas/LineupBotRef' }
+        reserves: { type: array, items: { $ref: '#/components/schemas/LineupBotRef' } }
+    TeamLineup:
+      allOf:
+        - { $ref: '#/components/schemas/LineupChoice' }
+        - type: object
+          properties:
+            formationId: { type: [string, 'null'] }
+            state: { type: string, enum: [draft, locked] }
+            lockedAt: { type: [string, 'null'], format: date-time }
+            resolution: { type: [object, 'null'], additionalProperties: true }
+            version: { type: integer }
+            issues: { type: array, items: { type: object, additionalProperties: true } }
+    TeamLineups:
+      type: object
+      description: Sólo para miembros del equipo y administradores
+      required: [tournament, team, serverTime, policy, canEdit, roster, reservesEditable, reservesVersion, default, matches, history]
+      properties:
+        tournament: { type: object, additionalProperties: true }
+        team: { type: object, additionalProperties: true }
+        serverTime: { type: string, format: date-time }
+        policy: { $ref: '#/components/schemas/RosterPolicy' }
+        canEdit: { type: boolean }
+        reservesEditable: { type: boolean }
+        reservesVersion: { type: integer }
+        roster:
+          type: array
+          items:
+            type: object
+            properties:
+              botId: { type: string }
+              name: { type: string }
+              reserve: { type: boolean }
+              own: { type: boolean }
+              versions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    version: { type: integer }
+                    unavailable: { type: [string, 'null'] }
+        default:
+          type: object
+          properties:
+            editable: { type: boolean }
+            lineup: { anyOf: [{ $ref: '#/components/schemas/TeamLineup' }, { type: 'null' }] }
+            fallback: { $ref: '#/components/schemas/LineupChoice' }
+        matches:
+          type: array
+          items:
+            type: object
+            properties:
+              matchId: { type: string }
+              round: { type: integer }
+              side: { type: string, enum: [home, away] }
+              opponent: { type: [string, 'null'] }
+              startsAt: { type: string, format: date-time }
+              lockAt: { type: string, format: date-time }
+              locked: { type: boolean }
+              started: { type: boolean }
+              editable: { type: boolean }
+              lineup: { anyOf: [{ $ref: '#/components/schemas/TeamLineup' }, { type: 'null' }] }
+        history: { type: array, items: { type: object, additionalProperties: true } }
+    MatchLineups:
+      type: object
+      required: [matchId, startsAt, lockAt, reveal, revealed, teams]
+      properties:
+        matchId: { type: string }
+        startsAt: { type: string, format: date-time }
+        lockAt: { type: string, format: date-time }
+        reveal: { type: string, enum: [at_lock, at_start] }
+        revealed: { type: boolean }
+        teams:
+          type: array
+          description: Vacía hasta que se revela
+          items:
+            type: object
+            properties:
+              teamId: { type: string }
+              name: { type: [string, 'null'] }
+              starters:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    slot: { type: integer }
+                    botId: { type: [string, 'null'] }
+                    name: { type: [string, 'null'] }
+                    version: { type: [integer, 'null'] }
+    LineupPreset:
+      type: object
+      required: [name, starters]
+      properties:
+        id: { type: string, readOnly: true }
+        name: { type: string, minLength: 1, maxLength: 48 }
+        mode: { type: [string, 'null'] }
+        mapId: { type: [string, 'null'] }
+        side: { type: [string, 'null'], enum: [home, away, null] }
+        starters: { type: array, maxItems: 16, items: { type: string } }
+        reserves: { type: array, maxItems: 16, items: { type: string } }
+    LineupPresets:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LineupPreset' } }
     # v1x:E · mapas y despliegue
     FormationSlot:
       type: object

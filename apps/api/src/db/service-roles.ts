@@ -138,7 +138,19 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // v1x:A · temporadas
   // v1x:B · reglamento
   // v1x:C · Elo
-  // v1x:D · alineaciones
+  // v1x:D · alineaciones. El worker bloquea y fija quién juega; no cambia políticas ni plantillas. El DELETE de la API en
+  // las tablas que no borra es para el LOCK TABLE del reset previo a V1.
+  tournament_roster_policies: { s9_api: RW, s9_worker: R },
+  tournament_reserves: { s9_api: RW, s9_worker: R },
+  tournament_bot_versions: { s9_api: "SELECT, INSERT, DELETE", s9_worker: R },
+  match_lineup_windows: {
+    s9_api: "SELECT, UPDATE, DELETE",
+    s9_worker: "SELECT, INSERT, UPDATE (locked_at, started_at)",
+  },
+  team_lineups: { s9_api: RW, s9_worker: RIU },
+  battle_lineups: { s9_api: RD, s9_worker: RI },
+  team_lineup_presets: { s9_api: RW },
+  lineup_history: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "INSERT" },
   // v1x:E · mapas y despliegue
   formations: { s9_api: RW, s9_worker: R },
   tournament_map_policies: { s9_api: RW, s9_worker: R },

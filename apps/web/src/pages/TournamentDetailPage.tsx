@@ -370,6 +370,13 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
           <>
             {" · "}
             <a href={`#/tournaments/${encodeURIComponent(props.id)}/bracket`}>Ver cuadro</a>
+            {/* v1x:D · sólo los torneos por equipos con tamaño fijado admiten alineaciones. */}
+            {detail.status === "ready" && teamSizeOfTournament(detail.data) !== null && (
+              <>
+                {" · "}
+                <a href={`#/lineups?tournament=${encodeURIComponent(props.id)}`}>Alineaciones</a>
+              </>
+            )}
           </>
         )}
       </p>

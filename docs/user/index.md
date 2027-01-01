@@ -36,6 +36,7 @@ crear bot → programarlo → equiparlo → publicar una versión → batallas �
 | Saber qué reglas tiene cada modo | [Modos de juego](game-modes.md) · [Reglas de batalla](rules.md) |
 | Lanzar una batalla | [Batallas](battles.md) |
 | Competir en un torneo | [Torneos](tournaments.md) |
+| Inscribir suplentes y elegir quién juega | [Alineaciones](lineups.md) |
 | Entender el ranking | [Ranking](rankings.md) |
 | Crear o editar mapas | [Mapas](maps.md) |
 | Jugar con otras personas | [Equipos](teams.md) |

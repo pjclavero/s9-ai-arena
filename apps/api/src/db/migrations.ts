@@ -14,6 +14,7 @@ import type { Knex } from "knex";
 // v1x:B · reglamento · import de la migración 040
 // v1x:C · Elo · import de la migración 041
 // v1x:D · alineaciones · import de la migración 042
+import { m042_lineups } from "./migration-042.js";
 // v1x:E · mapas y despliegue · import de la migración 043
 import { m043_deployment } from "./migration-043.js";
 // v1x:F · memoria · import de la migración 044
@@ -2097,6 +2098,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:B · reglamento · migración 040
   // v1x:C · Elo · migración 041
   // v1x:D · alineaciones · migración 042
+  m042_lineups,
   // v1x:E · mapas y despliegue · migración 043
   m043_deployment,
   // v1x:F · memoria · migración 044
@@ -2226,6 +2228,7 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:B · reglamento · migración 040, si se puede revertir por nombre
   // v1x:C · Elo · migración 041, si se puede revertir por nombre
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
+  "042_lineups",
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
   // Tablas y columna propias, y el NOT NULL del mapa de `battles`, que su vuelta atrás restaura.
   "043_deployment",
@@ -2242,6 +2245,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
 export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // La 020 añade `streaming_credentials.sealed_backup` (tabla de la 017).
   "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
+  // v1x:D · la 042 pone en `team_entry_consents` (tabla de la 022) el disparador que retira a un suplente sin autorización.
+  "022_entries_team": Object.freeze(["042_lineups"]),
   // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024); la 030 (V1 REPLAYS PR-7)
   // añade las peticiones de restaurar/purgar y sus CHECK a la misma tabla.
   "024_replay_artifacts": Object.freeze(["028_replay_janitor", "030_replay_admin_actions"]),

@@ -180,7 +180,7 @@ describe("EQ4 · barra principal agrupada", () => {
     expect(screen.queryByRole("navigation", { name: "Administración" })).toBeNull();
   });
 
-  it("«Bots y equipos» agrupa Mis bots y Equipos", async () => {
+  it("«Bots y equipos» agrupa Mis bots, Equipos y Alineaciones", async () => {
     installFetch(session(["user"]));
     render(<App />);
     const group = await screen.findByRole("group", { name: "Bots y equipos" });
@@ -188,7 +188,7 @@ describe("EQ4 · barra principal agrupada", () => {
       within(group)
         .getAllByRole("link")
         .map((a) => a.getAttribute("href")),
-    ).toEqual(["#/bots", "#/teams"]);
+    ).toEqual(["#/bots", "#/teams", "#/lineups"]);
   });
 });
 

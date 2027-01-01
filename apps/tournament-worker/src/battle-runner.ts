@@ -49,6 +49,7 @@ import {
   tournamentLimitsOf,
   evaluateVersionsEligibility,
 } from "../../api/src/services/version-eligibility.js";
+import { settleBattleLineups } from "../../api/src/services/lineups.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
 import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
@@ -83,6 +84,8 @@ export interface BattleRow {
   result: unknown;
   /** E9/008: 'delayed' (anti-coaching E8.M) o 'visible' (la final, en claro). */
   spectator_mode?: string;
+  /** Juego dentro de la serie (desde 1): decide el bando del local. */
+  game_index?: number | null;
   claimed_by?: string | null;
   /** Nº de reclamaciones (lo incrementa `claimBattle`): identifica el INTENTO en los ficheros del replay. */
   run_attempts?: number;
@@ -483,6 +486,14 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
     res.registerTimer(battleId, "lease_renewer", timer, "runner");
 
     try {
+      // v1x:D · con política de plantilla, aquí se fija quién juega (una sola vez por batalla). Sin ella no hace nada.
+      const settled = await settleBattleLineups(db, battle, (trx, bot) =>
+        adminDisqualifications(trx, battleId, [{ ...bot, battle_id: battleId, team: "", outcome: null }], deps),
+      );
+      if (!settled) {
+        await releaseBattleClaim(db, battleId, owner);
+        throw new InfrastructureFailure("battle_busy", `la batalla ${battleId} aún no ha llegado a su hora`);
+      }
       const participants = await loadBattleParticipants(db, battleId);
       const adminDq = await adminDisqualifications(
         db,

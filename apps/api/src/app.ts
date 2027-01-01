@@ -58,6 +58,7 @@ import { standingsRoutes } from "./routes/standings.js";
 // v1x:B · reglamento
 // v1x:C · Elo
 // v1x:D · alineaciones
+import { lineupRoutes } from "./routes/lineups.js";
 // v1x:E · mapas y despliegue
 import { deploymentRoutes } from "./routes/deployment.js";
 // v1x:F · memoria
@@ -391,6 +392,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
+  app.use(lineupRoutes(cfg.db));
   // v1x:E · mapas y despliegue
   app.use(deploymentRoutes(cfg.db, visibility));
   // v1x:F · memoria

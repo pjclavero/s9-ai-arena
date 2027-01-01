@@ -32,6 +32,7 @@ import {
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
 import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { openLineupWindow } from "../../api/src/services/lineups.js";
 import { decideMatchMaps } from "../../api/src/services/map-decisions.js";
 import { teamOfSide } from "../../../packages/competition/sides.js";
 import { tournamentBattleLimit, tournamentBattles } from "../../../packages/game-rules/tournament-size.js";
@@ -196,6 +197,9 @@ export async function materializeBattles(
 
   const home = sideBots(pairing.home!);
   const away = sideBots(pairing.away!);
+  // v1x:D · con política de plantilla, quién juega se decide al llegar el plazo: la batalla nace SIN participantes (así
+  // ninguna lectura puede adelantar la alineación) y no se ejecuta antes de su hora. Sin política, como en V1.
+  const lineup = isTeams ? await openLineupWindow(db, t.id, matchId, pairing.round) : null;
 
   // Política de mapas del torneo, si la hay. Sin ella (`null`), mapa y bando salen como siempre.
   const decisions = await decideMatchMaps(db, {
@@ -243,11 +247,18 @@ export async function materializeBattles(
     // Una política de mapas puede repartir los bandos de otra forma: queda en `battles.home_team`.
     const homeTeam = decision ? teamOfSide(decision.homeSide) : g % 2 === 1 ? "A" : "B";
     const awayTeam = homeTeam === "A" ? "B" : "A";
-    await db("participants").insert([
-      ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
-      ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
-    ]);
-    await enqueueJob(db, "run_battle", { battleId: battle.id }, { dedupeKey: `run_battle:${battle.id}` });
+    if (!lineup) {
+      await db("participants").insert([
+        ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
+        ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
+      ]);
+    }
+    await enqueueJob(
+      db,
+      "run_battle",
+      { battleId: battle.id },
+      { dedupeKey: `run_battle:${battle.id}`, ...(lineup ? { runAfter: lineup.startsAt } : {}) },
+    );
     battleIds.push(battle.id as string);
   }
   return battleIds;
