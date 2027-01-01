@@ -1,0 +1,102 @@
+{
+  "about": "Huella de la memoria (docs/technical/bot-memory.md). `json` es el texto tal como viaja; todos los de un mismo caso son el mismo dato y dan el mismo `canonical`. Los comprueban TypeScript y Python.",
+  "cases": [
+    {
+      "name": "1.0, 1 y 1e0 son el mismo número",
+      "json": [
+        "{\"n\":1}",
+        "{\"n\":1.0}",
+        "{\"n\":1e0}"
+      ],
+      "canonical": "{\"n\":1}",
+      "sha256": "2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd"
+    },
+    {
+      "name": "el cero negativo es cero",
+      "json": [
+        "{\"n\":0}",
+        "{\"n\":-0.0}",
+        "{\"n\":-0}"
+      ],
+      "canonical": "{\"n\":0}",
+      "sha256": "f3013f933b9fb80ab6d995e7ad9da36f683837ba1d81e950c943d40111eac2f0"
+    },
+    {
+      "name": "exponentes: sin ellos hasta 1e21 y desde 1e-7",
+      "json": [
+        "[1e21,1e20,1e-6,1e-7,1.5e300,-2.5e-9,123456789012345680000]",
+        "[1000000000000000000000,100000000000000000000.0,0.000001,0.0000001,1.5E+300,-0.0000000025,1.2345678901234568e20]"
+      ],
+      "canonical": "[1e+21,100000000000000000000,0.000001,1e-7,1.5e+300,-2.5e-9,123456789012345680000]",
+      "sha256": "fb7b3913c0765f4f126aea4c4d17c74b0dd975eb19e04722c5fe9ba50502487b"
+    },
+    {
+      "name": "un entero que no cabe en un doble se redondea",
+      "json": [
+        "[9007199254740993]",
+        "[9007199254740992.0]"
+      ],
+      "canonical": "[9007199254740992]",
+      "sha256": "5dc10964d69741c9924433db7b0e8fe5b0ac6fac6a5dd6d142b8c4e05e2162c3"
+    },
+    {
+      "name": "decimales: la forma más corta que vuelve al mismo número",
+      "json": [
+        "[0.1,0.30000000000000004,5e-324]",
+        "[0.10,3.0000000000000004e-1,4.9e-324]"
+      ],
+      "canonical": "[0.1,0.30000000000000004,5e-324]",
+      "sha256": "d92193c719407ef28b3af0088c42d9f61a5a1c0cbc4aef0db7331e0b69d82e04"
+    },
+    {
+      "name": "el orden de las claves no cuenta, a ninguna profundidad; el de las listas sí",
+      "json": [
+        "{\"b\":{\"d\":1,\"c\":2},\"a\":[2,1]}",
+        "{ \"a\": [2, 1], \"b\": { \"c\": 2, \"d\": 1 } }"
+      ],
+      "canonical": "{\"a\":[2,1],\"b\":{\"c\":2,\"d\":1}}",
+      "sha256": "94f2dcc1b6e1c4a4ee351f137370129c4f5290868aae105948061aee77a18389"
+    },
+    {
+      "name": "claves por unidades UTF-16: el emoji va antes que U+FF5E, y los números como texto",
+      "json": [
+        "{\"\\uff5e\":1,\"\\ud83d\\ude00\":2,\"10\":3,\"9\":4,\"ñ\":5,\"z\":6}"
+      ],
+      "canonical": "{\"10\":3,\"9\":4,\"z\":6,\"ñ\":5,\"😀\":2,\"～\":1}",
+      "sha256": "e6667d67db562c8ca96b24ba1ba3185f1701cca4e202eb7c3244e7c58ebf1c81"
+    },
+    {
+      "name": "acentos sin escapar",
+      "json": [
+        "{\"s\":\"cañón\"}",
+        "{\"s\":\"ca\\u00f1\\u00f3n\"}"
+      ],
+      "canonical": "{\"s\":\"cañón\"}",
+      "sha256": "38630a45a8f3a6d16ed65877328b6a3063c0b15fac257a137496f7881d2f8961"
+    },
+    {
+      "name": "no se normaliza: n + tilde combinada no es ñ",
+      "json": [
+        "{\"s\":\"n\\u0303\"}"
+      ],
+      "canonical": "{\"s\":\"ñ\"}",
+      "sha256": "17efa4311c001f2e8e2f2c34c4b5f0ad79c8817fed49547ba510aa69b285161a"
+    },
+    {
+      "name": "controles, comillas y barras",
+      "json": [
+        "[\"\\u0000\\u001F\\n\\t\\\"\\\\\\/\\u007f\\u2028\"]"
+      ],
+      "canonical": "[\"\\u0000\\u001f\\n\\t\\\"\\\\/ \"]",
+      "sha256": "ef84d705913f3c08ab781f0b5e97394c8b728618a011c4299be4ded4187c98be"
+    },
+    {
+      "name": "medio par sustituto suelto, escapado",
+      "json": [
+        "[\"\\uD800\"]"
+      ],
+      "canonical": "[\"\\ud800\"]",
+      "sha256": "69119aac5ce42bc93c1667db0454297ffaa342c431efa2dfdf48af101c035106"
+    }
+  ]
+}

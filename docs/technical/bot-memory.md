@@ -55,7 +55,8 @@ Un espacio es la pareja sujeto y contexto. Dos espacios distintos no comparten n
 - En un torneo, la memoria de equipo existe sólo si se compite por equipos.
 - En una práctica sólo tienen memoria los bots **de quien la crea**. Si no, el autor de la práctica vería lo que aprende el bot de otra persona.
 - El rival nunca recibe nada: cada bot recibe lo suyo y lo de su equipo.
-- Una versión nueva empieza vacía. Con `inherit`, hereda de la versión anterior más reciente que declare el mismo `memorySchema`, y la anterior no cambia.
+- **De dónde sale `previous`:** de la última instantánea de ese mismo espacio al empezar la batalla. Nunca de las prácticas, de otro torneo ni de una rama que no se haya elegido.
+- Una versión nueva empieza vacía. Con `inherit`, hereda, dentro del mismo torneo o de las mismas prácticas, de la versión anterior más reciente que declare el mismo `memorySchema`, y la anterior no cambia.
 
 ## Cómo se funden las aportaciones
 
@@ -64,6 +65,8 @@ Un bot no envía la memoria entera, sino cambios: `remove` (borra claves), `set`
 - Las aportaciones se ordenan por fecha de creación de la batalla, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Quién acabó antes no influye.
 - Si dos escriben la misma clave, vale la última de ese orden.
 - Cada aportación entra entera o no entra.
+- **Base de cada escritura.** Se funde sobre la instantánea que la batalla tenía al empezar, o sobre la última importada o copiada si es posterior, más lo que hayan guardado otras batallas desde entonces.
+- **Una batalla, una instantánea por espacio.** Lo impone la base de datos con una clave única de espacio y batalla: repetir el trabajo no aprende dos veces.
 - Si dos batallas se juegan a la vez, la segunda en cerrarse vuelve a fundir las dos desde el punto común. El resultado es el mismo en los dos órdenes y no se pierde ninguna.
 
 ## Qué no enseña nada
@@ -82,7 +85,7 @@ Una batalla abandonada, cancelada, detenida por un límite técnico o resuelta s
 | `maxWritesPerBattle` | mensajes que cuentan por bot y batalla | 1 (máximo 10) |
 | `keepSnapshots` | instantáneas por espacio | 100 (máximo 1000) |
 
-Además hay una cuota por cuenta, 32 MiB al nacer, que se mide sin comprimir. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
+Además hay una cuota por cuenta, 32 MiB al nacer. Los dos topes, `maxBytes` y la cuota, se miden **antes de comprimir**: bytes UTF-8 del JSON canónico de los datos. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
 
 Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan `__proto__`, `constructor` y `prototype` a cualquier profundidad.
 
@@ -90,7 +93,9 @@ Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan
 
 `MemoryExchange`, versión 1, en [`contracts.ts`](../../packages/competition/contracts.ts). Lleva la identidad y versión del bot, el `memorySchema`, los datos y las condiciones de la batalla que los produjo: versión del motor, huella de las reglas, huella del mapa y semilla. Sirven para saber si dos pruebas son **comparables**; no prometen repetir el mismo resultado.
 
-`sha256` es la huella del fichero entero sin ese campo, sobre JSON canónico: claves ordenadas por unidades UTF-16, sin espacios y con los números escritos como en JavaScript (`1`, no `1.0`). Detecta daños y cambios accidentales. No es una firma: no prueba quién hizo el fichero.
+`sha256` es la huella del fichero entero sin ese campo, sobre JSON canónico: claves ordenadas por unidades UTF-16, sin espacios y con los números escritos como en JavaScript (`1`, no `1.0`). La de una instantánea cubre sólo sus datos. Sólo se admite JSON puro: `NaN`, fechas o huecos en una lista se rechazan, no se convierten. Los números son dobles, los textos no se normalizan y todo se calcula sobre el dato leído, así que `1.0` y `1` dan la misma huella. Los casos están en [`memory-hash-vectors.json`](../../sdks/shared-contract-tests/memory-hash-vectors.json) y los comprueban TypeScript y Python.
+
+La huella detecta daños y cambios accidentales. No es una firma: no prueba quién hizo el fichero.
 
 ## Gestión y permisos
 

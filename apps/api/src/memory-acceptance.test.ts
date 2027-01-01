@@ -80,11 +80,16 @@ async function schedule(who: Who = "ana"): Promise<string> {
 }
 let job = 0;
 /** La juega el worker. Los DOS bots intentan guardar. Devuelve lo que se le ofreció a cada uno. */
-async function run(battleId: string, set: object): Promise<Readonly<Record<string, MemoryOffer>> | undefined> {
+async function run(
+  battleId: string,
+  set: object,
+  during?: () => Promise<void>,
+): Promise<Readonly<Record<string, MemoryOffer>> | undefined> {
   let offered: Readonly<Record<string, MemoryOffer>> | undefined;
   const handler = makeRunBattleHandler({
     executor: async (ctx) => {
       offered = ctx.memory;
+      await during?.();
       const save = { memorySchema: "v1", tooBig: false };
       return {
         winner: "red",
@@ -279,6 +284,28 @@ describe("proteger y borrar", () => {
     await run(queued, { plan: "A" });
     expect((await call("delete", `/memory/spaces/${A.id}`, "ana")).status).toBe(204);
     expect((await call("delete", path, "ana")).status).toBe(204);
+  });
+
+  it("no borra una memoria si otra batalla empezó antes de que existiera y aún va a guardar en ella", async () => {
+    const [first, second] = [await schedule(), await schedule()];
+    await run(first, { plan: "primera" }, async () => {
+      await run(second, { plan: "segunda" });
+      const [{ id }] = (await spaces()).items;
+      const path = `/memory/snapshots/${(await detail(id)).snapshots[0].id}`;
+      for (const p of [path, `/memory/spaces/${id}`]) {
+        expect((await call("delete", p, "ana")).body.error, p).toBe("memory_protected");
+      }
+    });
+    // Acabó después, pero se creó antes: manda el «plan» de la segunda y la suma cuenta las dos.
+    const [{ id }] = (await spaces()).items;
+    expect(await headData(id)).toEqual({ plan: "segunda", n: 2 });
+    expect((await call("delete", `/memory/spaces/${id}`, "ana")).status).toBe(204);
+  });
+
+  it("una nota que la base no puede guardar se rechaza, no rompe", async () => {
+    const M = await learnM();
+    const r = await call("patch", `/memory/snapshots/${M.snapshots[0].id}`, "ana", { note: "a\u0000b" });
+    expect(r.status).toBe(400);
   });
 
   it("dos personas que cambian la configuración a la vez: la segunda se entera", async () => {

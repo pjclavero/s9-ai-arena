@@ -24,6 +24,7 @@ import {
   checkData,
   diffData,
   environmentDifferences,
+  isPlainText,
   MEMORY_LIMITS,
   MEMORY_OFF,
   MemoryError,
@@ -77,7 +78,7 @@ const uuid = (v: unknown, what: string): string => {
 };
 const label = (v: unknown, what: string, max: number): string => {
   const s = typeof v === "string" ? v.trim() : "";
-  if (!s || s.length > max) throw badRequest(`${what}: entre 1 y ${max} caracteres`);
+  if (!isPlainText(s, max)) throw badRequest(`${what}: entre 1 y ${max} caracteres, en una línea`);
   return s;
 };
 
@@ -620,11 +621,18 @@ export async function updateSnapshot(db: Knex, actor: MemoryActor, snapshotId: s
   });
 }
 
-async function assertNotInUse(trx: Db, spaceId: string): Promise<void> {
+async function assertNotInUse(trx: Db, space: Row): Promise<void> {
+  // Una batalla que empezó antes de que existiera el espacio no lo tiene apuntado, pero guardará en él.
+  const writer =
+    space.scope === "team" ? { teamId: space.team_id } : { botId: space.bot_id, version: space.bot_version };
   const live = await trx("memory_battles as m")
     .join("battles as b", "b.id", "m.battle_id")
     .whereIn("b.status", ["scheduled", "running"])
-    .whereRaw("m.spaces @> ARRAY[?]::uuid[]", [spaceId])
+    .whereRaw("(m.spaces @> ARRAY[?]::uuid[] OR (m.context = ? AND m.bots @> ?::jsonb))", [
+      space.id,
+      space.context,
+      JSON.stringify([writer]),
+    ])
     .first("b.id");
   if (live) throw memoryError("memory_protected", "Hay una batalla pendiente que usa esta memoria. Espera a que acabe");
 }
@@ -634,7 +642,7 @@ export async function deleteSnapshot(db: Knex, actor: MemoryActor, snapshotId: s
   await db.transaction(async (trx) => {
     const { space, snap } = await managedSnapshot(trx, actor, snapshotId);
     if (snap.protected) throw memoryError("memory_protected", "Está protegida. Quítale antes la protección");
-    await assertNotInUse(trx, space.id);
+    await assertNotInUse(trx, space);
     const head = await trx("memory_snapshots").where({ space_id: space.id }).max("n as n").first();
     if (tournamentLive(space) && head!.n === snap.n) {
       throw memoryError("memory_protected", "Es la memoria con la que se juega el torneo, que aún no ha terminado");
@@ -649,7 +657,7 @@ export async function deleteSpace(db: Knex, actor: MemoryActor, spaceId: string)
     const space = await managedSpace(trx, actor, spaceId);
     const kept = await trx("memory_snapshots").where({ space_id: space.id, protected: true }).first("id");
     if (kept) throw memoryError("memory_protected", "Tiene instantáneas protegidas. Quítales antes la protección");
-    await assertNotInUse(trx, space.id);
+    await assertNotInUse(trx, space);
     if (tournamentLive(space)) {
       throw memoryError("memory_protected", "Es la memoria con la que se juega el torneo, que aún no ha terminado");
     }

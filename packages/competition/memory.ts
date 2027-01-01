@@ -344,7 +344,11 @@ const EXCHANGE_KEYS = [
   "data",
   "sha256",
 ];
-const shortText = (v: unknown, max = 200): v is string => typeof v === "string" && v.length > 0 && v.length <= max;
+/** Controles y medios pares sustitutos: PostgreSQL no los guarda en `text` ni en `jsonb`. */
+const UNSTORABLE_RE = /[\u0000-\u001f\ud800-\udfff]/u;
+export const isPlainText = (v: unknown, max: number): v is string =>
+  typeof v === "string" && v.length > 0 && v.length <= max && !UNSTORABLE_RE.test(v);
+const shortText = (v: unknown, max = 200): v is string => isPlainText(v, max);
 
 /** Lee un fichero de intercambio. La huella cubre TODO el fichero, no sólo los datos. */
 export function parseExchange(raw: unknown, maxBytes: number): { exchange: MemoryExchange; checked: CheckedData } {

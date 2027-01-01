@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { canonicalHashInput } from "./contracts.js";
 import {
@@ -9,6 +10,7 @@ import {
   foldContributions,
   MEMORY_LIMITS,
   MEMORY_OFF,
+  MemoryError,
   parseExchange,
   parsePolicy,
   parseWrite,
@@ -18,6 +20,9 @@ import {
   type MemoryOffer,
 } from "./memory.js";
 
+const VECTORS: { cases: { name: string; json: string[]; canonical: string; sha256: string }[] } = JSON.parse(
+  readFileSync(new URL("../../sdks/shared-contract-tests/memory-hash-vectors.json", import.meta.url), "utf8"),
+);
 const MAX = 65_536;
 const code = (f: () => unknown) => {
   try {
@@ -196,6 +201,39 @@ describe("fichero de intercambio", () => {
     expect(parseExchange(Object.fromEntries(Object.entries(back).reverse()), MAX).checked.sha256).toBe(
       sha256Hex('{"a":["ñ",0.5],"b":1}'),
     );
+  });
+
+  it("rechaza textos que la base no puede guardar, aunque la huella cuadre", () => {
+    for (const engineVersion of ["0.5\u0000", "0.5\ud800"]) {
+      const { sha256: _s, ...body } = file();
+      const bad = { ...body, environment: { ...body.environment, engineVersion } };
+      expect(() => parseExchange({ ...bad, sha256: sha256Hex(canonicalHashInput(bad)) }, MAX)).toThrow(/mal escritos/);
+    }
+  });
+
+  it("sólo JSON puro: lo demás se rechaza en vez de convertirse", () => {
+    const list = [1, 2];
+    delete list[0];
+    const others = [
+      undefined,
+      1n,
+      Number.NaN,
+      Infinity,
+      new Date(0),
+      new Map(),
+      new (class A {})(),
+      () => 1,
+      Symbol("s"),
+      list,
+    ];
+    for (const x of others) expect(() => checkData({ x }, MAX), String(typeof x)).toThrow(MemoryError);
+  });
+
+  it.each(VECTORS.cases)("vector común con Python: $name", ({ json, canonical, sha256 }) => {
+    for (const text of json) {
+      expect(canonicalHashInput(JSON.parse(text))).toBe(canonical);
+      expect(sha256Hex(canonicalHashInput(JSON.parse(text)))).toBe(sha256);
+    }
   });
 
   it("cualquier cambio en el fichero, también fuera de los datos, rompe la huella", () => {
