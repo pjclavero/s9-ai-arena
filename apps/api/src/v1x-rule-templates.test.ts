@@ -83,7 +83,9 @@ async function mkTournament(format = "league", who: Who = "organizer"): Promise<
 /** Inscritos en orden: el primero es la cabeza de serie 1. */
 async function enter(tournament: string, bots: string[]): Promise<void> {
   for (const [i, bot_id] of bots.entries()) {
-    await h.db("entries").insert({ tournament_id: tournament, bot_id, version: 1, created_at: new Date(1e12 + i) });
+    await h
+      .db("entries")
+      .insert({ tournament_id: tournament, bot_id, version: 1, loadout_revision: 1, created_at: new Date(1e12 + i) });
   }
 }
 /** Enfrentamiento ya cerrado, con su batalla. */
@@ -112,7 +114,6 @@ async function played(tournament: string, round: number, home: string, away: str
       ruleset_id: t.ruleset_id,
       map_id: map.map_id,
       map_version: map.version,
-      round,
       finished_at: new Date(),
       result: JSON.stringify({ winner: winner ? (winner === home ? "A" : "B") : null, scores: {} }),
       ...more,
@@ -135,7 +136,8 @@ const choose = async (who: Who, tournament: string, kind: string, more: Record<s
     ...more,
   });
 };
-const closing = (tournament: string) => call("organizer", "post", `/tournaments/${tournament}/close-entries`, {});
+const closing = (tournament: string) =>
+  call("organizer", "post", `/tournaments/${tournament}/actions/close-entries`, {});
 
 beforeAll(async () => {
   h = await startTestDb();
