@@ -417,12 +417,12 @@ describe("pre-0.5 competitive reset · inventario", () => {
       // v1x:D · alineaciones (042): antes que sus batallas, enfrentamientos y torneos.
       "battle_lineups",
       // v1x:E (043)
-      "battle_deployments",
-      "memory_battles",
-      "battles",
       "lineup_history",
       "team_lineups",
       "match_lineup_windows",
+      "battle_deployments",
+      "memory_battles",
+      "battles",
       "map_decisions",
       "matches",
       "tournament_bot_versions",
