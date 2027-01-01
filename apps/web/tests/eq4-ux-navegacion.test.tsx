@@ -166,6 +166,7 @@ describe("EQ4 · barra principal agrupada", () => {
       "Moderación", // V1 MOD-WEB
       "Versiones no elegibles", // W-03
       "Catálogo y mapas", // V1 MOD-WEB
+      "Temporadas", // v1x:A
       "Mantenimiento", // ADM-7
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
