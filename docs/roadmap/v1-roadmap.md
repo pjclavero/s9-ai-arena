@@ -85,7 +85,6 @@ Lista única a 2026-12-31. Los bloques van en el orden propuesto; dentro de cada
 | Qué | Depende de | Referencias |
 |---|---|---|
 | Streamer con bitrate constante, ya desplegado: fijar 6800 kbit/s y comprobarlo en una emisión real | sesión de administrador del operador | #372 |
-| Descartar desde la web las cuatro batallas CTF en `needs_review` | sesión de administrador del operador; autorizado | TD-076 |
 
 ### 2. Incidencia de infraestructura (independiente)
 
@@ -115,7 +114,7 @@ Pendientes: TD-033 (capa 3), TD-031 (vulnerabilidades HIGH) y TD-063 (cerrar por
 |---|---|
 | Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
-| Capturas de bandera: corregidas y validadas; autorizadas en práctica, a falta de descartar cuatro batallas antiguas | #331 |
+| Capturas de bandera: corregidas y validadas; activadas en prácticas desde el 2027-01-01 | #331 |
 | Emisión y batalla 4v4 a la vez: medido. Con 4,5 CPU, el límite vigente desde el 2027-01-01, dos de tres pruebas pierden menos del 1 % y la otra, el 1,57 %. Opciones medidas en CI, sin implementar: pintar a 30 FPS en el visor de emisión (−21 % de CPU) y x264 con dos hilos (−17 % en ffmpeg) | [medición](../operations/streaming.md#medicion-2027-01-01) |
 
 ### 7. Mejoras visuales y funcionalidades nuevas
@@ -165,7 +164,7 @@ Los defectos abiertos están en [Pendientes por prioridad](#pendientes-por-prior
 |---|---|---|---|
 | EX-1 | Torneos de captura de bandera | **fuera de V1**; `POST /tournaments` responde 400 `tournament_mode_not_allowed` y la web no los ofrece | TD-070, #337 |
 | EX-2 | Torneos de control de zona | **fuera de V1**, igual que EX-1 | TD-070, #337 |
-| EX-3 | Batallas de práctica CTF | **deshabilitadas**; corregidas y validadas en el servidor el 2026-12-31, habilitarlas lo decide el operador (Administración → Ajustes, #383) | #331 |
+| EX-3 | Batallas de práctica CTF | **activadas el 2027-01-01**; corregidas y validadas en el servidor el 2026-12-31. Se apagan desde la web (Administración → Ajustes, #383) | #331 |
 | DEF-1 | Rol `organizer` con visibilidad global | RESUELTO | #306, #311, #312 |
 | DEF-2, DEF-3 | 500 en `GET /bots?ownerId` y `DELETE /auth/sessions` | RESUELTOS | #305, #313 |
 | DEF-4 | Cambiar y recuperar la contraseña | RESUELTO (recuperación con token de un administrador) | #315, #347 |

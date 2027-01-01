@@ -403,7 +403,7 @@ Encontradas en la auditoría. **Los documentos se corrigieron el 1 de enero de 2
 
 Medido el 1 de enero de 2027:
 
-- La captura de bandera está deshabilitada en los ajustes, a la espera de descartar cuatro batallas antiguas.
+- La captura de bandera se activó en los ajustes ese mismo día, sólo para prácticas.
 - El catálogo activo es `mvp@1`, con 31 piezas.
 - Un mapa publicado, `ocupacion-1`, ofrece control de zona.
 
