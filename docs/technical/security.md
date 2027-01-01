@@ -79,18 +79,18 @@ Los roles son jerárquicos (rango = posición en la lista):
 
   | `x-min-role` | Operaciones |
   |---|---|
-  | `visitor` | 36 |
-  | `user` | 30 |
+  | `visitor` | 43 |
+  | `user` | 39 |
   | `developer` | 6 |
-  | `team_captain` | 4 |
-  | `organizer` | 5 |
-  | `moderator` | 1 |
-  | `admin` | 24 |
+  | `team_captain` | 7 |
+  | `organizer` | 10 |
+  | `moderator` | 2 |
+  | `admin` | 80 |
 
-  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` en `main` eb1a3f9f (106). Las 5 de `organizer` son `generateMap`, `createTournament`, `closeEntries`, `cancelTournament` y `dryRunTournament`; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
+  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` el 2027-01-01 (contrato 0.50.0, 187). Las 10 de `organizer` son generar mapas y crear, cerrar, cancelar, simular y gestionar la invitación de un torneo; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
-- Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, recuperación y cierre de sesión, auxiliares de torneos).
+- Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, cambio y recuperación de contraseña, cierre de sesión, auxiliares de torneos).
 - **Limitación de las pruebas:** `rbac-matrix.test.ts` genera sus expectativas a partir del propio contrato, así que no detecta que se rebaje un `x-min-role` ([TD-018](../roadmap/technical-debt.md#td-018)).
 
 ## Límites de tasa y bloqueo
@@ -128,9 +128,9 @@ Todas las claves usan `req.ip`. Con un salto de proxy sin contar, colapsan en un
 |---|---|---|
 | Análisis | estructura, análisis estático y AST (`acorn` para JS, `python3` para Python), dependencias permitidas (`runtimes/*/ALLOWED-PACKAGES.md`), detección de secretos (`secret-scan.ts`) | FUNCIONA |
 | Ejecución de validación | `protocol_test`, `smoke_battle`, `resource_limits` en sandbox de contenedor | FUNCIONA en `main` (`ContainerBuildSandbox`); sin sandbox configurado el build falla cerrado ([TD-001](../roadmap/technical-debt.md#td-001), cerrada) |
-| Firma | artefactos firmados con `artifact_signing_key`; sin clave, el worker no arranca | FUNCIONA (sin artefactos todavía) |
+| Firma | artefactos firmados con `artifact_signing_key`; sin clave, el worker no arranca | FUNCIONA |
 | Verificación antes de lanzar | `artifactGuard` en el worker | activo: un artefacto manipulado queda descalificado (`r25-firma-lanzamiento.test.ts`) |
-| Contenedores de bot | sólo la red `arena` (sin ruta a BD, Redis ni API), `read_only`, `cap_drop: ALL`, `no-new-privileges`, límites de CPU, memoria y `pids`; imágenes de runtime fijadas por digest | definido; no se ejecuta hoy |
+| Contenedores de bot | sólo la red `arena` (sin ruta a BD, Redis ni API), `read_only`, `cap_drop: ALL`, `no-new-privileges`, límites de CPU, memoria y `pids`; imágenes de runtime fijadas por digest | en producción: así se valida cada bot y se juega cada batalla |
 | Acceso a Docker | ningún contenedor monta `docker.sock`. El proxy del host (`s9-docker-proxy`) sólo permite crear, arrancar, parar, inspeccionar y ver estadísticas, y rechaza `privileged`, bind-mounts, red del host y cambio de usuario. RC2 añade: bind obligatorio (nunca comodín, `docker0` ni `host-gateway`), **control del cliente por IP de origen** (`DOCKER_PROXY_ALLOWED_CLIENTS`, sólo la subred de `bot-control`), **allowlist de imágenes** (3.ª columna de `runtimes/DIGESTS.lock`), **propiedad por labels impuestas** (`s9.managed`, `s9.proxy.instance`; un contenedor ajeno como `postgres` → 403) y límites obligatorios. Ver [docker-proxy.md](../operations/docker-proxy.md#política-rc2) | código y tests (en proceso y Docker real); despliegue pendiente |
 | Alcance del proxy (RC2, tres capas independientes) | (a) red `bot-control` (`internal`, sólo los dos consumidores; [networking.md](../operations/networking.md#red-de-control-del-docker-proxy-bot-control)); (b) firewall de host `S9-HOST-GUARD`: 2375 sólo desde `s9-botctl0` + `10.89.250.0/24`, y DROP de sshd desde los bridges de Docker ([firewall.md](../operations/firewall.md)); (c) control de cliente en el proxy, que además excluye la IP de bind y las direcciones locales del host | integrado; medido en el stack Compose real por `container-proxy-e2e` (gateway/backup ⇒ 403 sin firewall, TIMEOUT con él); sin aplicar en producción ([TD-053](../roadmap/technical-debt.md#td-053)) |
 | Frontera de privilegio del proxy (TD-062) | el proxy tiene el grupo `docker` (= root): todo lo que ejecuta o lee como política es de root y no lo escribe nadie más, con sus padres hasta `/`. Bundle autocontenido en `/usr/local/lib/s9-docker-proxy/` (root:root 0644, sólo importa `node:*`) ejecutado por `/usr/bin/node --no-addons`; allowlist en `/etc/s9-docker-proxy/DIGESTS.lock`; la unidad no usa `npx`/`tsx` ni `WorkingDirectory` y el árbol de despliegue le es inaccesible. El instalador corre desde un clon de root fijado al SHA revisado (nunca desde el árbol: se niega con rc 2) y el preflight instalado (`/usr/local/sbin/s9-docker-proxy-preflight`) falla con cualquier ruta, padre, unidad, entorno o proceso que no cumpla. Ver [docker-proxy.md](../operations/docker-proxy.md#frontera-de-privilegio-td-062) | código + tests (propietarios reales, EACCES, 20 mutaciones) + CI (`container-proxy-e2e` R11, unidad systemd real); **producción: unidad de RC1, abierta hasta migrar** ([TD-062](../roadmap/technical-debt.md#td-062)) |
@@ -162,8 +162,8 @@ Sólo se listan por nombre:
 | `db_api_password`, `db_worker_password`, `db_builder_password`, `db_replay_password` | cada una, sólo su servicio (y db-setup): un rol de PostgreSQL por servicio ([database.md](database.md#roles-de-postgresql)) |
 | `jwt_secret` | sólo api (sesión) |
 | `spectate_ticket_secret` | api (firma los tickets de espectador) y tournament-worker (los verifica) |
-| `arena_engine_internal_secret` | api y arena-engine (`POST /run`) |
-| `replay_ingest_secret` | api y replay-service (escrituras de replay) |
+| `arena_engine_internal_secret` | sólo arena-engine, para `POST /run`, que está apagado ([TD-074](../roadmap/technical-debt.md#td-074)) |
+| `replay_ingest_secret` | se entrega a api y replay-service, pero **nadie lo lee** desde que se retiró la ingesta por HTTP |
 | `artifact_signing_key` | bot-build-worker |
 | `restic_password`, `restic_ssh_key`, `restic_ssh_known_hosts` | backup |
 | `stream_key` | streamer (perfil `streaming`) |
@@ -179,9 +179,9 @@ Procedimientos: [docs/operations/configuration.md](../operations/configuration.m
 
 | Flag | Por defecto | Gate | Estado |
 |---|---|---|---|
-| `S9_ENABLE_REAL_BATTLE_RUNS` | apagada ⇒ `/run` responde 503 `real_battle_runs_disabled` | Carril I: reserva atómica `scheduled→running`, techo de concurrencia (`S9_MAX_CONCURRENT_REAL_BATTLE_RUNS`, por defecto 1), auditoría y liberación en caso de error. **Pendientes:** I-8 (cierre del ciclo de vida) e I-9 (autorización por propiedad) | **no activar** antes de resolver [TD-002](../roadmap/technical-debt.md#td-002) |
-| `S9_PUBLIC_SPECTATE_ENABLED` | apagada (sólo **valor inicial**: el control vigente es la fila `app_runtime_settings`, Administración → «Acceso público / Broadcast») | Carril J: la API no emite tickets anónimos y el gateway de espectador rechaza los marcados `anon` | en `main`; **no desplegado** ([TD-006](../roadmap/technical-debt.md#td-006)) |
-| `S9_PUBLIC_REPLAYS_ENABLED` | apagada (sólo **valor inicial**; el control vigente es la fila `app_runtime_settings`) | encendido el acceso público, deja **leer** (anónimos incluidos) **sólo** la proyección pública de competición de las batallas `finished` mostrables en público (todos sus bots `public` o torneo con `broadcast`); nunca el replay crudo ([PRE-1](replays.md#replay-crudo-y-proyección-pública-pre-1)); el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) | integración `integration/production-readiness`, **no desplegado** |
+| `S9_ENABLE_REAL_BATTLE_RUNS` | apagada; **ya no abre ni cierra nada**: sólo cambia un dato de `/system/status` | `POST /battles/{id}/run` no ejecuta batallas: asegura el trabajo en la cola y responde 202. Las ejecuta sólo el tournament-worker, cuando tiene `DOCKER_PROXY_URL` | resto del camino antiguo, pendiente de retirar ([TD-074](../roadmap/technical-debt.md#td-074)) |
+| `S9_PUBLIC_SPECTATE_ENABLED` | apagada (sólo **valor inicial**: el control vigente es la fila `app_runtime_settings`, Administración → «Acceso público / Broadcast») | Carril J: la API no emite tickets anónimos y el gateway de espectador rechaza los marcados `anon` | desplegado; lo enciende o lo apaga un administrador |
+| `S9_PUBLIC_REPLAYS_ENABLED` | apagada (sólo **valor inicial**; el control vigente es la fila `app_runtime_settings`) | encendido el acceso público, deja **leer** (anónimos incluidos) **sólo** la proyección pública de competición de las batallas `finished` mostrables en público (todos sus bots `public` o torneo con `broadcast`); nunca el replay crudo ([PRE-1](replays.md#replay-crudo-y-proyección-pública-pre-1)); el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) | desplegado; lo enciende o lo apaga un administrador |
 | `S9_METRICS_ENABLED` | apagada ⇒ `/metrics` no existe | — | — |
 
 La activación es una decisión de operación con sus precondiciones. Ver
@@ -194,9 +194,8 @@ La activación es una decisión de operación con sus precondiciones. Ver
 - **Una autoridad**: la API (`apps/api/src/replay-access.ts`) decide **antes** de leer el fichero. Leen el replay de una batalla: staff (rol ≥ `moderator`: `moderator`, `admin`); un `organizer` **sólo** en las batallas de los torneos que él creó (`tournaments.created_by`, #306/D-OP-7: el rol es global, lo que concede sobre datos ajenos no); el dueño de un bot participante; los miembros del equipo de un bot participante no `private`; y cualquiera sólo si el acceso público a replays está activado (ajuste `app_runtime_settings`; `S9_PUBLIC_REPLAYS_ENABLED` sólo siembra el valor inicial) y la batalla es mostrable en público.
 - **Crudo restringido (PRE-1)**: leer no es recibir el fichero. El replay crudo (semilla, comandos de los bots con radio y minas, loadouts) sólo lo reciben `moderator`/`admin` y el dueño de **todos** los bots de la batalla, con la bandera pública activada o no. Todos los demás lectores, y toda ruta pública, reciben la proyección saneada de competición (`apps/api/src/replay-projection.ts`): lo que ya ve un espectador. No permite re-simular la batalla porque no lleva los comandos privados de los bots; no depende de ocultar la semilla, que la auditoría publica al terminar (#264). El crudo no se entrega a nadie con la batalla sin terminar. La decisión es del backend; el visor no la toma.
 - **Sin enumeración**: «no autorizado», «no existe» e «id inválido» responden el mismo 404 (código, `error` y mensaje).
-- **Borde cerrado**: el gateway responde 404 en `/replays` y `/replays/*` (cualquier método). El replay-service sólo es alcanzable por la red interna `platform`; su ingesta sigue autenticada con `replay_ingest_secret`.
+- **Borde cerrado**: el gateway responde 404 en `/replays` y `/replays/*` (cualquier método). El replay-service sólo es alcanzable por la red interna `platform`; no sirve ni acepta replays: sólo publica salud, versión y métricas, y limpia el almacén.
 - **Sin caché compartida**: las respuestas autorizadas llevan `Cache-Control: private, no-store`.
-- **Riesgo residual**: las lecturas del replay-service no exigen credencial dentro de `platform`.
 
 Detalle en [replays.md](replays.md#autorización-de-acceso-td-004).
 
@@ -313,6 +312,6 @@ Mutaciones medidas en la auditoría:
 | Frontera de privilegio del proxy: artefacto de root, preflight que falla ante cualquier pieza escribible por no root | TEST + CI | `infrastructure/tests/docker-proxy-privilege.test.ts`; `scripts/ci/assert-container-proxy-e2e.mjs` R11 |
 | Secretos y consumidores | CODE_VERIFIED | `infrastructure/docker-compose.yml` (`secrets:` de cada servicio y bloque `secrets:`) |
 | Clave HKDF de tickets | CODE_VERIFIED | `apps/api/src/auth/tokens.ts:92-97` |
-| `/run` 503 con la flag apagada | CODE_VERIFIED | `apps/api/src/routes/battles.ts:595-600` |
+| `POST /battles/{id}/run` no ejecuta: asegura el trabajo en la cola y responde 202 | CODE_VERIFIED (2027-01-01) | `apps/api/src/routes/battles.ts` (`runBattle`) |
 | Autorización de replays (TD-004) | TEST_VERIFIED / RUNTIME_VERIFIED (entorno aislado) | `apps/api/src/replay-access.ts`; `td004-replay-access.test.ts`; `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | Mutaciones | RUNTIME_VERIFIED (en la auditoría) | auditoría del 2026-10-15, pasada 2 (evidencia interna; [resumen](../audits/2026-10-15/README.md)) |

@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `4f8116e3` (2027-01-01). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `2e4f9bdd` (2027-01-01). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -107,7 +107,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-033 (capa 3), TD-031 (vulnerabilidades HIGH) y TD-063 (LLMNR en el servidor). Hecho y desplegado el 2027-01-01: TD-008 (#404). Hechos y desplegados el 2026-12-31: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-033 (capa 3), TD-031 (vulnerabilidades HIGH) y TD-063 (cerrar por defecto el paso de la red de los bots al servidor; hoy sólo responde la resolución de nombres local). Hecho y desplegado el 2027-01-01: TD-008 (#404). Hechos y desplegados el 2026-12-31: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
 
 ### 6. Optimización y simplificación
 
@@ -131,7 +131,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Carga y concurrencia del worker, pruebas dependientes del reloj | `apps/tournament-worker/src/load-config.ts` | #297 |
 | Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033 |
 | Reproducir una batalla en vivo por semilla (hoy no es posible por diseño; se reproduce el replay) | — | TD-038 |
-| Filtración por inferencia en la proyección pública del motor (identidad de entidades, torreta, blindaje) | `packages/projection` | #261, #262, #263 |
+| Hecho: identidad, torreta y blindaje en la proyección pública (ids por audiencia, giro según la montura y no según el arma, y del blindaje sólo la rotura) | `packages/projection` | #261, #262, #263 (por cerrar en GitHub) |
 | Rendimiento de memoria | — | #185 |
 | Observaciones P3 del streaming administrado | `apps/streamer`, `apps/web` | #241, #252 |
 | Pruebas de la ejecución por contenedores: ruido conocido de `container-proxy-e2e` (sonda R8) | `tests/browser` | — |

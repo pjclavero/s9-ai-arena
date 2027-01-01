@@ -29,7 +29,7 @@ verificado en `27f70bb` (octubre de 2026).
 | `apps/tournament-worker` | bucle de trabajos, ejecutor de batallas en proceso, calendarios, resultados, ratings, standings |
 | `apps/bot-manager` | pipeline de build (`pipeline.ts`), análisis estático y AST, detección de secretos, firma, runner de contenedores, proxy Docker (`docker-proxy-main.ts`), worker de build (`build-worker-main.ts`) |
 | `apps/map-service` | librería de mapas: validación, import de Tiled, generador procedural, conversión al formato del motor. No es un servicio ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) |
-| `apps/replay-service` | almacén de replays en disco, servidor HTTP, cálculo de estadísticas (`stats.ts`) |
+| `apps/replay-service` | formato y publicación de replays y estadísticas (`stats.ts`), como librería que usa el worker; el servicio sólo limpia el almacén |
 | `apps/web` | SPA React + Phaser |
 | `apps/streamer` | captura headless a RTMPS (perfil `streaming`) |
 | `apps/arena-server`, `apps/arena-viewer` | **v1 legacy**, sólo en `docker-compose.demo.yml` |
@@ -78,7 +78,7 @@ Consecuencias:
 
 - **Secretos:** siempre por fichero (Docker secrets, `*_FILE`), nunca en claro en el entorno. Se resuelven con la precedencia archivo > variable y fallan cerrado (`apps/api/src/auth/tokens.ts:46-60`). El modo `ARENA_DEV_INSECURE_SECRETS=1` existe sólo para desarrollo y tests.
 - **Flags de capacidad, apagadas por defecto:**
-  - `S9_ENABLE_REAL_BATTLE_RUNS`
+  - `S9_ENABLE_REAL_BATTLE_RUNS` (sin efecto en la ejecución: [TD-074](../roadmap/technical-debt.md#td-074))
   - `S9_METRICS_ENABLED`
 - **Acceso público (espectador y replays):** lo decide la fila `app_runtime_settings`, no el entorno. `S9_PUBLIC_SPECTATE_ENABLED` y `S9_PUBLIC_REPLAYS_ENABLED` sólo siembran la fila en el primer arranque de la API; después se ignoran, y si la base no responde ambos valen «cerrado» (`apps/api/src/runtime-settings.ts`).
 - **Versiones de imagen:** `TAG` común, con overrides por servicio (`*_TAG`). `backup` usa `BACKUP_TAG`, sin heredar `TAG`, a propósito.

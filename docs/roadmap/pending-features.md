@@ -35,15 +35,15 @@ Lo que está roto **no** es una función pendiente: es deuda y está en [technic
 | Observabilidad con alertas | perfil compose `observability` (Prometheus, Alertmanager, Grafana, Loki, Promtail, exporters) con 33 alertas, entre ellas las del backup y las del streamer; métricas de la API tras `S9_METRICS_ENABLED` | desplegar el perfil y probar que la alerta del backup se dispara | [TD-007](technical-debt.md#td-007) |
 | Streaming a plataformas (RTMPS) | servicio `streamer` y su administración web; emisión real en YouTube el 2026-12-07 con la imagen correcta; retención de MP4 y alertas con prueba | comprobar en una emisión real el bitrate constante (#372, desplegado); sin E2E en CI contra una plataforma real | issues #241 y #252 |
 | Formatos de torneo | los seis (`league`, `round_robin`, `single_elimination`, `double_elimination`, `swiss`, `teams`) en API y web; generadores con tests de oro y de propiedades | todos tienen ciclo completo con el motor (#317, #393); CTF y control de zona en torneos fuera de V1 (se rechazan al crear con 400 `tournament_mode_not_allowed`) | [TD-015](technical-debt.md#td-015), [TD-070](technical-debt.md#td-070) |
-| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | comprobar en producción W-01 a W-23 ([Administración desde la web](#administración-desde-la-web)); no queda ninguno por programar | [TD-023](technical-debt.md#td-023) |
-| Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
+| Administración web de operación | usuarios, ajustes, cola, replays, copias y restauración, mantenimiento, estado y avisos, moderación, catálogo, mapas y streaming | W-01 a W-23 están comprobados en producción, 4 de ellos en parte ([Administración desde la web](#administración-desde-la-web)). Fuera de esa lista siguen sin web descargar o borrar un vídeo, los avisos fuera de la web, retirar datos de prueba, limpiar el disco y desplegar | [TD-023](technical-debt.md#td-023) |
+| Fases visuales posteriores a R16.3 | R16.1 (sprites), R16.2 (efectos) y R16.3 (panel de estadísticas) hechas. Las chispas de impacto de R16.2 no se ven en público: dependen de eventos privados | R16.4 sonido, R16.5 texturas de terreno, R16.6 niebla y sombreado deterministas, R16.7 shaders, R16.8 CDN | — |
 | Futuro de `map-service` | hecho: el servicio se retiró de producción el 2026-12-31 y queda la librería ([ADR-034](../adr/ADR-034-map-service-biblioteca.md)) | — | [TD-017](technical-debt.md#td-017) |
 
 ## Administración desde la web
 
 Requisito del operador: **toda la administración funcional se hace desde la web**. Estos son los huecos encontrados al contrastar las 169 operaciones del contrato con las llamadas de `apps/web/src` y los procedimientos de consola documentados (2026-12-23, lectura de código).
 
-A 2026-12-28 no queda ningún hueco pendiente de programar: los 23 están integrados. Se desplegaron el 2026-12-30 y el 2026-12-31 se comprobaron en producción con cuentas de prueba: 19 completos y 4 en parte (W-03, W-07, W-10 y W-12).
+A 2026-12-28 no queda ningún hueco **de esta lista** pendiente de programar: los 23 están integrados. La auditoría del 2027-01-01 encontró otros que no estaban en ella (ver [Problemas conocidos](known-issues.md)). Se desplegaron el 2026-12-30 y el 2026-12-31 se comprobaron en producción con cuentas de prueba: 19 completos y 4 en parte (W-03, W-07, W-10 y W-12).
 
 **La administración web no está terminada** mientras alguna operación funcional dependa sólo de consola, SQL o edición manual de la configuración. Un hueco se cierra cuando cumple su criterio y además:
 
@@ -108,6 +108,8 @@ No es administración funcional: activar la ejecución de batallas (configuraci�
 | <a id="utilidades"></a>**Utilidades** (humo, reparación, inhibidor…; orden `utility`) | Funcionalidad futura. Hoy sólo se conserva el campo de la orden: cada ranura pedida se rechaza con `utility_unavailable` (#233), y el catálogo no tiene ninguna pieza. Faltan las piezas del catálogo, sus efectos en la simulación y sus estadísticas. Cambia la simulación: **exige versión nueva del motor** | [ADR-026](../adr/ADR-026-anuncios-sin-efecto.md); contratos en [engine-v2-contracts.md](../technical/engine-v2-contracts.md) |
 | <a id="reglamento-equipos"></a>**Reglamento de equipos (V1.1)** | Aprobado en concepto por el operador; sólo diseño. Hoy, si un bot no arranca por su culpa, su equipo pierde sin jugar ([TD-088](technical-debt.md#td-088)), y un descalificado recibe en la clasificación la victoria de su equipo | [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md) |
 | **SDK .NET** | `sdks/dotnet/` sólo contiene un `README.md` | — |
+| **Enfrentar dos versiones del mismo bot** | la clave de participantes es `(battle_id, bot_id)` (`apps/api/src/db/migrations.ts:351`) | antes [TD-037](technical-debt.md#td-037) |
+| **Captura de bandera y control de zona en torneos** | la API los rechaza con 400 `tournament_mode_not_allowed`; los bandos del torneo son A y B (`apps/tournament-worker/src/scheduler.ts:224-225`) y ningún mapa de serie tiene zona de captura | antes [TD-070](technical-debt.md#td-070) |
 | **SDK Java** | `sdks/java/` sólo contiene un `README.md` de plantilla («post-MVP») | — |
 
 Los SDK reales son JavaScript (`sdks/javascript`) y Python (`sdks/python`).

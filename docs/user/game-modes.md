@@ -2,7 +2,7 @@
 
 Un **modo** decide cómo se gana; un **conjunto de reglas** decide los detalles (tiempo, vidas, cuántos puntos hacen falta). Al crear una batalla eliges las dos cosas.
 
-Puedes usar **cuatro modos**: combate libre (*Deathmatch*, 1 contra 1), combate por equipos (*Deathmatch por equipos*), *Captura la bandera* y *Control de zona*. Son los únicos que ofrece la web y la API (`modes` del catálogo); los tres últimos se juegan por equipos. **Aviso temporal:** la creación de batallas de **práctica** de *Captura la bandera* está **deshabilitada temporalmente** (web y API). *Captura la bandera* y *Control de zona* también quedan excluidos de los **torneos** en V1: crear un torneo con ellos responde 400 `tournament_mode_not_allowed`. No se anuncian como funcionales. Las batallas de ese modo ya existentes y sus replays se siguen pudiendo consultar. Los demás modos no cambian. Otros modos internos del motor de simulación **no están disponibles** para el jugador y no se describen en esta guía.
+Puedes usar **cuatro modos**: combate libre (*Deathmatch*, 1 contra 1), combate por equipos (*Deathmatch por equipos*), *Captura la bandera* y *Control de zona*. Son los únicos que ofrece la web y la API (`modes` del catálogo); los tres últimos se juegan por equipos. **Aviso:** las batallas de **práctica** de *Captura la bandera* dependen de un ajuste del administrador, que viene **apagado de fábrica**; mientras lo esté, ni la web ni la API dejan crearlas. *Captura la bandera* y *Control de zona* también quedan excluidos de los **torneos** en V1: crear un torneo con ellos responde 400 `tournament_mode_not_allowed`. Las batallas de ese modo ya existentes y sus replays se siguen pudiendo consultar. Los demás modos no cambian. Otros modos internos del motor de simulación **no están disponibles** para el jugador y no se describen en esta guía.
 
 ## Cómo se elige: conjuntos oficiales, personalizado y clásico
 
@@ -53,7 +53,7 @@ Reglas comunes de las batallas clásicas: **5 minutos** de juego, **sin fuego am
 
 ### Captura la bandera
 
-> **Deshabilitado temporalmente.** Por defecto no se pueden crear batallas de práctica de este modo (ni con reglas clásicas, ni con el conjunto oficial, ni personalizado): la web no lo ofrece y `POST /battles` responde 400 `mode_disabled`. Es una medida provisional mientras se corrige y se valida el modo. Los torneos con este modo tampoco se pueden crear (400 `tournament_mode_not_allowed`). Las batallas existentes y sus replays siguen visibles. Un administrador la levanta en [Administración → Ajustes](administration.md#captura-de-bandera-en-ajustes-del-sistema).
+> **Apagado de fábrica.** Mientras el administrador no lo active, no se pueden crear batallas de práctica de este modo (ni con reglas clásicas, ni con el conjunto oficial, ni personalizado): la web no lo ofrece y `POST /battles` responde 400 `mode_disabled`. Los torneos con este modo tampoco se pueden crear (400 `tournament_mode_not_allowed`). Las batallas existentes y sus replays siguen visibles. Un administrador lo activa en [Administración → Ajustes](administration.md#captura-de-bandera-en-ajustes-del-sistema).
 
 - **Objetivo**: coger la bandera rival y llevarla a tu base.
 - **Inicio**: cada equipo tiene su base y su bandera; la tuya empieza en tu base.
@@ -69,7 +69,7 @@ Reglas comunes de las batallas clásicas: **5 minutos** de juego, **sin fuego am
 - **Fin del tiempo**: más capturas. **Si hay empate, prórroga**: sigue la batalla con el mismo estado (no se reinician bots, banderas ni posiciones) y **gana la siguiente captura**. La prórroga **no tiene límite de tiempo competitivo**.
 - **Salvaguarda técnica**: por seguridad, si tras 20 minutos de prórroga nadie ha capturado, la batalla se **detiene por límite técnico**. No es una regla de juego: no hay empate, victoria ni derrota, y no cuenta para V-D-E, clasificaciones ni Elo.
 - **Mapa**: base y bandera de dos equipos, rojo y azul.
-- **Equipamiento útil**: velocidad, sensores para encontrar la bandera rival (su posición sólo es pública en su base) y radio.
+- **Equipamiento útil**: velocidad, radio para avisar al equipo y un sensor que vea vehículos. Ningún sensor detecta banderas: el radar te enseña a un rival, pero no te dice si la lleva.
 
 ### Control de zona
 

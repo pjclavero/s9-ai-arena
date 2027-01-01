@@ -59,7 +59,7 @@ nada.
 | `nucleo` | 7: gateway, web, api, tournament-worker, replay-service, queue, postgres | perfil reducido histórico; **no** usar sobre un stack desplegado como `production` |
 | `db-setup` | uno puntual del mismo nombre: migraciones, roles y permisos de la base; sólo con `run --rm` ([upgrades.md](upgrades.md#migraciones)) | instalar, actualizar y restaurar |
 | `observability` | prometheus, alertmanager, grafana, loki, promtail, cadvisor, node-exporter, postgres-exporter | no desplegado en producción |
-| `streaming` | streamer | no desplegado |
+| `streaming` | streamer | desplegado junto a `production`; la emisión se enciende y se apaga desde la web |
 | `bots` | bot-runtime-template | plantilla; los bots reales los lanza el proxy, fuera de Compose |
 
 El compose define 22 servicios en total.

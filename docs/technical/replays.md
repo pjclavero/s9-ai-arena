@@ -125,8 +125,8 @@ Nadie más: ni `organizer` (aunque sea el creador del torneo: lee, pero recibe l
 
 **Qué lleva la proyección** (lista blanca: lo que el espectador en directo ya recibe):
 
-- mundo (tamaño, muros, destructibles, bases) y nómina pública (vehículo, bot, bando, chasis, nombre de competición);
-- snapshots públicos del motor (posiciones, rumbo, vida, módulos por ranura y estado, proyectiles, marcador, objetivos del modo);
+- mundo (tamaño, muros, destructibles, bases) y nómina pública (vehículo, bot, bando, nombre de competición; **sin chasis**);
+- snapshots públicos del motor (posiciones, rumbo, vida, sectores de blindaje rotos, proyectiles, marcador, objetivos del modo; **sin módulos**: `packages/projection/policy.ts`);
 - eventos públicos (marcador, destrucciones, minas que **explotan**, banderas, zonas, juggernaut, prórroga, límite técnico); un tipo de evento nuevo no sale hasta añadirlo a la lista a propósito;
 - resultado deportivo (ganador, motivo de fin, ticks, marcador y hash final, que permite auditar con `verify`);
 - para el reproductor: `ticks`, `snapshotCount`, `keyframes`, `official` y `createdAt` (sin `debugOpen`: la capa de depuración se retiró en V1 REPLAYS PR-4b).

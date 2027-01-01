@@ -68,7 +68,7 @@ Si tu batalla se queda en cola mucho rato, es que la plataforma no está ejecuta
 - la duración y el torneo (si es de torneo);
 - **Ver**: «Ver en directo» si está en curso, «Ver replay» si terminó.
 
-Puedes filtrar por **Estado**. Desde «Mis bots», el enlace «batallas» filtra por un bot.
+Puedes filtrar por **Estado**. La página enseña sólo las **20 más recientes** de las que puedes ver, y no tiene botón para cargar más. Desde la ficha de un bot, el enlace a sus batallas aplica el filtro sobre esas mismas 20: si tu bot jugó antes, su batalla no aparece aunque exista. Para encontrar una batalla antigua, usa la ficha del torneo o «Replays».
 
 ## Detalle de una batalla
 

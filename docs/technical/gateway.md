@@ -3,8 +3,8 @@
 ## Resumen
 
 El servicio `gateway` es un nginx 1.27 y es el **único** con puertos publicados. Enruta por prefijo
-hacia web, api, el WebSocket de espectador (que vive en el tournament-worker), replay-service y
-Grafana. Hay dos configuraciones versionadas, y `GATEWAY_CONF` elige cuál se monta:
+hacia web, api, el WebSocket de espectador (que vive en el tournament-worker) y
+Grafana. `/replays` responde 404: los replays los entrega la API. Hay dos configuraciones versionadas, y `GATEWAY_CONF` elige cuál se monta:
 
 | Fichero | Modo | TLS |
 |---|---|---|
@@ -64,13 +64,13 @@ que no quede en los logs de acceso. Ver [websocket.md](websocket.md).
 ## El caso /replays
 
 Hasta [TD-004](../roadmap/technical-debt.md#td-004), `/replays/` exponía a través del gateway
-**todas** las rutas del replay-service, incluidas las de lectura sin autenticación.
+**todas** las rutas que tenía entonces el replay-service, incluidas las de lectura sin autenticación.
 
 Desde la integración `integration/production-readiness` (PR #158, incluida en el commit de producción RC5.5), `location = /replays` y `location /replays/`
 responden **404** JSON, sin `Location` y para cualquier método. El navegador lee los replays por
 `/api/v1/replays/...`: la API es la única autoridad y aplica la política de acceso antes de
 entregar bytes ([replays.md](replays.md#autorización-de-acceso-td-004)). El replay-service sólo es
-alcanzable por la red interna.
+alcanzable por la red interna, y ya no tiene rutas de replay.
 
 Lo cubre `infrastructure/gateway/tests/replay-gateway.test.ts`, con nginx real y las dos confs del
 repo. Re-exponer el `proxy_pass` lo pone en rojo.
@@ -125,4 +125,4 @@ standalone. La configuración de red del despliegue está en
 | `/replays*` ⇒ 404 en el gateway (TD-004) | CODE_VERIFIED / RUNTIME_VERIFIED (entorno aislado) | `infrastructure/gateway/nginx.conf:124-132`; `nginx-behind-proxy.conf:103-111`; `infrastructure/gateway/tests/replay-gateway.test.ts` |
 | 301 a http bloqueado en producción | BROWSER (auditoría, interna) | auditoría del 2026-10-15, pasada 2 ([resumen](../audits/2026-10-15/README.md)) |
 | `/api/healthz` y `/grafana/` sin Grafana ⇒ 404 | TEST | `infrastructure/gateway/tests/replay-gateway.test.ts` |
-| Escrituras de replay con secreto | CODE_VERIFIED | `apps/replay-service/src/server.ts:111,252` (`requireWriteAuth`) |
+| El replay-service no tiene rutas de replay | CODE_VERIFIED (2027-01-01) | `apps/replay-service/src/main.ts` |

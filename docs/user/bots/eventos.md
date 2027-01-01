@@ -23,7 +23,7 @@ Siempre llegan `tick` y `kind`. El resto depende del tipo y puede faltar:
 | `position` | Posición, solo si es pública o la has percibido. |
 | `score` | Marcador tras el evento. |
 | `reason` | Motivo corto de un rechazo (abajo). |
-| `ticksRemaining` | Ticks que faltan (por ejemplo, para el final de una ronda). |
+| `ticksRemaining` | Ticks que faltan (por ejemplo, para el final de una ronda). Está en el contrato, pero hoy ningún evento lo lleva. |
 
 ## Tipos de evento
 
@@ -42,7 +42,7 @@ Siempre llegan `tick` y `kind`. El resto depende del tipo y puede faltar:
 | `radio_dropped` | Uno de tus mensajes de radio no salió (con `reason`). |
 | `rejected_action` | Una acción tuya no se pudo hacer (con `reason`). |
 | `decision_timeout` | No llegó tu orden a tiempo en un ciclo. |
-| `round_ending` | La ronda está a punto de terminar. |
+| `round_ending` | La ronda está a punto de terminar. **Hoy no se envía**: está reservado en el contrato. Para saber cuánto queda, cuenta los ticks. |
 
 Tu código debe **ignorar los tipos que no conozca**: el contrato puede añadir más.
 

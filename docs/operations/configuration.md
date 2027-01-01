@@ -67,10 +67,10 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `TRUST_PROXY_HOPS` | `api` | `1` | no | entero `0..8`; inválido → la API no arranca; `2` detrás de un proxy inverso |
 | `DATABASE_URL` | `api`, `tournament-worker`, `bot-build-worker`, `replay-service`, `db-setup` | vacío | no | vacío = Postgres del stack vía `PGHOST`; con perfil `external-db` apunta a un PostgreSQL externo. Con sólo esta, todos comparten usuario |
 | `API_DATABASE_URL`, `WORKER_DATABASE_URL`, `BUILD_WORKER_DATABASE_URL`, `REPLAY_DATABASE_URL`, `ADMIN_DATABASE_URL` | el servicio de cada una; la última, `db-setup` | `${DATABASE_URL}` | no | base externa con un usuario por servicio ([upgrades.md](upgrades.md#un-rol-de-base-de-datos-por-servicio)) |
-| `ARENA_ENGINE_URL` | `api` | `http://arena-engine:8081` | no | **legado**: la API ya no cablea el runner HTTP de `/run` (cierre funcional; `server.ts`) |
+| `ARENA_ENGINE_URL` | `api` | `http://arena-engine:8081` | no | la API sólo la usa para preguntar la versión del servicio en **Versiones y comprobaciones**; no le pide batallas |
 | `S9_ENABLE_REAL_BATTLE_RUNS` | `api` | vacío (apagado) | no | **legado**: sólo cambia `realBattleRuns.enabled` en `/system/status`; `POST /battles/{id}/run` ya sólo delega en la cola |
-| `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | límite de `/run` concurrentes |
-| `REPLAY_SERVICE_URL` | `api` | `http://replay-service:8083` | no | ingesta del replay del camino `/run` |
+| `S9_MAX_CONCURRENT_REAL_BATTLE_RUNS` | `api` | vacío | no | sin efecto en la ejecución: limitaba el antiguo `/run` ([TD-074](../roadmap/technical-debt.md#td-074)). La concurrencia real es `TOURNAMENT_WORKER_CONCURRENCY` |
+| `REPLAY_SERVICE_URL` | `api` | `http://replay-service:8083` | no | la API sólo la usa para conocer la salud y la versión del servicio; no envía replays |
 | `REPLAY_INGEST_REQUIRED` | `api` | vacío | no | camino legado `/run` (apagado): `1` = la batalla es `failed` (la ingesta está retirada desde V1 REPLAYS PR-4b; nunca hay archivo) |
 | `DOCKER_PROXY_URL` | `tournament-worker` | vacío (sin defecto a propósito) | **sí** para ejecutar batallas | vacío = el worker NO reclama `run_battle` y lo anuncia al arrancar (`battleExecution: disabled`); con valor, ejecuta cada batalla con el artefacto firmado de cada bot |
 | `DOCKER_PROXY_URL` | `bot-build-worker` | `http://docker-proxy.internal:2375` | **sí** para validar bots | sin proxy, todo build se rechaza «sandbox no verificado» |
@@ -85,7 +85,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `S9_PUBLIC_SPECTATE_ENABLED` | `api` | vacío (apagado) | no | **sólo valor inicial**: la primera API que arranca sobre una BD sin fila `app_runtime_settings` (migración 021) la crea con este valor; **desde entonces manda la fila**, no el entorno. Se cambia en Administración → «Acceso público / Broadcast» (`PATCH /admin/settings/public-access`, sólo admin), sin reiniciar. Quitar o poner la variable con la fila ya creada **no** cierra ni abre nada. Sin lectura válida de la BD el valor es apagado (fail-closed); el entorno no se usa como fallback. El `tournament-worker` no crea la fila: lee la misma que la API y no mira esta variable |
 | `S9_PUBLIC_REPLAYS_ENABLED` | `api` | vacío (apagado) | no | **sólo valor inicial**, igual que el anterior: replays públicos (anónimos) sólo de batallas `finished` mostrables en público (todos los bots `public` o torneo con retransmisión). Para cerrarlos, apágalos en Administración (o `PATCH` con `publicReplaysEnabled: false`), no quites la variable; el gateway ya no sirve `/replays/*` ([TD-004](../roadmap/technical-debt.md#td-004)) |
 | `S9_RUNTIME_SETTINGS_REFRESH_MS` | `api`, `tournament-worker` | `5000` | no | cada cuánto relee cada proceso la fila `app_runtime_settings`: es la **latencia máxima** con que un cambio hecho en otro proceso llega a éste (el proceso que lo guarda lo aplica en el acto). Entero `500..60000`; otro valor ⇒ `5000`. Si la BD no responde, el último valor se conserva `3 ×` este tiempo y después ambos ajustes valen apagado |
-| `S9_METRICS_ENABLED` | `api` | vacío (apagado) | no | `/metrics` |
+| `S9_METRICS_ENABLED` | `api`, `tournament-worker` | vacío (apagado) | no | `/metrics` |
 | `API_ENTRY`, `ENGINE_ENTRY`, `WORKER_ENTRY`, `BOT_MANAGER_ENTRY`, `BOT_BUILD_WORKER_ENTRY`, `REPLAY_SERVICE_ENTRY` | servicios Node (`SERVICE_ENTRY`) | el `main`/`server` de cada app | no | no tocar salvo depuración |
 | `RESTIC_REPOSITORY` | `backup` | vacío | **sí** para tener copias | `sftp:usuario@host:/ruta` (ruta dentro del chroot) o ruta montada |
 | `RESTIC_HOSTNAME` | `backup` | un nombre lógico fijo | **sí** (vacío aborta el arranque) | agrupa la retención; no cambiarlo en producción |
@@ -93,7 +93,7 @@ Estado de una instalación 0.5.0 recién desplegada con el compose de `main` y e
 | `REPLAY_RETENTION_DAYS` | `backup` | `180` | no | entero 1-36500 (validado antes del `pg_dump`); replays publicados de más edad no se copian; oficiales y protegidos (`replay_artifacts`) siempre. **Valor por defecto**: manda el guardado en Administración → Backups |
 | `BUILD_COMMIT` / `BUILD_DATE` | `build.args` de todas las imágenes propias | `unknown` | **sí al construir** | identidad ADR-016; sólo afecta a `build` |
 | `BROADCAST_URL`, `RTMPS_URL`, `STREAM_MODE`, `STREAM_ENCODER`, `STREAM_RATE_CONTROL`, `STREAM_AUTOSTART` | `streamer` (perfil `streaming`) | ver compose | no | fuera del perfil `production`. `STREAM_RATE_CONTROL` es el valor por defecto: manda el guardado en Administración → Streaming |
-| `ALERT_WEBHOOK_URL`, `ALERT_EMAIL`, `PG_EXPORTER_URI` | perfil `observability` | — | no | observabilidad no desplegada en producción |
+| `ALERT_WEBHOOK_URL`, `ALERT_EMAIL`, `PG_EXPORTER_URI` | perfil `observability` | — | no | observabilidad no desplegada en producción. `ALERT_EMAIL` no la usa ningún servicio del compose: fijarla no envía correos |
 
 > **Una sola autoridad de ejecución.** Toda batalla la ejecuta `tournament-worker` (reserva
 > atómica + lease + cierre exactamente una vez). La API ya no construye el runner HTTP de `/run`,

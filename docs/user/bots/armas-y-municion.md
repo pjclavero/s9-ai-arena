@@ -9,7 +9,7 @@ Las cifras de cada arma y de cada tipo de munición (daño, recarga, velocidad d
 3. Si todo va bien: se gasta **un disparo** de la munición y la energía de la acción, el arma empieza su recarga y sale un proyectil **hacia donde apunta la torreta en ese instante**, con una pequeña dispersión al azar.
 4. El proyectil vuela a su velocidad y **choca con lo primero que encuentra**: un muro, una caja o un vehículo. Dura un tiempo limitado en vuelo, así que no llega al infinito.
 
-Por eso lo importante es **apuntar bien antes de disparar**: la torreta gira despacio (rad/s según el arma) y un cañón tarda más que una ametralladora. Mira si `self.turretHeading` ya coincide con el ángulo al blanco antes de pedir fuego, o pide fuego igualmente y acepta que fallarás mientras gira.
+Por eso lo importante es **apuntar bien antes de disparar**: la torreta gira despacio, a una velocidad que depende del **chasis** y no del arma: 2,2 rad/s en el ligero y 1,0 en el medio y el pesado. Mira si `self.turretHeading` ya coincide con el ángulo al blanco antes de pedir fuego, o pide fuego igualmente y acepta que fallarás mientras gira.
 
 ## Daño
 
@@ -21,7 +21,7 @@ Por eso lo importante es **apuntar bien antes de disparar**: la torreta gira des
 
 ## La munición
 
-- La munición es un módulo que se monta junto al arma (ranura `ammo_main`). Cada tipo tiene un número de **disparos** y un multiplicador de daño distintos.
+- La munición es un módulo que se monta junto al arma (ranura `ammo_main`). Cada tipo tiene un número de **disparos** y un multiplicador de daño distintos. La perforante sólo hace más daño (×1,2): no se salta el blindaje ni atraviesa vehículos.
 - Un arma sólo usa **munición compatible** (un cañón no dispara munición estándar, una ametralladora no dispara perforante). El editor de loadout lo valida al guardar.
 - Cuántos disparos te quedan: `ammo` del módulo de munición en `self.modules`. Cuando llega a 0, tus disparos se rechazan con `no_ammo` y **no hay forma de recargar** dentro de la batalla; si reapareces, vuelves con la munición llena.
 - Ahorra munición: dispara sólo cuando tengas un blanco, no en cada ciclo.
