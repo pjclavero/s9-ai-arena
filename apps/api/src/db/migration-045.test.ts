@@ -39,6 +39,20 @@ it("[MIG045_IDA_Y_VUELTA] sin historial se deshace por nombre y se reaplica sin 
   expect(await tournament()).toEqual({ ...before, champion_status: "firm" });
 });
 
+it("[MIG045_PERMISO] al deshacerla, el worker pierde el permiso que limitaba su guarda", async () => {
+  await h.as("s9_worker");
+  const can = async () =>
+    (
+      await h.db.raw(`SELECT has_column_privilege('s9_worker', 'rating_events', 'reverted', 'UPDATE') AS a,
+                             has_column_privilege('s9_worker', 'scoped_rating_events', 'reverted', 'UPDATE') AS b,
+                             has_column_privilege('s9_worker', 'ratings', 'rating', 'UPDATE') AS c`)
+    ).rows[0];
+  expect(await can()).toEqual({ a: true, b: true, c: true });
+  await rollbackNamed(h.db, NAME);
+  expect(await can()).toEqual({ a: false, b: false, c: true });
+  await migrateNamed(h.db, NAME);
+});
+
 it("[MIG045_HISTORIAL] sólo crece, cada fila tiene sentido y, con alguna, la vuelta atrás se niega", async () => {
   const bot = (await tournament()).champion_bot_id;
   const add = (row: object) =>

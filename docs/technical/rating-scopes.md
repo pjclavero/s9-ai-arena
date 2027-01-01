@@ -62,7 +62,7 @@ Para reconstruir un historial basta con `base` y los apuntes no anulados.
 
 - **Repetir un trabajo no duplica nada.** Clave única por batalla, ámbito y sujeto.
 - **Dos resultados a la vez no se pisan.** Se bloquea la batalla y después las valoraciones, siempre en el mismo orden.
-- **Anular devuelve el cambio exacto** en los tres ámbitos (`returnAnnulledRatings`, en el worker) y deja el apunte marcado.
+- **Anular devuelve el cambio exacto** en los tres ámbitos (`returnAnnulledRatings`, en el worker) y deja el apunte marcado. No recalcula las batallas posteriores ([detalle](champion-review.md#anular-un-resultado)).
 - **No bloquea a V1.** Se calcula al final del trabajo `update_standings`, en otra transacción: si falla, el Elo individual y la clasificación ya están guardados.
 
 ## Perfiles de Elo

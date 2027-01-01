@@ -23,7 +23,9 @@ Sólo una batalla **oficial, terminada, con resultado deportivo y de un torneo**
 1. La API marca `battles.reverted_at`, revisa al campeón, apunta la auditoría (`battle.annulled`) y encola `update_standings`, todo en una transacción. Desde ahí la batalla [no cuenta en ninguna tabla](competition-scoring.md#batallas-anuladas).
 2. El worker devuelve el Elo del bot, de su versión y de su equipo, y recalcula la clasificación. Si la batalla aún no había puntuado, ya no puntuará.
 
-Hasta que termina el segundo paso, la temporada no se puede cerrar. Los cruces que salieron de ese resultado no se rehacen: la vista previa los enumera.
+Hasta que termina el segundo paso, la temporada no se puede cerrar: lo impide cualquier batalla anulada con apuntes de Elo sin devolver, siga o no su trabajo en la cola. Si se descartó, la ficha de la batalla ofrece **«Reintentar la devolución del Elo»**. Los cruces que salieron de ese resultado no se rehacen: la vista previa los enumera.
+
+**Devolver no es recalcular.** Se resta a cada uno el cambio exacto que le dio esa batalla. Las que jugó después se puntuaron con el Elo que tenía entonces y no se tocan, así que el resultado puede diferir en algún punto del que saldría de volver a jugar la temporada entera sin ella.
 
 La vista previa anula de verdad dentro de una transacción y la deshace, así que no hay otra cuenta que pueda equivocarse. La excepción es el Elo, que calcula a partir de los apuntes: si entre medias se juega otra batalla, el de partida será otro, pero lo que se devuelve es lo mismo.
 
@@ -52,10 +54,11 @@ La vista previa anula de verdad dentro de una transacción y la deshace, así qu
 |---|---|
 | `previewBattleAnnulment` | `POST /admin/battles/{battleId}/annul/preview` |
 | `annulBattle` | `POST /admin/battles/{battleId}/annul` |
+| `retryRatingReturn` | `POST /admin/battles/{battleId}/annul/retry` |
 | `getChampionReview` | `GET /admin/tournaments/{tournamentId}/champion` |
 | `decideChampion` | `POST /admin/tournaments/{tournamentId}/champion` |
 
-Las cuatro son de administrador. Las dos que cambian algo piden motivo, la frase que da el servidor y la contraseña (y el código, con 2FA). `decideChampion` pide además la `version` leída: si otro decidió antes, 409 `version_conflict`. En público, `getBattle` lleva `annulled` y `getTournament`, `championReview`, `null` si es firme.
+Las cinco son de administrador. `annulBattle` y `decideChampion` piden motivo, la frase que da el servidor y la contraseña (y el código, con 2FA). `decideChampion` pide además la `version` leída: si otro decidió antes, 409 `version_conflict`. En público, `getBattle` lleva `annulled` y `getTournament`, `championReview`, `null` si es firme.
 
 ## Para quien desarrolla
 

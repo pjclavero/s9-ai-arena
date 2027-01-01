@@ -40,6 +40,7 @@ import {
   type BattleVisibility,
 } from "../battle-access.js";
 import { loadRuleset } from "../../../../packages/game-rules/index.js";
+import { ratingReturnPending } from "../services/battle-annulment.js"; // v1x:A
 import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
@@ -636,7 +637,13 @@ export function battleRoutes(
   defineOperation(router, "getBattle", async (req, res) => {
     const battle = await withMapName(db, await getReadableBattleOr404(db, pathParam(req, "battleId"), req.auth, vis()));
     res.setHeader("Cache-Control", NO_STORE);
-    res.json(battleToJson(battle, await loadParticipants(db, battle.id), req.auth ?? null));
+    res.json({
+      ...battleToJson(battle, await loadParticipants(db, battle.id), req.auth ?? null),
+      // v1x:A · sólo para un administrador, que es quien puede reintentarlo.
+      ...(battle.reverted_at && (req.auth?.rank ?? 0) >= ROLE_RANK.admin
+        ? { ratingReturnPending: await ratingReturnPending(db, battle.id) }
+        : {}),
+    });
   });
 
   defineOperation(router, "createPracticeBattle", async (req, res) => {

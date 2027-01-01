@@ -179,3 +179,37 @@ export function AnnulBattlePanel(props: { battleId: string; me: Me; onDone: () =
     </ConfirmDestructive>
   );
 }
+
+/** Batalla ya anulada cuyo Elo no ha vuelto todavía. */
+export function RatingReturnPanel(props: { battleId: string; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  async function retry() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("POST", `/admin/battles/${encodeURIComponent(props.battleId)}/annul/retry`);
+      setSent(true);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+      props.onDone();
+    }
+  }
+  return (
+    <Panel data-testid="rating-return">
+      <h3>Elo sin devolver</h3>
+      <p>
+        El resultado ya no cuenta, pero falta devolver el Elo que movió. Suele tardar unos segundos; hasta entonces no
+        se puede cerrar la temporada.
+      </p>
+      {sent && <p role="status">Encargado. Actualiza la ficha en unos segundos.</p>}
+      <FormError error={error} data-testid="rating-return-error" />
+      <Button disabled={busy || sent} onClick={() => void retry()} data-testid="rating-return-retry">
+        Reintentar la devolución del Elo
+      </Button>
+    </Panel>
+  );
+}

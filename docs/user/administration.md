@@ -234,13 +234,13 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 
 En la ficha de una batalla oficial terminada de un torneo, **«Anular resultado» → «Ver qué pasaría…»** enseña, sin cambiar nada, el Elo que se devuelve, cómo quedan la tabla y el campeonato, qué pasa con el campeón y qué enfrentamientos salieron de ese resultado. Para anular hacen falta un motivo, la frase y tu contraseña. **No tiene vuelta atrás.**
 
-- La batalla y su replay se conservan, con el aviso «Resultado anulado». El Elo se devuelve en unos segundos.
+- La batalla y su replay se conservan, con el aviso «Resultado anulado». El Elo se devuelve en unos segundos; si no llega, la ficha de la batalla permite **reintentarlo**. Se resta exactamente lo que movió esa batalla: las que se jugaron después no se recalculan.
 - Los enfrentamientos ya emparejados **no se rehacen**.
 - Con la temporada cerrada no se puede anular.
 
 Si el torneo había terminado y su campeón ya no es el que sale de los resultados, sigue siéndolo, pero como **provisional**. En la ficha del torneo, **«Revisión del campeón»** permite **ratificarlo** o **rectificarlo** hacia otro participante (viene elegido el que sale hoy, si lo hay). No cambia puntos ni Elo, y se puede hacer con la temporada cerrada. Si después se anula otra batalla del torneo, vuelve a quedar provisional. Todos ven si el campeón es provisional, confirmado o rectificado; el motivo y quién lo decidió, sólo los administradores.
 
-Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried`, `tournament.cancelled`, `battle.annulled`, `tournament.champion_ratified` y `tournament.champion_rectified` (con quién lo hizo; nunca el texto del error ni la contraseña).
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried`, `tournament.cancelled`, `battle.annulled`, `battle.rating_return_retried`, `tournament.champion_ratified` y `tournament.champion_rectified` (con quién lo hizo; nunca el texto del error ni la contraseña).
 
 ## Replays y almacenamiento
 

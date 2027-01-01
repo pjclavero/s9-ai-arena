@@ -210,10 +210,15 @@ export async function updateSeason(db: Db, ctx: SeasonCtx, id: string, body: Row
 
 // ------------------------------------------------- activar, cerrar y pasar a pruebas
 
+/** Condición SQL sobre `battles b`: anulada, pero con apuntes de Elo sin devolver. No depende de la cola. */
+export const RATING_NOT_RETURNED = `b.reverted_at IS NOT NULL AND (
+  EXISTS (SELECT 1 FROM rating_events e WHERE e.battle_id = b.id AND NOT e.reverted)
+  OR EXISTS (SELECT 1 FROM scoped_rating_events e WHERE e.battle_id = b.id AND NOT e.reverted))`;
+
 export interface SeasonBlocker {
-  /** Torneo sin terminar, resultado de un torneo sin aplicar o campeonato en juego. */
-  kind: "tournament" | "result" | "championship";
-  /** Del torneo o del campeonato. */
+  /** Torneo sin terminar, resultado sin aplicar, batalla anulada con su Elo sin devolver o campeonato en juego. */
+  kind: "tournament" | "result" | "annulment" | "championship";
+  /** Del torneo, de la batalla anulada o del campeonato. */
   id: string;
   name: string;
   state: string;
@@ -262,7 +267,16 @@ async function blockersOf(db: Db, id: string, championshipStates = ["active"]): 
         AND (b.status = 'running' OR b.id::text IN (
               SELECT j.payload->>'battleId' FROM jobs j
                WHERE j.kind IN ('process_result','update_standings') AND j.status IN ('queued','running','needs_review')))
+        AND NOT (${RATING_NOT_RETURNED})
       GROUP BY t.id, t.name, t.state ORDER BY t.name, t.id`,
+    { id },
+  )) as { rows: Row[] };
+  const annulments = (await db.raw(
+    `SELECT 'annulment' AS kind, b.id, t.name, t.state, 1 AS battles
+       FROM battles b
+       JOIN tournaments t ON t.id = b.tournament_id
+      WHERE t.season_id = :id AND ${RATING_NOT_RETURNED}
+      ORDER BY t.name, b.id`,
     { id },
   )) as { rows: Row[] };
   const championships = (await db("championships")
@@ -270,7 +284,7 @@ async function blockersOf(db: Db, id: string, championshipStates = ["active"]): 
     .whereIn("state", championshipStates)
     .orderBy("name")
     .select(db.raw("'championship' AS kind"), "id", "name", "state", db.raw("0 AS battles"))) as Row[];
-  return [...rows, ...pending.rows, ...championships].map((r) => ({
+  return [...rows, ...pending.rows, ...annulments.rows, ...championships].map((r) => ({
     kind: r.kind,
     id: r.id,
     name: r.name,
@@ -323,7 +337,9 @@ async function planOf(db: Db, s: Row, action: SeasonAction): Promise<SeasonPlan>
     blockers,
     unfinished:
       action === "convert" && !problem
-        ? (await blockersOf(db, s.id, ["draft", "active"])).filter((b) => b.kind !== "result")
+        ? (await blockersOf(db, s.id, ["draft", "active"])).filter(
+            (b) => b.kind === "tournament" || b.kind === "championship",
+          )
         : [],
     closes: closes ? await seasonToJson(db, closes) : null,
     ...(await usage(db, s.id)),

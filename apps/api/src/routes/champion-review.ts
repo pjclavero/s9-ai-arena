@@ -9,7 +9,7 @@ import { notFound, tooMany } from "../errors.js";
 import { pathParam } from "../params.js";
 import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import { requireStrongReauth } from "./auth.js";
-import { annulBattle, previewAnnulment } from "../services/battle-annulment.js";
+import { annulBattle, previewAnnulment, retryRatingReturn } from "../services/battle-annulment.js";
 import { championReview, decideChampion } from "../services/champion-review.js";
 
 export function championReviewRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): Router {
@@ -31,6 +31,10 @@ export function championReviewRoutes(db: Db, deps: { actionLimiter: RateLimiterL
   defineOperation(router, "annulBattle", async (req, res) => {
     await reauth(req);
     res.json(await annulBattle(db, ctx(req), pathParam(req, "battleId"), body(req)));
+  });
+  // Sin contraseña: no decide nada nuevo, sólo termina una anulación ya confirmada.
+  defineOperation(router, "retryRatingReturn", async (req, res) => {
+    res.status(202).json(await retryRatingReturn(db, ctx(req), pathParam(req, "battleId")));
   });
   defineOperation(router, "getChampionReview", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");

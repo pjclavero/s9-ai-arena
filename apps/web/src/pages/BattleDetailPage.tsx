@@ -49,7 +49,7 @@ import {
   type ParticipantLike,
 } from "../battle-result.js";
 import { LiveStatus, StatusBadge } from "../ui/primitives.js";
-import { AnnulBattlePanel } from "./competition/AnnulBattlePanel.js"; // v1x:A
+import { AnnulBattlePanel, RatingReturnPanel } from "./competition/AnnulBattlePanel.js"; // v1x:A
 
 interface DetailParticipant extends ParticipantLike {
   cpuMs?: number | null;
@@ -66,6 +66,8 @@ interface BattleDetail extends BattleLike {
   official?: boolean;
   /** v1x:A · un administrador anuló el resultado. */
   annulled?: boolean;
+  /** v1x:A · sólo le llega a un administrador. */
+  ratingReturnPending?: boolean;
   createdAt?: string;
   participants: DetailParticipant[];
   /** R-RULES · copia de las reglas con que se jugó (ausente en batallas anteriores). */
@@ -283,6 +285,9 @@ export function BattleDetailPage(props: { id: string; me?: Me | null }) {
             </ResourceView>
             {stats.status === "ready" && Object.keys(stats.data.diagnostics ?? {}).length > 0 && (
               <DiagnosticsSection b={b} diagnostics={stats.data.diagnostics} />
+            )}
+            {b.ratingReturnPending && (
+              <RatingReturnPanel battleId={props.id} onDone={() => reloadBattle({ silent: true })} />
             )}
             {/* v1x:A · la API decide si se puede; aquí sólo se ofrece donde tiene sentido. */}
             {props.me?.roles.includes("admin") &&

@@ -24,7 +24,7 @@ export interface SeasonPlan {
   allowed: boolean;
   problem: { error: string; message: string } | null;
   blockers: {
-    kind: "tournament" | "result" | "championship";
+    kind: "tournament" | "result" | "annulment" | "championship";
     id: string;
     name: string;
     state: string;
@@ -67,7 +67,9 @@ export function planSummary(p: SeasonPlan): string {
 }
 
 const blockerHref = (b: { kind: string; id: string }) =>
-  b.kind === "championship" ? "#/championships" : `#/tournaments/${encodeURIComponent(b.id)}`;
+  b.kind === "championship"
+    ? "#/championships"
+    : `#/${b.kind === "annulment" ? "battles" : "tournaments"}/${encodeURIComponent(b.id)}`;
 
 function Blockers(props: { plan: SeasonPlan }) {
   if (props.plan.blockers.length === 0) return null;
@@ -78,6 +80,8 @@ function Blockers(props: { plan: SeasonPlan }) {
           <a href={blockerHref(b)}>{b.name}</a>:{" "}
           {b.kind === "championship" ? (
             "campeonato en juego. Ciérralo o cancélalo antes."
+          ) : b.kind === "annulment" ? (
+            "falta devolver el Elo de una batalla anulada. Espera unos segundos o reinténtalo en su ficha."
           ) : b.kind === "tournament" ? (
             `${labelOf(TOURNAMENT_STATE_NAME, b.state).toLowerCase()}, con ${b.battles} batallas. Tiene que terminar, cancelarse o, si no ha jugado, cambiar de temporada.`
           ) : (

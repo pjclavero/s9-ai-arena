@@ -34,7 +34,8 @@ export const m045_champion_review: Migration = {
           (status = 'provisional') = (battle_id IS NOT NULL) AND (status = 'rectified') = (previous_id <> champion_id))
       );
       CREATE INDEX tournament_champion_events_idx ON tournament_champion_events (tournament_id, id);
-      CREATE FUNCTION tournament_champion_events_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION tournament_champion_events_immutable() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, public, pg_temp AS $$
       BEGIN
         RAISE EXCEPTION 'el historial del campeón no cambia';
       END $$;
@@ -43,7 +44,8 @@ export const m045_champion_review: Migration = {
 
       -- El worker devuelve el Elo de una batalla ANULADA, pero no puede anular: su permiso sobre "reverted" sólo vale
       -- para apuntes de una batalla ya marcada, y nunca para volver a ponerlos. El dueño de la tabla no tiene límite.
-      CREATE FUNCTION rating_events_revert_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+      CREATE FUNCTION rating_events_revert_guard() RETURNS trigger LANGUAGE plpgsql
+        SET search_path = pg_catalog, public, pg_temp AS $$
       BEGIN
         IF NEW.reverted IS DISTINCT FROM OLD.reverted
            AND NOT (NEW.reverted AND EXISTS (SELECT 1 FROM battles WHERE id = OLD.battle_id AND reverted_at IS NOT NULL))
@@ -64,6 +66,12 @@ export const m045_champion_review: Migration = {
   },
   async down(db) {
     await db.raw(`
+      -- Sin la guarda, ese permiso dejaría al worker marcar cualquier apunte.
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 's9_worker') THEN
+          REVOKE UPDATE (reverted) ON rating_events, scoped_rating_events FROM s9_worker;
+        END IF;
+      END $$;
       DROP FUNCTION IF EXISTS rating_events_revert_guard() CASCADE;
       DROP TABLE IF EXISTS tournament_champion_events;
       DROP FUNCTION IF EXISTS tournament_champion_events_immutable();

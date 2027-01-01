@@ -4557,6 +4557,26 @@ paths:
         '409': { description: 'battle_already_annulled · battle_not_annullable · season_closed. No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /admin/battles/{battleId}/annul/retry:
+    post:
+      tags: [admin]
+      operationId: retryRatingReturn
+      summary: >-
+        Vuelve a encargar la devolución del Elo de una batalla ya anulada, si su trabajo se descartó. No anula nada nuevo.
+        Queda en la auditoría (`battle.rating_return_retried`).
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '202':
+          description: Encargado
+          content:
+            application/json:
+              schema: { type: object, required: [battleId, queued], properties: { battleId: { type: string }, queued: { type: boolean } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rating_already_returned · rating_return_queued · battle_not_annullable', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /admin/tournaments/{tournamentId}/champion:
     get:
       tags: [admin, tournaments]
@@ -5498,13 +5518,13 @@ components:
           properties: { error: { type: string }, message: { type: string } }
         blockers:
           type: array
-          description: 'Torneos sin terminar (`tournament`), resultados aún sin aplicar (`result`) y campeonatos en juego (`championship`)'
+          description: 'Torneos sin terminar (`tournament`), resultados aún sin aplicar (`result`), batallas anuladas con su Elo sin devolver (`annulment`) y campeonatos en juego (`championship`)'
           items:
             type: object
             required: [kind, id, name, state, battles]
             properties:
-              kind: { enum: [tournament, result, championship] }
-              id: { type: string, description: 'Del torneo o del campeonato' }
+              kind: { enum: [tournament, result, annulment, championship] }
+              id: { type: string, description: 'Del torneo, de la batalla anulada o del campeonato' }
               name: { type: string }
               state: { type: string }
               battles: { type: integer }
@@ -6515,6 +6535,7 @@ components:
         rulesetId: { type: string }
         mapName: { type: string, description: 'UX-D · nombre del mapa para la UI.' }
         annulled: { type: boolean, description: 'Presente y true si un administrador anuló el resultado: no cuenta en ningún sitio' }
+        ratingReturnPending: { type: boolean, description: 'Sólo en getBattle, a un administrador y si está anulada: su Elo aún no se ha devuelto' }
         createdAt: { type: string, format: date-time }
         participants:
           type: array

@@ -14,11 +14,13 @@ import { isUuid } from "../params.js";
 import type { Pairing } from "../../../tournament-worker/src/formats.js";
 import { enqueueJob } from "../../../tournament-worker/src/queue.js";
 import type { ChampionStatus, Decision } from "../../../tournament-worker/src/champion.js";
-import { frozenRules, tableWithRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { V1_RULES } from "../../../../packages/competition/templates.js";
+import { frozenRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { computeTournamentTable } from "../../../tournament-worker/src/match-outcomes.js";
 import { countedMatch, lockTournament, pairingOf, tournamentChampion } from "../../../tournament-worker/src/results.js";
 import { annulBattleInTrx } from "../../../tournament-worker/src/standings.js";
 import { championshipPoints } from "./championships.js";
-import { reasonOf, type SeasonCtx } from "./seasons.js";
+import { RATING_NOT_RETURNED, reasonOf, type SeasonCtx } from "./seasons.js";
 import { requirePhrase } from "./admin-battle-queue.js";
 
 type Row = Record<string, any>;
@@ -79,14 +81,20 @@ function changes(before: TableLine[], after: TableLine[]): TableChange[] {
   });
 }
 
+/** La misma tabla, con los mismos puestos, que enseña la ficha del torneo (`getTournamentPointsTable`). */
 async function tableOf(trx: Db, t: Row): Promise<TableLine[]> {
-  const rows = await tableWithRules(trx, t as never, await frozenRules(trx, t.id));
+  const { rows } = await computeTournamentTable(trx, t as never, (await frozenRules(trx, t.id))?.scoring ?? V1_RULES);
+  const lines = rows.map(({ participant: p, rank, total }) => ({
+    id: p.kind === "team" ? p.teamId : p.botId,
+    rank,
+    total,
+  }));
   const name = await namesOf(
     trx,
     t.format === "teams",
-    rows.map((r) => r.id),
+    lines.map((l) => l.id),
   );
-  return rows.map((r, i) => ({ ...name(r.id), rank: i + 1, total: r.points }));
+  return lines.map((l) => ({ ...name(l.id), ...l }));
 }
 
 /** Lo que se va a devolver: los apuntes vigentes de la batalla en los tres Elo. */
@@ -267,4 +275,35 @@ export async function annulBattle(db: Db, ctx: SeasonCtx, battleId: string, body
     return status;
   });
   return { battleId: b.id as string, annulled: true as const, championStatus };
+}
+
+/** ¿Está anulada y su Elo sigue sin devolver? Se mira en los apuntes, no en la cola: el trabajo pudo descartarse. */
+export async function ratingReturnPending(db: Db, battleId: string): Promise<boolean> {
+  return (await db("battles as b").where("b.id", battleId).whereRaw(RATING_NOT_RETURNED).first("b.id")) !== undefined;
+}
+
+/** Vuelve a encargar al worker la devolución del Elo. No anula nada: completa lo ya confirmado, y sólo si falta. */
+export async function retryRatingReturn(db: Db, ctx: SeasonCtx, battleId: string) {
+  const { id } = await battleRow(db, battleId);
+  await db.transaction(async (trx) => {
+    const b = (await trx("battles").where({ id }).forUpdate().first()) as Row; // de dos a la vez, una
+    if (!(await ratingReturnPending(trx, id)))
+      throw conflict("rating_already_returned", "No hay ningún Elo de esa batalla por devolver");
+    const live = await trx("jobs")
+      .where({ kind: "update_standings" })
+      .whereRaw("payload->>'battleId' = ?", [id])
+      .whereIn("status", ["queued", "running", "needs_review"])
+      .pluck("status");
+    if (live.includes("needs_review"))
+      throw conflict("rating_return_queued", "Ese trabajo está pendiente de revisión: reencólalo en «Batallas y cola»");
+    if (live.length > 0) throw conflict("rating_return_queued", "Ya está en la cola: espera unos segundos");
+    await enqueueJob(trx, "update_standings", { tournamentId: b.tournament_id, battleId: id });
+    await audit(trx, {
+      ...ctx,
+      action: "battle.rating_return_retried",
+      target: `battle:${id}`,
+      detail: { tournamentId: b.tournament_id },
+    });
+  });
+  return { battleId: id as string, queued: true as const };
 }

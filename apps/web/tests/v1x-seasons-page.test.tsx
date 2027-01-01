@@ -143,6 +143,7 @@ describe("v1x:A · Administración → Temporadas", () => {
           { kind: "tournament", id: "t1", name: "Copa", state: "open", battles: 0 },
           { kind: "result", id: "t2", name: "Liga", state: "finished", battles: 1 },
           { kind: "championship", id: "c1", name: "Gran Premio", state: "active", battles: 0 },
+          { kind: "annulment", id: "b7", name: "Trofeo", state: "finished", battles: 1 },
         ],
       });
     render(<SeasonsPage me={ME} />);
@@ -150,6 +151,8 @@ describe("v1x:A · Administración → Temporadas", () => {
     const items = [...(await screen.findByTestId("season-blockers")).querySelectorAll("li")].map((l) => l.textContent);
     expect(items[0]).toContain("Copa");
     expect(items[1]).toContain("falta aplicar el resultado");
+    expect(items[3]).toContain("falta devolver el Elo");
+    expect(screen.getByText("Trofeo").getAttribute("href")).toBe("#/battles/b7");
     expect(screen.getByText("Gran Premio").getAttribute("href")).toBe("#/championships");
     expect(screen.getByText("Copa").getAttribute("href")).toBe("#/tournaments/t1");
     expect(screen.queryByTestId("confirm-destructive")).toBeNull();

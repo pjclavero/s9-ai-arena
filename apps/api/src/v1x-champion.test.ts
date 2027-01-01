@@ -11,8 +11,12 @@ import { tokenFor } from "./testing/helpers.js";
 import { DEFAULT_RULESET_ID, DEV_PASSWORD, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { createApp } from "./app.js";
 import type { JobRow } from "../../tournament-worker/src/queue.js";
-import { handleProcessResult } from "../../tournament-worker/src/results.js";
-import { handleUpdateStandings, revertOfficialBattle } from "../../tournament-worker/src/standings.js";
+import { handleProcessResult, lockTournament } from "../../tournament-worker/src/results.js";
+import {
+  annulBattleInTrx,
+  handleUpdateStandings,
+  revertOfficialBattle,
+} from "../../tournament-worker/src/standings.js";
 import { createBots, registerSeason, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
 
 type Body = Record<string, any>;
@@ -51,17 +55,20 @@ async function played(t: string, round: number, home: Side, away: Side, extra: B
     home: home.id,
     away: away.id,
   };
-  const [m] = await h
-    .db("matches")
-    .insert({
-      tournament_id: t,
-      round,
-      slot: pairing.slot,
-      state: "running",
-      final: extra.final === true,
-      pairing: JSON.stringify(pairing),
-    })
-    .returning("id");
+  const same = extra.sameMatchAs && (await h.db("battles").where({ id: extra.sameMatchAs }).first("match_id"));
+  const [m] = same
+    ? [{ id: same.match_id }]
+    : await h
+        .db("matches")
+        .insert({
+          tournament_id: t,
+          round,
+          slot: pairing.slot,
+          state: "running",
+          final: extra.final === true,
+          pairing: JSON.stringify(pairing),
+        })
+        .returning("id");
   const [b] = await h
     .db("battles")
     .insert({
@@ -310,12 +317,34 @@ describe("anular un resultado", () => {
 
   it("la temporada no se cierra hasta que el worker devuelve el Elo", async () => {
     await registerSeason(h.db, "cierre");
-    const { battles } = await league({ season_id: "cierre" });
+    const { id, battles } = await league({ season_id: "cierre" });
     const closing = async () => (await ok("post", "/admin/seasons/cierre/preview", { action: "close" })).blockers;
     expect(await closing()).toEqual([]);
     expect((await annul(battles[0])).status).toBe(200);
-    expect(await closing()).toMatchObject([{ kind: "result", battles: 1 }]);
+    expect(await closing()).toMatchObject([{ kind: "annulment", id: battles[0], battles: 1 }]);
+    // Descartado el trabajo, el Elo sigue sin volver: ni se cierra ni se queda sin arreglo.
+    const jobs = () =>
+      h.db("jobs").whereRaw("payload->>'battleId' = ?", [battles[0]]).where({ kind: "update_standings" });
+    const retry = (who = "admin") => call("post", `/admin/battles/${battles[0]}/annul/retry`, undefined, who);
+    const pending = async (who: string) =>
+      (await ok("get", `/battles/${battles[0]}`, undefined, who)).ratingReturnPending;
+    for (const status of ["queued", "needs_review"]) {
+      await jobs().whereNot({ status: "done" }).update({ status });
+      expect((await retry()).body.error).toBe("rating_return_queued");
+    }
+    await jobs().where({ status: "needs_review" }).update({ status: "failed" });
+    expect(await closing()).toMatchObject([{ kind: "annulment", id: battles[0] }]);
+    expect((await retry("organizer")).status).toBe(403);
+    const organizer = await h.db("users").where({ email: DEV_USERS.organizer }).first("id");
+    await h.db("tournaments").where({ id }).update({ created_by: organizer.id });
+    expect([await pending("admin"), await pending("organizer")]).toEqual([true, undefined]);
+    expect((await Promise.all([retry(), retry()])).map((r) => r.status).sort()).toEqual([202, 409]);
     await settle([]);
+    expect(await pending("admin")).toBe(false);
+    expect((await retry()).body.error).toBe("rating_already_returned");
+    expect(
+      await h.db("audit_log").where({ action: "battle.rating_return_retried", target: `battle:${battles[0]}` }),
+    ).toHaveLength(1);
     expect(await closing()).toEqual([]);
     expect(await h.db("rating_events").where({ battle_id: battles[0], reverted: false })).toEqual([]);
   });
@@ -331,6 +360,117 @@ describe("anular un resultado", () => {
         await expect(worker(book).where({ battle_id }).update({ reverted }), book).rejects.toMatchObject({
           code: "42501",
         });
+    // La guarda no se fía del search_path de quien llama.
+    await expect(
+      worker.transaction(async (trx) => {
+        await trx.raw("SET LOCAL search_path = pg_catalog");
+        await trx.raw("UPDATE public.rating_events SET reverted = true WHERE battle_id = ?", [battles[1]]);
+      }),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("los puestos de la vista previa son los de la ficha, en cualquier formato", async () => {
+    const table = async (id: string) =>
+      (await ok("get", `/tournaments/${id}/points-table`)).rows.map((r: Body) => [r.participantId, r.rank, r.total]);
+    for (const format of ["league", "single_elimination", "double_elimination"]) {
+      const id = await newTournament({ format }, [solo(0), solo(1), solo(2), solo(3)]);
+      const bracket = format === "league" ? "main" : "winners";
+      const games = [
+        await played(id, 1, solo(0), solo(3), { bracket }),
+        await played(id, 1, solo(1), solo(2), { bracket }),
+        await played(id, 2, solo(1), solo(0), { bracket, final: format !== "league" }),
+      ];
+      await settle(games);
+      const before = new Map((await table(id)).map((r: unknown[]) => [r[0], r.slice(1)]));
+      const plan = await preview(games[2]);
+      await annulled(games[2]);
+      const moved = (await table(id)).filter((r: unknown[]) => `${before.get(r[0])}` !== `${r.slice(1)}`);
+      expect(moved, format).not.toEqual([]);
+      expect(
+        plan.table.map((r: Body) => [r.id, r.after.rank, r.after.total]),
+        format,
+      ).toEqual(moved);
+      for (const r of plan.table) expect([r.before.rank, r.before.total], format).toEqual(before.get(r.id));
+    }
+  });
+
+  it("repetir el trabajo de una batalla normal ya puntuada no cambia nada", async () => {
+    const { id, battles } = await league();
+    const before = await everything();
+    const job = { payload: { tournamentId: id, battleId: battles[0] } } as unknown as JobRow;
+    await handleUpdateStandings(job, { db: worker, workerId: "w" } as never);
+    const scored = (dump: string) => JSON.stringify((JSON.parse(dump) as unknown[]).filter((_, i) => i !== 4));
+    expect(scored(await everything())).toBe(scored(before)); // la 4 es `standings`, que se rehace entera
+    expect(await h.db("rating_events").where({ battle_id: battles[0], reverted: true })).toEqual([]);
+  });
+
+  it("con la temporada ya cerrada la devolución no toca el Elo", async () => {
+    await registerSeason(h.db, "tarde");
+    const { battles } = await league({ season_id: "tarde" });
+    expect((await annul(battles[0])).status).toBe(200);
+    await h.db("seasons").where({ id: "tarde" }).update({ state: "closed", closed_at: new Date() });
+    const before = [await h.db("ratings").orderBy("bot_id"), await h.db("scoped_ratings").orderBy("subject_id")];
+    await settle([]);
+    expect([await h.db("ratings").orderBy("bot_id"), await h.db("scoped_ratings").orderBy("subject_id")]).toEqual(
+      before,
+    );
+    expect(await h.db("rating_events").where({ battle_id: battles[0], reverted: true })).toEqual([]);
+  });
+
+  /** Hace `work` con el torneo cerrado a los demás y `request` ya esperando a que se suelte. */
+  async function crossing(id: string, request: () => Promise<Body>, work: (trx: Knex.Transaction) => Promise<unknown>) {
+    let waiting!: Promise<Body>;
+    await h.db.transaction(async (trx) => {
+      await lockTournament(trx, id);
+      let answered = false;
+      waiting = request().finally(() => (answered = true));
+      const queued = async () =>
+        (await h.db.raw("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")).rows.length > 0;
+      while (!(await queued())) {
+        if (answered) throw new Error("no ha esperado al cerrojo del torneo");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await work(trx);
+    });
+    return waiting;
+  }
+
+  it("anular espera a que el torneo acabe de cerrarse, y ve a su campeón", async () => {
+    const { id, battles } = await league();
+    await annulled(battles[1]);
+    await h.db("tournaments").where({ id }).update({ state: "running", champion_bot_id: null });
+    const r = await crossing(
+      id,
+      () => annul(battles[0]),
+      (trx) => trx("tournaments").where({ id }).update({ state: "finished", champion_bot_id: bots[0].botId }),
+    );
+    expect([r.status, r.body.championStatus]).toEqual([200, "provisional"]);
+  });
+
+  it("decidir espera a una anulación en marcha, y entonces ya no vale lo que se leyó", async () => {
+    const { id, battles } = await league();
+    await annulled(battles[1]);
+    await annulled(battles[0]);
+    const { version, confirmPhrases } = await review(id);
+    const r = await crossing(
+      id,
+      () => decide(id, "ratify", { version, confirmPhrase: confirmPhrases.ratify }),
+      (trx) => annulBattleInTrx(trx, battles[2], { actorId: null, reason: "otra" }),
+    );
+    expect(r.body.error).toBe("version_conflict");
+    expect(await champ(id)).toEqual(["provisional", bots[0].botId]);
+  });
+
+  it("no avisa de ningún cruce si el ganador del enfrentamiento no cambia", async () => {
+    const id = await newTournament({ format: "single_elimination" }, [solo(0), solo(1), solo(2), solo(3)]);
+    const semi = await played(id, 1, solo(1), solo(0), { bracket: "winners" });
+    const second = await played(id, 1, solo(1), solo(0), { bracket: "winners", sameMatchAs: semi });
+    const other = await played(id, 1, solo(2), solo(3), { bracket: "winners" });
+    const final = await played(id, 2, solo(1), solo(2), { bracket: "winners", final: true });
+    await settle([semi, second, other, final]);
+    expect((await preview(semi)).laterMatches).toEqual([]); // le queda la otra partida
+    await annulled(semi);
+    expect((await preview(second)).laterMatches).toHaveLength(1);
   });
 
   it("avisa de los cruces que salieron de ese resultado, y no los rehace", async () => {

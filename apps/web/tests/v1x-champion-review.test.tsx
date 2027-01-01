@@ -166,6 +166,22 @@ describe("v1x:A · anular un resultado", () => {
   });
 });
 
+describe("v1x:A · Elo sin devolver", () => {
+  it("se puede reintentar mientras falte, y sólo entonces", async () => {
+    routes["GET /battles/b1"] = { ...BATTLE, annulled: true, ratingReturnPending: false };
+    render(<BattleDetailPage id="b1" me={ADMIN} />);
+    await screen.findByTestId("battle-annulled");
+    expect(screen.queryByTestId("rating-return")).toBeNull();
+    cleanup();
+    routes["GET /battles/b1"] = { ...BATTLE, annulled: true, ratingReturnPending: true };
+    routes["POST /admin/battles/b1/annul/retry"] = { battleId: "b1", queued: true };
+    render(<BattleDetailPage id="b1" me={ADMIN} />);
+    fireEvent.click(await screen.findByTestId("rating-return-retry"));
+    await waitFor(() => expect(text("rating-return")).toContain("Encargado"));
+    expect(posts("/admin/battles/b1/annul/retry")).toHaveLength(1);
+  });
+});
+
 describe("v1x:A · campeón provisional", () => {
   it("todos ven el estado; la revisión, sólo un administrador; y firme no se enseña nada", async () => {
     for (const [status, shown] of [
