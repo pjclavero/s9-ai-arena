@@ -7,13 +7,7 @@
  * bots, o dos batallas a la vez, pueden aprender sin pisarse.
  */
 import { createHash } from "node:crypto";
-import {
-  canonicalHashInput,
-  type BotVersionRef,
-  type MemoryExchange,
-  type MemoryPolicy,
-  type MemorySpace,
-} from "./contracts.js";
+import { canonicalHashInput, type BotVersionRef, type MemoryExchange, type MemoryPolicy } from "./contracts.js";
 
 export type MemoryData = Record<string, unknown>;
 
@@ -418,6 +412,3 @@ export function diffData(a: MemoryData, b: MemoryData): DataDiff {
   }
   return out;
 }
-
-/** Clave de un espacio: dos claves distintas no comparten nada. */
-export const spaceKey = (s: MemorySpace): string => `${s.scope}|${s.subjectId}|${s.context}`;
