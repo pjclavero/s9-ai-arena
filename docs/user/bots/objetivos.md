@@ -50,6 +50,6 @@ No hay lista de objetivos: ganas matando. El `score` es el recuento de bajas.
 
 ## El resultado
 
-Al acabar recibes el `SHUTDOWN` con `result.outcome` (`win`, `loss`, `draw` o `disqualified`) y el marcador final. Si la batalla terminó por la **salvaguarda técnica** de la prórroga (sólo capturar la bandera: detenida por límite técnico), no hay resultado deportivo, aunque hoy tu bot recibe `loss` ([defecto conocido](../../roadmap/technical-debt.md#td-093)).
+Al acabar recibes el `SHUTDOWN` con `result.outcome` (`win`, `loss`, `draw` o `disqualified`) y el marcador final. Si la batalla terminó por la **salvaguarda técnica** de la prórroga (sólo capturar la bandera: detenida por límite técnico), no hay resultado deportivo, aunque hoy tu bot recibe `loss`.
 
 Siguiente: [Eventos](eventos.md).
