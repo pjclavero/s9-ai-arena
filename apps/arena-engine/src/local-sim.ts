@@ -13,9 +13,12 @@
  *   npx tsx local-sim.ts --map empty|mvp|ctf --ruleset dm_practice@1 --ticks 900
  *     --bots botId1:scout,botId2:gunner              (bots EXTERNOS, se conectan por WS)
  *     --stub-bots botId3:heavy:idle,botId4:scout:hunter   (opcional, corren dentro del motor)
+ *     --memory-stdin   (opcional: por stdin, un JSON {botId: LocalMemory}; `result` trae `memory` y `memoryProblems`)
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { nowMs } from "./wall-clock.js";
+import { learnLocally, localOffer, type LocalMemory } from "./local-memory.js";
 import { loadRuleset, safeLookup } from "../../../packages/game-rules/index.js";
 import { loadCatalog, CATALOG_VERSION } from "../../../packages/module-catalog/loadCatalog.js";
 import { resolveVehicle } from "../../../packages/module-catalog/resolve/index.js";
@@ -104,8 +107,13 @@ async function main(): Promise<void> {
   // --tick-interval-ms para no correr 40 batallas en tiempo real. No bajar demasiado:
   // la ventana de decisión (3 ticks) debe superar el round-trip WebSocket del bot.
   const tickIntervalMs = arg("tick-interval-ms") ? Number(arg("tick-interval-ms")) : undefined;
+  const memory = new Map<string, LocalMemory>(
+    process.argv.includes("--memory-stdin") ? Object.entries(JSON.parse(readFileSync(0, "utf8"))) : [],
+  );
+  const withMemory = expected.filter((e) => memory.has(e.botId));
   const server = new ProtocolServer({
     battle,
+    memory: Object.fromEntries(withMemory.map((e) => [e.vehicleId, localOffer(memory.get(e.botId)!)])),
     catalogVersion: CATALOG_VERSION,
     expected,
     port: Number(arg("port", "0")),
@@ -116,7 +124,15 @@ async function main(): Promise<void> {
   console.log(JSON.stringify({ event: "ready", port: server.port, catalogVersion: CATALOG_VERSION, bots: expected }));
 
   const result = await server.waitForResult();
-  console.log(JSON.stringify({ event: "result", result }));
+  const saved = await server.collectMemory();
+  const memoryProblems: Record<string, string> = {};
+  for (const e of withMemory) {
+    if (!Object.hasOwn(saved, e.vehicleId)) continue;
+    const learned = learnLocally(memory.get(e.botId)!, saved[e.vehicleId]);
+    memory.set(e.botId, learned.memory);
+    if (learned.problem) memoryProblems[e.botId] = learned.problem;
+  }
+  console.log(JSON.stringify({ event: "result", result, memory: Object.fromEntries(memory), memoryProblems }));
   server.stop();
   battle.free();
   process.exit(0);

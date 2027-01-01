@@ -448,6 +448,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "042_lineups",
       // v1x:E · tablas propias y el mapa opcional de una batalla sin empezar (migration-043.test.ts).
       "043_deployment",
+      // v1x:F · memoria de los bots: tablas propias (migration-044.test.ts).
+      "044_bot_memory",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

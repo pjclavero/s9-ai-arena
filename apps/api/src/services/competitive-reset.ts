@@ -112,6 +112,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   map_decisions: { klass: "RESET", reason: "mapa y bando por enfrentamiento borrado (043, FK CASCADE)" },
   battle_deployments: { klass: "RESET", reason: "salida de cada batalla borrada (043, FK CASCADE)" },
   formations: { klass: "PRESERVE", reason: "formaciones guardadas de personas y equipos (043)" },
+  // v1x:F · memoria (044): lo aprendido y su registro son de su dueño y se conservan más abajo.
+  memory_battles: { klass: "RESET", reason: "de qué memoria partió cada batalla borrada (044, FK CASCADE)" },
+  memory_tournament_policies: { klass: "RESET", reason: "política de memoria de torneos borrados (044, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -198,6 +201,11 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "estado publicado por el ejecutor de copias (031)",
     volatile: true,
   },
+  // v1x:F · memoria (044): sin FK a batallas ni a torneos.
+  memory_settings: { klass: "PRESERVE", reason: "memoria de prácticas y cuota por cuenta (044)" },
+  memory_spaces: { klass: "PRESERVE", reason: "espacios de memoria de cada cuenta (044)" },
+  memory_snapshots: { klass: "PRESERVE", reason: "instantáneas de memoria (044)" },
+  memory_journal: { klass: "PRESERVE", reason: "registro legible de aprendizaje (044)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -222,6 +230,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "team_lineups", sql: "DELETE FROM team_lineups" },
   { table: "match_lineup_windows", sql: "DELETE FROM match_lineup_windows" },
   { table: "battle_deployments", sql: "DELETE FROM battle_deployments" },
+  { table: "memory_battles", sql: "DELETE FROM memory_battles" },
   { table: "battles", sql: "DELETE FROM battles" },
   { table: "map_decisions", sql: "DELETE FROM map_decisions" },
   { table: "matches", sql: "DELETE FROM matches" },
@@ -233,6 +242,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "tournament_setups", sql: "DELETE FROM tournament_setups" },
   { table: "tournament_map_policies", sql: "DELETE FROM tournament_map_policies" },
   { table: "entries", sql: "DELETE FROM entries" },
+  { table: "memory_tournament_policies", sql: "DELETE FROM memory_tournament_policies" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
   { table: "standings", sql: "DELETE FROM standings" },

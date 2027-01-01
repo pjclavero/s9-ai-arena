@@ -44,6 +44,7 @@ import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
 import { battleSeedFields } from "../seed-disclosure.js";
+import { freezePracticeMemory } from "../services/memory-battles.js";
 import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfEnabled } from "../ctf-practice.js";
 import type { Request } from "express";
 
@@ -708,6 +709,8 @@ export function battleRoutes(
           team: p.team,
         })),
       );
+      // v1x:F · qué bots aprenden en esta práctica y de qué rama parten (apagado por defecto: no hace nada).
+      await freezePracticeMemory(trx, row.id, req.auth!.userId);
       // AUTORIDAD ÚNICA (TD-002): la batalla la ejecuta el tournament-worker. El
       // dedupe_key hace idempotente el encolado (mismo convenio que el scheduler).
       await enqueueRunBattle(trx, row.id, req.auth!.userId);

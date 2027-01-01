@@ -137,8 +137,8 @@ export default class MiBot extends ArenaBot {
   }
 
   onShutdown(shutdown) {
-    // Último mensaje. shutdown.gracePeriodMs (500 ms por defecto) es tu ventana
-    // para persistir algo antes de que el proceso se corte.
+    // Último mensaje. Aquí, y sólo aquí, puedes llamar a this.saveMemory({...})
+    // para recordar algo en la próxima batalla (docs/user/bots/memoria.md).
   }
 }
 ```

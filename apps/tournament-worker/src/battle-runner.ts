@@ -67,6 +67,12 @@ import {
   type CleanupReport,
 } from "./battle-resources.js";
 import { BattleMemoryMeter, type BattleMemoryReport } from "./battle-memory.js";
+// v1x:F · memoria persistente de los bots (no confundir con battle-memory.ts, que mide la RAM).
+import { commitBattleMemory, pinBattleMemory } from "../../api/src/services/memory-battles.js";
+import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { canonicalHashInput } from "../../../packages/competition/contracts.js";
+import { sha256Hex, type MemoryOffer } from "../../../packages/competition/memory.js";
+import type { CollectedMemory } from "../../arena-engine/src/protocol-server.js";
 
 export interface BattleRow {
   id: string;
@@ -89,6 +95,9 @@ export interface BattleRow {
   claimed_by?: string | null;
   /** Nº de reclamaciones (lo incrementa `claimBattle`): identifica el INTENTO en los ficheros del replay. */
   run_attempts?: number;
+  created_at: Date;
+  /** Copia inmutable de las reglas con las que se creó; null = reglas clásicas (`ruleset_id`). */
+  rules?: unknown;
 }
 
 export interface ParticipantRow {
@@ -142,6 +151,8 @@ export interface BattleExecution {
    * lee la API y lo entrega sólo al dueño del bot (TD-047).
    */
   diagnosticsByBot?: Record<string, BotRunDiagnostics>;
+  /** v1x:F · lo que cada bot pidió guardar, sin validar. `finishBattle` decide si cuenta y lo valida. */
+  memoryByBot?: Record<string, CollectedMemory>;
   /** Quién condujo los vehículos (ver AgentsKind). Ausente ⇒ `scripted`. */
   agents?: AgentsKind;
   // H3 (issue #7): aquí existió `statsPerBot`. Se ELIMINÓ: battle_stats tiene UNA
@@ -160,6 +171,8 @@ export interface BattleContext {
    * resultado, si llega, se descarta.
    */
   signal?: AbortSignal;
+  /** v1x:F · copia de la memoria de cada bot, por botId. Ausente = batalla sin memoria. */
+  memory?: Readonly<Record<string, MemoryOffer>>;
 }
 
 export type BattleExecutor = (ctx: BattleContext) => Promise<BattleExecution>;
@@ -530,7 +543,15 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
 
       let execution: BattleExecution;
       try {
-        execution = await deps.executor({ battle, participants, adminDisqualified: adminDq, signal: aborter.signal });
+        // v1x:F · si la memoria no se puede leer, es un fallo técnico: la batalla no se juega con otra memoria.
+        const memory = await pinBattleMemory(db, battle, participants);
+        execution = await deps.executor({
+          battle,
+          participants,
+          adminDisqualified: adminDq,
+          signal: aborter.signal,
+          ...(memory ? { memory } : {}),
+        });
       } catch (err) {
         endErr = err; // OLA2-MF · el error ORIGINAL decide el motivo del teardown
         if (aborter.signal.aborted) {
@@ -756,6 +777,21 @@ async function finishBattle(
     // 19.1: el resultado se procesa (avance de rondas, ratings) en su propio
     // trabajo, encolado en la MISMA transacción que el cierre.
     await enqueueJob(trx, "process_result", { battleId: battle.id }, { dedupeKey: `process_result:${battle.id}` });
+
+    // v1x:F · sólo enseña una batalla que terminó con normalidad. Un fallo aquí no toca el resultado.
+    await commitBattleMemory(trx, {
+      battleId: battle.id,
+      battleCreatedAt: battle.created_at,
+      counts: endReason === "completed",
+      disqualified,
+      outputs: execution.memoryByBot ?? {},
+      environment: {
+        engineVersion: execution.versions.engine ?? "desconocida",
+        rulesHash: sha256Hex(canonicalHashInput(rulesOf({ rules: battle.rules })?.engineRuleset ?? battle.ruleset_id)),
+        mapChecksum: execution.versions.mapChecksum || null,
+        seed: battle.seed,
+      },
+    });
 
     // V1 REPLAYS PR-3 · Replay S9R/1: SÓLO quien acaba de cerrar la batalla (el UPDATE de arriba
     // casó) lo publica, y como ÚLTIMO paso de la transacción (sólo el COMMIT puede ir detrás).

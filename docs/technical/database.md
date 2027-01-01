@@ -50,6 +50,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 | `042_lineups` | plantilla inscrita y alineaciones: política por torneo, suplentes, versiones admitidas, plazo por enfrentamiento, alineaciones, quién jugó cada batalla, configuraciones del equipo e historial privado. Un torneo sin política funciona como en V1. Se puede revertir por nombre. Ver [lineups.md](lineups.md) |
 | `043_deployment` | `formations`, `tournament_map_policies`, `tournament_setups`, `map_decisions` y `battle_deployments`; en `battles`, `home_team`, y el mapa puede faltar en una batalla sin empezar ([mapas, bandos y despliegue](deployment.md)) |
+| `044_bot_memory` | memoria de los bots: configuración, política por torneo, espacios, instantáneas, memoria con la que empieza cada batalla y registro legible. Apagada al nacer. Ver [bot-memory.md](bot-memory.md) |
 
 ## Cómo se aplican
 

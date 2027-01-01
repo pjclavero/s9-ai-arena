@@ -38,6 +38,11 @@
       "uniqueItems": true,
       "default": ["json"],
       "description": "Codificaciones que el bot admite. Reserva para la migración a binario (D5)."
+    },
+    "memorySchema": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "description": "Opcional. Sólo lo envía un bot que usa memoria entre batallas: la etiqueta con la que su autor distingue formatos de datos. Dos versiones con la misma etiqueta se entienden. Sin este campo, el bot no recibe memoria ni puede guardarla."
     }
   }
 }

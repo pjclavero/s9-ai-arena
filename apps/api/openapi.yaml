@@ -303,6 +303,7 @@ tags:
   - name: streaming
   - name: system
   - name: setup
+  - name: memory
 
 security:
   - bearerAuth: []
@@ -4597,6 +4598,229 @@ paths:
         '200': { description: Salida, content: { application/json: { schema: { $ref: '#/components/schemas/BattleDeployment' } } } }
         '404': { description: 'No existe, no es visible, no ha terminado o salió como siempre', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   # v1x:F · memoria
+  /memory/settings:
+    get:
+      tags: [memory]
+      operationId: getMemorySettings
+      summary: MB-201 · Memoria en las prácticas y espacio por cuenta
+      x-min-role: user
+      responses:
+        '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } } }
+    put:
+      tags: [memory]
+      operationId: updateMemorySettings
+      summary: MB-201 · Cambia la memoria de las prácticas y el espacio por cuenta
+      x-min-role: admin
+      description: |
+        `version` es la que se leyó: si otra persona la cambió, 409 `version_conflict`. No afecta a las prácticas ya creadas.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } }
+      responses:
+        '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /tournaments/{tournamentId}/memory-policy:
+    parameters:
+      - { $ref: '#/components/parameters/TournamentId' }
+    get:
+      tags: [memory]
+      operationId: getTournamentMemoryPolicy
+      summary: MB-201 · Qué memoria permite un torneo
+      x-min-role: user
+      description: |
+        Un torneo sin política propia tiene la memoria apagada, `version` 0.
+      responses:
+        '200': { description: Política, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMemoryPolicy' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [memory]
+      operationId: setTournamentMemoryPolicy
+      summary: MB-201 · Fija la memoria de un torneo
+      x-min-role: organizer
+      description: |
+        Sólo quien gestiona el torneo y con las inscripciones sin cerrar (409 `rules_frozen`).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [policy, version], properties: { policy: { $ref: '#/components/schemas/MemoryPolicy' }, version: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: Política, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMemoryPolicy' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/spaces:
+    get:
+      tags: [memory]
+      operationId: listMemorySpaces
+      summary: MB-201 · Mis memorias y el espacio que ocupan
+      x-min-role: user
+      description: |
+        Las de mis bots y mis ramas, y las oficiales de los equipos de los que soy miembro. Nunca las de otra persona.
+      responses:
+        '200': { description: Memorias, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceList' } } } }
+
+  /memory/spaces/{spaceId}:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySpaceId' }
+    get:
+      tags: [memory]
+      operationId: getMemorySpace
+      summary: MB-201 · Historial de una memoria
+      x-min-role: user
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [memory]
+      operationId: deleteMemorySpace
+      summary: MB-201 · Borra una memoria entera
+      x-min-role: user
+      description: |
+        409 `memory_protected` si tiene instantáneas protegidas, si la usa una batalla pendiente o si es la oficial de un torneo sin terminar.
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/spaces/{spaceId}/practice:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySpaceId' }
+    put:
+      tags: [memory]
+      operationId: useMemoryBranch
+      summary: MB-201 · Usa una rama en mis próximas prácticas, o deja de usarla
+      x-min-role: user
+      description: |
+        Las prácticas que ya están en la cola no cambian.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [active], properties: { active: { type: boolean } } } } }
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/snapshots/{snapshotId}:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    patch:
+      tags: [memory]
+      operationId: updateMemorySnapshot
+      summary: MB-201 · Protege una instantánea o le pone una nota
+      x-min-role: user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { protected: { type: boolean }, note: { type: [string, 'null'], maxLength: 200 } } } } }
+      responses:
+        '200': { description: Instantánea, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySnapshot' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [memory]
+      operationId: deleteMemorySnapshot
+      summary: MB-201 · Borra una instantánea
+      x-min-role: user
+      description: |
+        Mismas protecciones que al borrar la memoria entera; de la oficial de un torneo sin terminar sólo se protege la última.
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/snapshots/{snapshotId}/export:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    get:
+      tags: [memory]
+      operationId: exportMemory
+      summary: MB-201 · Descarga una instantánea
+      x-min-role: user
+      responses:
+        '200': { description: Fichero de intercambio, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryExchange' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /memory/snapshots/{snapshotId}/branches:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    post:
+      tags: [memory]
+      operationId: branchMemory
+      summary: MB-201 · Copia una instantánea a una rama de pruebas nueva
+      x-min-role: user
+      description: |
+        La original no cambia. `version` la copia para otra versión del mismo bot.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 64 }, version: { type: integer, minimum: 1 } } } } }
+      responses:
+        '201': { description: Rama nueva, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { description: No cabe (`memory_quota_exceeded`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/import:
+    post:
+      tags: [memory]
+      operationId: importMemory
+      summary: MB-201 · Importa un fichero de memoria
+      x-min-role: user
+      description: |
+        Sin `tournamentId`, a una rama nueva (`name`). Con él, a la memoria oficial del torneo: sólo con las inscripciones
+        abiertas, si su política lo permite y el bot o el equipo está inscrito. Una memoria de bot pide `botId` y `version`;
+        una de equipo, `teamId`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [file], properties: { file: { $ref: '#/components/schemas/MemoryExchange' }, name: { type: string, maxLength: 64 }, tournamentId: { type: string }, botId: { type: string }, version: { type: integer, minimum: 1 }, teamId: { type: string } } } } }
+      responses:
+        '201': { description: Memoria importada, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { description: No cabe (`memory_quota_exceeded`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/compare:
+    get:
+      tags: [memory]
+      operationId: compareMemory
+      summary: MB-201 · Compara dos instantáneas
+      x-min-role: user
+      description: |
+        `environmentDifferences` vacío = mismas condiciones: las pruebas son comparables, no garantiza el mismo resultado.
+      parameters:
+        - { name: a, in: query, required: true, schema: { type: string } }
+        - { name: b, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Diferencias, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryComparison' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /memory/journal:
+    get:
+      tags: [memory]
+      operationId: listMemoryJournal
+      summary: MB-201 · Registro legible de lo que aprendieron mis bots
+      x-min-role: user
+      description: |
+        Por batalla: si se guardó o por qué no, y las líneas que escribió el bot. Sin los datos guardados.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200': { description: Registro, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryJournal' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
 
 components:
   securitySchemes:
@@ -4620,6 +4844,8 @@ components:
     JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    MemorySpaceId: { name: spaceId, in: path, required: true, schema: { type: string } }
+    MemorySnapshotId: { name: snapshotId, in: path, required: true, schema: { type: string } }
 
   responses:
     Unauthorized:
@@ -5060,6 +5286,144 @@ components:
               fallback: { enum: [nearest_valid, map_spawn] }
         hash: { type: string }
     # v1x:F · memoria
+    MemoryPolicy:
+      type: object
+      required: [enabled, start, inherit, allowImport, allowExport, maxBytes, maxWritesPerBattle, keepSnapshots]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        start: { enum: [empty, previous] }
+        inherit: { type: boolean }
+        allowImport: { type: boolean }
+        allowExport: { type: boolean }
+        maxBytes: { type: integer }
+        maxWritesPerBattle: { type: integer }
+        keepSnapshots: { type: integer }
+    MemorySettings:
+      type: object
+      required: [practice, accountMaxBytes, version]
+      properties:
+        practice: { $ref: '#/components/schemas/MemoryPolicy' }
+        accountMaxBytes: { type: integer, minimum: 0, maximum: 1073741824 }
+        version: { type: integer }
+    TournamentMemoryPolicy:
+      type: object
+      properties:
+        policy: { $ref: '#/components/schemas/MemoryPolicy' }
+        version: { type: integer }
+        canEdit: { type: boolean }
+    MemorySpace:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { enum: [bot_version, team] }
+        kind: { enum: [official, practice, branch] }
+        botId: { type: [string, 'null'] }
+        botName: { type: [string, 'null'] }
+        version: { type: [integer, 'null'] }
+        teamId: { type: [string, 'null'] }
+        teamName: { type: [string, 'null'] }
+        tournamentId: { type: [string, 'null'] }
+        tournamentName: { type: [string, 'null'] }
+        name: { type: [string, 'null'], description: Nombre de la rama }
+        inPractice: { type: boolean }
+        canManage: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    MemorySpaceList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/MemorySpace'
+              - type: object
+                properties:
+                  snapshots: { type: integer }
+                  bytes: { type: integer }
+                  lastSavedAt: { type: [string, 'null'], format: date-time }
+        usedBytes: { type: integer, description: 'Lo que ocupa mi cuenta, sin comprimir' }
+        maxBytes: { type: integer }
+        practiceEnabled: { type: boolean }
+    MemorySnapshot:
+      type: object
+      properties:
+        id: { type: string }
+        n: { type: integer }
+        parentId: { type: [string, 'null'] }
+        kind: { enum: [battle, inherit, import, copy] }
+        memorySchema: { type: string }
+        bytes: { type: integer }
+        storedBytes: { type: integer }
+        sha256: { type: string }
+        environment: { type: [object, 'null'] }
+        battleId: { type: [string, 'null'] }
+        protected: { type: boolean }
+        note: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    MemorySpaceDetail:
+      allOf:
+        - $ref: '#/components/schemas/MemorySpace'
+        - type: object
+          properties:
+            canExport: { type: boolean }
+            keepSnapshots: { type: integer }
+            snapshots: { type: array, items: { $ref: '#/components/schemas/MemorySnapshot' } }
+    MemoryExchange:
+      type: object
+      description: 'Sólo datos JSON. `sha256` es la huella del fichero entero sin ese campo.'
+      required: [format, formatVersion, exportedAt, space, bot, memorySchema, environment, data, sha256]
+      properties:
+        format: { const: s9-arena-memory }
+        formatVersion: { const: 1 }
+        exportedAt: { type: string, format: date-time }
+        space: { type: object }
+        bot: { type: [object, 'null'] }
+        memorySchema: { type: string }
+        environment: { type: object }
+        data: { type: object }
+        sha256: { type: string }
+    MemoryComparison:
+      type: object
+      properties:
+        a: { $ref: '#/components/schemas/MemorySnapshot' }
+        b: { $ref: '#/components/schemas/MemorySnapshot' }
+        sameSchema: { type: boolean }
+        environmentDifferences: { type: array, items: { enum: [engineVersion, rulesHash, mapChecksum, seed] } }
+        equalKeys: { type: integer }
+        differentKeys: { type: integer }
+        changes:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              a: { type: [string, 'null'] }
+              b: { type: [string, 'null'] }
+    MemoryJournal:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              battleId: { type: string }
+              botId: { type: string }
+              botName: { type: string }
+              version: { type: integer }
+              kind: { enum: [official, practice] }
+              individual: { $ref: '#/components/schemas/MemoryOutcome' }
+              team:
+                oneOf:
+                  - $ref: '#/components/schemas/MemoryOutcome'
+                  - type: 'null'
+              lines: { type: array, items: { type: string } }
+              createdAt: { type: string, format: date-time }
+        nextCursor: { type: string }
+    MemoryOutcome:
+      enum: [saved, nothing, invalid, incompatible, too_big, space_full, account_full, branch_deleted, disqualified, not_counted, storage_failed]
     Error:
       type: object
       required: [error, message]

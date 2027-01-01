@@ -53,12 +53,16 @@ export interface FakeBootstrapBehaviour {
   warnAfterReady?: { kind: string; detail: string };
   /** El bot responde COMMAND vacíos (`{}`), como una clase sin hook. */
   idle?: boolean;
+  /** v1x:F · el bot usa memoria: la declara en HELLO, apunta la que recibe y envía `saves` tras SHUTDOWN. */
+  memory?: { schema: string; saves: unknown };
 }
 
 export interface FakeLaunch {
   spec: SandboxSpec;
   /** Marcas (performance.now()) de lo que hizo el fixture. */
   marks: Record<string, number>;
+  /** v1x:F · campo `memory` del WELCOME (undefined = no llegó). */
+  welcomeMemory?: unknown;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -143,18 +147,23 @@ export class FakeBootstrapRunner implements ContainerRunner {
               botVersion: "0.1.0",
               sdk: { name: "custom", version: "0" },
               battleToken: env.BATTLE_TOKEN,
+              ...(b.memory ? { memorySchema: b.memory.schema } : {}),
             },
           }),
         );
       });
       ws.on("message", (raw) => {
-        let msg: { type?: string; payload?: { tick?: number } };
+        let msg: { type?: string; payload?: { tick?: number; memory?: unknown } };
         try {
           msg = JSON.parse(String(raw));
         } catch {
           return;
         }
+        if (msg.type === "WELCOME") record.welcomeMemory = msg.payload?.memory;
         if (msg.type === "SHUTDOWN") {
+          if (b.memory) {
+            ws.send(JSON.stringify({ proto: "arena/1", type: "MEMORY", seq: seq++, payload: b.memory.saves }));
+          }
           ws.close();
           return exit(0);
         }

@@ -2,7 +2,7 @@
 
 ## Los mensajes
 
-Entre la batalla y tu bot se intercambian seis tipos de mensaje (protocolo `arena/1`). El SDK los gestiona por ti; tú sólo escribes los **cuatro hooks** (`on_welcome`, `on_observation`, `on_event`, `on_shutdown` en Python; `onWelcome`, `onObservation`, `onEvent`, `onShutdown` en JavaScript).
+Entre la batalla y tu bot se intercambian siete tipos de mensaje (protocolo `arena/1`). El SDK los gestiona por ti; tú sólo escribes los **cuatro hooks** (`on_welcome`, `on_observation`, `on_event`, `on_shutdown` en Python; `onWelcome`, `onObservation`, `onEvent`, `onShutdown` en JavaScript).
 
 | Mensaje | Sentido | Cuándo | Hook |
 |---|---|---|---|
@@ -12,6 +12,7 @@ Entre la batalla y tu bot se intercambian seis tipos de mensaje (protocolo `aren
 | `COMMAND` | bot → batalla | Tu respuesta a cada observación. El SDK lo envía con lo que devuelve tu hook. | (el valor que devuelves) |
 | `EVENT` | batalla → bot | Cuando algo te concierne: un impacto, un rechazo… | `on_event` / `onEvent` |
 | `SHUTDOWN` | batalla → bot | Último mensaje: la batalla terminó (o te han echado). | `on_shutdown` / `onShutdown` |
+| `MEMORY` | bot → batalla | Opcional, sólo después de `SHUTDOWN`: lo que quieres [recordar para la próxima batalla](memoria.md). | (lo envía `save_memory` / `saveMemory`) |
 
 Un mensaje que tu SDK no entiende se ignora: un bot viejo no se rompe cuando el protocolo añade un campo.
 
@@ -75,13 +76,14 @@ Es la ficha de tu batalla. Guárdate en `on_welcome` lo que vayas a necesitar:
 | `rules` | `mode` (`deathmatch`, `team_deathmatch`, `capture_the_flag`, `zone_control`), `rulesetId`, `budgetCredits`, `timeLimitTicks`, `scoreToWin`, `friendlyFire`, `respawn` (`enabled`, `delayTicks`, `maxRespawns`, `rearmPolicy`: con `all_alive_participants`, cada vez que reaparece un vehículo tú también vuelves a tu munición máxima si estás vivo), `sharedTeamVision` (siempre `false`: no hay visión compartida) y los límites de `radio`. Los opcionales pueden faltar. |
 | `vehicle` | **Tu loadout ya resuelto**: `chassis` (`hullHp`, `radiusM`), `modules` (cada uno con su `slot`, `moduleId`, `category` y `specs` con sus prestaciones), `massKg` y `energy` (`capacityEU`, `generationEUs`). |
 | `map` | `mapId`, `mapVersion`, `widthM` y `heightM` (el ancho y el largo), y las listas `spawns` y `bases` (cada elemento con `team` y `position`). **No** trae los muros ni las cajas: para esquivarlos tienes que usar el lidar. |
+| `memory` | Lo que guardaste en batallas anteriores. Sólo está si tu bot usa memoria y la batalla la permite: ver [Memoria entre batallas](memoria.md). |
 | `versions` | Versiones del motor, las reglas, el catálogo y el protocolo. |
 
 El `slot` de cada módulo de `vehicle.modules` es el nombre que usarás en tus órdenes: por ejemplo, `fire: ["turret_main"]` dispara el arma montada en la ranura `turret_main`. **No supongas** que se llama así: tu loadout puede ser distinto. Busca los módulos por su `category` (`weapon`, `sensor`, `radio`, `mine`…), como hacen los [ejemplos](ejemplos.md).
 
 ## Cuando termina: `SHUTDOWN`
 
-`shutdown.reason` es uno de: `battle_finished` (normal), `protocol_version_unsupported`, `handshake_failed`, `invalid_message`, `timeout_disqualified`, `disconnected`, `suspended` o `engine_error`. Con `battle_finished` trae `result` (`outcome`: `win`, `loss`, `draw` o `disqualified`; `score`; `ticks`). Tienes `gracePeriodMs` (500 ms por defecto) para guardar lo que quieras antes de que se corte tu proceso.
+`shutdown.reason` es uno de: `battle_finished` (normal), `protocol_version_unsupported`, `handshake_failed`, `invalid_message`, `timeout_disqualified`, `disconnected`, `suspended` o `engine_error`. Con `battle_finished` trae `result` (`outcome`: `win`, `loss`, `draw` o `disqualified`; `score`; `ticks`). Tienes `gracePeriodMs` (500 ms por defecto; 2000 ms si tu bot recibió `memory`) antes de que se corte tu proceso. Es el momento de [guardar tu memoria](memoria.md).
 
 Tu bot **no se reconecta** solo: si la conexión se pierde, el SDK termina y la batalla sigue sin ti.
 

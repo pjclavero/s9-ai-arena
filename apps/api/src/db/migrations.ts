@@ -18,6 +18,7 @@ import { m042_lineups } from "./migration-042.js";
 // v1x:E · mapas y despliegue · import de la migración 043
 import { m043_deployment } from "./migration-043.js";
 // v1x:F · memoria · import de la migración 044
+import { m044_bot_memory } from "./migration-044.js";
 
 export interface Migration {
   name: string;
@@ -2102,6 +2103,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:E · mapas y despliegue · migración 043
   m043_deployment,
   // v1x:F · memoria · migración 044
+  m044_bot_memory,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2233,6 +2235,7 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // Tablas y columna propias, y el NOT NULL del mapa de `battles`, que su vuelta atrás restaura.
   "043_deployment",
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
+  "044_bot_memory",
 ]);
 
 /**

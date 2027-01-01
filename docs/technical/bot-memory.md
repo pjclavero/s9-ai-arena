@@ -1,0 +1,136 @@
+# Memoria persistente de los bots
+
+## Resumen
+
+Un bot puede guardar datos al acabar una batalla y recibirlos al empezar la siguiente. Hay memoria **individual** (una por versión del bot) y memoria **de equipo**. Nace **apagada** en las prácticas y en todos los torneos: sin encenderla, nada cambia respecto a la V1. Corresponde a la tarea MB-201.
+
+La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y el bot no accede al disco ni a la base de datos.
+
+## Índice
+
+- [Ciclo de una batalla](#ciclo-de-una-batalla)
+- [Protocolo](#protocolo)
+- [Espacios y aislamiento](#espacios-y-aislamiento)
+- [Cómo se funden las aportaciones](#cómo-se-funden-las-aportaciones)
+- [Qué no enseña nada](#qué-no-enseña-nada)
+- [Política y topes](#política-y-topes)
+- [Fichero de intercambio](#fichero-de-intercambio)
+- [Gestión y permisos](#gestión-y-permisos)
+- [Tablas](#tablas)
+- [Límites conocidos](#límites-conocidos)
+- [Documentación relacionada](#documentación-relacionada)
+
+## Ciclo de una batalla
+
+1. **Al crear una práctica** se congela qué bots tienen memoria y en qué rama (`memory_battles`). En un torneo se congela al empezar cada batalla, con la política del torneo.
+2. **Al empezar**, el servidor fija la instantánea de la que parte cada bot y le entrega una copia. Un reintento de la misma batalla parte de lo mismo.
+3. **Durante la batalla** no hay almacenamiento compartido: cada bot trabaja con su copia y habla con su equipo sólo por la radio de siempre.
+4. **Al acabar**, las aportaciones se validan y se guardan en la misma transacción que cierra la batalla. Si la batalla no se cierra, no se aprende nada.
+
+Si falla el almacenamiento de la memoria, se deshace sólo la memoria: el resultado deportivo se guarda igual y el registro dice `storage_failed`.
+
+## Protocolo
+
+Todo es opcional y se añade a `arena/1` sin cambiar lo que había:
+
+- **`HELLO.memorySchema`**: lo envía sólo un bot que usa memoria.
+- **`WELCOME.memory`**: la copia autorizada. Sólo va a quien declaró `memorySchema`, y sólo si la batalla tiene memoria.
+- **`MEMORY`**: mensaje nuevo del bot, después de `SHUTDOWN`. Antes se ignora.
+- **`SHUTDOWN.gracePeriodMs`**: 2000 ms para un bot con memoria; 500 ms para el resto, como siempre.
+
+La batalla espera las aportaciones hasta que cada bot con memoria se desconecta o gasta sus mensajes, y como mucho 2 segundos. `ProtocolServer` las recoge sin interpretarlas; las valida quien las guarda. La memoria no entra en el motor ni en la grabación, así que no aparece en los replays.
+
+Los dos SDK juegan el mismo guion contra el motor real ([`memory-scenario.json`](../../sdks/shared-contract-tests/memory-scenario.json)) y tienen que recibir y dejar lo mismo.
+
+## Espacios y aislamiento
+
+Un espacio es la pareja sujeto y contexto. Dos espacios distintos no comparten nada.
+
+| Sujeto | Contexto | Quién escribe |
+|---|---|---|
+| versión de un bot, o equipo | `official:<torneo>` | las batallas oficiales de ese torneo |
+| versión de un bot, o equipo | `practice:<cuenta>` | las prácticas que crea esa cuenta |
+| versión de un bot, o equipo | `branch:<rama>` | las prácticas que eligen esa rama |
+
+- En un torneo, la memoria de equipo existe sólo si se compite por equipos.
+- En una práctica sólo tienen memoria los bots **de quien la crea**. Si no, el autor de la práctica vería lo que aprende el bot de otra persona.
+- El rival nunca recibe nada: cada bot recibe lo suyo y lo de su equipo.
+- **De dónde sale `previous`:** de la última instantánea de ese mismo espacio al empezar la batalla. Nunca de las prácticas, de otro torneo ni de una rama que no se haya elegido.
+- Una versión nueva empieza vacía. Con `inherit`, hereda, dentro del mismo torneo o de las mismas prácticas, de la versión anterior más reciente que declare el mismo `memorySchema`, y la anterior no cambia.
+
+## Cómo se funden las aportaciones
+
+Un bot no envía la memoria entera, sino cambios: `remove` (borra claves), `set` (escribe claves) y `add` (suma a un contador), en ese orden.
+
+- Las aportaciones se ordenan por fecha de creación de la batalla, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Quién acabó antes no influye.
+- Si dos escriben la misma clave, vale la última de ese orden.
+- Cada aportación entra entera o no entra.
+- **Base de cada escritura.** Se funde sobre la instantánea que la batalla tenía al empezar, o sobre la última importada o copiada si es posterior, más lo que hayan guardado otras batallas desde entonces.
+- **Una batalla, una instantánea por espacio.** Lo impone la base de datos con una clave única de espacio y batalla: repetir el trabajo no aprende dos veces.
+- Si dos batallas se juegan a la vez, la segunda en cerrarse vuelve a fundir las dos desde el punto común. El resultado es el mismo en los dos órdenes y no se pierde ninguna.
+
+## Qué no enseña nada
+
+Una batalla abandonada, cancelada, detenida por un límite técnico o resuelta sin jugarse; un bot descalificado; un mensaje fuera de plazo, inválido, demasiado grande o con otro `memorySchema`. El registro dice cuál fue el motivo. Repetir un trabajo no aprende dos veces: hay como mucho una instantánea por batalla y espacio.
+
+## Política y topes
+
+| Campo | Significado | Al nacer |
+|---|---|---|
+| `enabled` | se puede aprender | `false` |
+| `start` | `previous`: la batalla empieza con lo guardado. `empty`: empieza sin nada, aunque se guarde | `previous` |
+| `inherit` | una versión nueva hereda de la anterior | `true` |
+| `allowImport`, `allowExport` | importar y exportar | `true` |
+| `maxBytes` | tamaño de una memoria, y de todo lo que un bot aporta en una batalla | 64 KiB (máximo 256 KiB) |
+| `maxWritesPerBattle` | mensajes que cuentan por bot y batalla | 1 (máximo 10) |
+| `keepSnapshots` | instantáneas por espacio | 100 (máximo 1000) |
+
+Además hay una cuota por cuenta, 32 MiB al nacer. Los dos topes, `maxBytes` y la cuota, se miden **antes de comprimir**: bytes UTF-8 del JSON canónico de los datos. **Nunca se borra nada automáticamente:** con el espacio o la cuenta llenos, la batalla se juega y se cierra, lo nuevo no se guarda y el registro lo dice.
+
+Los datos admiten hasta 16 niveles y claves de hasta 128 caracteres. Se rechazan `__proto__`, `constructor` y `prototype` a cualquier profundidad.
+
+## Fichero de intercambio
+
+`MemoryExchange`, versión 1, en [`contracts.ts`](../../packages/competition/contracts.ts). Lleva la identidad y versión del bot, el `memorySchema`, los datos y las condiciones de la batalla que los produjo: versión del motor, huella de las reglas, huella del mapa y semilla. Sirven para saber si dos pruebas son **comparables**; no prometen repetir el mismo resultado.
+
+`sha256` es la huella del fichero entero sin ese campo, sobre JSON canónico: claves ordenadas por unidades UTF-16, sin espacios y con los números escritos como en JavaScript (`1`, no `1.0`). La de una instantánea cubre sólo sus datos. Sólo se admite JSON puro: `NaN`, fechas o huecos en una lista se rechazan, no se convierten. Los números son dobles, los textos no se normalizan y todo se calcula sobre el dato leído, así que `1.0` y `1` dan la misma huella. Los casos están en [`memory-hash-vectors.json`](../../sdks/shared-contract-tests/memory-hash-vectors.json) y los comprueban TypeScript y Python.
+
+La huella detecta daños y cambios accidentales. No es una firma: no prueba quién hizo el fichero.
+
+## Gestión y permisos
+
+Operaciones `/memory/*` y `/tournaments/{id}/memory-policy` de [`openapi.yaml`](../../apps/api/openapi.yaml). Reglas en `apps/api/src/services/memory-admin.ts`.
+
+| Memoria | La ve | La gestiona |
+|---|---|---|
+| de prácticas o rama | su cuenta | su cuenta |
+| oficial de un bot | el dueño del bot | el dueño del bot |
+| oficial de un equipo | los miembros actuales | el capitán actual |
+
+- Para cualquier otra persona, también un administrador, el espacio no existe: `404 memory_not_found`.
+- Con `allowExport: false` no salen los datos por ninguna vía: ni descarga, ni comparación, ni copia a una rama.
+- La política de un torneo la cambia quien lo gestiona y sólo en `draft` u `open`. Importar a un torneo exige `open`, permiso e inscripción. Después, `rules_frozen`.
+- No se borra lo protegido, lo que usa una batalla `scheduled` o `running`, ni la última instantánea oficial de un torneo sin terminar (`memory_protected`).
+- Una memoria oficial no se restaura a mano: se copia a una rama. Así nadie cambia con qué se juega a mitad de torneo.
+- Si un equipo cambia de capitán, su memoria oficial cuenta en la cuota del capitán nuevo desde el siguiente guardado.
+- Política, importaciones y borrados quedan en la auditoría, sin los datos.
+
+## Tablas
+
+Migración `044_bot_memory`: `memory_settings`, `memory_tournament_policies`, `memory_spaces`, `memory_snapshots`, `memory_battles` y `memory_journal`. El registro legible, los datos del programador y las instantáneas están separados. Las instantáneas se guardan comprimidas con gzip y se comprueba su huella al leerlas.
+
+Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprendido sigue siendo de su dueño. Borrar un equipo o un bot sí borra su memoria.
+
+## Límites conocidos
+
+- **Antes de encenderla hay que publicar los runtimes.** Los bots se ejecutan con las imágenes fijadas en [`DIGESTS.lock`](../../runtimes/DIGESTS.lock), que llevan el SDK anterior: no declara `memorySchema` ni tiene `save_memory`. Hasta publicarlas (en Python hay que resolver antes [TD-089](../roadmap/technical-debt.md#td-089)) y fijar los digests nuevos, un bot real no recibe ni guarda memoria, aunque la política esté encendida.
+- Anular después una batalla terminada no deshace lo que se aprendió en ella. Su dueño puede volver a una instantánea anterior.
+- La memoria de equipo es de un solo `memorySchema`: el de la primera aportación.
+
+## Documentación relacionada
+
+- [La pantalla «Memoria»](../user/memory.md)
+- [Memoria entre batallas, para autores de bots](../user/bots/memoria.md)
+- [Contratos de competición](competition-contracts.md)
+- [Base de datos](database.md)
+- [Seguridad](security.md)
