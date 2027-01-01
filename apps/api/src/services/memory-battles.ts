@@ -348,6 +348,23 @@ async function loadStored(trx: Db, ids: readonly string[]): Promise<StoredById> 
 const ownersOf = (bots: readonly MemoryBot[]): string[] =>
   bots.flatMap((b) => [b.ownerId, b.teamOwnerId]).filter((x) => x !== null);
 
+/**
+ * A quién le cuenta AHORA la memoria oficial de cada equipo: a su capitán, o a quien la tenga si el equipo ya no existe.
+ * Lo congelado al empezar puede ser de un capitán que ya no está.
+ */
+async function withCurrentTeamOwners(trx: Db, f: Frozen): Promise<MemoryBot[]> {
+  const ids = [...new Set(f.bots.flatMap((b) => b.teamId ?? []))];
+  if (!f.context.startsWith("official:") || ids.length === 0) return f.bots;
+  const owners = new Map<string, string>();
+  const spaces = await trx("memory_spaces")
+    .where({ scope: "team", context: f.context })
+    .whereIn("subject_id", ids)
+    .select("subject_id", "owner_id");
+  for (const s of spaces) owners.set(s.subject_id, s.owner_id);
+  for (const t of await trx("teams").whereIn("id", ids).select("id", "captain_id")) owners.set(t.id, t.captain_id);
+  return f.bots.map((b) => (b.teamId ? { ...b, teamOwnerId: owners.get(b.teamId) ?? b.teamOwnerId } : b));
+}
+
 /** Lo que se le ofrece a cada bot, o `null` si en esta batalla no hay memoria. */
 export async function pinBattleMemory(
   db: Db,
@@ -523,7 +540,9 @@ async function reviseJournal(trx: Db, revisions: Revision[]): Promise<true> {
 }
 
 async function learn(trx: Db, input: CommitInput, f: Frozen, revisions: Revision[]): Promise<Map<string, BotResult>> {
-  await lockMemoryOwners(trx, ownersOf(f.bots));
+  // Las cuentas de ahora, antes de tocar ningún espacio: mismo orden de cerrojos en todas partes.
+  const bots = await withCurrentTeamOwners(trx, f);
+  await lockMemoryOwners(trx, ownersOf(bots));
   const results = new Map<string, BotResult>();
   const targets = new Map<string, Target>();
   const inherited = await loadStored(
@@ -531,7 +550,7 @@ async function learn(trx: Db, input: CommitInput, f: Frozen, revisions: Revision
     Object.values(f.inputs ?? {}).flatMap((i) => i.inherit),
   );
 
-  for (const b of f.bots) {
+  for (const b of bots) {
     const settle = (o: MemoryOutcome) =>
       results.set(b.botId, { individual: o, team: b.teamId ? o : null, lines: [] }).get(b.botId)!;
     if (!input.counts || !f.inputs) {
@@ -619,9 +638,13 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
   }
   const space = await whereSpace(trx("memory_spaces"), f.context, t.ref).forUpdate().first();
   if (!space) return all("branch_deleted");
-  // El equipo cambió de capitán: la cuota pasa al de ahora.
+  // El equipo cambió de capitán: la cuota pasa al de ahora. Se comprueba con el espacio ya bloqueado: si entretanto ha
+  // vuelto a cambiar o se ha borrado el equipo, no se le devuelve a quien ya no lo es.
   if (space.owner_id !== t.ownerId) {
-    await trx("memory_spaces").where({ id: space.id }).update({ owner_id: t.ownerId });
+    await trx("memory_spaces")
+      .where({ id: space.id })
+      .whereExists(trx("teams").select("id").where({ id: t.bot.teamId, captain_id: t.ownerId }))
+      .update({ owner_id: t.ownerId });
   }
 
   // Sin los datos: con el cerrojo puesto, esta lista ya no cambia.

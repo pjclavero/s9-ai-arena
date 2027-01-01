@@ -309,6 +309,29 @@ describe("lo que ocupa y lo que se enseña", () => {
     expect([ids.length, new Set(ids).size]).toEqual([51, 51]);
   }, 60_000);
 
+  it("las memorias creadas en el mismo instante no se saltan ni se repiten al pasar de página", async () => {
+    const created_at = new Date("2027-01-01T00:00:00Z");
+    const rows = Array.from({ length: 7 }, (_, i) => ({
+      scope: "bot_version",
+      subject_id: `${mine.botId}@1`,
+      bot_id: mine.botId,
+      bot_version: 1,
+      context: `branch:00000000-0000-4000-8000-00000000000${i}`,
+      name: `r${i}`,
+      owner_id: id.ana,
+      created_at,
+    }));
+    const made = (await h.db("memory_spaces").insert(rows).returning("id")).map((r) => r.id as string);
+    const seen: string[] = [];
+    let cursor = "";
+    do {
+      const page = (await call("get", `/memory/spaces?limit=2${cursor}`, "ana")).body;
+      seen.push(...page.items.map((s: { id: string }) => s.id));
+      cursor = page.nextCursor ? `&cursor=${encodeURIComponent(page.nextCursor)}` : "";
+    } while (cursor && seen.length < 20);
+    expect(seen).toEqual(made.sort().reverse());
+  });
+
   it("un fichero de más de 1 MB se rechaza con su motivo, no como un fallo del servidor", async () => {
     const r = await importAs({ data: "x".repeat(1_100_000) }, "enorme");
     expect([r.status, r.body.error]).toEqual([413, "payload_too_large"]);
@@ -465,6 +488,44 @@ describe("torneos", () => {
     expect(await detail(betos, "beto")).toMatchObject({ teamId: null, teamName: "Efímero", canManage: true });
     expect(await detail(official)).toMatchObject({ teamName: "Efímero", canManage: true });
     expect((await call("get", `/memory/spaces/${official}`, "beto")).status).toBe(404);
+  });
+
+  it("al borrar el equipo, lo oficial se queda con el capitán de ahora, no con uno anterior", async () => {
+    const [team] = await h.db("teams").insert({ name: "Relevo", captain_id: id.beto }).returning("id");
+    const row = { scope: "team", subject_id: team.id, team_id: team.id };
+    const add = async (more: object) =>
+      (
+        await h
+          .db("memory_spaces")
+          .insert({ ...row, owner_id: id.ana, ...more })
+          .returning("id")
+      )[0].id as string;
+    const official = await add({ context: `official:${team.id}` }); // Ana era la capitana y ya no está
+    const branch = await add({ context: `branch:${team.id}`, name: "de Ana" });
+    expect((await call("delete", `/teams/${team.id}`, "admin")).status).toBe(204);
+    expect((await call("get", `/memory/spaces/${official}`, "ana")).status).toBe(404);
+    expect((await detail(official, "beto")).canManage).toBe(true);
+    expect((await detail(branch)).canManage).toBe(true); // su rama sigue siendo suya
+  });
+
+  it("con el equipo ya borrado tampoco se borra la memoria en la que va a guardar una batalla pendiente", async () => {
+    const [team] = await h.db("teams").insert({ name: "Pendiente", captain_id: id.ana }).returning("id");
+    const context = `official:${team.id}`;
+    const [space] = await h
+      .db("memory_spaces")
+      .insert({ scope: "team", subject_id: team.id, team_id: team.id, context, owner_id: id.ana })
+      .returning("id");
+    // Empezó antes de que existiera el espacio: no lo tiene apuntado, sólo el equipo.
+    const battleId = await schedule();
+    await h
+      .db("memory_battles")
+      .where({ battle_id: battleId })
+      .update({ context, spaces: [], bots: JSON.stringify([{ botId: mine.botId, version: 1, teamId: team.id }]) });
+    await h.db("teams").where({ id: team.id }).delete();
+    const path = `/memory/spaces/${space.id}`;
+    expect((await call("delete", path, "ana")).body.error).toBe("memory_protected");
+    await h.db("battles").where({ id: battleId }).update({ status: "finished" });
+    expect((await call("delete", path, "ana")).status).toBe(204);
   });
 
   it("la memoria oficial de un equipo la ven sus miembros de ahora y la gestiona su capitán de ahora", async () => {

@@ -130,9 +130,9 @@ Operaciones `/memory/*` y `/tournaments/{id}/memory-policy` de [`openapi.yaml`](
 - La política de un torneo la cambia quien lo gestiona y sólo en `draft` u `open`. Importar a un torneo exige `open`, permiso e inscripción. Después, `rules_frozen`.
 - No se borra lo protegido, lo que usa una batalla `scheduled` o `running`, ni la última instantánea oficial de un torneo sin terminar (`memory_protected`).
 - Una memoria oficial no se restaura a mano: se copia a una rama. Así nadie cambia con qué se juega a mitad de torneo.
-- Si un equipo cambia de capitán, su memoria oficial cuenta en la cuota del capitán nuevo desde el siguiente guardado.
+- Si un equipo cambia de capitán, su memoria oficial cuenta en la cuota del capitán nuevo desde el siguiente guardado, también si la batalla empezó con el anterior.
 - Si se borra el torneo, su memoria se puede borrar y conserva el permiso de exportar que tenía.
-- Si se borra el equipo, no se borra ninguna memoria, tampoco la protegida. Ramas y prácticas siguen siendo de su cuenta, y la oficial pasa a verla y gestionarla la cuenta que la paga.
+- Si se borra el equipo, no se borra ninguna memoria, tampoco la protegida. Ramas y prácticas siguen siendo de su cuenta, y la oficial se queda con el capitán que había al borrarlo.
 - Política, importaciones y borrados quedan en la auditoría, sin los datos.
 
 ## Tablas
@@ -143,6 +143,7 @@ Instantáneas y registro no dependen de la batalla: si ésta se borra, lo aprend
 
 ## Límites conocidos
 
+- **No subas la cuota a ciegas.** Si acaba tarde una batalla muy anterior en el orden, hay que refundir la historia del espacio, y el worker carga a la vez todos los cambios afectados. Con la cuota de 32 MiB, el peor caso medido en la revisión llegó a 413 MB, y el proceso dispone de 640 MiB. La web y la API admiten hasta 1024 MiB por cuenta (`accountMaxBytes`): ese tope **no** garantiza que quepa. Antes de subir de 32 MiB hay que medirlo con esa cuota o refundir por partes.
 - **Antes de encenderla hay que publicar los runtimes.** Los bots se ejecutan con las imágenes fijadas en [`DIGESTS.lock`](../../runtimes/DIGESTS.lock), que llevan el SDK anterior: no declara `memorySchema` ni tiene `save_memory`. Hasta publicarlas (en Python hay que resolver antes [TD-089](../roadmap/technical-debt.md#td-089)) y fijar los digests nuevos, un bot real no recibe ni guarda memoria, aunque la política esté encendida.
 - Anular después una batalla terminada no deshace lo que se aprendió en ella. Su dueño puede volver a una instantánea anterior.
 - La memoria de equipo es de un solo `memorySchema`: el de la primera aportación.
