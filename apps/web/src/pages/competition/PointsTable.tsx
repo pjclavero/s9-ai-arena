@@ -83,7 +83,8 @@ export function PointsTable(props: { rows: PointsTableRow[]; caption: string }) 
 }
 
 /** En un campeonato, la cuenta de un bot privado ajeno no llega: bastaría para reconocerlo. */
-const unexplained = (r: PointsTableRow) => r.participantId === null && (r.participations ?? 0) > 0;
+const unexplained = (r: PointsTableRow) =>
+  r.participantId === null && r.contributions.length === 0 && (r.participations ?? 0) > 0;
 
 function Contributions({ row }: { row: PointsTableRow }) {
   if (unexplained(row)) return <p>Es un bot privado: su cuenta no se enseña.</p>;

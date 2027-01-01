@@ -176,17 +176,28 @@ describe("v1x:A · campeonatos", () => {
   };
   const T = { id: "t3", name: "Tres", state: "open", format: "league", seasonId: "season-2", purpose: "official" };
   const admin = { id: "me", roles: ["admin"] } as never;
-  const template = (templateId: string, name: string, kind: string, bestResults: number | null) => ({
+  const template = (
+    templateId: string,
+    name: string,
+    kind: string,
+    bestResults: number | null,
+    scope = "platform",
+  ) => ({
     templateId,
     name,
     kind,
+    scope,
     version: 2,
     archived: false,
     scoring: { ...V1_RULES, byPosition: [25, 18], bestResults },
   });
   beforeEach(() => {
     routes["GET /rule-templates"] = {
-      items: [template("p1", "Por puestos", "championship", 6), template("p2", "Liga", "league", null)],
+      items: [
+        template("p1", "Por puestos", "championship", 6),
+        template("p2", "Liga", "league", null),
+        template("p3", "De otro", "championship", 2, "organizer"),
+      ],
     };
   });
 
