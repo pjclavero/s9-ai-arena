@@ -225,11 +225,11 @@ Las prácticas y las oficiales están bien separadas en el cálculo: sólo las d
 | WEB-BAT-05 | Quien la creó no puede cancelarla. No se deshace | `apps/api/src/routes/admin-battles.ts:92` | Que el creador cancele su práctica en espera | P3 | V1.1 | El creador cancela la suya antes de empezar y no la de otro |
 | WEB-BAT-06 | — | `apps/api/src/routes/admin-battles.ts:77,82,87` | Nada | P4 | sin versión | — |
 | WEB-BAT-07 | Hasta 5 veces. Una batalla ya dada por fallida no se puede repetir: hay que crear otra | `apps/api/src/routes/admin-battles.ts:101` | Botón «Repetir con la misma configuración» | P3 | V1.1 | Crea una batalla nueva igual y enlaza con la fallida |
-| WEB-BAT-08 | No se deshace. Quedan cuatro batallas de noviembre por descartar | `apps/api/src/routes/admin-battles.ts:109` | Que el propietario descarte las cuatro | P2 | V1.1 | La cola no tiene trabajos en revisión |
+| WEB-BAT-08 | No se deshace. Las cuatro batallas de noviembre ya están descartadas | `apps/api/src/routes/admin-battles.ts:109` | Nada | P4 | sin versión | La cola no tiene trabajos en revisión |
 | WEB-BAT-09 | Los mensajes se limpian antes de enseñarlos | `apps/api/src/services/admin-battle-queue.ts` | Nada | P4 | sin versión | — |
 | WEB-BAT-10 | Se ve cómo acabó cada bot, no la lista de contenedores vivos ni los que hayan quedado huérfanos | `apps/api/src/routes/battles.ts:797` | Lista de sólo lectura por batalla | P3 | V1.2 | Administración enseña los contenedores activos y a qué batalla pertenecen, sin dar ninguna orden |
 | WEB-BAT-11 | El consumo se ve por batalla, no acumulado | `apps/api/src/routes/battles.ts:797` | Resumen por usuario y por día | P4 | V1.2 | Se ve el tiempo de cálculo por cuenta en un periodo |
-| WEB-BAT-12 | Deshabilitada hasta descartar las cuatro batallas antiguas | `apps/api/src/ctf-practice.ts` | Nada en el código | P4 | sin versión | — |
+| WEB-BAT-12 | Activada en prácticas desde el 2027-01-01; en torneos se rechaza | `apps/api/src/ctf-practice.ts` | Nada en el código | P4 | sin versión | — |
 | WEB-BAT-13 | Se descarga el replay, no una tabla de resultados | operación `GET /replays/<id>/export` | Descarga en CSV y JSON con los filtros de la lista | P3 | V1.4 | El fichero tiene las mismas filas que la lista filtrada |
 | WEB-BAT-14 | No existe. Buscado `archive`, `delete` y rutas de borrado en la API. Sólo el replay va a la papelera | — | Archivado reversible | P1 | V1.1 | Ver WEB-TEMP-09 |
 | WEB-BAT-15 | La lista no dice si es práctica u oficial salvo por la columna «Torneo», y «prueba» no existe | `apps/api/src/routes/battles.ts:604,640` | Etiqueta y filtro | P1 | V1.1 | Ninguna batalla de prueba aparece en la lista normal |

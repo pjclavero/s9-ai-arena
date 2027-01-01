@@ -4,14 +4,14 @@
 
 Esta es la **fuente única del estado actual del proyecto**. Solo contiene el estado de hoy; los estados anteriores están archivados en [../history/status/](../history/status/) y no son vigentes.
 
-**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** No queda ningún defecto de código conocido que la bloquee. Para darla por cerrada faltan tres cosas, y ninguna es desarrollo nuevo: fijar los 6800 kbit/s, descartar cuatro batallas antiguas aparcadas y la confirmación del operador. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
+**V1 0.5.0 está desplegada y en uso desde el 2026-12-04.** El propietario la aceptó para uso privado el 2027-01-01 ([cierre](v1-closure.md)). No está autorizada su apertura a usuarios desconocidos. Las congelaciones de la máquina de producción son una incidencia de infraestructura, independiente del producto y sin resolver.
 
 ```
-MAIN_SHA:        2e4f9bddccc45d9ee3589b491a0cd552624b8e38  (merge del PR #408)
+MAIN_SHA:        61799f3200ee98bce935722199ef49bcd8295267  (merge del PR #407, sólo documentación)
 REVISADO:        2027-01-01
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los 10 servicios propios en 2e4f9bdd (medido el 2027-01-01); map-service, retirado
-MAIN VS PROD:    iguales en 2e4f9bdd; lo posterior es sólo documentación
+MAIN VS PROD:    mismo código (2e4f9bdd); lo posterior en main es sólo documentación
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.50.0 (187 operaciones) · migraciones hasta la 038
 P0 / P1 / P2:    0 P0, 1 P1 y 14 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
@@ -23,7 +23,7 @@ P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
 - [Código y despliegue](#código-y-despliegue)
 - [Diferencia entre main y producción](#diferencia-entre-main-y-producción)
 - [Estado por área](#estado-por-área)
-- [Qué falta para cerrar V1](#qué-falta-para-cerrar-v1)
+- [Cierre de V1](#cierre-de-v1)
 - [Incidencia de infraestructura abierta](#incidencia-de-infraestructura-abierta)
 - [Prioridades abiertas](#prioridades-abiertas)
 - [Blocked](#blocked)
@@ -44,7 +44,7 @@ P3 CONOCIDOS:    13 P3 y 6 P4 abiertos en el registro
 
 | Plano | Estado | Cómo se sabe |
 |---|---|---|
-| `main` | `2e4f9bdd` (merge del PR #408). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2027-01-01 |
+| `main` | `61799f32` (merge del PR #407, sólo documentación). Cuatro checks obligatorios (`semaforo` y los tres de `functional-e2e`), también para administradores | API de GitHub, 2027-01-01 |
 | Producción | 12 servicios, todos `healthy`: los 10 propios en `2e4f9bdd`, PostgreSQL y Redis. V1 se desplegó el 2026-12-04 sobre `966ba1b3` | lectura directa, 2027-01-01 |
 
 Ningún servicio tiene ya etiqueta propia: todos usan la del mismo commit.
@@ -57,7 +57,7 @@ El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificaci�
 - **Comprobado al desplegar `4f8116e3`:** 12 servicios `healthy`, el commit de cada uno, sin deriva en los 10 propios, los mismos datos que antes, copia previa verificada y una batalla con capturas de control. Terminada también la transición de las imágenes de los bots: el proxy de Docker sólo admite las vigentes, comprobado con una batalla entre un bot de Node y otro de Python.
 - **Comprobado al desplegar `13ea6c57`:** 12 servicios `healthy`, el commit de cada uno, los mismos datos que antes, ningún permiso denegado en la base de datos, la red de los bots aislada y una copia nueva completa.
 - **Comprobado en uso, el mismo día:** bots en Python y Node, batallas y replays (también los grabados con el motor 0.5.0), invitaciones a equipos, torneos, mapas sin `map-service`, ensayo aislado de restauración y administración. Sin defectos graves; seis menores.
-- **Captura de bandera, validada en el servidor:** batallas hasta el límite técnico y, el 2027-01-01, siete con bots que capturan de verdad ([resultados](../operations/ctf-validation.md)). El operador autorizó habilitarla en práctica en cuanto se descarten cuatro batallas antiguas; en torneos sigue fuera.
+- **Captura de bandera, validada en el servidor:** batallas hasta el límite técnico y, el 2027-01-01, siete con bots que capturan de verdad ([resultados](../operations/ctf-validation.md)). **Activada en prácticas desde el 2027-01-01**, con las cuatro batallas antiguas ya descartadas; en torneos sigue fuera.
 - **Emisión y batalla a la vez, sólo grabando:** tres 4v4 seguidas a 1080p30 con 4,5 CPU, a 30 FPS. Se pierde el 0,86 %, el 0,10 % y el 1,57 % de los fotogramas: **una de las tres supera el 1 % admitido**, y en esa la presión de CPU llegó un momento al 16 % (límite, 10 %) ([medición](../operations/streaming.md#medicion-2027-01-01)).
 - **No comprobado:** una restauración sobre la base de datos activa.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
@@ -71,7 +71,7 @@ El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificaci�
 | Batallas por equipos hasta 4v4 | sí | CI (`team-battle-4v4.spec.ts`) | sí | sí |
 | Torneos individuales y por equipos (Team Deathmatch) | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` | sí | sí: uno individual y uno 4v4 |
 | Doble eliminación y liga | sí | ciclo completo: `v1-tournament-cycle.e2e.test.ts` (#393) | sí | liga: sí; doble eliminación: sólo la vista previa del cuadro |
-| Captura de bandera en práctica | sí | CI (`ctf-long-battle.test.ts`) | sí, **deshabilitada** | sí: hasta el límite técnico y con capturas, prórroga y devoluciones (2027-01-01) |
+| Captura de bandera en práctica | sí | CI (`ctf-long-battle.test.ts`) | sí, **activada** | sí: hasta el límite técnico y con capturas, prórroga y devoluciones (2027-01-01) |
 | CTF y control de zona en torneos | se rechazan (400) | sí | sí | fuera de V1 ([TD-070](technical-debt.md#td-070)) |
 | Replays S9R/1, retención, papelera y exportación | sí | sí | sí | sí: grabación y verificación |
 | Copias, verificación, ensayo y restauración desde la web | sí | CI (E2E con SFTP) | sí | sí: copia y restauración de prueba. La restauración viva no se ha ejecutado |
@@ -81,13 +81,9 @@ El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificaci�
 | Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
-## Qué falta para cerrar V1
+## Cierre de V1
 
-| # | Qué | Quién | Estado |
-|---|---|---|---|
-| 1 | Streamer con bitrate constante (#372): fijar 6800 kbit/s en **Administración → Streaming**. La imagen y la estabilidad ya se comprobaron grabando (2027-01-01); el bitrate constante sólo se aplica al emitir (RTMPS) y se validará en la próxima emisión | operador (exige su sesión de administrador) | desplegado el 2026-12-23 |
-| 2 | Cuatro batallas CTF del 22-nov en `needs_review`: descartarlas desde **Administración → Batallas y cola** (reencolarlas se rechaza mientras CTF esté deshabilitada, [TD-076](technical-debt.md#td-076)) | operador (exige su sesión de administrador) | descarte autorizado, sin ejecutar |
-| 3 | Dar V1 por cerrada | operador | pendiente |
+V1 está cerrada para uso privado desde el 2027-01-01. Queda una comprobación que no la bloquea: el bitrate constante del streamer (#372) sólo se aplica al emitir. Antes de la próxima emisión hay que fijar 6800 kbit/s en **Administración → Streaming** (hoy, 4500).
 
 Lo que se hará después, por orden, está en [v1-roadmap.md](v1-roadmap.md#pendientes-por-prioridad).
 
@@ -114,8 +110,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, con
 
 ## Blocked
 
-1. **Captura de bandera:** deshabilitada desde el 22-nov. La causa está corregida y [validada en el servidor](../operations/ctf-validation.md); autorizada en práctica; falta descartar cuatro batallas antiguas.
-2. **Causa de las congelaciones del hipervisor:** sin disparador identificado; la investigación corresponde a infraestructura.
+1. **Causa de las congelaciones del hipervisor:** sin disparador identificado; la investigación corresponde a infraestructura.
 
 ## Security
 
