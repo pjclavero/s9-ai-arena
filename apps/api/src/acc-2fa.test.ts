@@ -30,10 +30,10 @@ let app: Express;
 beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
-  // Guard de LOGIN holgado, y registro y login sin límite por IP: se crean ~40 cuentas desde la misma
-  // dirección y, en una máquina rápida, caben en un minuto más logins de los permitidos (429). Ese límite
-  // lo cubren r25-rate-limit-compartido y admin-web-lote-e. El guard de 2FA y el rate-limit de sus rutas
-  // son los de producción.
+  // Guard de LOGIN holgado, y registro y login sin límite de frecuencia: se crean ~40 cuentas desde la misma
+  // dirección y, en una máquina rápida, caben en un minuto más logins de los permitidos (429). El límite de
+  // login lo cubre admin-web-lote-e.test.ts. Las rutas de 2FA comparten ese limitador, así que aquí tampoco
+  // lo tienen; el guard de intentos de 2FA sí es el de producción.
   app = createApp({
     db: h.db,
     loginGuard: new FailedLoginGuard(1000, 60_000),
