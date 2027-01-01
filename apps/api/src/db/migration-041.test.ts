@@ -66,6 +66,8 @@ describe("migración 041_scoped_ratings", () => {
     const before = await snapshot();
     expect(before.rating_events).not.toBe("");
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow("045_champion_review"); // su guarda vive en esta tabla
+    await rollbackNamed(h.db, "045_champion_review");
     await rollbackNamed(h.db, NAME);
     expect(await ownTables()).toEqual([]);
     expect(await snapshot()).toEqual(before);

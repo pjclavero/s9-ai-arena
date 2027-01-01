@@ -3,7 +3,8 @@
  * (docs/technical/champion-review.md).
  *
  * El campeón sigue en `tournaments.champion_bot_id` y `champion_team_id`. Aquí se añade su estado y el historial de lo
- * que le ha pasado, que sólo crece: un trigger impide cambiarlo y ningún servicio puede borrar en él.
+ * que le ha pasado, que sólo crece: un trigger impide cambiarlo y ningún servicio puede borrar en él. Otro limita lo que el worker puede
+ * hacer con los dos libros de Elo.
  */
 import type { Migration } from "./migrations.js";
 
@@ -39,6 +40,22 @@ export const m045_champion_review: Migration = {
       END $$;
       CREATE TRIGGER tournament_champion_events_immutable BEFORE UPDATE ON tournament_champion_events
         FOR EACH ROW EXECUTE FUNCTION tournament_champion_events_immutable();
+
+      -- El worker devuelve el Elo de una batalla ANULADA, pero no puede anular: su permiso sobre "reverted" sólo vale
+      -- para apuntes de una batalla ya marcada, y nunca para volver a ponerlos. El dueño de la tabla no tiene límite.
+      CREATE FUNCTION rating_events_revert_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.reverted IS DISTINCT FROM OLD.reverted
+           AND NOT (NEW.reverted AND EXISTS (SELECT 1 FROM battles WHERE id = OLD.battle_id AND reverted_at IS NOT NULL))
+           AND NOT pg_has_role(current_user, (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
+          RAISE EXCEPTION 'sólo se devuelve el Elo de una batalla anulada' USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER rating_events_revert_guard BEFORE UPDATE OF reverted ON rating_events
+        FOR EACH ROW EXECUTE FUNCTION rating_events_revert_guard();
+      CREATE TRIGGER rating_events_revert_guard BEFORE UPDATE OF reverted ON scoped_rating_events
+        FOR EACH ROW EXECUTE FUNCTION rating_events_revert_guard();
     `);
   },
   async rollbackLoss(db) {
@@ -47,6 +64,7 @@ export const m045_champion_review: Migration = {
   },
   async down(db) {
     await db.raw(`
+      DROP FUNCTION IF EXISTS rating_events_revert_guard() CASCADE;
       DROP TABLE IF EXISTS tournament_champion_events;
       DROP FUNCTION IF EXISTS tournament_champion_events_immutable();
       ALTER TABLE tournaments DROP COLUMN IF EXISTS champion_status;

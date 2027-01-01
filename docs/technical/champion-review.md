@@ -60,7 +60,7 @@ Las cuatro son de administrador. Las dos que cambian algo piden motivo, la frase
 ## Para quien desarrolla
 
 - Anular: `annulBattleInTrx` y `returnAnnulledRatings` (`apps/tournament-worker/src/standings.ts`). Campeón: `reviewChampion` (`champion.ts`). Cerrojos, siempre en este orden: torneo, batalla, temporada, valoraciones.
-- La API no tiene permiso para escribir en el Elo, ni el worker para anular ([roles](database.md#roles-de-postgresql)).
+- La API no tiene permiso para escribir en el Elo, ni el worker para anular: un trigger sólo le deja marcar como devueltos los apuntes de una batalla ya anulada ([roles](database.md#roles-de-postgresql)).
 
 ## Evidencias
 

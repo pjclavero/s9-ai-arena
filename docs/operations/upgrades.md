@@ -1046,7 +1046,7 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Vuelta atrás:** el código anterior funciona con ella aplicada. `rollback:name 041_scoped_ratings` borra esos dos Elo y los perfiles, y **no se pueden reconstruir**. El Elo de los bots no cambia.
 - **Anular un resultado y revisar al campeón (migración 045, `045_champion_review`):** ver [champion-review.md](../technical/champion-review.md).
   - **Orden:** después de la 040. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos: con el worker anterior, una batalla anulada no devuelve su Elo. Probada en `apps/api/src/db/migration-045.test.ts`.
-  - **Vuelta atrás:** el código anterior funciona con ella aplicada, pero no devuelve el Elo de lo que se acabe de anular: espera a que no queden trabajos `update_standings`. `rollback:name 045_champion_review` se niega si ya hay historial, porque lo borraría.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada, pero no devuelve el Elo de lo que se acabe de anular: espera a que no queden trabajos `update_standings`. `rollback:name 045_champion_review` se niega si ya hay historial, porque lo borraría. La 041 no se deshace por nombre mientras siga aplicada la 045.
   - **En las cuatro:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.

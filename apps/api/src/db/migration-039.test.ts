@@ -43,7 +43,8 @@ beforeAll(async () => {
   // Una base de la V1: sin la 039, con un torneo jugado, otro abierto y su clasificación.
   // La 041 y la 040 usan sus tablas: con ellas aplicadas se niega.
   await expect(rollbackNamed(h.db, NAME)).rejects.toThrow("041_scoped_ratings, 040_rule_templates");
-  for (const n of ["041_scoped_ratings", "040_rule_templates", NAME]) await rollbackNamed(h.db, n);
+  for (const n of ["045_champion_review", "041_scoped_ratings", "040_rule_templates", NAME])
+    await rollbackNamed(h.db, n);
   finished = await newTournament({ state: "finished", created_at: new Date("2026-11-01T10:00:00Z") });
   await newTournament({ state: "open" });
   await newTournament({ state: "finished", season_id: "2025" });

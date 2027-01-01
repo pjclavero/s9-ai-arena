@@ -2281,6 +2281,8 @@ export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[
   // v1x · la 040 ata las reglas de los campeonatos a su plantilla y las congela; la 041 guarda el perfil de Elo de cada
   // temporada. `championships` y `seasons` son de la 039.
   "039_seasons": Object.freeze(["040_rule_templates", "041_scoped_ratings"]),
+  // v1x:A · la 045 pone su guarda en `scoped_rating_events`: reaplicar la 041 sola la perdería.
+  "041_scoped_ratings": Object.freeze(["045_champion_review"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

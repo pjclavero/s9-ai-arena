@@ -314,6 +314,19 @@ describe("anular un resultado", () => {
     expect(await h.db("rating_events").where({ battle_id: battles[0], reverted: false })).toEqual([]);
   });
 
+  it("el worker devuelve el Elo de una anulada, pero no puede anular ni volver a ponerlo", async () => {
+    const { battles } = await league();
+    await annulled(battles[0]);
+    for (const book of ["rating_events", "scoped_rating_events"])
+      for (const [battle_id, reverted] of [
+        [battles[1], true], // sin anular
+        [battles[0], false], // ya devuelto
+      ] as const)
+        await expect(worker(book).where({ battle_id }).update({ reverted }), book).rejects.toMatchObject({
+          code: "42501",
+        });
+  });
+
   it("avisa de los cruces que salieron de ese resultado, y no los rehace", async () => {
     const id = await newTournament({ format: "single_elimination" }, [solo(0), solo(1), solo(2), solo(3)]);
     const semi = await played(id, 1, solo(1), solo(0), { bracket: "winners" });
