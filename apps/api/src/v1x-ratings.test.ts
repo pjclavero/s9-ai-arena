@@ -210,6 +210,7 @@ describe("perfiles", () => {
 
   it.each([
     ["sin nombre", { name: " " }],
+    ["con un carácter nulo en el nombre", { name: "a\u0000b" }],
     ["inicial fuera de margen", { initial: 99 }],
     ["K cero", { k: 0 }],
     ["K como texto", { k: "24" }],

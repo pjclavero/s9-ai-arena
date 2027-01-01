@@ -150,7 +150,7 @@ describe("v1x:A · anular un resultado", () => {
     expect(text("annul-ratings")).toBe("Elo del bot · Ana: 1016 → 1000Elo del equipo · Rojos: 990 → 1000");
     expect(text("annul-table")).toBe("Blas: 2.º con 3 → 1.º con 3");
     expect(text("annul-champion")).toMatch(/Ana.*provisional.*saldría Blas/);
-    expect(text("annul-championship")).toMatch(/Liga anual.*aunque ya esté cerrado.*Blas: 2\.º con 18 → 1\.º con 25/);
+    expect(text("annul-championship")).toMatch(/Liga anual.*ya está cerrado.*Blas: 2\.º con 18 → 1\.º con 25/);
     expect(text("annul-later")).toMatch(/No se rehacen.*Ronda 2: Ana – Ciro \(jugado\)/);
 
     type("confirm-phrase-input", PLAN.confirmPhrase);

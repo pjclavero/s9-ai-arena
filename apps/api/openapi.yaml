@@ -4607,11 +4607,11 @@ paths:
     get:
       tags: [seasons]
       operationId: listChampionships
-      summary: 'Campeonatos, del más reciente al más antiguo, con sus torneos en orden. Los borradores, sólo a un administrador.'
+      summary: 'Campeonatos, del más reciente al más antiguo, con sus torneos en orden. Los borradores, sólo a un administrador; los de temporadas de pruebas, sólo a quien organiza.'
       x-min-role: visitor
       security: []
       parameters:
-        - { name: seasonId, in: query, schema: { type: string }, description: 'Sólo los de esa temporada' }
+        - { name: seasonId, in: query, schema: { type: string }, description: 'Sólo los de esa temporada; `current`, la vigente. 404 si no existe o es un borrador' }
       responses:
         '200':
           description: Campeonatos
@@ -5336,10 +5336,11 @@ components:
         state: { enum: [draft, active, closed] }
     Championship:
       type: object
-      required: [id, seasonId, name, state, participantKind, template, templateName, rules, version, tournaments]
+      required: [id, seasonId, seasonKind, name, state, participantKind, template, templateName, rules, version, tournaments]
       properties:
         id: { type: string }
         seasonId: { type: string }
+        seasonKind: { enum: [official, test], description: '`test`: de una temporada de pruebas; no es oficial' }
         name: { type: string }
         state: { enum: [draft, active, closed, cancelled] }
         participantKind: { enum: [bot, team] }
@@ -5366,6 +5367,15 @@ components:
               name: { type: string }
               state: { type: string }
               stage: { type: integer, description: 'Orden, desde 1' }
+        annulledAfterClose:
+          type: array
+          description: >-
+            Sólo para un administrador y con el campeonato cerrado: batallas anuladas después del cierre. Su clasificación
+            puede no ser la que tenía entonces.
+          items:
+            type: object
+            required: [battleId, tournamentId, at]
+            properties: { battleId: { type: string }, tournamentId: { type: string }, at: { type: string, format: date-time } }
     AdminSeason:
       allOf:
         - $ref: '#/components/schemas/Season'

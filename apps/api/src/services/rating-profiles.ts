@@ -13,7 +13,7 @@ import { activeSeasonId } from "../../../tournament-worker/src/season.js";
 import { audit } from "../audit.js";
 import type { Db } from "../db/connection.js";
 import { ApiError, conflict } from "../errors.js";
-import { fail, seasonNotFound } from "./seasons.js";
+import { fail, seasonIdOf, seasonNotFound } from "./seasons.js";
 
 /** Márgenes de un perfil. Las modalidades son las que se juegan en torneos: sin captura de bandera ni zonas. */
 export const PROFILE_LIMITS = {
@@ -49,7 +49,8 @@ export function parseRatingProfile(input: unknown): { name: string; body: Profil
   const b = (input ?? {}) as Record<string, unknown>;
   const L = PROFILE_LIMITS;
   const name = typeof b.name === "string" ? b.name.trim() : "";
-  if (name.length < 1 || name.length > L.name) throw invalid(`El nombre tiene que tener de 1 a ${L.name} caracteres`);
+  if (name.length < 1 || name.length > L.name || name.includes("\0"))
+    throw invalid(`El nombre tiene que tener de 1 a ${L.name} caracteres`);
   if (!inRange(b.initial, L.initial))
     throw invalid(`El Elo inicial tiene que estar entre ${L.initial.min} y ${L.initial.max}`);
   if (!inRange(b.k, L.k)) throw invalid(`La K tiene que estar entre ${L.k.min} y ${L.k.max}`);
@@ -234,6 +235,7 @@ export async function deleteRatingProfile(db: Db, id: string, actor: Actor): Pro
 export async function assignRatingProfile(db: Db, seasonId: string, input: unknown, actor: Actor): Promise<void> {
   const b = (input ?? {}) as { profileId?: unknown; profileVersion?: unknown };
   if (b.profileId !== null && typeof b.profileId !== "string") throw invalid("Falta el perfil");
+  seasonIdOf(seasonId);
   await db.transaction(async (trx) => {
     // Primero la fila y después el cerrojo del Elo, para no cruzarse con quien cierra la temporada (seasons.ts).
     const season = await trx("seasons").where({ id: seasonId }).forShare().first("name", "state");

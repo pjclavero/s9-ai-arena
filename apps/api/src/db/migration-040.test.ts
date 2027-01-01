@@ -3,6 +3,7 @@
  *  [MIG040_V1]           un torneo que ya existía sigue sin reglas propias (= V1) y la API anterior no nota nada;
  *  [MIG040_SIEMBRA]      las seis plantillas de fábrica, en su versión 1;
  *  [MIG040_INMUTABLE]    ni una versión ni unas reglas congeladas se pueden cambiar, tampoco con SQL directo;
+ *  [MIG040_SIN_VUELTA]   se niega si se perdería algo que al reaplicarla no vuelve;
  *  [MIG040_VUELTA_ATRAS] se deshace por nombre, el torneo sigue, y se reaplica.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -98,7 +99,7 @@ describe("migración 040_rule_templates", () => {
     expect(await code(h.db("tournament_rules").update({ frozen: null }))).toBe("P0001");
   });
 
-  it("[MIG040_CAMPEONATO] abierto, sus reglas y su plantilla no cambian; la vuelta atrás conserva la copia", async () => {
+  it("[MIG040_CAMPEONATO] abierto, sus reglas y su plantilla no cambian", async () => {
     const t = await h.db("rule_templates").where({ kind: "championship" }).first();
     const [c] = await h
       .db("championships")
@@ -114,10 +115,48 @@ describe("migración 040_rule_templates", () => {
     expect(await change({ name: "Otro nombre", state: "closed" })).toBe("admitido");
     // Con un campeonato, la 039 ya no se deshace: lo dice antes de pedir que se pierdan la 041 y la 040.
     await expect(rollbackNamed(h.db, "039_seasons")).rejects.toThrow("039_seasons ya no se puede revertir");
-    await rollbackNamed(h.db, NAME);
-    expect(await h.db("championships").where({ id: c.id }).first()).toMatchObject({ rules: frozen, template_id: null });
-    await migrateNamed(h.db, NAME);
-    expect(await change({ rules: null })).toBe("P0001");
+  });
+
+  it("[MIG040_SIN_VUELTA] se niega con reglas elegidas, plantillas propias o campeones por equipos", async () => {
+    const refusal = () =>
+      rollbackNamed(h.db, NAME).then(
+        () => "deshecha",
+        (e: Error) => e.message,
+      );
+    // Lo de las pruebas anteriores: un torneo y un campeonato. Cada motivo basta por sí solo.
+    expect(await refusal()).toMatch(/ya no se puede revertir: hay 1 torneos y 1 campeonatos .* 0 plantillas .* 0 camp/);
+    await h.db("tournament_rules").delete();
+    expect(await refusal()).toContain("0 torneos y 1 campeonatos");
+    await h.db("championships").delete();
+    await h.db("tournament_rules").insert(await choose());
+    expect(await refusal()).toContain("1 torneos y 0 campeonatos");
+    await h.db("tournament_rules").delete();
+
+    const league = h.db("rule_templates").where({ kind: "league" });
+    const { id, name } = await league.clone().first("id", "name");
+    for (const [change, undo] of [
+      [{ version: 2 }, { version: 1 }],
+      [{ name: "Otra" }, { name }],
+      [{ archived_at: new Date() }, { archived_at: null }],
+    ]) {
+      await league.clone().update(change);
+      expect(await refusal(), Object.keys(change)[0]).toContain("1 plantillas creadas o cambiadas");
+      await league.clone().update(undo);
+    }
+    const own = { kind: "league", scope: "organizer", base_template_id: id, name };
+    await h.db("rule_templates").insert(own);
+    expect(await refusal()).toContain("1 plantillas creadas o cambiadas");
+    await h.db("rule_templates").where({ scope: "organizer" }).delete();
+
+    const [u] = await h
+      .db("users")
+      .insert({ email: "m40@example.test", password_hash: "x", display_name: "m40" })
+      .returning("id");
+    const [team] = await h.db("teams").insert({ name: "M40", captain_id: u.id }).returning("id");
+    await h.db("tournaments").where({ id: tournament }).update({ champion_team_id: team.id });
+    expect(await refusal()).toContain("1 campeones por equipos");
+    expect(await h.db.schema.hasTable("rule_templates")).toBe(true);
+    await h.db("tournaments").where({ id: tournament }).update({ champion_team_id: null });
   });
 
   it("[MIG040_VUELTA_ATRAS] se deshace por nombre y se reaplica", async () => {

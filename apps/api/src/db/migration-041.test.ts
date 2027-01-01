@@ -2,6 +2,7 @@
  * v1x · Migración 041_scoped_ratings contra PostgreSQL REAL:
  *  [MIG041_DATOS_V1]     sobre una base con Elo de V1 sólo crea tablas: ni una fila anterior cambia, ni se rellena nada;
  *  [MIG041_RESTRICCIONES] sujeto coherente con su ámbito, integrantes sólo en equipo, sin herencia parcial;
+ *  [MIG041_SIN_VUELTA]   con un Elo o un perfil dentro se niega: no se pueden reconstruir;
  *  [MIG041_VUELTA_ATRAS] se deshace por nombre, el Elo individual sigue, y se reaplica.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -112,5 +113,27 @@ describe("migración 041_scoped_ratings", () => {
     expect(await use("c", { carry: { policy: "reset" }, formula: "glicko2" })).toBe("23514");
     expect(await use("d", {})).toBe("23514");
     expect(await use("no-existe", { carry: { policy: "keep" }, formula: "elo_v1" })).toBe("23503");
+  });
+
+  it("[MIG041_SIN_VUELTA] con datos en cualquiera de sus tablas se niega; vacía, se deshace", async () => {
+    // Lo de las pruebas anteriores, y después cada tabla sola. (La de temporadas nunca lo está: exige un perfil.)
+    const refused = (t: string) =>
+      expect(rollbackNamed(h.db, NAME), t).rejects.toThrow("041_scoped_ratings ya no se puede revertir");
+    await refused("todas");
+    const alone = ["scoped_rating_events", "scoped_ratings", "rating_profiles"];
+    const rows = new Map<string, Record<string, unknown>>();
+    for (const t of alone) rows.set(t, await h.db(t).first());
+    for (const t of ["rating_season_profiles", ...alone]) await h.db(t).delete();
+    for (const t of alone) {
+      const { id: _generated, members, body, ...row } = rows.get(t)!;
+      if (members) row.members = JSON.stringify(members);
+      if (body) row.body = JSON.stringify(body);
+      await h.db(t).insert(row);
+      await refused(t);
+      await h.db(t).delete();
+    }
+    await rollbackNamed(h.db, NAME);
+    expect(await ownTables()).toEqual([]);
+    await migrateNamed(h.db, NAME);
   });
 });

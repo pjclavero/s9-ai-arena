@@ -5,7 +5,6 @@ import { defineOperation } from "../registry.js";
 import { pathParam } from "../params.js";
 import { ROLE_RANK } from "../openapi.js";
 import {
-  assertSeasonExists,
   createChampionship,
   getChampionship,
   getChampionshipTable,
@@ -15,6 +14,7 @@ import {
   setChampionshipState,
   setChampionshipTournaments,
 } from "../services/championships.js";
+import { seasonForQuery } from "../services/seasons.js";
 
 export function championshipRoutes(db: Db): Router {
   const router = Router();
@@ -24,10 +24,10 @@ export function championshipRoutes(db: Db): Router {
   const id = (req: Request) => pathParam(req, "championshipId");
 
   defineOperation(router, "listChampionships", async (req, res) => {
-    const seasonId = typeof req.query.seasonId === "string" && req.query.seasonId ? req.query.seasonId : undefined;
-    if (seasonId) await assertSeasonExists(db, seasonId);
+    const seasonId = req.query.seasonId ? await seasonForQuery(db, req.query.seasonId) : undefined;
     res.setHeader("Cache-Control", "private, no-store"); // depende de quién pregunta
-    res.json(await listChampionships(db, { seasonId, admin: admin(req) }));
+    // `current` sin ninguna oficial abierta: no hay temporada de la que listar.
+    res.json(seasonId === null ? { items: [] } : await listChampionships(db, { seasonId, rank: req.auth?.rank ?? 0 }));
   });
   defineOperation(router, "getChampionship", async (req, res) => {
     res.setHeader("Cache-Control", "private, no-store");

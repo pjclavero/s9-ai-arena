@@ -240,6 +240,24 @@ describe("v1x:A · campeonatos", () => {
     expect(screen.getByTestId("points-detail").textContent).toContain("su cuenta no se enseña");
   });
 
+  it("en uno cerrado, un administrador ve qué se anuló después; los demás, no", async () => {
+    const closed = { ...CUP, state: "closed", tournaments: [] };
+    const late = [{ battleId: "b9", tournamentId: "t1", at: "2027-01-02T10:00:00.000Z" }];
+    for (const [me, annulledAfterClose, shown] of [
+      [admin, late, true],
+      [admin, [], false],
+      [null, undefined, false],
+    ] as const) {
+      routes["GET /championships"] = { items: [{ ...closed, annulledAfterClose }] };
+      render(<ChampionshipsPage me={me} />);
+      await screen.findByTestId("championship-c1");
+      const notice = screen.queryByTestId("championship-annulled-c1");
+      expect(!!notice).toBe(shown);
+      if (shown) expect(notice!.querySelector("a")!.getAttribute("href")).toBe("#/battles/b9");
+      cleanup();
+    }
+  });
+
   it("las reglas se eligen en el borrador, sólo entre las de campeonato, y abierto ya no se ofrecen", async () => {
     routes["GET /championships"] = { items: [CUP] };
     routes["PUT /championships/c1/rules"] = CUP;

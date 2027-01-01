@@ -79,10 +79,12 @@ function Plan({ plan }: { plan: AnnulmentPlan }) {
       {championship && (
         <div data-testid="annul-championship">
           <h4>Campeonato «{championship.name}»</h4>
-          <p>
-            Se recalcula con las reglas que quedaron fijadas al abrirlo
-            {championship.state === "closed" && ", aunque ya esté cerrado"}.
-          </p>
+          {championship.state === "closed" && (
+            <p className="warn" data-testid="annul-championship-closed">
+              <strong>Ese campeonato ya está cerrado</strong> y aun así su clasificación se recalcula.
+            </p>
+          )}
+          <p>Se aplican las reglas que quedaron fijadas al abrirlo.</p>
           <Changes rows={championship.changes} none="Su clasificación no cambia." />
         </div>
       )}

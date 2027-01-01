@@ -222,6 +222,7 @@ describe("v1x:A · temporadas", () => {
       ["get", "/championships?seasonId=a%00b", undefined],
       ["post", "/championships", { name: bad, participantKind: "bot", seasonId: "season-1" }],
       ["post", "/championships", { name: "x", participantKind: "bot", seasonId: bad }],
+      ["put", "/admin/rating-seasons/a%00b", { profileId: null }],
     ] as const)
       expect((await call(method, path, body)).status, `${method} ${path}`).toBe(400);
     expect((await run("season-1", "close", { reason: bad })).status).toBe(400);
@@ -231,7 +232,15 @@ describe("v1x:A · temporadas", () => {
   it("de dos activaciones a la vez sólo vale una, y la otra no cambia nada", async () => {
     const [a, b] = [await draft("Temporada A", "official"), await draft("Temporada B", "official")];
     expect([a.id, b.id]).toEqual(["season-2", "season-3"]);
-    expect((await newTournament({ seasonId: a.id })).status).toBe(400); // un borrador no admite torneos
+    // Un borrador no admite torneos, y a quien organiza no se le dice ni que existe.
+    const own = (await newTournament({ seasonId: "season-1" })).body.id as string;
+    const move = (who: string) => call("put", `/tournaments/${own}/season`, { seasonId: a.id }, who);
+    for (const r of [await newTournament({ seasonId: a.id }), await move("organizer")]) {
+      expect([r.status, r.body.error]).toEqual([404, "season_not_found"]);
+      expect(JSON.stringify(r.body)).not.toContain("Temporada A");
+    }
+    expect((await move("admin")).body.message).toContain("«Temporada A» todavía no está abierta");
+    await call("post", `/tournaments/${own}/actions/cancel`, {}, "organizer");
     const seen = [await preview(a.id, "activate"), await preview(b.id, "activate")];
     const results = await Promise.all(seen.map((p) => run(p.season.id, "activate", {}, p)));
     expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
@@ -397,6 +406,9 @@ describe("v1x:A · temporadas", () => {
       const r = await call("get", `/standings?mode=deathmatch&seasonId=${id}`, undefined, "anon");
       expect([r.status, r.body.error]).toEqual([404, "season_not_found"]);
       expect((await call("get", `/bots/${bots[0].botId}/rating-history?seasonId=${id}`)).status).toBe(404);
+      expect((await call("get", `/championships?seasonId=${id}`, undefined, "anon")).body.error).toBe(
+        "season_not_found",
+      );
     }
   });
 

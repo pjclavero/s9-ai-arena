@@ -15,6 +15,7 @@ import type { Knex } from "knex";
 import type { Db } from "../db/connection.js";
 import { ApiError, badRequest, conflict } from "../errors.js";
 import { audit } from "../audit.js";
+import { ROLE_RANK } from "../openapi.js";
 import { parseIsoDateTime } from "../serialize.js";
 import { invalidateStandingsCache } from "./standings.js";
 import { assertCanManageTournament } from "./tournament-access.js";
@@ -425,9 +426,10 @@ export async function runSeasonAction(db: Db, ctx: SeasonCtx, id: string, action
 
 /**
  * Temporada abierta en la que nace un torneo o a la que se cambia: la pedida o, si no se dice, la oficial activa. La
- * deja bloqueada `FOR SHARE` hasta el final de la transacción: nadie la cierra entre medias.
+ * deja bloqueada `FOR SHARE` hasta el final de la transacción: nadie la cierra entre medias. Un borrador sólo existe para
+ * un administrador: a los demás no se les dice ni su nombre.
  */
-export async function openSeasonFor(trx: Knex.Transaction, requested: unknown): Promise<Row> {
+export async function openSeasonFor(trx: Knex.Transaction, requested: unknown, rank = 0): Promise<Row> {
   if (requested !== undefined && (typeof requested !== "string" || !requested))
     throw badRequest("seasonId debe ser el identificador de una temporada");
   if (typeof requested === "string") seasonIdOf(requested);
@@ -437,7 +439,7 @@ export async function openSeasonFor(trx: Knex.Transaction, requested: unknown): 
   const s = (await find()) ?? (await find());
   if (!s && requested === undefined)
     throw fail("season_closed", "No hay ninguna temporada oficial abierta: un administrador tiene que activar una");
-  if (!s) throw seasonNotFound();
+  if (!s || (s.state === "draft" && rank < ROLE_RANK.admin)) throw seasonNotFound();
   if (s.state === "closed") throw fail("season_closed", `«${s.name}» está cerrada: no admite torneos`);
   if (s.state === "draft") throw badRequest(`«${s.name}» todavía no está abierta`);
   return s;
@@ -470,7 +472,7 @@ export async function setTournamentSeason(
     if (await trx("battles").where({ tournament_id: t.id }).first("id"))
       throw locked("Ese torneo ya tiene batallas: se queda en su temporada");
     if (t.championship_id) throw locked("Ese torneo es de un campeonato: sácalo de él antes de cambiarlo de temporada");
-    const s = await openSeasonFor(trx, seasonId);
+    const s = await openSeasonFor(trx, seasonId, auth?.rank);
     const [u] = await trx("tournaments").where({ id: t.id }).update({ season_id: s.id }).returning("*");
     await audit(trx, {
       ...ctx,

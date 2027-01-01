@@ -104,6 +104,13 @@ export function seriesOutcome(
   return { winner: null, loser: null, draw: true, ...scores };
 }
 
+interface CountedMatch {
+  games: Record<string, any>[];
+  annulled: boolean;
+  noResult: boolean;
+  winner: string | null;
+}
+
 /**
  * Lo que cuenta HOY de un match cerrado. Su ganador guardado dice quién siguió adelante y no se reescribe; si después se
  * anuló alguna de sus batallas, la serie se vuelve a decidir con las válidas y, sin ninguna, queda sin resultado.
@@ -113,7 +120,7 @@ export function countedMatch(
   p: Pairing,
   battles: Record<string, any>[],
   isTeams: boolean,
-): { games: Record<string, any>[]; annulled: boolean; noResult: boolean; winner: string | null } {
+): CountedMatch {
   const games = battles.filter((b) => b.status !== "failed" && !b.reverted_at);
   const annulled = battles.some((b) => b.reverted_at);
   // ADR-022 · sin ninguna batalla con resultado deportivo no hay ganador ni empate.
@@ -126,6 +133,24 @@ export function countedMatch(
     noResult,
     winner: noResult ? null : annulled ? seriesOutcome(games, p).winner : closedWith,
   };
+}
+
+/**
+ * `countedMatch` sabiendo además de qué match depende. La segunda gran final que se cerró sin jugarse (el invicto ganó la
+ * primera) sólo vale mientras la primera la siga ganando él: si se anula, queda sin resultado.
+ */
+export function countedInTournament(
+  m: MatchRow,
+  matches: MatchRow[],
+  byMatch: Map<string, Record<string, any>[]>,
+  isTeams: boolean,
+): CountedMatch {
+  const of = (x: MatchRow) => countedMatch(x, pairingOf(x), byMatch.get(x.id) ?? [], isTeams);
+  const counted = of(m);
+  const p = pairingOf(m);
+  if (!p.conditionalOn || !p.home || !p.away || (byMatch.get(m.id) ?? []).length > 0) return counted;
+  const first = matches.find((x) => x.slot === "GF");
+  return first && of(first).winner !== counted.winner ? { ...counted, noResult: true, winner: null } : counted;
 }
 
 // -------------------------------------------------- avance de brackets (T9.2)
@@ -337,12 +362,10 @@ async function computeChampion(
 ): Promise<string | null> {
   const tournamentId = tournament.id;
   const isTeams = tournament.format === "teams";
-  const finalMatch = (await db("matches").where({ tournament_id: tournamentId, final: true }).first()) as
-    MatchRow | undefined;
-  if (finalMatch?.state === "finished") {
-    const battles = (await db("battles").where({ match_id: finalMatch.id })) as Record<string, any>[];
-    return countedMatch(finalMatch, pairingOf(finalMatch), battles, isTeams).winner;
-  }
+  const matches = (await db("matches").where({ tournament_id: tournamentId })) as MatchRow[];
+  const finalMatch = matches.find((m) => m.final);
+  if (finalMatch?.state === "finished")
+    return countedInTournament(finalMatch, matches, await battlesByMatch(db, tournamentId), isTeams).winner;
   // B · una final SIN RESULTADO (todas sus batallas `failed`) no corona a nadie: el torneo
   // termina sin campeón antes que coronar por una partida que no se jugó.
   if (finalMatch?.state === "failed") return null;
@@ -501,7 +524,7 @@ export async function leagueTableDetailed(
     if (!home || !away) continue;
     // Ni los juegos `failed` ni los anulados cuentan. Sin ninguno con resultado deportivo, el enfrentamiento no
     // puntúa ni cuenta como empate en V-D-E.
-    const { games, noResult, winner } = countedMatch(m, p, byMatch.get(m.id) ?? [], isTeams);
+    const { games, noResult, winner } = countedInTournament(m, matches, byMatch, isTeams);
     if (noResult) {
       home.technical++;
       away.technical++;

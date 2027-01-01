@@ -21,6 +21,7 @@ Un campeonato reúne, en orden, varios torneos de una misma temporada. Está en 
 - Sólo entran torneos oficiales, de la misma temporada y del mismo tipo de participante: bots o equipos.
 - **Un torneo que ya ha jugado ni entra, ni sale, ni cambia de puesto.** El orden puede decidir cuánto vale.
 - Mientras está en un campeonato, un torneo no cambia de temporada.
+- **El de una temporada de pruebas** no sale en la lista para visitantes ni usuarios; quien organiza sí lo ve. Su ficha se abre por identificador, con `seasonKind: "test"`.
 - Nada de esto toca batallas, Elo ni la clasificación de la temporada.
 
 ## Estados
@@ -38,7 +39,7 @@ Un campeonato reúne, en orden, varios torneos de una misma temporada. Está en 
 - **Al abrirlo** se guarda en `championships.rules` una copia con huella (`buildFrozenRules`). Sin plantilla se guardan las reglas de la V1: suma de los puntos de cada torneo. Un trigger impide cambiarla después, y una versión nueva de la plantilla no la toca.
 - El multiplicador no es del campeonato, sino de cada torneo: una final doble se marca en las reglas de esa final.
 - La clasificación no se guarda. `getChampionshipTable` la calcula al pedirla con los torneos terminados, y nombra los que aún no suman.
-- Una batalla anulada deja de contar, también con el campeonato cerrado. Ratificar o rectificar al campeón de un torneo no cambia los puntos ([resultados anulados](champion-review.md)).
+- Una batalla anulada deja de contar, también con el campeonato cerrado. La vista previa de la anulación lo avisa, y después un administrador ve en el campeonato qué se anuló tras el cierre (`annulledAfterClose`). Ratificar o rectificar al campeón de un torneo no cambia los puntos ([resultados anulados](champion-review.md)).
 - **Bots privados:** conservan su puesto y su total como «Bot privado», sin identificador ni cuenta. La cuenta diría en qué torneos jugó y bastaría para saber cuál es. Que uno de los torneos se emita no lo descubre.
 
 ## API

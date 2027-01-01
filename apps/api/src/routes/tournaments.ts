@@ -369,7 +369,7 @@ export function tournamentRoutes(
       // TD-085 · nace con el límite vigente y lo conserva: cambiar el ajuste no toca los torneos ya creados.
       snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
       // v1x:A · la temporada se queda abierta hasta que el torneo existe (o el alta espera a su cierre y se rechaza).
-      const season = await openSeasonFor(trx, seasonId);
+      const season = await openSeasonFor(trx, seasonId, req.auth!.rank);
       const [row] = await trx("tournaments")
         .insert({
           name,

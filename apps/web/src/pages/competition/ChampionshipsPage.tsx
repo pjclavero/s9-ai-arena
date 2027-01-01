@@ -17,7 +17,11 @@ interface Stage {
   state: string;
   stage: number;
 }
-export type ChampionshipView = Championship & { templateName: string | null; tournaments: Stage[] };
+export type ChampionshipView = Championship & {
+  templateName: string | null;
+  tournaments: Stage[];
+  annulledAfterClose?: { battleId: string; at: string }[];
+};
 interface TournamentRow {
   id: string;
   name: string;
@@ -141,6 +145,22 @@ function ChampionshipCard(props: {
             </li>
           ))}
         </ol>
+      )}
+      {props.isAdmin && (c.annulledAfterClose?.length ?? 0) > 0 && (
+        <div className="warn" data-testid={`championship-annulled-${c.id}`}>
+          <p>
+            Después de cerrarlo se ha anulado algún resultado: la clasificación puede no ser la que tenía al cerrarse.
+            Sólo lo ve un administrador.
+          </p>
+          <ul>
+            {c.annulledAfterClose!.map((b) => (
+              <li key={b.battleId}>
+                <a href={`#/battles/${encodeURIComponent(b.battleId)}`}>Batalla anulada</a> el{" "}
+                {new Date(b.at).toLocaleString("es-ES")}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {c.tournaments.length > 0 && <ChampionshipStandings championship={c} />}
       {props.isAdmin && c.state === "draft" && (

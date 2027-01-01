@@ -44,7 +44,13 @@ const solo = (i: number): Side => ({ id: bots[i].botId, bots: [bots[i]] });
 /** Enfrentamiento de una sola batalla que gana el local, ya jugada pero sin procesar. */
 async function played(t: string, round: number, home: Side, away: Side, extra: Body = {}): Promise<string> {
   const { mode } = await h.db("tournaments").where({ id: t }).first("mode");
-  const pairing = { slot: `S${round}-${++seq}`, round, bracket: extra.bracket ?? "main", home: home.id, away: away.id };
+  const pairing = {
+    slot: extra.slot ?? `S${round}-${++seq}`,
+    round,
+    bracket: extra.bracket ?? "main",
+    home: home.id,
+    away: away.id,
+  };
   const [m] = await h
     .db("matches")
     .insert({
@@ -349,6 +355,34 @@ describe("anular un resultado", () => {
     expect(await review(id)).toMatchObject({ champion: { id: bots[1].botId }, computed: null });
   });
 
+  it("doble eliminación: anulada la gran final, la segunda que se cerró sin jugarse tampoco da campeón", async () => {
+    const id = await newTournament({ format: "double_elimination" }, [solo(0), solo(1)]);
+    const upper = await played(id, 1, solo(0), solo(1), { bracket: "winners", slot: "W1M1" });
+    const pairing = { slot: "GF2", round: 3, bracket: "grand_final", home: null, away: null, conditionalOn: "W1M1" };
+    const sources = { homeSource: { slot: "GF", take: "winner" }, awaySource: { slot: "GF", take: "loser" } };
+    await h.db("matches").insert({
+      tournament_id: id,
+      round: 3,
+      slot: "GF2",
+      state: "scheduled",
+      final: true,
+      pairing: JSON.stringify({ ...pairing, ...sources }),
+    });
+    const gf = await played(id, 2, solo(0), solo(1), { bracket: "grand_final", slot: "GF" });
+    await settle([upper, gf]);
+    expect(await champ(id)).toEqual(["firm", bots[0].botId]);
+    const second = await h.db("matches").where({ tournament_id: id, slot: "GF2" }).first();
+    expect([second.state, await h.db("battles").where({ match_id: second.id })]).toEqual(["finished", []]);
+
+    expect((await preview(gf)).champion).toMatchObject({
+      current: { id: bots[0].botId },
+      computed: null,
+      status: "provisional",
+    });
+    expect(await annulled(gf)).toBe("provisional");
+    expect(await champ(id)).toEqual(["provisional", bots[0].botId]);
+  });
+
   it("se ve que está anulada, sin el motivo", async () => {
     const { id, battles } = await league({ broadcast: true });
     await annulled(battles[0]);
@@ -539,17 +573,32 @@ describe("el campeón", () => {
     });
     await h.db("tournaments").where({ id: a }).update({ state: "running" });
     const games = [await played(a, 1, solo(0), solo(1)), await played(a, 2, solo(2), solo(1))];
-    await settle(games);
+    const extra = await played(a, 3, solo(0), solo(1)); // se anula antes de cerrar: no merece aviso
+    await settle([...games, extra]);
     const points = async () =>
       (await ok("get", `/championships/${c.id}/table`)).rows.map((r: Body) => [r.participantId, r.total]);
     const was = await points();
     expect(was.map((r: unknown[]) => r[1])).toEqual([25, 18, 15]);
     expect(was[0][0]).toBe(bots[0].botId);
 
+    // Cerrado también cambia: la vista previa lo dice, y después se le avisa a un administrador y a nadie más.
+    const late = async (who: string) => [
+      (await ok("get", `/championships/${c.id}`, undefined, who)).annulledAfterClose,
+      (await ok("get", "/championships", undefined, who)).items.find((x: Body) => x.id === c.id).annulledAfterClose,
+    ];
+    expect(await late("admin")).toEqual([undefined, undefined]);
+    await annulled(extra);
+    const open = await ok("get", `/championships/${c.id}`);
+    await ok("post", `/championships/${c.id}/state`, { version: open.version, state: "closed" });
+    expect(await late("admin")).toEqual([[], []]);
+
     const plan = await preview(games[0]);
     expect(await points()).toEqual(was);
-    expect(plan.championship).toMatchObject({ id: c.id, name: "Copa" });
+    expect(plan.championship).toMatchObject({ id: c.id, name: "Copa", state: "closed" });
     await annulled(games[0]);
+    const one = [{ battleId: games[0], tournamentId: a, at: expect.any(String) }];
+    expect(await late("admin")).toEqual([one, one]);
+    expect(await late("organizer")).toEqual([undefined, undefined]);
     const now = await points();
     expect(now[0]).toEqual([bots[2].botId, 25]);
     for (const x of plan.championship.changes)

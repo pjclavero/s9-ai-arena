@@ -8,7 +8,7 @@ import type { Knex } from "knex";
 import { V1_RULES } from "../../../packages/competition/templates.js";
 import { computeTournamentTable, toTournamentMatches } from "./match-outcomes.js";
 import { generateInitialSchedule, generateTeams, type Pairing } from "./formats.js";
-import { leagueTable, seriesOutcome, swissStandings } from "./results.js";
+import { leagueTable, seriesOutcome, swissStandings, tournamentChampion } from "./results.js";
 
 type Row = Record<string, any>;
 
@@ -21,6 +21,7 @@ function fakeDb(tables: Record<string, Row[]>): Knex {
       join: () => q,
       orderBy: () => q,
       select: () => q,
+      first: () => Promise.resolve(rows[0]),
       then: (ok: (r: Row[]) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(rows).then(ok, ko),
     };
     return q;
@@ -229,6 +230,54 @@ describe("de las filas a los enfrentamientos", () => {
       [0, 0],
       [1, 1],
     ]);
+  });
+
+  it("doble eliminación: la segunda final sin jugar sólo vale mientras el invicto siga ganando la primera", async () => {
+    const final = (id: string, round: number, extra: Row = {}) =>
+      m({
+        id,
+        tournament_id: T,
+        round,
+        slot: id,
+        winner_bot_id: "x",
+        pairing: { slot: id, round, bracket: "grand_final", home: "x", away: "y" },
+        ...extra,
+      });
+    const gf2: Row = final("GF2", 4, { final: true });
+    gf2.pairing.conditionalOn = "W1M1";
+    const matches = [final("GF", 3), gf2];
+    const gf = (i: number, winner: string, annulled = false) => ({
+      ...g(i, winner, annulled ? at : null),
+      match_id: "GF",
+    });
+    const check = async (battles: Row[]) => {
+      const db = fakeDb({
+        matches,
+        battles,
+        entries: ["x", "y"].map((bot_id) => ({ tournament_id: T, bot_id, team_id: null })),
+      });
+      const of = { id: T, format: "double_elimination", state: "finished" };
+      const champion = await tournamentChampion(db, { ...of, champion_bot_id: "x", champion_team_id: null });
+      const table = await computeTournamentTable(db, of, V1_RULES);
+      const points = (await leagueTable(db, T, false)).sort((a, b) => a.seed - b.seed).map((r) => r.points);
+      return [champion.computed, champion.differs, table.champion, table.rows.map((r) => r.rank), points];
+    };
+    expect(await check([gf(1, "A")])).toEqual(["x", false, { kind: "bot", botId: "x" }, [1, 2], [6, 0]]);
+    // Anulada la primera, nadie ha ganado la final.
+    expect(await check([gf(1, "A", true)])).toEqual([null, true, null, [2, 2], [0, 0]]);
+    // Con lo que queda la gana el otro: habría que jugar la segunda, así que tampoco hay campeón.
+    expect(await check([gf(1, "A", true), gf(2, "A")])).toEqual([null, true, null, [2, 2], [0, 3]]);
+    // Si la segunda se jugó, decide ella.
+    const played = [gf(1, "A", true), { ...g(3, "A"), match_id: "GF2" }];
+    expect((await check(played)).slice(0, 2)).toEqual(["x", false]);
+  });
+
+  it("anuladas: una serie a medias sigue con los juegos que valen", () => {
+    const p = { slot: "W1M1", round: 1, bracket: "winners", home: "x", away: "y" } as Pairing;
+    const open = (...battles: Row[]) => seriesOutcome(battles, p, { closed: false });
+    expect(open(g(1, "A", at), g(2, "A"))).toMatchObject({ winner: "y", homeScore: 0, awayScore: 1 });
+    // Sin ninguno válido todavía, empate: el desempate por cabeza de serie es de una serie cerrada.
+    expect(open(g(1, "A", at))).toMatchObject({ winner: null, draw: true, homeScore: 0, awayScore: 0 });
   });
 
   it("bajas, supervivientes y descalificados van al lado correcto también en la vuelta", () => {

@@ -12,16 +12,18 @@ import type { Db } from "../db/connection.js";
 import { badRequest, conflict } from "../errors.js";
 import { audit } from "../audit.js";
 import { isUuid } from "../params.js";
+import { ROLE_RANK } from "../openapi.js";
 import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
 import { V1_RULES } from "../../../../packages/competition/templates.js";
 import { buildFrozenRules, championshipTable, verifyFrozenRules } from "../../../tournament-worker/src/frozen-rules.js";
 import { championshipTemplate, pointsRowToJson, type Actor } from "./rule-templates.js";
-import { fail, openSeasonFor, renamed, seasonIdOf, seasonNotFound, type SeasonCtx } from "./seasons.js";
+import { fail, openSeasonFor, renamed, type SeasonCtx } from "./seasons.js";
 import {
   CHAMPIONSHIP_STATES,
   type Championship,
   type FrozenRules,
   type ScoringRules,
+  type Season,
   type TournamentPurpose,
 } from "../../../../packages/competition/contracts.js";
 
@@ -34,9 +36,13 @@ export interface ChampionshipStage {
   stage: number;
 }
 export type ChampionshipView = Championship & {
+  /** `test`: no es oficial y no sale en la lista pública. */
+  seasonKind: Season["kind"];
   /** Para enseñarla: las plantillas sólo las lee quien organiza. */
   templateName: string | null;
   tournaments: ChampionshipStage[];
+  /** Sólo para un administrador y con el campeonato cerrado: batallas anuladas después, que han podido mover su tabla. */
+  annulledAfterClose?: { battleId: string; tournamentId: string; at: string }[];
 };
 
 const notFound = () => fail("championship_not_found", "Ese campeonato no existe");
@@ -59,9 +65,20 @@ async function toJson(db: Db, rows: Row[]): Promise<ChampionshipView[]> {
         .select("id", "name")
     ).map((t) => [t.id, t.name as string]),
   );
+  const kinds = new Map(
+    (
+      await db("seasons")
+        .whereIn(
+          "id",
+          rows.map((c) => c.season_id),
+        )
+        .select("id", "kind")
+    ).map((s) => [s.id, s.kind as Season["kind"]]),
+  );
   return rows.map((c) => ({
     id: c.id,
     seasonId: c.season_id,
+    seasonKind: kinds.get(c.season_id)!,
     name: c.name,
     state: c.state,
     participantKind: c.participant_kind,
@@ -74,21 +91,52 @@ async function toJson(db: Db, rows: Row[]): Promise<ChampionshipView[]> {
       .map((t) => ({ tournamentId: t.id, name: t.name, state: t.state, stage: t.stage })),
   }));
 }
+
+/** Un campeonato cerrado ya no cambia: su `updated_at` es la hora del cierre. */
+async function withLateAnnulments(db: Db, views: ChampionshipView[]): Promise<ChampionshipView[]> {
+  const rows = (await db("battles as b")
+    .join("tournaments as t", "t.id", "b.tournament_id")
+    .join("championships as c", "c.id", "t.championship_id")
+    .where("c.state", "closed")
+    .whereIn(
+      "c.id",
+      views.map((v) => v.id),
+    )
+    .whereRaw("b.reverted_at > c.updated_at")
+    .orderBy("b.reverted_at")
+    .select("b.id", "b.tournament_id", "b.reverted_at", "c.id as championship")) as Row[];
+  return views.map((v) =>
+    v.state !== "closed"
+      ? v
+      : {
+          ...v,
+          annulledAfterClose: rows
+            .filter((r) => r.championship === v.id)
+            .map((r) => ({ battleId: r.id, tournamentId: r.tournament_id, at: (r.reverted_at as Date).toISOString() })),
+        },
+  );
+}
 const one = async (db: Db, c: Row) => (await toJson(db, [c]))[0];
 
-/** Los borradores sólo los ve quien los prepara. */
-export async function listChampionships(db: Db, o: { seasonId?: string; admin: boolean }) {
+/**
+ * Los borradores sólo los ve quien los prepara. Los de una temporada de pruebas, quien organiza, como la propia temporada;
+ * a los demás no se les listan, aunque su ficha se abre con el enlace.
+ */
+export async function listChampionships(db: Db, o: { seasonId?: string; rank: number }) {
   const rows = (await db("championships")
     .modify((q) => {
-      if (!o.admin) q.whereNot({ state: "draft" });
+      if (o.rank < ROLE_RANK.admin) q.whereNot({ state: "draft" });
+      if (o.rank < ROLE_RANK.organizer) q.whereIn("season_id", db("seasons").where({ kind: "official" }).select("id"));
       if (o.seasonId) q.where({ season_id: o.seasonId });
     })
     .orderBy([{ column: "created_at", order: "desc" }, { column: "id" }])) as Row[];
-  return { items: await toJson(db, rows) };
+  const items = await toJson(db, rows);
+  return { items: o.rank < ROLE_RANK.admin ? items : await withLateAnnulments(db, items) };
 }
 
 export async function getChampionship(db: Db, id: string, o: { admin: boolean }): Promise<ChampionshipView> {
-  return one(db, await visible(db, id, o));
+  const view = await one(db, await visible(db, id, o));
+  return o.admin ? (await withLateAnnulments(db, [view]))[0] : view;
 }
 async function visible(db: Db, id: string, o: { admin: boolean }): Promise<Row> {
   const c = isUuid(id) ? ((await db("championships").where({ id }).first()) as Row | undefined) : undefined;
@@ -110,7 +158,7 @@ export async function createChampionship(db: Db, ctx: SeasonCtx, body: Row): Pro
   const name = nameOf(body.name);
   const participantKind = participantKindOf(body.participantKind);
   return db.transaction(async (trx) => {
-    const season = await openSeasonFor(trx, body.seasonId);
+    const season = await openSeasonFor(trx, body.seasonId, ROLE_RANK.admin);
     const [c] = await trx("championships")
       .insert({ name, participant_kind: participantKind, season_id: season.id, created_by: ctx.actorId })
       .returning("*");
@@ -397,14 +445,4 @@ export async function setChampionshipTournaments(
     });
     return one(trx, u);
   });
-}
-
-/** Comprueba el filtro de la lista: una temporada que no existe no es una lista vacía. */
-export async function assertSeasonExists(db: Db, id: string): Promise<void> {
-  if (
-    !(await db("seasons")
-      .where({ id: seasonIdOf(id) })
-      .first("id"))
-  )
-    throw seasonNotFound();
 }
