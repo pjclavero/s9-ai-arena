@@ -6,6 +6,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 vi.mock("../src/api.js", () => ({ api: vi.fn(), ApiRequestError: class extends Error {} }));
 
 import { api } from "../src/api.js";
+import { MEMORY_LIMITS } from "../../../packages/competition/memory.js";
+import { MEMORY_MAX_KB } from "../src/pages/competition/memory-common.js";
 import { MemoryPage } from "../src/pages/competition/MemoryPage.js";
 import { TournamentMemory } from "../src/pages/competition/TournamentMemory.js";
 
@@ -32,7 +34,7 @@ const snap = (n: number, over: object = {}) => ({
   n,
   kind: "battle",
   memorySchema: "v1",
-  bytes: 2048,
+  countedBytes: 2048,
   battleId: "bt1",
   protected: false,
   note: null,
@@ -64,10 +66,17 @@ beforeEach(() => {
         },
       ],
       usedBytes: 4106,
+      journalBytes: 300,
       maxBytes: 1048576,
       practiceEnabled: true,
     },
-    [`GET /memory/spaces/${M}`]: { ...space({}), canExport: true, keepSnapshots: 100, snapshots: [snap(2), snap(1)] },
+    [`GET /memory/spaces/${M}`]: {
+      ...space({}),
+      canExport: true,
+      keepSnapshots: 100,
+      snapshotCount: 2,
+      snapshots: [snap(2), snap(1)],
+    },
     [`GET /memory/spaces/${A}`]: {
       ...space({ id: A, kind: "branch", name: "M-A" }),
       canExport: true,
@@ -77,6 +86,8 @@ beforeEach(() => {
     "GET /memory/journal": { items: [] },
     "GET /memory/settings": { practice: POLICY, accountMaxBytes: 1048576, version: 3 },
   };
+  routes["GET /memory/spaces?limit=100"] = routes["GET /memory/spaces"];
+  routes[`GET /memory/spaces/${A}?limit=100`] = routes[`GET /memory/spaces/${A}`];
   apiMock.mockImplementation((m: string, p: string) => {
     const r = routes[`${m} ${p}`];
     return r instanceof Error
@@ -134,6 +145,45 @@ describe("lista", () => {
       accountMaxBytes: 1048576,
       version: 3,
     });
+  });
+});
+
+describe("páginas y espacio", () => {
+  it("dice qué cuenta y deja borrar las líneas del registro, con confirmación", async () => {
+    const row = { battleId: "bt1", botId: "b1", botName: "Zorro", version: 2, kind: "practice", team: null };
+    routes["GET /memory/journal"] = {
+      items: [{ ...row, individual: "displaced", lines: ["hola"], createdAt: "2027-01-01T10:00:00.000Z" }],
+    };
+    routes["DELETE /memory/journal"] = null;
+    show();
+    expect(await screen.findByText(/300 B de líneas del/)).toBeTruthy();
+    expect(screen.getByText(/ya no cabe/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Borrar las líneas de mis bots"));
+    expect(sent("DELETE")).toEqual([]);
+    fireEvent.click(screen.getByText("Sí, borrar"));
+    await waitFor(() => expect(sent("DELETE")).toEqual([["DELETE", "/memory/journal"]]));
+  });
+
+  it("pide la página siguiente de memorias y de instantáneas", async () => {
+    const list = routes["GET /memory/spaces"] as { items: object[] };
+    routes["GET /memory/spaces"] = { ...list, items: [list.items[0]], nextCursor: "c1" };
+    routes["GET /memory/spaces?cursor=c1"] = { ...list, items: [list.items[1]] };
+    show();
+    fireEvent.click(await screen.findByText("Ver más memorias"));
+    expect(await screen.findByText(/Rama «M-A»/)).toBeTruthy();
+    expect(screen.queryByText("Ver más memorias")).toBeNull();
+    cleanup();
+    const detail = routes[`GET /memory/spaces/${M}`] as object;
+    routes[`GET /memory/spaces/${M}`] = { ...detail, snapshots: [snap(2)], nextBefore: 2 };
+    routes[`GET /memory/spaces/${M}?before=2`] = { ...detail, snapshots: [snap(1)] };
+    show(`#/memory/${M}`);
+    fireEvent.click(await screen.findByText("Ver más antiguas"));
+    expect(await screen.findByTestId("memory-snapshot-1")).toBeTruthy();
+    expect(screen.getByTestId("memory-snapshot-2")).toBeTruthy();
+  });
+
+  it("el máximo del formulario es el del servidor", () => {
+    expect(MEMORY_MAX_KB * 1024).toBe(MEMORY_LIMITS.maxBytes);
   });
 });
 

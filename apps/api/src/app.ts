@@ -412,6 +412,15 @@ export function createApp(cfg: AppConfig): express.Express {
       res.status(400).json({ error: "bad_request", message: "JSON inválido", correlationId: req.correlationId });
       return;
     }
+    // v1x:F · una importación de memoria enorme es un error de quien la manda, no del servidor.
+    if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+      res.status(413).json({
+        error: "payload_too_large",
+        message: "Lo que envías ocupa más de 1 MB y no se admite",
+        correlationId: req.correlationId,
+      });
+      return;
+    }
     // El `detail` de PostgreSQL copia la fila rechazada, con sus datos: no va al registro. Quedan código y regla.
     if (err && typeof err === "object" && "detail" in err) delete (err as { detail?: unknown }).detail;
     console.error(`[${req.correlationId}]`, err);

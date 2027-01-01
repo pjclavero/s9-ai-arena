@@ -14,7 +14,7 @@ export type MemoryData = Record<string, unknown>;
 /** Topes que ninguna política puede superar. */
 export const MEMORY_LIMITS = Object.freeze({
   minBytes: 1024,
-  maxBytes: 262_144,
+  maxBytes: 131_072,
   maxDepth: 16,
   maxKeyLength: 128,
   maxKeysPerWrite: 1000,
@@ -22,6 +22,8 @@ export const MEMORY_LIMITS = Object.freeze({
   maxSnapshots: 1000,
   maxLogLines: 50,
   maxLogLineLength: 200,
+  /** Ramas por cuenta. */
+  maxBranches: 50,
 });
 
 /** Lo que el servidor espera a las aportaciones al terminar la batalla, para todos los bots a la vez. */
@@ -195,8 +197,11 @@ function parseChanges(raw: unknown): MemoryChanges | null {
 
 /** Texto para personas: sin caracteres de control ni marcas que cambian el sentido de la lectura. */
 function cleanLine(line: string): string {
-  // eslint-disable-next-line no-control-regex
-  return line.replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ").trim();
+  return line
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, " ")
+    .replace(/[\ud800-\udfff]/gu, "\ufffd") // medio emoji, p. ej. de un texto recortado: PostgreSQL lo rechaza
+    .trim();
 }
 
 export function parseWrite(raw: unknown): MemoryWrite {
@@ -216,6 +221,67 @@ export function parseWrite(raw: unknown): MemoryWrite {
   };
 }
 
+/** Lo que pueden aportar entre TODOS los bots de una batalla. */
+const MAX_BATTLE_BYTES = 2_097_152;
+
+/** Lo que aporta un bot al acabar. Ver `MemoryCollector`. */
+export interface CollectedMemory {
+  memorySchema: string;
+  /** JSON canónico de cada `MemoryWrite`, ya validado. */
+  writes: string[];
+  /** Si no es null, no se guarda nada de este bot. */
+  problem: "invalid" | "too_big" | null;
+}
+
+/**
+ * Recoge lo que aporta un bot sin pasarse nunca de su tope: valida y mide cada mensaje al llegar y sólo retiene texto,
+ * porque un JSON ya interpretado puede ocupar muchas veces más. Todo lo suyo, sumado, cabe en una memoria.
+ */
+export class MemoryCollector {
+  readonly collected: CollectedMemory;
+  /** Más de esto no lo ocupa ningún mensaje legítimo, tampoco con los acentos escapados y el registro lleno. */
+  readonly maxMessageBytes: number;
+  private received = 0;
+  private bytes = 0;
+  private lines = 0;
+  private readonly maxBytes: number;
+  private readonly maxWrites: number;
+
+  constructor(memorySchema: string, offer: Pick<MemoryOffer, "maxBytes" | "maxWrites">, botsInBattle = 1) {
+    const valid = MEMORY_SCHEMA_RE.test(memorySchema);
+    this.collected = { memorySchema, writes: [], problem: valid ? null : "invalid" };
+    this.maxBytes = Math.min(offer.maxBytes, Math.floor(MAX_BATTLE_BYTES / botsInBattle));
+    this.maxMessageBytes = this.maxBytes * 4 + 65_536;
+    this.maxWrites = offer.maxWrites;
+  }
+
+  /** Nada de lo que mande ya cuenta: no hace falta ni leerlo. */
+  get closed(): boolean {
+    return this.collected.problem !== null || this.received >= this.maxWrites;
+  }
+
+  reject(problem: "invalid" | "too_big"): void {
+    this.collected.writes = [];
+    this.collected.problem ??= problem;
+  }
+
+  add(raw: unknown): void {
+    if (this.closed) return;
+    this.received++;
+    try {
+      const w = parseWrite(raw);
+      this.bytes += Buffer.byteLength(canonicalHashInput([w.individual, w.team]), "utf8");
+      if (this.bytes > this.maxBytes) return this.reject("too_big");
+      w.log = w.log.slice(0, MEMORY_LIMITS.maxLogLines - this.lines);
+      this.lines += w.log.length;
+      this.collected.writes.push(canonicalHashInput(w));
+    } catch (e) {
+      if (!(e instanceof MemoryError)) throw e;
+      this.reject("invalid");
+    }
+  }
+}
+
 export interface Contribution {
   /** Posición en el orden de fusión (`contributionOrder`). Nunca depende de quién acabó antes. */
   order: string;
@@ -223,10 +289,14 @@ export interface Contribution {
   changes: MemoryChanges;
 }
 
-/** Orden de fusión: batalla por fecha de creación, luego su identificador, el puesto del bot en ella y su mensaje. */
+/** Puesto de una batalla en el orden de fusión: fecha de creación y, a igualdad, identificador. */
+export const battleOrder = (createdAt: Date | string, battleId: string): string =>
+  `${new Date(createdAt).toISOString()}|${battleId}`;
+
+/** Orden de fusión: la batalla, el puesto del bot en ella y su mensaje. */
 export function contributionOrder(createdAt: Date | string, battleId: string, slot: number, write: number): string {
   const pad = (n: number) => String(n).padStart(4, "0");
-  return `${new Date(createdAt).toISOString()}|${battleId}|${pad(slot)}|${pad(write)}`;
+  return `${battleOrder(createdAt, battleId)}|${pad(slot)}|${pad(write)}`;
 }
 
 export type FoldOutcome = "applied" | "incompatible" | "too_big" | "invalid";
@@ -275,12 +345,45 @@ export function foldContributions(
   return { data, schema, outcomes };
 }
 
+/** Una instantánea de un espacio, de más antigua a más nueva. `order` = `battleOrder`; null = puesta a mano. */
+export interface FoldPoint {
+  n: number;
+  order: string | null;
+}
+
+/**
+ * Cuántas instantáneas del principio ya sirven como base para fundir `order`: la última cuyo contenido es anterior,
+ * en el orden de fusión, a todo lo que falta. Así el resultado es siempre el de fundirlo todo desde el principio, sin
+ * que influya cuándo empezó ni cuándo acabó cada batalla. Una instantánea puesta a mano, o la que sigue a una borrada,
+ * no se puede rehacer: es siempre base.
+ */
+export function foldBase(points: readonly FoldPoint[], order: string): number {
+  let floor = 0;
+  points.forEach((p, i) => {
+    if (p.order === null || (p.n > 1 && points[i - 1]?.n !== p.n - 1)) floor = i + 1;
+  });
+  // `max[i]`: la aportación más tardía ya contada en la instantánea i, desde la última que no se puede rehacer.
+  const max: string[] = [];
+  for (let i = floor; i < points.length; i++) {
+    const o = points[i].order!;
+    max[i] = i > floor && max[i - 1] > o ? max[i - 1] : o;
+  }
+  let pending = order;
+  let base = points.length;
+  while (base > floor && max[base - 1] > pending) {
+    base--;
+    if (points[base].order! < pending) pending = points[base].order!;
+  }
+  return base;
+}
+
 // ───────────────────────────────── Lo que recibe un bot al empezar ─────────────────────────────────
 
 export interface StoredMemory {
   snapshotId: string;
   schema: string;
-  data: MemoryData;
+  /** JSON canónico. Como texto: lo que guardó un bot no multiplica la memoria del proceso mientras dura la batalla. */
+  json: string;
 }
 
 /** Lo que el servidor tiene preparado para un bot, antes de saber qué esquema declara. */
@@ -313,7 +416,7 @@ export interface WelcomeMemory {
 
 export function welcomeMemory(offer: MemoryOffer, schema: string): WelcomeMemory {
   const mine = offer.own ?? inheritedFor(offer, schema);
-  const fit = (m: StoredMemory | null) => (m && m.schema === schema ? m.data : null);
+  const fit = (m: StoredMemory | null) => (m && m.schema === schema ? (JSON.parse(m.json) as MemoryData) : null);
   return {
     memorySchema: schema,
     individual: fit(mine),

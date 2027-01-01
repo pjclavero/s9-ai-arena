@@ -148,7 +148,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   memory_snapshots: { s9_api: RW, s9_worker: "SELECT, INSERT" },
   // El DELETE de la API es el del reset previo a V1.
   memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },
-  memory_journal: { s9_api: R, s9_worker: RI },
+  memory_journal: { s9_api: "SELECT, UPDATE (lines, bytes)", s9_worker: "SELECT, INSERT, UPDATE (individual, team)" },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });

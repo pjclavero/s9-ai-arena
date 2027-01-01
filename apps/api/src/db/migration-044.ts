@@ -48,19 +48,24 @@ export const m044_bot_memory: Migration = {
         owner_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         bot_id      uuid REFERENCES bots(id) ON DELETE CASCADE,
         bot_version integer,
-        team_id     uuid REFERENCES teams(id) ON DELETE CASCADE,
+        -- NULL si el equipo se borró: lo guardado sigue siendo de la cuenta que lo paga, que es quien lo puede borrar.
+        team_id     uuid REFERENCES teams(id) ON DELETE SET NULL,
+        -- Nombre que tenía el equipo al borrarse.
+        team_label  text,
         name        text CHECK (char_length(name) BETWEEN 1 AND 64),
         -- La rama que usan las prácticas de su dueño en vez de la memoria de prácticas normal.
         in_practice boolean NOT NULL DEFAULT false,
         -- Último número dado. No se reutiliza aunque se borre la instantánea.
         last_n      integer NOT NULL DEFAULT 0,
+        -- Permiso de exportar del torneo, por si el torneo se borra antes que lo aprendido.
+        allow_export boolean NOT NULL DEFAULT true,
         created_at  timestamptz NOT NULL DEFAULT now(),
         UNIQUE (scope, subject_id, context),
         CONSTRAINT memory_spaces_subject_check CHECK (
           (scope = 'bot_version' AND bot_id IS NOT NULL AND bot_version IS NOT NULL AND team_id IS NULL
              AND subject_id = bot_id::text || '@' || bot_version)
-          OR (scope = 'team' AND team_id IS NOT NULL AND bot_id IS NULL AND bot_version IS NULL
-             AND subject_id = team_id::text)),
+          OR (scope = 'team' AND bot_id IS NULL AND bot_version IS NULL
+             AND subject_id ~ '^[0-9a-f-]{36}$' AND (team_id IS NULL OR subject_id = team_id::text))),
         CONSTRAINT memory_spaces_branch_check CHECK ((context LIKE 'branch:%') = (name IS NOT NULL)),
         CONSTRAINT memory_spaces_practice_check CHECK (NOT in_practice OR context LIKE 'branch:%')
       );
@@ -78,7 +83,11 @@ export const m044_bot_memory: Migration = {
         memory_schema text NOT NULL CHECK (memory_schema ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'),
         data          bytea NOT NULL,
         ops           bytea,
-        bytes         integer NOT NULL CHECK (bytes BETWEEN 2 AND 262144),
+        -- Puesto de la batalla en el orden de fusión. NULL = no se puede volver a fundir: es siempre punto de partida.
+        fold_order    text,
+        -- Sin comprimir. La cuota suma las dos.
+        bytes         integer NOT NULL CHECK (bytes BETWEEN 2 AND 131072),
+        ops_bytes     integer NOT NULL DEFAULT 0 CHECK (ops_bytes >= 0),
         stored_bytes  integer NOT NULL CHECK (stored_bytes > 0),
         sha256        text NOT NULL CHECK (sha256 ~ '^[0-9a-f]{64}$'),
         environment   jsonb,
@@ -91,6 +100,7 @@ export const m044_bot_memory: Migration = {
         -- Una batalla deja como mucho UNA instantánea por espacio: repetir el trabajo no aprende dos veces.
         UNIQUE (space_id, battle_id),
         CONSTRAINT memory_snapshots_battle_check CHECK ((kind = 'battle') = (battle_id IS NOT NULL)),
+        CONSTRAINT memory_snapshots_order_check CHECK (fold_order IS NULL OR kind = 'battle'),
         CONSTRAINT memory_snapshots_ops_check CHECK ((kind = 'battle') = (ops IS NOT NULL))
       );
 
@@ -114,6 +124,8 @@ export const m044_bot_memory: Migration = {
         individual text NOT NULL,
         team       text,
         lines      jsonb NOT NULL DEFAULT '[]',
+        -- Lo que ocupan las líneas: también cuenta para la cuota.
+        bytes      integer NOT NULL DEFAULT 0 CHECK (bytes >= 0),
         created_at timestamptz NOT NULL DEFAULT now(),
         PRIMARY KEY (battle_id, bot_id)
       );

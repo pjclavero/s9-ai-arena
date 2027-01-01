@@ -18,16 +18,16 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import type { Knex } from "knex";
 import { canonicalHashInput, versionSubject, type MemoryPolicy } from "../../../../packages/competition/contracts.js";
 import {
+  battleOrder,
   checkData,
   contributionOrder,
+  foldBase,
   foldContributions,
   inheritedFor,
   MEMORY_LIMITS,
-  MEMORY_SCHEMA_RE,
-  MemoryError,
-  parseWrite,
   sha256Hex,
   type CheckedData,
+  type CollectedMemory,
   type Contribution,
   type MemoryChanges,
   type MemoryData,
@@ -47,6 +47,20 @@ const MAX_INFLATED = MEMORY_LIMITS.maxBytes * 16;
 export const packJson = (json: string): Buffer => gzipSync(Buffer.from(json, "utf8"));
 export const unpackJson = (data: Buffer): unknown =>
   JSON.parse(gunzipSync(data, { maxOutputLength: MAX_INFLATED }).toString("utf8"));
+
+/** JSON canónico de una instantánea, o `null` si está dañada: no cuadra con su huella o no se puede leer. */
+export function openStored(row: { data: Buffer; sha256: string }): string | null {
+  try {
+    const json = gunzipSync(row.data, { maxOutputLength: MAX_INFLATED }).toString("utf8");
+    return sha256Hex(json) === row.sha256 ? json : null;
+  } catch {
+    return null;
+  }
+}
+
+function logError(msg: string, detail: Record<string, unknown>): void {
+  console.error(JSON.stringify({ level: "error", msg, ...detail }));
+}
 
 /** Bloquea la memoria de unas cuentas hasta el final de la transacción: cuota y borrados no se cruzan. */
 export async function lockMemoryOwners(trx: Db, ownerIds: readonly string[]): Promise<void> {
@@ -91,7 +105,9 @@ async function memoryBots(
     .leftJoin("entries as e", (j) =>
       j.on("e.bot_id", "b.id").andOnVal("e.tournament_id", tournament?.id ?? "00000000-0000-0000-0000-000000000000"),
     )
-    .joinRaw("LEFT JOIN teams t ON t.id = COALESCE(e.team_id, b.team_id)")
+    // En un torneo manda la inscripción: si no dice el equipo, no hay memoria de equipo. El equipo de HOY del bot puede
+    // ser otro, y entrar en él a mitad de torneo no da derecho a lo que aprendió.
+    .joinRaw(`LEFT JOIN teams t ON t.id = ${tournament ? "e.team_id" : "b.team_id"}`)
     .whereIn("b.id", ids)
     .select("b.id", "b.owner_id", "t.id as team_id", "t.captain_id");
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -146,15 +162,11 @@ export async function freezePracticeMemory(trx: Db, battleId: string, requesterI
 
 // ───────────────────────────────────────── 2 · Al empezar ─────────────────────────────────────────
 
-interface Pinned {
-  /** Último número visto en el espacio; 0 = estaba vacío. */
-  n: number;
-  snapshotId: string | null;
-}
+/** Instantáneas de las que parte un bot. */
 interface BotInputs {
-  own: Pinned;
+  own: string | null;
   inherit: string[];
-  team: Pinned | null;
+  team: string | null;
 }
 
 interface BattleRef {
@@ -209,27 +221,64 @@ const teamRef = (b: MemoryBot): SpaceRef => ({ scope: "team", subjectId: b.teamI
 const whereSpace = (q: Knex.QueryBuilder, context: string, ref: SpaceRef) =>
   ref.branchId ? q.where({ id: ref.branchId }) : q.where({ scope: ref.scope, subject_id: ref.subjectId, context });
 
-/** Última instantánea de un espacio, y el espacio aunque esté vacío. */
-async function headOf(trx: Db, context: string, ref: SpaceRef): Promise<{ spaceId: string | null; head: Pinned }> {
-  const space = await whereSpace(trx("memory_spaces"), context, ref).first("id", "last_n");
-  if (!space) return { spaceId: null, head: { n: 0, snapshotId: null } };
-  const snap = await trx("memory_snapshots").where({ space_id: space.id }).orderBy("n", "desc").first("id");
-  return { spaceId: space.id, head: { n: space.last_n, snapshotId: snap?.id ?? null } };
+interface SnapshotRow {
+  id: string;
+  n: number;
+  memory_schema: string;
+  data: Buffer;
+  sha256: string;
 }
+/** El mayor `integer` de PostgreSQL. */
+const MAX_N = 2_147_483_647;
+const SNAPSHOT_DATA = ["id", "n", "memory_schema", "data", "sha256"];
+
+function toStored(row: SnapshotRow): StoredMemory | null {
+  const json = openStored(row);
+  if (json === null) logError("instantánea de memoria dañada: se usa la anterior", { snapshotId: row.id });
+  return json === null ? null : { snapshotId: row.id, schema: row.memory_schema, json };
+}
+
+/** La última instantánea sana de un espacio. Una dañada no detiene la batalla ni llega a un bot: se salta. */
+async function newestStored(trx: Db, spaceId: string, upTo = MAX_N): Promise<StoredMemory | null> {
+  for (let before = upTo; ;) {
+    const row: SnapshotRow | undefined = await trx("memory_snapshots")
+      .where({ space_id: spaceId })
+      .andWhere("n", "<", before)
+      .orderBy("n", "desc")
+      .first(SNAPSHOT_DATA);
+    if (!row) return null;
+    const stored = toStored(row);
+    if (stored) return stored;
+    before = row.n;
+  }
+}
+
+type StoredById = Map<string, StoredMemory>;
 
 async function pinInputs(
   trx: Db,
   f: Frozen,
-): Promise<{ inputs: Record<string, BotInputs>; spaces: string[]; inheritSpaces: string[] }> {
+): Promise<{ inputs: Record<string, BotInputs>; spaces: string[]; stored: StoredById }> {
   const inputs: Record<string, BotInputs> = {};
   const spaces = new Set<string>();
-  const inheritSpaces = new Set<string>();
+  const stored: StoredById = new Map();
+  const use = async (spaceId: string): Promise<string | null> => {
+    const s = await newestStored(trx, spaceId);
+    if (!s) return null;
+    stored.set(s.snapshotId, s);
+    return s.snapshotId;
+  };
+  const headOf = async (ref: SpaceRef): Promise<string | null> => {
+    const space = await whereSpace(trx("memory_spaces"), f.context, ref).first("id");
+    if (!space) return null;
+    spaces.add(space.id);
+    return use(space.id);
+  };
   for (const b of f.bots) {
-    const own = await headOf(trx, f.context, ownRef(b));
-    const team = b.teamId ? await headOf(trx, f.context, teamRef(b)) : null;
-    for (const s of [own.spaceId, team?.spaceId]) if (s) spaces.add(s);
+    const own = await headOf(ownRef(b));
+    const team = b.teamId ? await headOf(teamRef(b)) : null;
     const inherit: string[] = [];
-    if (f.policy.inherit && own.head.snapshotId === null && !b.branchId) {
+    if (f.policy.inherit && own === null && !b.branchId) {
       const older = await trx("memory_spaces")
         .where({ scope: "bot_version", bot_id: b.botId, context: f.context })
         .andWhere("bot_version", "<", b.version)
@@ -237,30 +286,29 @@ async function pinInputs(
         .limit(INHERIT_VERSIONS)
         .select("id");
       for (const { id } of older) {
-        const snap = await trx("memory_snapshots").where({ space_id: id }).orderBy("n", "desc").first("id");
-        if (!snap) continue;
-        inherit.push(snap.id);
-        inheritSpaces.add(id);
+        const snapshotId = await use(id);
+        if (!snapshotId) continue;
+        inherit.push(snapshotId);
+        spaces.add(id);
       }
     }
-    inputs[b.botId] = { own: own.head, inherit, team: team?.head ?? null };
+    inputs[b.botId] = { own, inherit, team };
   }
-  return { inputs, spaces: [...spaces], inheritSpaces: [...inheritSpaces] };
+  return { inputs, spaces: [...spaces], stored };
 }
 
-async function loadStored(trx: Db, ids: readonly (string | null)[]): Promise<Map<string, StoredMemory>> {
-  const wanted = [...new Set(ids.filter((x): x is string => x !== null))];
-  const rows: { id: string; memory_schema: string; data: Buffer; sha256: string }[] = wanted.length
-    ? await trx("memory_snapshots").whereIn("id", wanted).select("id", "memory_schema", "data", "sha256")
+/** Las instantáneas pedidas, sin las borradas ni las dañadas. */
+async function loadStored(trx: Db, ids: readonly string[]): Promise<StoredById> {
+  const rows: SnapshotRow[] = ids.length
+    ? await trx("memory_snapshots")
+        .whereIn("id", [...new Set(ids)])
+        .select(SNAPSHOT_DATA)
     : [];
-  return new Map(
-    rows.map((r) => {
-      const data = unpackJson(r.data) as MemoryData;
-      if (sha256Hex(canonicalHashInput(data)) !== r.sha256) throw new Error(`instantánea de memoria dañada: ${r.id}`);
-      return [r.id, { snapshotId: r.id, schema: r.memory_schema, data }];
-    }),
-  );
+  return new Map(rows.flatMap((r) => toStored(r) ?? []).map((s) => [s.snapshotId, s]));
 }
+
+const ownersOf = (bots: readonly MemoryBot[]): string[] =>
+  bots.flatMap((b) => [b.ownerId, b.teamOwnerId]).filter((x) => x !== null);
 
 /** Lo que se le ofrece a cada bot, o `null` si en esta batalla no hay memoria. */
 export async function pinBattleMemory(
@@ -271,24 +319,23 @@ export async function pinBattleMemory(
   return db.transaction(async (trx) => {
     const frozen = (await loadFrozen(trx, battle.id)) ?? (await freezeTournamentMemory(trx, battle, participants));
     if (!frozen) return null;
-    await lockMemoryOwners(
-      trx,
-      frozen.bots.flatMap((b) => [b.ownerId, b.teamOwnerId]).filter((x) => x !== null),
-    );
+    await lockMemoryOwners(trx, ownersOf(frozen.bots));
     const idsOf = (i: Record<string, BotInputs>) =>
-      Object.values(i).flatMap((x) => [x.own.snapshotId, ...x.inherit, x.team?.snapshotId ?? null]);
+      Object.values(i)
+        .flatMap((x) => [x.own, ...x.inherit, x.team])
+        .filter((id) => id !== null);
     let inputs = frozen.inputs;
-    let stored = inputs ? await loadStored(trx, idsOf(inputs)) : null;
-    // Primera vez, o un reintento tardío de una batalla dada por fallida cuya instantánea ya borró su dueño.
-    if (!inputs || idsOf(inputs).some((id) => id !== null && !stored!.has(id))) {
+    let stored: StoredById = inputs ? await loadStored(trx, idsOf(inputs)) : new Map();
+    // Primera vez, o un reintento cuya instantánea ya borró su dueño o se ha dañado.
+    if (!inputs || idsOf(inputs).some((id) => !stored.has(id))) {
       const pin = await pinInputs(trx, frozen);
       inputs = pin.inputs;
-      stored = await loadStored(trx, idsOf(inputs));
+      stored = pin.stored;
       await trx("memory_battles")
         .where({ battle_id: battle.id })
-        .update({ inputs: JSON.stringify(inputs), spaces: [...pin.spaces, ...pin.inheritSpaces] });
+        .update({ inputs: JSON.stringify(inputs), spaces: pin.spaces });
     }
-    const get = (id: string | null | undefined) => (id ? (stored!.get(id) ?? null) : null);
+    const get = (id: string | null) => (id ? (stored.get(id) ?? null) : null);
     const offers: Record<string, MemoryOffer> = {};
     for (const b of frozen.bots) {
       const i = inputs[b.botId];
@@ -297,10 +344,10 @@ export async function pinBattleMemory(
         maxBytes: frozen.policy.maxBytes,
         maxWrites: frozen.policy.maxWritesPerBattle,
         // Elegir una rama es pedir esa memoria: se entrega aunque la política empiece de cero.
-        own: empty && !b.branchId ? null : get(i.own.snapshotId),
+        own: empty && !b.branchId ? null : get(i.own),
         inherit: empty ? [] : i.inherit.map((id) => get(id)!),
         hasTeam: b.teamId !== null,
-        team: empty && !b.teamBranchId ? null : get(i.team?.snapshotId),
+        team: empty && !b.teamBranchId ? null : get(i.team),
       };
     }
     return offers;
@@ -309,17 +356,11 @@ export async function pinBattleMemory(
 
 // ─────────────────────────────────────────── 3 · Al acabar ───────────────────────────────────────────
 
-/** Lo que mandó un bot al acabar, tal cual llegó: aquí se valida. */
-export interface BotMemoryOutput {
-  memorySchema: string;
-  writes: unknown[];
-  /** Mandó un mensaje tan grande que no llegó a guardarse. */
-  tooBig?: boolean;
-}
-
 /** Motivos del registro, uno por ámbito. La web los traduce. */
 export type MemoryOutcome =
   | "saved"
+  /** Se guardó, pero al fundirla con una batalla anterior que acabó más tarde ya no entra. */
+  | "displaced"
   | "nothing"
   | "invalid"
   | "incompatible"
@@ -337,7 +378,7 @@ export interface CommitInput {
   /** Sólo una batalla terminada con normalidad enseña algo. */
   counts: boolean;
   disqualified: ReadonlySet<string>;
-  outputs: Readonly<Record<string, BotMemoryOutput>>;
+  outputs: Readonly<Record<string, CollectedMemory>>;
   environment: MemoryEnvironment;
 }
 
@@ -347,85 +388,108 @@ interface BotResult {
   lines: string[];
 }
 
-/** Un espacio que recibe aportaciones y de qué punto partieron. */
+/** Lo que se guarda en `ops`: con el bot, para poder corregir después su línea del registro. */
+type StoredContribution = Contribution & { botId: string };
+
+/** Un espacio que recibe aportaciones. */
 interface Target {
   ref: SpaceRef;
   ownerId: string;
   bot: MemoryBot;
-  baseN: number;
   inherited: StoredMemory | null;
-  items: { botId: string; contribution: Contribution }[];
+  items: StoredContribution[];
 }
 
-/** Todo lo que aporta un bot en una batalla, sumado, no puede superar el tope de su memoria. */
-function parseOutput(out: BotMemoryOutput, policy: MemoryPolicy): MemoryWrite[] {
-  if (!MEMORY_SCHEMA_RE.test(out.memorySchema)) throw new MemoryError("memory_invalid", "memorySchema inválido");
-  const writes = out.writes.slice(0, policy.maxWritesPerBattle).map(parseWrite);
-  const bytes = Buffer.byteLength(canonicalHashInput(writes.map((w) => [w.individual, w.team])), "utf8");
-  if (bytes > policy.maxBytes) throw new MemoryError("memory_quota_exceeded", "aportación demasiado grande");
-  return writes;
+/** Línea del registro de OTRA batalla que hay que corregir al volver a fundirla con ésta. */
+interface Revision {
+  battleId: string;
+  botId: string;
+  field: "individual" | "team";
+  applied: boolean;
+}
+
+/** Ejecuta algo en su propio punto de retorno: si falla se deshace sólo eso, queda escrito y devuelve `null`. */
+async function isolated<T>(trx: Db, battleId: string, f: (sp: Db) => Promise<T>): Promise<T | null> {
+  try {
+    return await trx.transaction(f);
+  } catch (err) {
+    logError("memoria de la batalla no guardada", {
+      battleId,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
 }
 
 /**
- * Guarda lo aprendido en una batalla. Nunca impide cerrarla: si falla el almacenamiento, se deshace sólo la memoria y
- * el registro dice `storage_failed`. El resultado deportivo manda.
+ * Guarda lo aprendido en una batalla. Nunca impide cerrarla: el resultado deportivo manda. Cada espacio y cada línea
+ * del registro van en su propio punto de retorno, así que un fallo en lo de un bot no toca lo de los demás.
  */
 export async function commitBattleMemory(trx: Knex.Transaction, input: CommitInput): Promise<void> {
   const frozen = await loadFrozen(trx, input.battleId);
   if (!frozen) return;
-  try {
-    await trx.transaction(async (sp) => {
-      await writeJournal(sp, input, frozen, await learn(sp, input, frozen));
-    });
-  } catch (err) {
-    console.error(
-      JSON.stringify({
-        level: "error",
-        msg: "memoria de la batalla no guardada",
-        battleId: input.battleId,
-        error: err instanceof Error ? err.message : String(err),
-      }),
-    );
-    const failed = new Map<string, BotResult>(
+  const revisions: Revision[] = [];
+  const results =
+    (await isolated(trx, input.battleId, (sp) => learn(sp, input, frozen, revisions))) ??
+    new Map<string, BotResult>(
       frozen.bots.map((b) => [
         b.botId,
         { individual: "storage_failed", team: b.teamId ? "storage_failed" : null, lines: [] },
       ]),
     );
-    await trx.transaction((sp) => writeJournal(sp, input, frozen, failed)).catch(() => undefined);
+  for (const b of frozen.bots) {
+    const r = results.get(b.botId)!;
+    const write = (lines: string[]) =>
+      isolated(trx, input.battleId, (sp) => writeJournal(sp, input.battleId, frozen, b, { ...r, lines }));
+    if ((await write(r.lines)) === null && r.lines.length > 0) await write([]);
   }
+  if (revisions.length > 0) await isolated(trx, input.battleId, (sp) => reviseJournal(sp, revisions));
 }
 
-async function writeJournal(trx: Db, input: CommitInput, f: Frozen, results: Map<string, BotResult>): Promise<void> {
+async function writeJournal(trx: Db, battleId: string, f: Frozen, b: MemoryBot, r: BotResult): Promise<true> {
+  let { individual, lines } = r;
+  let bytes = lines.length > 0 ? Buffer.byteLength(JSON.stringify(lines), "utf8") : 0;
+  if (bytes > 0 && !(await fitsAccount(trx, b.ownerId, bytes))) {
+    [lines, bytes] = [[], 0];
+    if (individual === "nothing") individual = "account_full";
+  }
   await trx("memory_journal")
-    .insert(
-      f.bots.map((b) => {
-        const r = results.get(b.botId)!;
-        return {
-          battle_id: input.battleId,
-          bot_id: b.botId,
-          version: b.version,
-          owner_id: b.ownerId,
-          context: f.context,
-          individual: r.individual,
-          team: r.team,
-          lines: JSON.stringify(r.lines),
-        };
-      }),
-    )
+    .insert({
+      battle_id: battleId,
+      bot_id: b.botId,
+      version: b.version,
+      owner_id: b.ownerId,
+      context: f.context,
+      individual,
+      team: r.team,
+      lines: JSON.stringify(lines),
+      bytes,
+    })
     .onConflict(["battle_id", "bot_id"])
     .ignore();
+  return true;
 }
 
-async function learn(trx: Db, input: CommitInput, f: Frozen): Promise<Map<string, BotResult>> {
+/** En orden fijo: dos cierres a la vez no se bloquean entre sí. */
+async function reviseJournal(trx: Db, revisions: Revision[]): Promise<true> {
+  const key = (r: Revision) => `${r.battleId}|${r.botId}|${r.field}`;
+  for (const r of [...revisions].sort((a, b) => (key(a) < key(b) ? -1 : 1))) {
+    const [from, to]: MemoryOutcome[] = r.applied ? ["displaced", "saved"] : ["saved", "displaced"];
+    await trx("memory_journal")
+      .where({ battle_id: r.battleId, bot_id: r.botId, [r.field]: from })
+      .update({ [r.field]: to });
+  }
+  return true;
+}
+
+async function learn(trx: Db, input: CommitInput, f: Frozen, revisions: Revision[]): Promise<Map<string, BotResult>> {
+  await lockMemoryOwners(trx, ownersOf(f.bots));
   const results = new Map<string, BotResult>();
   const targets = new Map<string, Target>();
-  const inherited = f.inputs
-    ? await loadStored(
-        trx,
-        Object.values(f.inputs).flatMap((i) => i.inherit),
-      )
-    : new Map<string, StoredMemory>();
+  const inherited = await loadStored(
+    trx,
+    Object.values(f.inputs ?? {}).flatMap((i) => i.inherit),
+  );
 
   for (const b of f.bots) {
     const settle = (o: MemoryOutcome) =>
@@ -439,56 +503,42 @@ async function learn(trx: Db, input: CommitInput, f: Frozen): Promise<Map<string
       continue;
     }
     const out = Object.hasOwn(input.outputs, b.botId) ? input.outputs[b.botId] : null;
-    if (out?.tooBig) {
-      settle("too_big");
+    if (out?.problem) {
+      settle(out.problem);
       continue;
     }
-    if (!out || out.writes.length === 0) {
-      settle("nothing");
-      continue;
-    }
-    let writes: MemoryWrite[];
-    try {
-      writes = parseOutput(out, f.policy);
-    } catch (e) {
-      if (!(e instanceof MemoryError)) throw e;
-      settle(e.code === "memory_quota_exceeded" ? "too_big" : "invalid");
-      continue;
-    }
-    settle("nothing").lines = writes.flatMap((w) => w.log).slice(0, MEMORY_LIMITS.maxLogLines);
-    const pinned = f.inputs[b.botId];
-    const push = (ref: SpaceRef, ownerId: string, baseN: number, from: StoredMemory | null, pick: PickChanges) => {
+    const result = settle("nothing");
+    if (!out) continue;
+    const writes = out.writes.map((w) => JSON.parse(w) as MemoryWrite);
+    result.lines = writes.flatMap((w) => w.log);
+    const push = (ref: SpaceRef, ownerId: string, from: StoredMemory | null, pick: PickChanges) => {
       const key = ref.branchId ?? `${ref.scope}|${ref.subjectId}`;
-      const t = targets.get(key) ?? { ref, ownerId, bot: b, baseN, inherited: from, items: [] };
+      const t = targets.get(key) ?? { ref, ownerId, bot: b, inherited: from, items: [] };
       targets.set(key, t);
       writes.forEach((w, i) => {
         const changes = pick(w);
         if (!changes) return;
         const order = contributionOrder(input.battleCreatedAt, input.battleId, b.slot, i);
-        t.items.push({ botId: b.botId, contribution: { order, schema: out.memorySchema, changes } });
+        t.items.push({ botId: b.botId, order, schema: out.memorySchema, changes });
       });
     };
-    const from = f.policy.start === "empty" ? [] : pinned.inherit.map((id) => inherited.get(id)!).filter(Boolean);
+    const from = f.policy.start === "empty" ? [] : f.inputs[b.botId].inherit.flatMap((id) => inherited.get(id) ?? []);
     const mine = inheritedFor({ own: null, inherit: from }, out.memorySchema);
-    push(ownRef(b), b.ownerId, pinned.own.n, mine, (w) => w.individual);
+    push(ownRef(b), b.ownerId, mine, (w) => w.individual);
     // Sin equipo, una aportación de equipo no tiene destino: se ignora.
-    if (b.teamId) push(teamRef(b), b.teamOwnerId!, pinned.team!.n, null, (w) => w.team);
+    if (b.teamId) push(teamRef(b), b.teamOwnerId!, null, (w) => w.team);
   }
 
-  await lockMemoryOwners(
-    trx,
-    [...targets.values()].map((t) => t.ownerId),
-  );
   for (const key of [...targets.keys()].sort()) {
     const t = targets.get(key)!;
     if (t.items.length === 0) continue;
-    const outcomes = await saveSpace(trx, input, f, t);
-    for (const { botId, contribution } of t.items) {
+    const saved = await isolated(trx, input.battleId, (sp) => saveSpace(sp, input, f, t));
+    if (saved) revisions.push(...saved.revisions);
+    const field = t.ref.scope === "team" ? "team" : "individual";
+    for (const { botId, order } of t.items) {
       const r = results.get(botId)!;
-      const o = outcomes(contribution.order);
-      const field = t.ref.scope === "team" ? "team" : "individual";
       // Con varios mensajes, basta uno que no entre para decirlo.
-      if (r[field] === "nothing" || r[field] === "saved") r[field] = o;
+      if (r[field] === "nothing" || r[field] === "saved") r[field] = saved ? saved.outcome(order) : "storage_failed";
     }
   }
   return results;
@@ -502,9 +552,14 @@ const FOLD_OUTCOME = {
   invalid: "invalid",
 } as const;
 
+interface Saved {
+  outcome: (order: string) => MemoryOutcome;
+  revisions: Revision[];
+}
+
 /** Funde las aportaciones de la batalla en un espacio y deja UNA instantánea nueva. */
-async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Promise<(order: string) => MemoryOutcome> {
-  const all = (o: MemoryOutcome) => () => o;
+async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Promise<Saved> {
+  const all = (o: MemoryOutcome): Saved => ({ outcome: () => o, revisions: [] });
   if (!t.ref.branchId) {
     const team = t.ref.scope === "team";
     await trx("memory_spaces")
@@ -516,6 +571,7 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
         bot_id: team ? null : t.bot.botId,
         bot_version: team ? null : t.bot.version,
         team_id: team ? t.bot.teamId : null,
+        allow_export: f.policy.allowExport,
       })
       .onConflict(["scope", "subject_id", "context"])
       .ignore();
@@ -528,32 +584,45 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
   }
 
   // Sin los datos: con el cerrojo puesto, esta lista ya no cambia.
-  const snaps: { id: string; n: number; kind: string; battle_id: string | null }[] = await trx("memory_snapshots")
+  const snaps: { id: string; n: number; battle_id: string | null; fold_order: string | null }[] = await trx(
+    "memory_snapshots",
+  )
     .where({ space_id: space.id })
     .orderBy("n", "asc")
-    .select("id", "n", "kind", "battle_id");
+    .select("id", "n", "battle_id", "fold_order");
   if (snaps.some((s) => s.battle_id === input.battleId)) return all("saved");
 
   const fresh = snaps.length === 0 && t.inherited !== null;
   if (snaps.length + (fresh ? 2 : 1) > f.policy.keepSnapshots) return all("space_full");
 
-  // Punto común: lo que vio esta batalla, o la última memoria puesta a mano si es posterior. Lo que aprendieron
-  // después otras batallas se vuelve a fundir con lo de ésta EN ORDEN: acabar antes no da ventaja.
-  const from = Math.max(t.baseN, ...snaps.filter((s) => s.kind !== "battle").map((s) => s.n));
-  const baseId = snaps.filter((s) => s.n <= from).at(-1)?.id ?? null;
-  const base = baseId ? (await loadStored(trx, [baseId])).get(baseId)! : t.inherited;
-  const later = snaps.filter((s) => s.n > from).map((s) => s.id);
-  const earlier: Contribution[] = (
-    later.length ? await trx("memory_snapshots").whereIn("id", later).select("ops") : []
-  ).flatMap((r: { ops: Buffer }) => unpackJson(r.ops) as Contribution[]);
-  const mine = t.items.map((i) => i.contribution);
-  const folded = foldContributions(base, [...earlier, ...mine], f.policy.maxBytes);
+  // Lo que aprendieron batallas posteriores en el orden se vuelve a fundir con lo de ésta: ni empezar ni acabar antes
+  // da ventaja. Si la instantánea de partida está dañada, se parte de otra anterior y se funde también lo de después.
+  const mineOrder = battleOrder(input.battleCreatedAt, input.battleId);
+  const start = foldBase(
+    snaps.map((s) => ({ n: s.n, order: s.fold_order })),
+    mineOrder,
+  );
+  const stored = start > 0 ? await newestStored(trx, space.id, snaps[start - 1].n + 1) : null;
+  const from = stored ? snaps.findIndex((s) => s.id === stored.snapshotId) + 1 : 0;
+  const later = snaps.slice(from).map((s) => s.id);
+  const earlier: StoredContribution[] = (
+    later.length ? await trx("memory_snapshots").whereIn("id", later).whereNotNull("ops").select("ops") : []
+  ).flatMap((r: { ops: Buffer }) => unpackJson(r.ops) as StoredContribution[]);
+  const base = stored ?? t.inherited;
+  const folded = foldContributions(
+    base && { data: JSON.parse(base.json) as MemoryData, schema: base.schema },
+    [...earlier, ...t.items],
+    f.policy.maxBytes,
+  );
+  const applied = (c: Contribution) => folded.outcomes.get(c.order) === "applied";
   const outcome = (order: string): MemoryOutcome => FOLD_OUTCOME[folded.outcomes.get(order)!];
-  if (!mine.some((c) => folded.outcomes.get(c.order) === "applied")) return outcome;
+  if (!t.items.some(applied)) return { outcome, revisions: [] };
 
   const next = checkData(folded.data, f.policy.maxBytes);
-  const root = fresh ? checkData(t.inherited!.data, MEMORY_LIMITS.maxBytes) : null;
-  if (!(await fitsAccount(trx, t.ownerId, next.bytes + (root?.bytes ?? 0)))) return all("account_full");
+  const root = fresh ? checkData(JSON.parse(t.inherited!.json), MEMORY_LIMITS.maxBytes) : null;
+  const opsJson = JSON.stringify(t.items);
+  const needed = next.bytes + Buffer.byteLength(opsJson, "utf8") + (root?.bytes ?? 0);
+  if (!(await fitsAccount(trx, t.ownerId, needed))) return all("account_full");
 
   let n = space.last_n as number;
   let parentId = snaps.at(-1)?.id ?? null;
@@ -570,10 +639,21 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
     memory_schema: folded.schema!,
     battle_id: input.battleId,
     environment: JSON.stringify(input.environment),
-    ops: packJson(JSON.stringify(mine)),
+    opsJson,
+    // Lleva dentro una herencia que no está en el historial: lo siguiente parte de aquí, no de antes.
+    fold_order: !fresh && !stored && t.inherited ? null : mineOrder,
   });
   await trx("memory_spaces").where({ id: space.id }).update({ last_n: n });
-  return outcome;
+
+  const revisions = new Map<string, Revision>();
+  const field = t.ref.scope === "team" ? "team" : "individual";
+  for (const c of earlier) {
+    const battleId = c.order.split("|")[1];
+    const key = `${battleId}|${c.botId}`;
+    const ok = applied(c) && (revisions.get(key)?.applied ?? true);
+    revisions.set(key, { battleId, botId: c.botId, field, applied: ok });
+  }
+  return { outcome, revisions: [...revisions.values()] };
 }
 
 export async function insertSnapshot(
@@ -581,30 +661,43 @@ export async function insertSnapshot(
   spaceId: string,
   n: number,
   checked: CheckedData,
-  extra: Record<string, unknown> & { ops?: Buffer },
+  { opsJson, ...columns }: Record<string, unknown> & { opsJson?: string },
 ): Promise<string> {
   const data = packJson(checked.json);
+  const ops = opsJson === undefined ? null : packJson(opsJson);
   const [{ id }] = await trx("memory_snapshots")
     .insert({
       space_id: spaceId,
       n,
       data,
+      ops,
       bytes: checked.bytes,
-      stored_bytes: data.length + (extra.ops?.length ?? 0),
+      ops_bytes: opsJson === undefined ? 0 : Buffer.byteLength(opsJson, "utf8"),
+      stored_bytes: data.length + (ops?.length ?? 0),
       sha256: checked.sha256,
-      ...extra,
+      ...columns,
     })
     .returning("id");
   return id;
 }
 
-/** La cuota cuenta los datos sin comprimir: es lo que su dueño ve y puede calcular. Exige `lockMemoryOwners`. */
-export async function fitsAccount(trx: Db, ownerId: string, extraBytes: number): Promise<boolean> {
-  const { rows } = await trx.raw(
-    `SELECT (SELECT account_max_bytes FROM memory_settings)::bigint AS max,
-            COALESCE(sum(s.bytes), 0)::bigint AS used
-       FROM memory_snapshots s JOIN memory_spaces e ON e.id = s.space_id WHERE e.owner_id = ?`,
-    [ownerId],
+/**
+ * Lo que ocupa una cuenta: datos, cambios de cada batalla y líneas del registro. Todo sin comprimir, que es lo que su
+ * dueño puede calcular y nunca es menos de lo que hay en disco.
+ */
+export async function usedBytes(db: Db, ownerId: string): Promise<{ total: number; journal: number }> {
+  const { rows } = await db.raw(
+    `SELECT (SELECT COALESCE(sum(s.bytes + s.ops_bytes), 0) FROM memory_snapshots s
+               JOIN memory_spaces e ON e.id = s.space_id WHERE e.owner_id = ?)::bigint AS snapshots,
+            (SELECT COALESCE(sum(bytes), 0) FROM memory_journal WHERE owner_id = ?)::bigint AS journal`,
+    [ownerId, ownerId],
   );
-  return Number(rows[0].used) + extraBytes <= Number(rows[0].max);
+  const journal = Number(rows[0].journal);
+  return { total: Number(rows[0].snapshots) + journal, journal };
+}
+
+/** Exige `lockMemoryOwners`. */
+export async function fitsAccount(trx: Db, ownerId: string, extraBytes: number): Promise<boolean> {
+  const { account_max_bytes: max } = await trx("memory_settings").first("account_max_bytes");
+  return (await usedBytes(trx, ownerId)).total + extraBytes <= Number(max);
 }

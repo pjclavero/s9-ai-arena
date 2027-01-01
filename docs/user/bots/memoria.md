@@ -92,9 +92,11 @@ Se aplican en ese orden. Para la memoria de equipo usa `add` siempre que puedas:
 - La batalla no terminó con normalidad: se canceló, falló o la detuvo un límite técnico.
 - Tu bot fue descalificado.
 - Enviaste más de `maxBytes`, un dato que no es JSON, o claves como `__proto__`.
-- No queda sitio. **Nunca se borra nada por su cuenta**: borra tú lo que no quieras.
+- No queda sitio. Cuentan los datos, los cambios que envías y las líneas de `log`. **Nunca se borra nada por su cuenta**: borra tú lo que no quieras.
 
 En el registro de la memoria, en la web, pone qué pasó en cada batalla. `save_memory` / `saveMemory` devuelve falso si en esta batalla no hay memoria; si devuelve verdadero, el mensaje ha salido, pero el servidor todavía puede rechazarlo.
+
+Una batalla con memoria tarda siempre 2 segundos más en cerrarse, también en tu ordenador.
 
 ## Probarlo en tu ordenador
 

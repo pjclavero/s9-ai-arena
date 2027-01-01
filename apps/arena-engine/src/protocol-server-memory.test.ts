@@ -2,7 +2,7 @@
  * v1x:F · Memoria en el protocolo, con WebSocket reales: quién la recibe, cuándo se acepta una aportación y cuánto
  * puede esperar la batalla por ella.
  */
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { MEMORY_SAVE_WINDOW_MS, type MemoryOffer } from "../../../packages/competition/memory.js";
 import { loadRuleset } from "../../../packages/game-rules/index.js";
@@ -24,7 +24,7 @@ afterEach(() => {
 const offer = (data: Record<string, unknown> | null, more: Partial<MemoryOffer> = {}): MemoryOffer => ({
   maxBytes: 1024,
   maxWrites: 1,
-  own: data && { snapshotId: "s", schema: "v1", data },
+  own: data && { snapshotId: "s", schema: "v1", json: JSON.stringify(data) },
   inherit: [],
   hasTeam: false,
   team: null,
@@ -109,7 +109,11 @@ describe("memoria en el protocolo", () => {
     await expect.poll(() => old.SHUTDOWN?.gracePeriodMs).toBe(500);
     // Lo enviado antes de SHUTDOWN se ignoró; sólo cuenta lo del final.
     expect(saved).toEqual({
-      veh_1: { memorySchema: "v1", writes: [{ individual: { add: { n: 1 } } }], tooBig: false },
+      veh_1: {
+        memorySchema: "v1",
+        writes: ['{"individual":{"add":{"n":1}},"log":[],"team":null}'],
+        problem: null,
+      },
     });
     const replay = JSON.stringify(server.getReplay());
     expect(replay).not.toMatch(/secretoDe|memorySchema/);
@@ -127,18 +131,53 @@ describe("memoria en el protocolo", () => {
   });
 
   it("no acepta más mensajes de los permitidos ni uno enorme, y deja constancia de uno mal hecho", async () => {
-    await battle({ veh_1: offer(null, { maxWrites: 2 }), veh_2: offer(null) });
+    await battle({ veh_1: offer(null, { maxWrites: 2 }), veh_2: offer(null, { maxWrites: 2 }) });
     connect(1, "v1", (ws) => {
-      send(ws, "MEMORY", "no es un objeto");
       for (const n of [1, 2, 3]) send(ws, "MEMORY", { log: [String(n)] });
     });
-    connect(2, "v1", (ws) => send(ws, "MEMORY", { individual: { set: { a: "x".repeat(40_000) } } }));
+    connect(2, "v1", (ws) => {
+      send(ws, "MEMORY", "no es un objeto");
+      send(ws, "MEMORY", { log: ["tarde"] });
+    });
     const { saved } = await play();
-    expect(saved.veh_1.writes).toEqual(["no es un objeto", { log: ["1"] }]);
-    expect(saved.veh_2).toEqual({ memorySchema: "v1", writes: [], tooBig: true });
+    expect(saved.veh_1.writes.map((w) => JSON.parse(w).log)).toEqual([["1"], ["2"]]);
+    expect(saved.veh_2).toEqual({ memorySchema: "v1", writes: [], problem: "invalid" });
   });
 
-  it("un bot que se queda callado retrasa el cierre como mucho el plazo, y después ya no puede guardar", async () => {
+  it("uno enorme se descarta sin interpretarlo", async () => {
+    await battle({ veh_1: offer(null) });
+    const text = JSON.stringify({ proto: "arena/1", type: "MEMORY", seq: 1, payload: "x".repeat(100_000) });
+    connect(1, "v1", (ws) => ws.send(text));
+    connect(2, null);
+    const parse = vi.spyOn(JSON, "parse");
+    const { saved } = await play();
+    const sizes = parse.mock.calls.map(([t]) => String(t).length);
+    parse.mockRestore();
+    expect(saved.veh_1).toEqual({ memorySchema: "v1", writes: [], problem: "too_big" });
+    expect(Math.max(...sizes)).toBeLessThan(text.length);
+  });
+
+  it("el cierre tarda lo mismo si el rival guarda, si se va o si no usa memoria: no se puede deducir", async () => {
+    const save = (ws: WebSocket) => {
+      send(ws, "MEMORY", { log: ["x"] });
+      ws.close();
+    };
+    for (const [schema, onEnd] of [
+      ["v1", save],
+      ["v1", undefined],
+      [null, undefined],
+    ] as const) {
+      await battle({ veh_1: offer(null), veh_2: offer(null) });
+      connect(1, schema, onEnd);
+      connect(2, null);
+      const { waited } = await play();
+      expect(waited).toBeGreaterThan(MEMORY_SAVE_WINDOW_MS - 200);
+      expect(waited).toBeLessThan(MEMORY_SAVE_WINDOW_MS + 1000);
+      server.stop();
+    }
+  }, 20_000);
+
+  it("pasado el plazo ya no se puede guardar", async () => {
     await battle({ veh_1: offer(null) });
     let late!: WebSocket;
     connect(1, "v1", (ws) => (late = ws));

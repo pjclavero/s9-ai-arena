@@ -84,6 +84,15 @@ const snapshot = (space_id: string, extra: object = {}) => ({
   ...extra,
 });
 
+const teamSpace = (team_id: string, context: string, extra: object = {}) => ({
+  scope: "team",
+  subject_id: team_id,
+  team_id,
+  context,
+  owner_id: ids.user,
+  ...extra,
+});
+
 describe("migración 044_bot_memory", () => {
   it("[MIG044_DATOS_V1] no cambia nada de V1 y la memoria nace apagada en prácticas y torneos", async () => {
     const before = await v1State();
@@ -118,11 +127,38 @@ describe("migración 044_bot_memory", () => {
       { n: 2, battle_id: null },
       { n: 2, kind: "import" },
       { n: 2, battle_id: ids.bot, sha256: "x" },
-      { n: 2, battle_id: ids.bot, bytes: 262_145 },
+      { n: 2, battle_id: ids.bot, bytes: 131_073 },
       { n: 2, battle_id: ids.bot, memory_schema: "con espacio" },
     ]) {
       expect(await result(h.db("memory_snapshots").insert(snapshot(id, bad))), JSON.stringify(bad)).toBe("23514");
     }
+  });
+
+  it("[MIG044_EQUIPO_BORRADO] borrar un equipo no borra nada de lo guardado, tampoco lo protegido de otra cuenta", async () => {
+    const [team] = await h.db("teams").insert({ name: "Se va", captain_id: ids.user }).returning("id");
+    const [other] = await h
+      .db("users")
+      .insert({ email: "o@example.test", password_hash: "x", display_name: "O" })
+      .returning("id");
+    for (const row of [
+      teamSpace(team.id, `branch:${ids.bot}`, { owner_id: other.id, name: "M-A", in_practice: true }),
+      teamSpace(team.id, `practice:${other.id}`, { owner_id: other.id }),
+      teamSpace(team.id, `official:${ids.tournament}`),
+    ]) {
+      const [{ id }] = await h.db("memory_spaces").insert(row).returning("id");
+      await h.db("memory_snapshots").insert(snapshot(id, { protected: true }));
+    }
+    expect(
+      await result(
+        h.db("memory_spaces").insert(teamSpace(ids.team, `branch:${ids.user}`, { name: "x", subject_id: team.id })),
+      ),
+    ).toBe("23514");
+    await h.db("teams").where({ id: team.id }).delete();
+    const left = await h
+      .db("memory_spaces as s")
+      .join("memory_snapshots as n", "n.space_id", "s.id")
+      .where("s.subject_id", team.id);
+    expect(left.map((r) => [r.team_id, r.protected])).toEqual(Array(3).fill([null, true]));
   });
 
   it("[MIG044_VUELTA_ATRAS] se deshace por nombre, lo jugado sigue, y se reaplica vacía y apagada", async () => {

@@ -6,7 +6,13 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "../db/connection.js";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
-import { parsePolicy, welcomeMemory } from "../../../../packages/competition/memory.js";
+import {
+  checkData,
+  MemoryCollector,
+  parsePolicy,
+  welcomeMemory,
+  type CollectedMemory,
+} from "../../../../packages/competition/memory.js";
 import type { MemoryPolicy } from "../../../../packages/competition/contracts.js";
 import {
   commitBattleMemory,
@@ -14,9 +20,8 @@ import {
   insertSnapshot,
   pinBattleMemory,
   unpackJson,
-  type BotMemoryOutput,
+  usedBytes,
 } from "./memory-battles.js";
-import { checkData } from "../../../../packages/competition/memory.js";
 
 let h: TestDbHandle;
 let worker: Db;
@@ -64,6 +69,14 @@ const newTournament = async (policy: Partial<MemoryPolicy> | null, format = "tea
     .db("tournaments")
     .insert({ name: "T", format, mode: "team_deathmatch", ruleset_id: "r", state: "running" })
     .returning("id");
+  const entry = (bot_id: string, team_id: string) => ({
+    tournament_id: id,
+    bot_id,
+    team_id,
+    version: 1,
+    loadout_revision: 1,
+  });
+  await h.db("entries").insert([entry(B.a1, T.rojo), entry(B.a2, T.rojo), entry(B.c1, T.rojo), entry(B.b1, T.azul)]);
   if (policy) {
     await h.db("memory_tournament_policies").insert({
       tournament_id: id,
@@ -110,13 +123,14 @@ const pin = async (id: string) =>
     await h.db("battles").where({ id }).first(),
     await h.db("participants").where({ battle_id: id }),
   );
-const out = (w: object | object[], memorySchema = "v1"): BotMemoryOutput => ({
-  memorySchema,
-  writes: Array.isArray(w) ? w : [w],
-});
+const out = (w: unknown, memorySchema = "v1", maxWrites = 1): CollectedMemory => {
+  const c = new MemoryCollector(memorySchema, { maxBytes: 65_536, maxWrites });
+  for (const one of Array.isArray(w) ? w : [w]) c.add(one);
+  return c.collected;
+};
 async function finish(
   id: string,
-  outputs: Record<string, BotMemoryOutput>,
+  outputs: Record<string, CollectedMemory>,
   o: { counts?: boolean; disqualified?: string[] } = {},
 ) {
   const { created_at } = await h.db("battles").where({ id }).first();
@@ -228,6 +242,45 @@ describe("aprender", () => {
     ]);
   });
 
+  it("tres batallas solapadas dejan lo mismo empiecen y acaben en el orden que sea", async () => {
+    // Todas las formas de intercalar los tres comienzos y los tres finales.
+    const interleave = (open: number[], started: number[]): string[][] =>
+      open.length + started.length === 0
+        ? [[]]
+        : [
+            ...open.flatMap((b) =>
+              interleave(
+                open.filter((x) => x !== b),
+                [...started, b],
+              ).map((r) => [`+${b}`, ...r]),
+            ),
+            ...started.flatMap((b) =>
+              interleave(
+                open,
+                started.filter((x) => x !== b),
+              ).map((r) => [`-${b}`, ...r]),
+            ),
+          ];
+    const all = interleave([0, 1, 2], []);
+    expect(all).toHaveLength(90);
+    const changes = [
+      { set: { plan: "x", solo: 1 }, add: { n: 0.1 } },
+      { set: { plan: "y" }, remove: ["solo"], add: { n: 0.2 } },
+      { set: { plan: "z" }, add: { n: 0.3 } },
+    ];
+    for (const steps of all) {
+      tournament = await newTournament({});
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) ids.push(await battle([[B.a1]], [[B.b1]]));
+      for (const step of steps) {
+        const i = Number(step[1]);
+        if (step[0] === "+") await pin(ids[i]);
+        else await finish(ids[i], { [B.a1]: out({ individual: changes[i] }) });
+      }
+      expect((await memoryOf(`${B.a1}@1`)).at(-1), steps.join(" ")).toEqual({ plan: "z", n: 0.1 + 0.2 + 0.3 });
+    }
+  }, 120_000);
+
   it("dos cierres simultáneos de verdad no pierden ninguna aportación", async () => {
     const ids = [];
     for (let i = 0; i < 4; i++) ids.push(await battle([[B.a1], [B.c1]], [[B.b1]]));
@@ -317,7 +370,13 @@ describe("lo que no enseña nada", () => {
     tournament = await newTournament({ maxWritesPerBattle: 2 });
     const id = await battle([[B.a1]], [[B.b1]]);
     await pin(id);
-    await finish(id, { [B.a1]: out([1, 2, 3].map((n) => ({ individual: { set: { n } } }))) });
+    await finish(id, {
+      [B.a1]: out(
+        [1, 2, 3].map((n) => ({ individual: { set: { n } } })),
+        "v1",
+        2,
+      ),
+    });
     expect(await memoryOf(`${B.a1}@1`)).toEqual([{ n: 2 }]);
   });
 });
@@ -340,8 +399,13 @@ describe("cuotas y fallos", () => {
     expect(await memoryOf(`${B.a1}@1`)).toEqual([{ n: 1 }, { n: 2 }]);
 
     tournament = await newTournament({});
-    await h.db("memory_settings").update({ account_max_bytes: 14 + 7 });
-    expect([await round(), await round()]).toEqual(["saved/nothing", "account_full/nothing"]);
+    await h.db("memory_settings").update({ account_max_bytes: (await usedBytes(h.db, U.ana)).total });
+    await h.db("memory_spaces").delete();
+    expect([await round(), await round(), await round()]).toEqual([
+      "saved/nothing",
+      "saved/nothing",
+      "account_full/nothing",
+    ]);
     // La cuota es de cada cuenta: la de Ana llena no afecta a Beto.
     const id = await battle([[B.a1]], [[B.b1]]);
     await pin(id);
@@ -369,7 +433,8 @@ describe("cuotas y fallos", () => {
   });
 
   it("dos batallas de la misma cuenta que se cierran a la vez no superan su cuota entre las dos", async () => {
-    await h.db("memory_settings").update({ account_max_bytes: 10 });
+    await round();
+    await h.db("memory_settings").update({ account_max_bytes: 2 * (await usedBytes(h.db, U.ana)).total });
     const ids = [await battle([[B.a1]], [[B.b1]]), await battle([[B.a2]], [[B.b1]])];
     for (const id of ids) await pin(id);
     const commit = (trx: Parameters<typeof commitBattleMemory>[0], id: string, bot: string) =>
@@ -414,7 +479,7 @@ describe("cuotas y fallos", () => {
         });
       });
       expect((await h.db("battles").where({ id }).first()).status).toBe("finished");
-      expect((await journal(id))[B.a1]).toBe("storage_failed/storage_failed");
+      expect((await journal(id))[B.a1]).toBe("storage_failed/nothing");
       expect(log).toHaveBeenCalledOnce();
     } finally {
       log.mockRestore();
@@ -448,10 +513,123 @@ describe("cuotas y fallos", () => {
     expect(await memoryOf(`${B.a1}@1`)).toEqual([{ n: 1 }]);
   });
 
-  it("una instantánea dañada en la base no se entrega: la batalla no empieza con datos falsos", async () => {
+  it("una instantánea dañada no llega a ningún bot ni detiene el torneo: se parte de la anterior", async () => {
     await round();
-    await h.db("memory_snapshots").update({ sha256: "0".repeat(64) });
-    await expect(pin(await battle([[B.a1]], [[B.b1]]))).rejects.toThrow("dañada");
+    await round();
+    await h
+      .db("memory_snapshots")
+      .where({ n: 2 })
+      .update({ data: Buffer.from("roto") });
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const id = await battle([[B.a1]], [[B.b1]]);
+      expect(welcomeMemory((await pin(id))![B.a1], "v1").individual).toEqual({ n: 1 });
+      await finish(id, { [B.a1]: out({ individual: { add: { n: 1 } } }) });
+      // Lo aprendido en la dañada no se pierde: sus cambios siguen estando y se vuelven a fundir.
+      const last = await h.db("memory_snapshots").orderBy("n", "desc").first();
+      expect(unpackJson(last.data)).toEqual({ n: 3 });
+      await h.db("memory_snapshots").update({ sha256: "0".repeat(64) });
+      expect(welcomeMemory((await pin(await battle([[B.a1]], [[B.b1]])))![B.a1], "v1").individual).toBeNull();
+      expect(log).toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("la cuota cuenta los cambios y el registro, no sólo el resultado", async () => {
+    const id = await battle([[B.a1]], [[B.b1]]);
+    await pin(id);
+    // Escribe 50 KB y los borra en el mismo cierre: la memoria queda en casi nada, pero los cambios se guardan.
+    const writes = [
+      { individual: { set: { a: "x".repeat(50_000) } } },
+      { individual: { remove: ["a"], set: { b: 1 } } },
+    ];
+    await finish(id, { [B.a1]: out(writes, "v1", 2) });
+    expect(await memoryOf(`${B.a1}@1`)).toEqual([{ b: 1 }]);
+    const { total } = await usedBytes(h.db, U.ana);
+    expect(total).toBeGreaterThan(50_000);
+
+    const only = await battle([[B.a1]], [[B.b1]]);
+    await pin(only);
+    await finish(only, { [B.a1]: out({ log: ["x".repeat(200)] }) });
+    const after = await usedBytes(h.db, U.ana);
+    expect([after.total - total, after.journal]).toEqual([204, 204]);
+    // Sin sitio, las líneas no se guardan y se dice.
+    await h.db("memory_settings").update({ account_max_bytes: after.total });
+    const full = await battle([[B.a1]], [[B.b1]]);
+    await pin(full);
+    await finish(full, { [B.a1]: out({ log: ["no cabe"] }) });
+    expect(await h.db("memory_journal").where({ battle_id: full, bot_id: B.a1 }).first()).toMatchObject({
+      individual: "account_full",
+      lines: [],
+    });
+  });
+
+  it("si lo ya guardado deja de caber al fundirlo con una batalla anterior, el registro se corrige", async () => {
+    tournament = await newTournament({ maxBytes: 1024 });
+    const [x, y] = [await battle([[B.a1]], [[B.b1]]), await battle([[B.a1]], [[B.b1]])];
+    for (const id of [x, y]) await pin(id);
+    await finish(y, { [B.a1]: out({ individual: { set: { y: "y".repeat(600) } } }) });
+    expect((await journal(y))[B.a1]).toBe("saved/nothing");
+    await finish(x, { [B.a1]: out({ individual: { set: { x: "x".repeat(600) } } }) });
+    expect((await journal(x))[B.a1]).toBe("saved/nothing");
+    expect((await journal(y))[B.a1]).toBe("displaced/nothing");
+    expect(Object.keys((await memoryOf(`${B.a1}@1`)).at(-1) as object)).toEqual(["x"]);
+  });
+});
+
+describe("aislamiento entre bots", () => {
+  it("lo que no se puede guardar de un bot no impide aprender a su rival", async () => {
+    const id = await battle([[B.a1]], [[B.b1]]);
+    await pin(id);
+    const good = out({ individual: { set: { x: 1 } }, log: ["bien"] });
+    // Como si el saneado del registro tuviera un hueco: llega a la base un texto que PostgreSQL rechaza.
+    const hostile = { ...good, writes: good.writes.map((w) => w.replace("bien", "\\ud800")) };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await finish(id, { [B.a1]: hostile, [B.b1]: good });
+    log.mockRestore();
+    expect(await journal(id)).toEqual({ [B.a1]: "saved/nothing", [B.b1]: "saved/nothing" });
+    const lines = await h.db("memory_journal").where({ battle_id: id }).select("bot_id", "lines");
+    expect(Object.fromEntries(lines.map((r) => [r.bot_id, r.lines]))).toEqual({ [B.a1]: [], [B.b1]: ["bien"] });
+    expect(await memoryOf(`${B.b1}@1`)).toEqual([{ x: 1 }]);
+  });
+
+  it("si falla el espacio de uno, el del otro se guarda", async () => {
+    await h.db.raw(`
+      CREATE FUNCTION espacio_roto() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'roto'; END $$;
+      CREATE TRIGGER espacio_roto BEFORE INSERT ON memory_spaces FOR EACH ROW
+        WHEN (NEW.bot_id = '${B.a1}') EXECUTE FUNCTION espacio_roto();`);
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const id = await battle([[B.a1]], [[B.b1]]);
+      await pin(id);
+      const write = out({ individual: { set: { x: 1 } } });
+      await finish(id, { [B.a1]: write, [B.b1]: write });
+      expect(await journal(id)).toEqual({ [B.a1]: "storage_failed/nothing", [B.b1]: "saved/nothing" });
+    } finally {
+      log.mockRestore();
+      await h.db.raw("DROP TRIGGER espacio_roto ON memory_spaces; DROP FUNCTION espacio_roto();");
+    }
+  });
+
+  it("el worker no puede cambiar ni borrar una instantánea", async () => {
+    await h.db("memory_snapshots").count();
+    for (const q of [
+      worker("memory_snapshots").update({ note: "x" }),
+      worker("memory_snapshots").update({ data: Buffer.from("x") }),
+      worker("memory_snapshots").delete(),
+      worker("memory_spaces").delete(),
+      worker("memory_journal").update({ lines: "[]" }),
+    ]) {
+      await expect(q).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("manda el equipo de la inscripción: sin él no hay memoria de equipo, aunque hoy el bot esté en uno", async () => {
+    await h.db("entries").where({ tournament_id: tournament, bot_id: B.a1 }).update({ team_id: null });
+    const offer = await pin(await battle([[B.a1], [B.c1]], [[B.b1]]));
+    expect([offer![B.a1].hasTeam, offer![B.c1].hasTeam]).toEqual([false, true]);
   });
 });
 

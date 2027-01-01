@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import type { MemoryExchange, MemoryPolicy } from "../../../packages/competition/contracts.js";
-import { MEMORY_OFF, type MemoryOffer } from "../../../packages/competition/memory.js";
+import { MEMORY_LIMITS, MEMORY_OFF, MemoryCollector, type MemoryOffer } from "../../../packages/competition/memory.js";
 import { makeRunBattleHandler } from "../../tournament-worker/src/battle-runner.js";
 import type { JobRow } from "../../tournament-worker/src/queue.js";
 import { createPublishedBot, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
@@ -90,7 +90,11 @@ async function run(
     executor: async (ctx) => {
       offered = ctx.memory;
       await during?.();
-      const save = { memorySchema: "v1", tooBig: false };
+      const save = (write: object) => {
+        const c = new MemoryCollector("v1", { maxBytes: 65_536, maxWrites: 1 });
+        c.add(write);
+        return c.collected;
+      };
       return {
         winner: "red",
         ticks: 10,
@@ -99,8 +103,8 @@ async function run(
         disqualified: [],
         versions: { engine: "0.5.0", mapChecksum: "sha256:m" },
         memoryByBot: {
-          [mine.botId]: { ...save, writes: [{ individual: { set, add: { n: 1 } }, log: ["He aprendido algo"] }] },
-          [rival.botId]: { ...save, writes: [{ individual: { set: { espia: 1 } } }] },
+          [mine.botId]: save({ individual: { set, add: { n: 1 } }, log: ["He aprendido algo"] }),
+          [rival.botId]: save({ individual: { set: { espia: 1 } } }),
         },
       };
     },
@@ -148,7 +152,7 @@ describe("aceptación: M, M-A y M-B", () => {
     ] as const) {
       expect((await call("put", `/memory/spaces/${branch.id}/practice`, "ana", { active: true })).status).toBe(200);
       const offered = await run(await schedule(), { plan });
-      expect(offered![mine.botId].own!.data).toEqual(file.data); // las dos parten de M, no una de otra
+      expect(JSON.parse(offered![mine.botId].own!.json)).toEqual(file.data); // las dos parten de M, no una de otra
       expect(offered).not.toHaveProperty(rival.botId);
     }
     expect(await headData(A.id)).toEqual({ plan: "A", n: 2 });
@@ -235,7 +239,7 @@ describe("ficheros y topes", () => {
   it("sin sitio en la cuenta o en el espacio no se guarda, se dice, y no se borra nada", async () => {
     const M = await learnM();
     const file = await exported(M.snapshots[0].id);
-    await settings({}, M.snapshots[0].bytes);
+    await settings({}, (await spaces()).usedBytes);
     const full = await importAs(file, "no cabe");
     expect([full.status, full.body.error]).toEqual([413, "memory_quota_exceeded"]);
     await run(await schedule(), { plan: "M2" });
@@ -260,6 +264,68 @@ describe("ficheros y topes", () => {
     expect([off.status, off.body.error]).toEqual([409, "memory_disabled"]);
     expect((await call("delete", `/memory/spaces/${M.id}`, "ana")).status).toBe(204);
     expect((await spaces()).items).toEqual([]);
+  });
+});
+
+describe("lo que ocupa y lo que se enseña", () => {
+  it("la cuenta enseña datos, cambios y registro, y borrar las líneas del registro libera su parte", async () => {
+    const M = await learnM();
+    const [snap] = M.snapshots;
+    const before = await spaces();
+    expect(snap.countedBytes).toBeGreaterThan(snap.bytes);
+    expect(before.items[0].bytes).toBe(snap.countedBytes);
+    expect(before.usedBytes).toBe(snap.countedBytes + before.journalBytes);
+    expect(before.journalBytes).toBe(Buffer.byteLength('["He aprendido algo"]'));
+    expect((await call("delete", "/memory/journal", "beto")).status).toBe(204); // sólo lo suyo
+    expect(await spaces()).toEqual(before);
+    expect((await call("delete", "/memory/journal", "ana")).status).toBe(204);
+    expect(await spaces()).toMatchObject({ usedBytes: snap.countedBytes, journalBytes: 0 });
+    expect((await call("get", "/memory/journal", "ana")).body.items).toMatchObject([
+      { individual: "saved", lines: [] },
+    ]);
+  });
+
+  it("las memorias y el historial van por páginas, sin saltos ni repetidos, y las ramas tienen un tope", async () => {
+    const M = await learnM();
+    for (const plan of ["2", "3"]) await run(await schedule(), { plan });
+    const first = (await call("get", `/memory/spaces/${M.id}?limit=2`, "ana")).body;
+    expect([first.snapshotCount, first.nextBefore]).toEqual([3, 2]);
+    const second = (await call("get", `/memory/spaces/${M.id}?limit=2&before=2`, "ana")).body;
+    expect([...first.snapshots, ...second.snapshots].map((s: { n: number }) => s.n)).toEqual([3, 2, 1]);
+    expect(second.nextBefore).toBeUndefined();
+    expect((await call("get", `/memory/spaces/${M.id}?before=x`, "ana")).status).toBe(400);
+
+    const branch = (name: string) => call("post", `/memory/snapshots/${M.snapshots[0].id}/branches`, "ana", { name });
+    for (let i = 0; i < MEMORY_LIMITS.maxBranches; i++) expect((await branch(`r${i}`)).status).toBe(201);
+    const over = await branch("una más");
+    expect([over.status, over.body.error]).toEqual([413, "memory_quota_exceeded"]);
+    const ids: string[] = [];
+    let path: string | null = "/memory/spaces?limit=20";
+    while (path) {
+      const page = (await call("get", path, "ana")).body;
+      ids.push(...page.items.map((s: { id: string }) => s.id));
+      path = page.nextCursor ? `/memory/spaces?limit=20&cursor=${encodeURIComponent(page.nextCursor)}` : null;
+    }
+    expect([ids.length, new Set(ids).size]).toEqual([51, 51]);
+  }, 60_000);
+
+  it("un fichero de más de 1 MB se rechaza con su motivo, no como un fallo del servidor", async () => {
+    const r = await importAs({ data: "x".repeat(1_100_000) }, "enorme");
+    expect([r.status, r.body.error]).toEqual([413, "payload_too_large"]);
+  });
+
+  it("una instantánea dañada se explica y su dueño puede quitarla", async () => {
+    const M = await learnM();
+    const path = `/memory/snapshots/${M.snapshots[0].id}`;
+    await h.db("memory_snapshots").update({ sha256: "0".repeat(64) });
+    for (const r of [
+      await call("get", `${path}/export`, "ana"),
+      await call("post", `${path}/branches`, "ana", { name: "x" }),
+      await call("get", `/memory/compare?a=${M.snapshots[0].id}&b=${M.snapshots[0].id}`, "ana"),
+    ]) {
+      expect([r.status, r.body.error]).toEqual([409, "memory_damaged"]);
+    }
+    expect((await call("delete", path, "ana")).status).toBe(204);
   });
 });
 
@@ -367,6 +433,38 @@ describe("torneos", () => {
     expect(branch.status).toBe(201);
     await h.db("tournaments").where({ id: t }).update({ state: "finished" });
     expect((await call("delete", `/memory/spaces/${official.id}`, "ana")).status).toBe(204);
+  });
+
+  it("borrado el torneo, su memoria se puede borrar y sigue sin poder exportarse si no se podía", async () => {
+    const t = await tournament();
+    const path = `/tournaments/${t}/memory-policy`;
+    await call("put", path, "orga", on);
+    await h.db("entries").insert({ tournament_id: t, bot_id: mine.botId, version: 1, loadout_revision: 1 });
+    const file = await exported((await learnM()).snapshots[0].id);
+    const body = { file, botId: mine.botId, version: 1, tournamentId: t };
+    const official = (await call("post", "/memory/import", "ana", body)).body;
+    // El organizador cierra la exportación después de la importación.
+    await call("put", path, "orga", { policy: { ...on.policy, allowExport: false }, version: 1 });
+    await h.db("entries").where({ tournament_id: t }).delete();
+    await h.db("tournaments").where({ id: t }).delete();
+    expect(await detail(official.id)).toMatchObject({ canExport: false, tournamentName: null });
+    expect((await call("get", `/memory/snapshots/${official.snapshots[0].id}/export`, "ana")).status).toBe(403);
+    expect((await call("delete", `/memory/spaces/${official.id}`, "ana")).status).toBe(204);
+  });
+
+  it("borrar un equipo no se lleva las ramas de sus miembros ni lo protegido", async () => {
+    const [team] = await h.db("teams").insert({ name: "Efímero", captain_id: id.ana }).returning("id");
+    await h.db("team_members").insert({ team_id: team.id, user_id: id.beto });
+    const branch = async (owner_id: string, context: string, name: string | null) => {
+      const row = { scope: "team", subject_id: team.id, team_id: team.id, context, owner_id, name };
+      return (await h.db("memory_spaces").insert(row).returning("id"))[0].id as string;
+    };
+    const betos = await branch(id.beto, `branch:${team.id}`, "de Beto");
+    const official = await branch(id.ana, `official:${team.id}`, null);
+    expect((await call("delete", `/teams/${team.id}`, "admin")).status).toBe(204);
+    expect(await detail(betos, "beto")).toMatchObject({ teamId: null, teamName: "Efímero", canManage: true });
+    expect(await detail(official)).toMatchObject({ teamName: "Efímero", canManage: true });
+    expect((await call("get", `/memory/spaces/${official}`, "beto")).status).toBe(404);
   });
 
   it("la memoria oficial de un equipo la ven sus miembros de ahora y la gestiona su capitán de ahora", async () => {

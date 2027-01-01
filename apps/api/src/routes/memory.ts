@@ -31,8 +31,8 @@ export function memoryRoutes(db: Db): Router {
   on("setTournamentMemoryPolicy", (req, actor) =>
     memory.setTournamentPolicy(db, actor, pathParam(req, "tournamentId"), req.body),
   );
-  on("listMemorySpaces", (_req, actor) => memory.listSpaces(db, actor));
-  on("getMemorySpace", (req, actor) => memory.getSpace(db, actor, pathParam(req, "spaceId")));
+  on("listMemorySpaces", (req, actor) => memory.listSpaces(db, actor, req.query));
+  on("getMemorySpace", (req, actor) => memory.getSpace(db, actor, pathParam(req, "spaceId"), req.query));
   on("deleteMemorySpace", (req, actor) => memory.deleteSpace(db, actor, pathParam(req, "spaceId")), 204);
   on("useMemoryBranch", (req, actor) => memory.useBranch(db, actor, pathParam(req, "spaceId"), req.body?.active));
   on("exportMemory", (req, actor) => memory.exportSnapshot(db, actor, pathParam(req, "snapshotId")));
@@ -42,6 +42,7 @@ export function memoryRoutes(db: Db): Router {
   on("importMemory", (req, actor) => memory.importMemory(db, actor, req.body), 201);
   on("compareMemory", (req, actor) => memory.compareSnapshots(db, actor, req.query.a, req.query.b));
 
+  on("clearMemoryJournal", (_req, actor) => memory.clearJournal(db, actor), 204);
   // Registro legible: una línea por bot y batalla. Sólo el del dueño del bot, y sin los datos guardados.
   on("listMemoryJournal", async (req, actor) => {
     const limit = parseLimit(req.query.limit);

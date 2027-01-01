@@ -23,7 +23,9 @@ export interface SpaceRow extends SpaceInfo {
 }
 export interface SpaceList {
   items: SpaceRow[];
+  nextCursor?: string;
   usedBytes: number;
+  journalBytes: number;
   maxBytes: number;
   practiceEnabled: boolean;
 }
@@ -32,7 +34,7 @@ export interface Snapshot {
   n: number;
   kind: "battle" | "inherit" | "import" | "copy";
   memorySchema: string;
-  bytes: number;
+  countedBytes: number;
   battleId: string | null;
   protected: boolean;
   note: string | null;
@@ -41,7 +43,23 @@ export interface Snapshot {
 export interface SpaceDetail extends SpaceInfo {
   canExport: boolean;
   keepSnapshots: number;
+  snapshotCount: number;
+  nextBefore?: number;
   snapshots: Snapshot[];
+}
+
+/** `MEMORY_LIMITS.maxBytes`, que no se puede importar aquí: aquel módulo usa Node. Lo vigila la prueba. */
+export const MEMORY_MAX_KB = 128;
+
+/** Las `pages` primeras páginas juntas. Al recargar se vuelven a pedir todas: no se mezcla lo nuevo con lo viejo. */
+export async function loadPages<T>(pages: number, load: (prev: T | null) => Promise<T | null>): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < pages; i++) {
+    const page = await load(out.at(-1) ?? null);
+    if (page === null) break;
+    out.push(page);
+  }
+  return out;
 }
 
 export const when = (iso: string) => new Date(iso).toLocaleString();
@@ -124,7 +142,7 @@ export function PolicyForm(props: {
           {check("inherit", "Una versión nueva hereda la memoria de la anterior, si usa el mismo formato")}
           {check("allowImport", "Se puede importar memoria desde un fichero")}
           {check("allowExport", "Cada dueño puede ver, descargar y copiar los datos de su memoria")}
-          {number("maxBytes", "Tamaño máximo de cada memoria (KB)", [1, 256, 1024])}
+          {number("maxBytes", "Tamaño máximo de cada memoria (KB)", [1, MEMORY_MAX_KB, 1024])}
           {number("maxWritesPerBattle", "Veces que un bot puede guardar por batalla", [1, 10, 1])}
           {number(
             "keepSnapshots",

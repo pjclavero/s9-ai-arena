@@ -216,6 +216,8 @@ export function teamRoutes(db: Db, limiters: TeamLimiters = {}): Router {
         const team = await lockManagedTeam(trx, actorOf(req), pathParam(req, "teamId"));
         // team_members: ON DELETE CASCADE; bots.team_id: ON DELETE SET NULL (los bots
         // NO se borran, vuelven a no tener equipo). Torneos: winner_team_id SET NULL.
+        // v1x:F · memory_spaces.team_id: SET NULL. La memoria sigue siendo de su cuenta, con el nombre que tenía el equipo.
+        await trx("memory_spaces").where({ team_id: team.id }).update({ team_label: team.name });
         await trx("teams").where({ id: team.id }).delete();
         await audit(trx, {
           actorId: req.auth!.userId,

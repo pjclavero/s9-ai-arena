@@ -4,6 +4,7 @@ import { api } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, Field, FormError, Panel } from "../../ui/primitives.js";
 import {
+  loadPages,
   ownerName,
   placeName,
   size,
@@ -23,7 +24,18 @@ const KIND: Record<Snapshot["kind"], string> = {
 
 export function MemorySpacePage({ id }: { id: string }) {
   const path = `/memory/spaces/${id}`;
-  const [res, reload] = useResource(() => api<SpaceDetail>("GET", path), [path]);
+  const [pages, setPages] = useState(1);
+  const [res, reload] = useResource(
+    () =>
+      loadPages<SpaceDetail>(pages, async (prev) =>
+        prev === null
+          ? api<SpaceDetail>("GET", path)
+          : prev.nextBefore
+            ? api<SpaceDetail>("GET", `${path}?before=${prev.nextBefore}`)
+            : null,
+      ).then((all) => ({ ...all.at(-1)!, snapshots: all.flatMap((p) => p.snapshots) })),
+    [path, pages],
+  );
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   async function run(action: () => Promise<unknown>) {
@@ -71,13 +83,14 @@ export function MemorySpacePage({ id }: { id: string }) {
             <Panel>
               <h3>Historial</h3>
               <p>
-                {s.snapshots.length} de {s.keepSnapshots} instantáneas. La primera de la lista es la que se usa.
+                {s.snapshotCount} de {s.keepSnapshots} instantáneas. La primera de la lista es la que se usa.
               </p>
               <ul data-testid="memory-snapshots">
                 {s.snapshots.map((n) => (
                   <SnapshotItem key={n.id} space={s} snapshot={n} run={run} />
                 ))}
               </ul>
+              {s.nextBefore && <Button onClick={() => setPages(pages + 1)}>Ver más antiguas</Button>}
             </Panel>
             {s.canExport && s.snapshots.length > 0 && <Compare space={s} />}
             {s.canManage && (
@@ -103,7 +116,7 @@ export function MemorySpacePage({ id }: { id: string }) {
 }
 
 /** Borrar no tiene vuelta atrás: dos pulsaciones. */
-function Confirm(props: { label: string; onConfirm: () => void }) {
+export function Confirm(props: { label: string; onConfirm: () => void }) {
   const [asking, setAsking] = useState(false);
   if (!asking) return <Button onClick={() => setAsking(true)}>{props.label}</Button>;
   return (
@@ -134,8 +147,8 @@ function SnapshotItem(props: {
   return (
     <li data-testid={`memory-snapshot-${n.n}`}>
       <strong>N.º {n.n}</strong> · {when(n.createdAt)} ·{" "}
-      {n.battleId ? <a href={`#/battles/${n.battleId}`}>{KIND[n.kind]}</a> : KIND[n.kind]} · {size(n.bytes)} · formato «
-      {n.memorySchema}»{n.protected && " · protegida"}
+      {n.battleId ? <a href={`#/battles/${n.battleId}`}>{KIND[n.kind]}</a> : KIND[n.kind]} · {size(n.countedBytes)} ·
+      formato «{n.memorySchema}»{n.protected && " · protegida"}
       {n.note && <> · {n.note}</>}
       <p>
         {space.canExport && (
@@ -230,11 +243,11 @@ const CONDITION: Record<string, string> = {
 };
 
 function Compare({ space }: { space: SpaceDetail }) {
-  const [list] = useResource(() => api<SpaceList>("GET", "/memory/spaces"), []);
+  const [list] = useResource(() => api<SpaceList>("GET", "/memory/spaces?limit=100"), []);
   const [a, setA] = useState(space.snapshots[0]!.id);
   const [other, setOther] = useState(space.id);
   const [others] = useResource(
-    () => (other === space.id ? Promise.resolve(space) : api<SpaceDetail>("GET", `/memory/spaces/${other}`)),
+    () => (other === space.id ? Promise.resolve(space) : api<SpaceDetail>("GET", `/memory/spaces/${other}?limit=100`)),
     [other, space],
   );
   const [b, setB] = useState("");
