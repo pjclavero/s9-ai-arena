@@ -1,13 +1,13 @@
 /** Formaciones de salida: lista, edición, copia, importación y exportación. */
 import { useEffect, useState } from "react";
-import { toEngineMap } from "../../../../map-service/src/to-engine-map.js";
-import type { InternalMap } from "../../../../map-service/src/types.js";
 import {
+  deployMapOf,
   exportFormation,
   importFormation,
   MAX_FORMATION_NAME,
   presetSlots,
   type DeployMap,
+  type MapDocument,
 } from "../../../../../packages/competition/formation.js";
 import { api } from "../../api.js";
 import { EmptyState, FormError, Panel } from "../../ui/primitives.js";
@@ -29,7 +29,7 @@ async function loadMaps(): Promise<KnownMap[]> {
 }
 
 const loadArena = async (mapId: string, v: number): Promise<DeployMap> =>
-  toEngineMap(await api<InternalMap>("GET", `/maps/${encodeURIComponent(mapId)}/versions/${v}/content`));
+  deployMapOf(await api<MapDocument>("GET", `/maps/${encodeURIComponent(mapId)}/versions/${v}/content`));
 
 export function FormationsPage() {
   const [list, setList] = useState<SavedFormation[]>(readFormations);
