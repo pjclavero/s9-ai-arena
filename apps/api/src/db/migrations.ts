@@ -2172,13 +2172,15 @@ export async function rollbackNamed(db: Knex, name: string): Promise<void> {
         "usa rollback:1 en orden o restaura el backup",
     );
   }
+  const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
+  // Antes que las posteriores: si ya no tiene vuelta, no hay que perder también lo de ellas para enterarse.
+  if (applied.has(name)) await assertNoRollbackLoss(db, name);
   // V1 deploy-prep (R-09) · una migración de la lista cerrada NO se revierte por nombre mientras siga aplicada una
   // posterior que modifica sus tablas: su `down` (DROP TABLE) se llevaría lo que añadió la posterior y
   // `knex_migrations` la seguiría dando por aplicada (p. ej. la 024 con la 028, que añade `trash_moved_at` a
   // `replay_artifacts`). Hay que revertir antes la posterior (o ir en orden con rollback:1, o restaurar el backup).
   const dependents = NAMED_ROLLBACK_DEPENDENTS[name] ?? [];
   if (dependents.length > 0) {
-    const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
     const blocking = dependents.filter((d) => applied.has(d));
     if (blocking.length > 0) {
       throw new Error(
@@ -2188,8 +2190,6 @@ export async function rollbackNamed(db: Knex, name: string): Promise<void> {
       );
     }
   }
-  const rows: { name: string }[] = await db("knex_migrations").select("name");
-  if (rows.some((r) => r.name === name)) await assertNoRollbackLoss(db, name);
   await db.migrate.down({ ...config, name });
 }
 

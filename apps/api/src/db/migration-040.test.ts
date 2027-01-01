@@ -55,6 +55,10 @@ describe("migración 040_rule_templates", () => {
   it("[MIG040_V1] el torneo anterior no tiene reglas propias", async () => {
     expect(await h.db("tournament_rules").select("tournament_id")).toEqual([]);
     expect(await frozenRules(h.db, tournament)).toBeNull();
+    expect(await h.db("tournaments").where({ id: tournament }).first("state", "champion_team_id")).toEqual({
+      state: "finished",
+      champion_team_id: null,
+    });
   });
 
   it("[MIG040_SIEMBRA] siembra las plantillas de fábrica", async () => {
@@ -108,6 +112,8 @@ describe("migración 040_rule_templates", () => {
     expect(await change({ rules: null })).toBe("P0001");
     expect(await change({ template_id: null, template_version: null })).toBe("P0001");
     expect(await change({ name: "Otro nombre", state: "closed" })).toBe("admitido");
+    // Con un campeonato, la 039 ya no se deshace: lo dice antes de pedir que se pierdan la 041 y la 040.
+    await expect(rollbackNamed(h.db, "039_seasons")).rejects.toThrow("039_seasons ya no se puede revertir");
     await rollbackNamed(h.db, NAME);
     expect(await h.db("championships").where({ id: c.id }).first()).toMatchObject({ rules: frozen, template_id: null });
     await migrateNamed(h.db, NAME);
