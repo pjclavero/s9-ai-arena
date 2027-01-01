@@ -67,14 +67,26 @@ export const m043_deployment: Migration = {
       );
     `);
   },
-  // Vuelta atrás: el código anterior exige mapa en toda batalla. Las secretas sin empezar reciben el suyo (dejan de ser
-  // secretas). Si alguna no puede (mapa generado que aún no existe), no se deshace nada y se dice por qué.
+  // Vuelta atrás: el código anterior decide el bando por la paridad y exige mapa en toda batalla. Si algún juego tuvo otro
+  // reparto, o falta un mapa generado que aún no existe, no se deshace nada y se dice por qué. Las secretas sin empezar
+  // reciben su mapa (dejan de ser secretas). Las anuladas sin mapa no se van a jugar: llevan el suyo o, si nunca llegó a
+  // generarse, uno publicado, sólo para cumplir la regla antigua.
   async down(db) {
     await db.raw(`
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM battles WHERE home_team <> CASE WHEN game_index % 2 = 1 THEN 'A' ELSE 'B' END) THEN
+          RAISE EXCEPTION 'hay batallas con un reparto de bandos que el código anterior no entiende: daría la victoria a quien no es. Restaura la copia en vez de volver atrás';
+        END IF;
+      END $$;
       UPDATE battles b SET map_id = v.map_id, map_version = v.version
         FROM map_decisions d JOIN map_versions v
           ON v.map_id = d.decision->>'mapId' AND v.version = (d.decision->>'mapVersion')::int
        WHERE b.map_id IS NULL AND d.match_id = b.match_id AND d.game_index = b.game_index;
+      UPDATE battles b SET map_id = v.map_id, map_version = v.version
+        FROM matches m,
+             (SELECT map_id, version FROM map_versions WHERE state = 'published' ORDER BY map_id, version LIMIT 1) v
+       WHERE b.map_id IS NULL AND m.id = b.match_id AND b.status = 'failed'
+         AND (b.failure_kind = 'cancelled' OR m.state IN ('finished', 'failed'));
       DO $$ BEGIN
         IF EXISTS (SELECT 1 FROM battles WHERE map_id IS NULL) THEN
           RAISE EXCEPTION 'hay batallas con un mapa generado secreto sin empezar: termina o cancela esos torneos antes de volver atrás';

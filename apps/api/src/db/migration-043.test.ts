@@ -2,7 +2,8 @@
  * v1x:E · Migración 043_deployment contra PostgreSQL REAL:
  *  [MIG043_APLICADA]     restricciones: dueño único de una formación, una decisión por juego, y mapa vacío sólo sin empezar;
  *  [MIG043_DATOS_V1]     sobre batallas ya jugadas: nada cambia y el código anterior sigue pudiendo insertar las suyas;
- *  [MIG043_VUELTA_ATRAS] las secretas recuperan su mapa; si alguna no puede, no se deshace nada.
+ *  [MIG043_VUELTA_ATRAS] las secretas recuperan su mapa; si alguna no puede, o el bando no es el de la paridad, no se
+ *                        deshace nada. Las anuladas no lo impiden.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
@@ -114,5 +115,40 @@ describe("migración 043_deployment", () => {
     await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/mapa generado secreto sin empezar/);
     expect(await h.db("battles").where({ id: b.id }).first()).toMatchObject(secret);
     expect(await h.db("map_decisions").select("game_index")).toEqual([{ game_index: 1 }]);
+    // Agotada por un fallo técnico, aún se puede reencolar: le sigue haciendo falta su mapa.
+    await h.db("battles").where({ id: b.id }).update({ status: "failed", failure_kind: "infrastructure" });
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/mapa generado secreto sin empezar/);
+  });
+
+  it("[MIG043_VUELTA_ATRAS] una batalla secreta que ya no se jugará no la impide", async () => {
+    const [cancelled] = await battle({ ...secret, status: "failed", failure_kind: "cancelled" });
+    await decide(1, "gen-nunca");
+    const [{ id: closed }] = await h
+      .db("matches")
+      .insert({ tournament_id: tournament, round: 2, state: "failed" })
+      .returning("id");
+    const [dead] = await battle({ ...secret, match_id: closed, status: "failed", failure_kind: "infrastructure" });
+    await rollbackNamed(h.db, NAME);
+    try {
+      for (const b of [cancelled, dead])
+        expect(await h.db("battles").where({ id: b.id }).first()).toMatchObject({
+          map_id: "arena",
+          status: "failed",
+          failure_kind: b.failure_kind,
+        });
+    } finally {
+      await migrateNamed(h.db, NAME);
+    }
+  });
+
+  it("[MIG043_VUELTA_ATRAS] con un bando distinto del de la paridad se niega y no toca nada", async () => {
+    const odd = await battle({ game_index: 1, home_team: "A" });
+    const even = await battle({ game_index: 2, home_team: "A", status: "finished" });
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/reparto de bandos/);
+    expect(await h.db("battles").where({ id: even[0].id }).first()).toMatchObject({ home_team: "A" });
+    await h.db("battles").where({ id: even[0].id }).update({ home_team: "B" });
+    await rollbackNamed(h.db, NAME);
+    await migrateNamed(h.db, NAME);
+    expect(await h.db("battles").whereIn("id", [odd[0].id, even[0].id])).toHaveLength(2);
   });
 });

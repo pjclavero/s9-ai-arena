@@ -44,7 +44,8 @@ async function dump() {
 // rollbackRules revierte antes y migrateToLatest vuelve a aplicar: no es objeto de este test.
 // VISIBILIDAD · lo mismo con `tournaments.broadcast` (019_visibility_broadcast).
 // V1 · INVITACIÓN · y `tournaments.enrollment` (026_tournament_invitations).
-const LATER_COLUMNS = ["reverted_at", "broadcast", "enrollment"];
+// v1x:E · y `battles.home_team` (043_deployment).
+const LATER_COLUMNS = ["reverted_at", "broadcast", "enrollment", "home_team"];
 const strip = (rows: unknown[], col: string) =>
   rows.map((r) => {
     const { [col]: _drop, ...rest } = r as Record<string, unknown>;
