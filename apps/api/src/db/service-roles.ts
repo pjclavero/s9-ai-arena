@@ -57,7 +57,8 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   streaming_ingests: { s9_api: RIU },
   streaming_sessions: { s9_api: RW },
   // ── Equipos, mapas y catálogo ──
-  teams: { s9_api: RW },
+  // v1x:F · el worker sólo lee quién es el capitán: a su cuenta le cuenta la memoria del equipo.
+  teams: { s9_api: RW, s9_worker: "SELECT (id, captain_id)" },
   team_members: { s9_api: RW },
   team_entry_consents: { s9_api: RW },
   team_invitations: { s9_api: RW },
@@ -141,6 +142,13 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
+  memory_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
+  memory_tournament_policies: { s9_api: RW, s9_worker: R },
+  memory_spaces: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (last_n)" },
+  memory_snapshots: { s9_api: RW, s9_worker: "SELECT, INSERT" },
+  // El DELETE de la API es el del reset previo a V1.
+  memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },
+  memory_journal: { s9_api: R, s9_worker: RI },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });

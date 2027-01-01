@@ -255,6 +255,45 @@ async function seed(db: Db): Promise<void> {
     total: 1,
     bytes: 10,
   });
+  // v1x:F · memoria (044): lo aprendido en BA1 sobrevive al reset aunque su batalla se borre.
+  await db("memory_tournament_policies").insert({ tournament_id: T2, policy: JSON.stringify({ enabled: true }) });
+  await db("memory_battles").insert({
+    battle_id: BA1,
+    context: `official:${T1}`,
+    policy: JSON.stringify({}),
+    bots: JSON.stringify([]),
+  });
+  const [space] = await db("memory_spaces")
+    .insert({
+      scope: "bot_version",
+      subject_id: `${B1}@1`,
+      context: `official:${T1}`,
+      owner_id: U1,
+      bot_id: B1,
+      bot_version: 1,
+      last_n: 1,
+    })
+    .returning("id");
+  await db("memory_snapshots").insert({
+    space_id: space.id,
+    n: 1,
+    kind: "battle",
+    memory_schema: "v1",
+    data: Buffer.from("x"),
+    ops: Buffer.from("x"),
+    bytes: 2,
+    stored_bytes: 2,
+    sha256: "0".repeat(64),
+    battle_id: BA1,
+  });
+  await db("memory_journal").insert({
+    battle_id: BA1,
+    bot_id: B1,
+    version: 1,
+    owner_id: U1,
+    context: `official:${T1}`,
+    individual: "saved",
+  });
   await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
   await db("service_heartbeats").insert({ service: "tournament-worker" });
   await db("streaming_sessions").insert([
@@ -349,11 +388,13 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "rating_events",
       "battle_stats",
       "participants",
+      "memory_battles",
       "battles",
       "matches",
       "team_entry_consents",
       "tournament_invitations",
       "entries",
+      "memory_tournament_policies",
       "tournaments",
       "ratings",
       "standings",
@@ -664,7 +705,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
+    expect(r.guardFailures.join()).toMatch(/sobran \[044_bot_memory\]/);
   });
 });
 

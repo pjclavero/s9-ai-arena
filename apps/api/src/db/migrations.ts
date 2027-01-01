@@ -16,6 +16,7 @@ import type { Knex } from "knex";
 // v1x:D · alineaciones · import de la migración 042
 // v1x:E · mapas y despliegue · import de la migración 043
 // v1x:F · memoria · import de la migración 044
+import { m044_bot_memory } from "./migration-044.js";
 
 export interface Migration {
   name: string;
@@ -2098,6 +2099,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:D · alineaciones · migración 042
   // v1x:E · mapas y despliegue · migración 043
   // v1x:F · memoria · migración 044
+  m044_bot_memory,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2226,6 +2228,7 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
+  "044_bot_memory",
 ]);
 
 /**

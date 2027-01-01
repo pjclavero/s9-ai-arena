@@ -98,6 +98,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
   },
+  // v1x:F · memoria (044): lo aprendido y su registro son de su dueño y se conservan más abajo.
+  memory_battles: { klass: "RESET", reason: "de qué memoria partió cada batalla borrada (044, FK CASCADE)" },
+  memory_tournament_policies: { klass: "RESET", reason: "política de memoria de torneos borrados (044, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -183,6 +186,11 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "estado publicado por el ejecutor de copias (031)",
     volatile: true,
   },
+  // v1x:F · memoria (044): sin FK a batallas ni a torneos.
+  memory_settings: { klass: "PRESERVE", reason: "memoria de prácticas y cuota por cuenta (044)" },
+  memory_spaces: { klass: "PRESERVE", reason: "espacios de memoria de cada cuenta (044)" },
+  memory_snapshots: { klass: "PRESERVE", reason: "instantáneas de memoria (044)" },
+  memory_journal: { klass: "PRESERVE", reason: "registro legible de aprendizaje (044)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -202,11 +210,13 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "rating_events", sql: "DELETE FROM rating_events" },
   { table: "battle_stats", sql: "DELETE FROM battle_stats" },
   { table: "participants", sql: "DELETE FROM participants" },
+  { table: "memory_battles", sql: "DELETE FROM memory_battles" },
   { table: "battles", sql: "DELETE FROM battles" },
   { table: "matches", sql: "DELETE FROM matches" },
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
   { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
   { table: "entries", sql: "DELETE FROM entries" },
+  { table: "memory_tournament_policies", sql: "DELETE FROM memory_tournament_policies" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
   { table: "standings", sql: "DELETE FROM standings" },
