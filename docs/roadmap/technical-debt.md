@@ -94,7 +94,7 @@ Estados posibles:
 | [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389), desplegada el 2026-12-31 |
 | [TD-061](#td-061) | Seccomp de los bots sin `sendmmsg` (DNS roto) | P0 | Bots / sandbox | CERRADA (PR #164, RC2) |
 | [TD-062](#td-062) | El proxy ejecuta código de un árbol no sólo de root | P1 | Seguridad / operación | CERRADA en `main` (PR #167); migración de producción a cargo del operador |
-| [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (un bot sólo alcanza el puerto 5355 del servidor) |
+| [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (un bot sólo alcanza la resolución de nombres local del servidor) |
 | [TD-064](#td-064) | `init-secrets.sh` seguía enlaces simbólicos al endurecer los secretos | P1 | Seguridad / operación | CERRADA (PR #169) |
 | [TD-065](#td-065) | `status=finished` no garantiza stats materializados | P3 | API / contrato de batallas | CERRADA (PR #178) |
 | [TD-066](#td-066) | Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar | P3 | Streaming / operación | CERRADA (emisión real verificada el 2026-12-07; el bitrate va en #372) |
@@ -1361,7 +1361,7 @@ Estados posibles:
 <a id="td-063"></a>
 ## TD-063 — Otros servicios del host escuchan en todas las interfaces
 
-- **Estado:** ABIERTA. Medido el 2026-12-30: además de SSH, el servidor abre 5355, 8080 y 8443 en todas las interfaces, y el cortafuegos sólo cubre SSH y el proxy de Docker. Sondeado el 2027-01-01 desde la red de un bot en plena batalla: no alcanza SSH, 8080, 8443, el proxy de Docker, la base de datos, la cola, la API ni la web, ni por el puente ni por la dirección del servidor; **sólo responde 5355 (LLMNR)**. Falta apagar LLMNR en el servidor.
+- **Estado:** ABIERTA. Sondeado el 2027-01-01 desde la red de un bot en plena batalla: no alcanza SSH, el proxy de Docker, la base de datos, la cola, la API ni la web. Del servidor sólo le responde la resolución de nombres local (LLMNR). Falta apagarla.
 - **Prioridad:** P3
 - **Área:** Seguridad / red
 - **Detectado:** 2026-10-21, RC2 (DEV-SECOPS)
