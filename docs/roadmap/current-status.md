@@ -60,7 +60,7 @@ El 2027-01-01 se desplegó `4f8116e3` (#404): imágenes de Node sin dependencias
 - **Emisión y batalla a la vez, sólo grabando:** tres 4v4 seguidas a 1080p30 con 4,5 CPU, a 30 FPS. Se pierde el 0,86 %, el 0,10 % y el 1,57 % de los fotogramas: **una de las tres supera el 1 % admitido**, y en esa la presión de CPU llegó un momento al 16 % (límite, 10 %) ([medición](../operations/streaming.md#medicion-2027-01-01)).
 - **No comprobado:** una restauración sobre la base de datos activa.
 - **Sin guardar ningún ajuste, el comportamiento es el de antes**, con una excepción: con la captura de bandera deshabilitada, el worker no ejecuta las batallas de ese modo que ya estuvieran en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
-- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)).
+- **Vuelta atrás:** los efectos de volver a una versión anterior están en [upgrades.md](../operations/upgrades.md). Además, el worker anterior ejecutaría las batallas de captura de bandera retenidas en la cola ([ADR-028](../adr/ADR-028-ajustes-de-operacion-en-la-web.md)). Volver a las imágenes de bots anteriores exige cambiar antes la lista que admite el proxy de Docker.
 
 ## Estado por área
 
@@ -76,7 +76,7 @@ El 2027-01-01 se desplegó `4f8116e3` (#404): imágenes de Node sin dependencias
 | Copias, verificación, ensayo y restauración desde la web | sí | CI (E2E con SFTP) | sí | sí: copia y restauración de prueba. La restauración viva no se ha ejecutado |
 | Cuenta: contraseña, 2FA, sesiones, recuperación | sí | sí | sí | parcial |
 | Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | sí: 19 de las 23 operaciones de administración completas y 4 en parte (2026-12-31) |
-| Espectador público y replays públicos | sí | sí | sí | no verificado; se activan en la web |
+| Espectador público y replays públicos | sí | sí | sí | replays: lista y replay sin sesión, el 2026-12-31 sobre `94852bb9`; directo público: no verificado. Se activan en la web |
 | Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
