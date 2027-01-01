@@ -62,4 +62,3 @@ Abajo, en «Memoria», eliges si se aprende en las prácticas, los topes y el es
 
 - [Programar la memoria de un bot](bots/memoria.md)
 - [Torneos](tournaments.md)
-- [Cómo funciona por dentro](../technical/bot-memory.md)
