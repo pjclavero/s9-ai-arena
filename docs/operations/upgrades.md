@@ -472,7 +472,7 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts` y `038_team_invitations`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations` y `042_lineups`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
@@ -960,7 +960,7 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Vuelta atrás** (`rollback:name 021_runtime_settings`): se pierde lo guardado. Con la tabla ausente, el proceso arranca con ambos flags **cerrados** (nunca con el entorno) hasta que la tabla vuelva.
 - **Equipos completos en torneos (migración 022, `022_entries_team`):**
   - **Migración 022:** añade `entries.team_id` (nullable, sin rellenar: las inscripciones anteriores siguen deduciendo el equipo de `bots.team_id`) y crea `team_entry_consents` (autorizaciones de los dueños de bots). Probada en `apps/api/src/db/migration-022.test.ts`.
-  - **Vuelta atrás** (`rollback:name 022_entries_team`): se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
+  - **Vuelta atrás** (`rollback:name 022_entries_team`): con la `042_lineups` aplicada se rechaza; hay que revertir antes ésa. Se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
 - **Orden de aplicación:** las migraciones 016 a 022 se aplican en ese orden con `migrate`; ninguna reescribe filas. Para una instalación nueva basta `bootstrap` (migraciones y contenido base, sin usuarios; [installation.md](installation.md)).
 - **Salto a 0.5.0 (migraciones 023 a 035):** una sola orden `migrate` (contenedor efímero, ver [Migraciones](#migraciones)) aplica las **doce** en orden (023-031 y 033-035), cada una en su transacción; la **032 no existe** (hueco permanente: ADM-2/ADM-4b no necesitó migración) y nunca aparece en `knex_migrations`, que pasa de 22 a 34 filas. Sobre una copia de una instalación real con PostgreSQL 16 tardó unos 3 s de migraciones (4,4 s en total). Vuelta atrás por nombre o en orden según la tabla de abajo; la vía recomendada con datos nuevos es restaurar la copia previa ([Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)).
 
