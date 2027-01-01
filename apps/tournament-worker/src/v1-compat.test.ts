@@ -5,6 +5,7 @@
  *  [V1_ELO]      recalcular con el código actual da el mismo Elo, historial y clasificación, también con trabajos repetidos;
  *  [V1_API]      cada papel ve exactamente lo mismo que en la V1 (se admiten campos nuevos, no valores distintos);
  *  [V1_ROLES]    ninguna operación de la V1 desaparece ni cambia de rol mínimo;
+ *  [V1_ANULADA]  la única tabla de torneo que cambia es la que tiene una batalla anulada, y sólo en eso;
  *  [V1_PERMISOS] quien no podía tocar un torneo ajeno sigue sin poder.
  *
  * `v1-installation.expected.json` se calculó con el código de la V1 desplegada. NO se regenera para que pase una prueba.
@@ -35,6 +36,7 @@ import {
   type V1Photo,
   type V1User,
 } from "../../api/src/testing/v1-installation.js";
+import { leagueTable } from "./results.js";
 import { backfillTeamStandings, handleUpdateStandings, revertOfficialBattle } from "./standings.js";
 
 const LATER = MIGRATIONS.slice(MIGRATIONS.findIndex((m) => m.name === V1_LAST_MIGRATION) + 1);
@@ -70,6 +72,28 @@ describe("V1 · migrar no cambia nada", () => {
     } finally {
       await fresh.stop();
     }
+  });
+
+  it("[V1_ANULADA] la tabla de «liga-en-juego»: con la anulada en la V1 y sin ella en el producto integrado", async () => {
+    // Calculado A MANO desde `v1-installation.ts`; la cuenta está en docs/testing/v1x-aceptacion.md.
+    const row = (bot: string, seed: number, n: [number, number, number, number, number]) => ({
+      id: V1_BOTS[bot],
+      seed,
+      points: n[0],
+      wins: n[1],
+      losses: n[2],
+      draws: 0,
+      scoreDiff: n[3],
+      byes: 0,
+      technical: n[4],
+    });
+    const s1 = row("s1", 1, [3, 1, 0, 1, 1]);
+    const v1 = [s1, row("s4", 3, [3, 1, 0, 1, 2]), row("s2", 2, [0, 0, 2, -2, 1])];
+    const withoutReverted = [s1, row("s4", 3, [0, 0, 0, 0, 3]), row("s2", 2, [0, 0, 1, -1, 2])];
+    // SEGUNDA excepción aprobada. El producto integrado (temporadas Y reglas de torneo) tiene que excluirla; cualquier
+    // otra rama, dar la tabla de la V1. Lo decide el esquema, no el resultado: nunca valen los dos.
+    const integrated = (await h.db.schema.hasTable("seasons")) && (await h.db.schema.hasTable("tournament_rules"));
+    expect(await leagueTable(h.db, V1_TOURNAMENTS["liga-en-juego"]!, false)).toEqual(integrated ? withoutReverted : v1);
   });
 
   /** La 039 exige que la temporada de un torneo exista: sin registrarla antes, fallaría el UPDATE y no la foto. */
@@ -139,7 +163,7 @@ describe("V1 · migrar no cambia nada", () => {
       for (const row of V1_EXPECTED.api) {
         const { as, path } = row;
         let { status, body } = row;
-        // ÚNICA excepción aprobada (docs/testing/v1x-aceptacion.md): con temporadas registradas, una que no existe da 404.
+        // Primera excepción aprobada (docs/testing/v1x-aceptacion.md): con temporadas registradas, una que no existe da 404.
         if (seasons && as === "anónimo" && path === "/standings?seasonId=season-9") {
           expect({ status, body }).toEqual({ status: 200, body: [] });
           [status, body] = [404, { error: "season_not_found" }];

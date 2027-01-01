@@ -25,13 +25,38 @@ Qué tiene que demostrar cada equipo (A a F) para dar por buena su parte, qué p
 | `V1_ELO` | Recalcular da el mismo Elo, historial y clasificación, aunque cada trabajo llegue dos veces a la vez | el mismo | Cambiar la fórmula, quitar la protección de repetidos o contar batallas anuladas |
 | `V1_API` | Cada papel recibe el mismo estado y los mismos valores | el mismo | Hacer visibles los bots privados |
 | `V1_ROLES` | Ninguna operación desaparece ni cambia de rol mínimo | el mismo | Bajar el rol de una operación en OpenAPI |
+| `V1_ANULADA` | La tabla de un torneo con una batalla anulada sólo cambia en lo aprobado | el mismo | Contar la anulada en el producto integrado, o dejar de contarla antes |
 | `V1_PERMISOS` | Nadie toca un torneo ajeno ni inscribe un bot ajeno | el mismo | Permitir gestionar torneos a cualquiera |
 | `V1_HASH` | Una batalla sin despliegue da el mismo hash, y el replay los mismos campos | `apps/tournament-worker/src/v1-compat-battle.test.ts` | Cambiar dos veces de bando o añadir un campo a la cabecera |
 | `V1_MENSAJES` | Un bot recibe exactamente los campos de la V1 y nada que identifique al rival | `apps/arena-engine/tests/v1-compat-bot-messages.test.ts` | Mandar posiciones reales, o un campo nuevo, al empezar |
 
 **Los valores esperados no se regeneran para que pase una prueba.** Salen del código de la V1. Si una función nueva cambia uno, la función está mal o hace falta una decisión del propietario.
 
-**Única excepción aprobada**, por decisión del contrato de competición: sin sesión, `GET /standings?seasonId=season-9` (una temporada que no existe) pasa de `200 []` a `404 season_not_found`. `V1_API` exige lo primero si no existe la tabla `seasons` y lo segundo si existe. Cualquier otro cambio, también en esa petición, la pone en rojo. El fichero de valores esperados no se ha tocado.
+### Excepciones aprobadas
+
+Sólo hay dos. El fichero de valores esperados no se ha tocado, y cualquier otro cambio pone la prueba en rojo.
+
+**1. Temporada que no existe** (`V1_API`), por decisión del contrato de competición. Sin sesión, `GET /standings?seasonId=season-9` pasa de `200 []` a `404 season_not_found`. La prueba exige lo primero si no existe la tabla `seasons` y lo segundo si existe.
+
+**2. Batallas anuladas** (`V1_ANULADA`), por decisión del propietario: no puntúan en ningún torneo, tampoco sin plantilla. En la instalación ficticia sólo afecta a la tabla de `liga-en-juego`, por el enfrentamiento L4M1. Ese torneo es individual y la V1 no enseñaba su tabla por la API, así que ninguna fila de la foto cambia: la prueba calcula la tabla directamente.
+
+| Enfrentamiento | Resultado | En la V1 | Sin la anulada |
+|---|---|---|---|
+| L1M1 | s1 gana a s2, 2-1 | s1 suma 3 puntos y +1; s2 pierde, −1 | Igual |
+| L2M1 | s1 y s4, límite técnico | Sin resultado para los dos | Igual |
+| L3M1 | s2 y s4, fallida | Sin resultado para los dos | Igual |
+| L4M1 | s4 gana a s2, 1-0, **anulada** | s4 suma 3 puntos y +1; s2 pierde, −1 | **Sin resultado para los dos** |
+| L5M1 | s4 y s1, por jugar | No cuenta | Igual |
+
+| Puesto | Bot | Puntos | V-D-E | Diferencia | Sin resultado |
+|---|---|---|---|---|---|
+| 1 | s1 | 3 | 1-0-0 | +1 | 1 |
+| 2 | s4 | 3 → **0** | 1-0-0 → **0-0-0** | +1 → **0** | 2 → **3** |
+| 3 | s2 | 0 | 0-2-0 → **0-1-0** | −2 → **−1** | 1 → **2** |
+
+El orden no cambia. En la V1, s1 y s4 empatan a puntos y a diferencia y decide la cabeza de serie. Sin la anulada, s4 y s2 empatan a cero y decide la diferencia.
+
+La prueba exige la tabla nueva si el esquema tiene temporadas (`seasons`) **y** reglas de torneo (`tournament_rules`), es decir, en el producto integrado. En cualquier otra rama exige la de la V1. Nunca acepta las dos.
 
 ## La instalación ficticia de la V1
 
