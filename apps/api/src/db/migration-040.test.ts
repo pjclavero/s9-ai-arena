@@ -55,6 +55,10 @@ describe("migración 040_rule_templates", () => {
   it("[MIG040_V1] el torneo anterior no tiene reglas propias", async () => {
     expect(await h.db("tournament_rules").select("tournament_id")).toEqual([]);
     expect(await frozenRules(h.db, tournament)).toBeNull();
+    expect(await h.db("tournaments").where({ id: tournament }).first("state", "champion_team_id")).toEqual({
+      state: "finished",
+      champion_team_id: null,
+    });
   });
 
   it("[MIG040_SIEMBRA] siembra las plantillas de fábrica", async () => {
