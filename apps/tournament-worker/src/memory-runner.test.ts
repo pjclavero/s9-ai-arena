@@ -59,7 +59,12 @@ let job = 0;
 async function run(id: string, executor: (ctx: BattleContext) => Promise<BattleExecution>) {
   const n = String(++job).padStart(12, "0");
   await makeRunBattleHandler({ executor })(
-    { id: `00000000-0000-0000-0000-${n}`, kind: "run_battle", payload: { battleId: id }, attempts: 1 } as JobRow,
+    {
+      id: `00000000-0000-0000-0000-${n}`,
+      kind: "run_battle",
+      payload: { battleId: id },
+      attempts: 1,
+    } as unknown as JobRow,
     { db: h.db, workerId: `w${job}` },
   );
 }
