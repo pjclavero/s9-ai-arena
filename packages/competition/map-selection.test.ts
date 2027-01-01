@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  cleanMapPolicy,
   mapPolicyProblems,
   NO_PREFERENCES,
   preferenceProblems,
+  secretWarning,
   type MapPolicyConfig,
   type MapPreferences,
 } from "./map-policy.js";
@@ -158,6 +160,44 @@ describe("validación de la política", () => {
     expect(problems({ sidePolicy: "opponent_of_map_choice" })).toHaveLength(1);
     expect(problems({ orders: [] } as never)).toHaveLength(1);
     expect(mapPolicyProblems(null, { pool: ids, games: 1 })).toHaveLength(1);
+  });
+  it("comprueba también las opciones de otra política, y sólo guarda las de la elegida", () => {
+    const wrong: Record<string, unknown[]> = {
+      fixedMapId: [5, null, {}, "z"],
+      byRound: ["a", 5, null, {}, [5], []],
+      chooser: [5, null, "away"],
+      generated: [null, 5, {}, { widthM: "100", heightM: 80, wallDensity: 0.5 }],
+    };
+    for (const [key, values] of Object.entries(wrong))
+      for (const v of values)
+        for (const policy of ["draw", "veto"] as const)
+          expect(problems({ policy, [key]: v }), `${policy} ${key}=${JSON.stringify(v)}`).not.toEqual([]);
+    const all = {
+      fixedMapId: "a",
+      byRound: ["a", "b"],
+      chooser: "alternate" as const,
+      generated: { widthM: 100, heightM: 80, wallDensity: 0.5, extra: 1 },
+    };
+    expect(problems(all)).toEqual([]);
+    const clean = (policy: MapPolicyConfig["policy"]) => {
+      const {
+        schema: _s,
+        policy: _p,
+        sidePolicy: _b,
+        secret: _x,
+        ...rest
+      } = cleanMapPolicy(config({ policy, ...all }));
+      return rest;
+    };
+    expect(clean("draw")).toEqual({});
+    expect(clean("fixed")).toEqual({ fixedMapId: "a" });
+    expect(clean("per_round")).toEqual({ byRound: ["a", "b"] });
+    expect(clean("home_choice")).toEqual({ chooser: "alternate" });
+    expect(clean("generated")).toEqual({ generated: { widthM: 100, heightM: 80, wallDensity: 0.5 } });
+  });
+  it("avisa de las políticas en las que una batalla descubre el mapa de otras", () => {
+    for (const p of ["fixed", "rotation", "per_round"] as const) expect(secretWarning(p), p).toMatch(/primera/);
+    for (const p of ["draw", "home_choice", "veto", "generated"] as const) expect(secretWarning(p), p).toBeNull();
   });
   it("las preferencias sólo nombran mapas del torneo", () => {
     expect(preferenceProblems(prefs({ favourites: ["a"], vetoes: ["b"] }), ids)).toEqual([]);

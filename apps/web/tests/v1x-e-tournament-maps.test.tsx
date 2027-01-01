@@ -25,6 +25,7 @@ const setup = (over = {}) => ({
   formationByMap: {},
   mapWarnings: [],
   editable: true,
+  captainOnly: false,
   version: 0,
   ...over,
 });
@@ -113,6 +114,38 @@ it("quien participa ordena favoritos y vetos y elige formaciones", async () => {
   ]);
 });
 
+it("el capitán ordena los puestos; el resto del equipo lo ve, pero no lo cambia", async () => {
+  const bots = ["Zorro", "Lobo", "Oso"].map((name, i) => ({ slot: i + 1, botId: `b${i + 1}`, name, radiusM: 1.6 }));
+  policy.config = { schema: 1, policy: "draw", sidePolicy: "swap", secret: false };
+  setups = [setup({ bots })];
+  render(<TournamentMapsPage id="t1" me={me} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Subir Oso" }));
+  fireEvent.click(screen.getByRole("button", { name: "Guardar preparación" }));
+  await waitFor(() => expect(puts()).toHaveLength(1));
+  expect((puts()[0][1] as { botOrder: string[] }).botOrder).toEqual(["b1", "b3", "b2"]);
+  cleanup();
+
+  setups = [setup({ bots, editable: false, captainOnly: true })];
+  render(<TournamentMapsPage id="t1" me={me} />);
+  await screen.findByText(/lo prepara el capitán del equipo/);
+  expect(screen.queryByRole("button", { name: /Subir|Guardar/ })).toBeNull();
+});
+
+it("avisa a quien organiza, y a quien mira, de que el secreto de la jornada dura hasta la primera batalla", async () => {
+  policy.editable = true;
+  policy.config = { schema: 1, policy: "rotation", sidePolicy: "swap", secret: true };
+  render(<TournamentMapsPage id="t1" me={me} />);
+  expect((await screen.findByTestId("secret-warning")).textContent).toContain("las demás de esa jornada");
+  fireEvent.change(field("Mapa"), { target: { value: "fixed" } });
+  expect(screen.getByTestId("secret-warning").textContent).toContain("el de todas las demás");
+  fireEvent.change(field("Mapa"), { target: { value: "veto" } });
+  expect(screen.queryByTestId("secret-warning")).toBeNull();
+  cleanup();
+  policy.editable = false;
+  render(<TournamentMapsPage id="t1" me={null} />);
+  expect((await screen.findByTestId("map-policy")).textContent).toContain("las demás de esa jornada");
+});
+
 it("un rechazo del servidor se ve y no se pierde lo escrito", async () => {
   policy.config = { schema: 1, policy: "veto", sidePolicy: "swap", secret: false };
   setups = [setup()];
@@ -143,6 +176,14 @@ it("con mapa secreto no ofrece formaciones por mapa ni avisa de nada sobre los m
         { step: "side_swap:blue", by: "system" },
       ],
     },
+    {
+      battleId: "x3",
+      round: 2,
+      gameIndex: 1,
+      homeTeam: "A",
+      map: null,
+      trace: [{ step: "draw", by: "system", mapId: "dos" }],
+    },
   ];
   render(<TournamentMapsPage id="t1" me={me} />);
   await screen.findByText("Preparar Zorro");
@@ -152,6 +193,7 @@ it("con mapa secreto no ofrece formaciones por mapa ni avisa de nada sobre los m
   const rows = within(await screen.findByTestId("map-decisions")).getAllByRole("listitem");
   expect(rows[0].textContent).toBe("Ronda 1, juego 1: mapa secreto · local en rojo");
   expect(rows[1].textContent).toContain("Mapa Uno · local en azul");
+  expect(screen.getByTestId("map-decisions").textContent).toContain("Ronda 2, juego 1: no llegó a jugarse");
   expect(rows[1].textContent).toContain("uno: sale en el sorteo");
 });
 

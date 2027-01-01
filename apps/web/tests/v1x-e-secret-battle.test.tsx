@@ -38,6 +38,16 @@ it("en su ficha y en la lista", async () => {
   expect(await screen.findByRole("cell", { name: "secreto" })).toBeTruthy();
 });
 
+it("anulada antes de empezar, no promete un mapa que ya no llegará", async () => {
+  serve({ ...battle, status: "failed", failureKind: "cancelled" });
+  render(<BattleDetailPage id={battle.id} />);
+  expect(await screen.findByText("Era secreto, y la batalla no llegó a empezar")).toBeTruthy();
+  cleanup();
+  render(<BattlesPage />);
+  await screen.findByTestId("battle-row");
+  expect(screen.queryByRole("cell", { name: "secreto" })).toBeNull();
+});
+
 it("cuando ya tiene mapa, se ve", async () => {
   serve({ ...battle, mapId: "uno", mapName: "Mapa Uno", mapVersion: 2 });
   render(<BattleDetailPage id={battle.id} />);

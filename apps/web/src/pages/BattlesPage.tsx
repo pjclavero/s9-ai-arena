@@ -115,7 +115,7 @@ export function BattlesPage(props: { botFilter?: string }) {
                         </a>
                       </td>
                       <td>{MODE_TEXT[b.mode] ?? b.mode}</td>
-                      <td>{b.mapName ?? b.mapId ?? "secreto"}</td>
+                      <td>{b.mapName ?? b.mapId ?? (b.status === "failed" ? "—" : "secreto")}</td>
                       <td>
                         {STATUS_TEXT[b.status] ?? b.status}
                         {v.failure ? <span className="error"> ({v.failure})</span> : null}

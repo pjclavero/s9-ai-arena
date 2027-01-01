@@ -156,14 +156,14 @@ Abre el torneo → «Mapas, bandos y salida» → «Preparar…», **antes de qu
 
 El torneo se queda con una **copia**. Si luego cambias la formación, vuelve a guardar la preparación.
 
-En equipos, el puesto 1 es para el primer bot inscrito, el 2 para el segundo, y así.
+En equipos, la preparación la guarda el capitán, y ahí mismo ordena los bots: el primero de la lista sale en el puesto 1. El resto del equipo la ve.
 
 ### Mapas y bandos
 
 Quien organiza decide en esa misma pantalla cómo se eligen el mapa y el bando: fijo, sorteo, rotación, por jornada, lo elige el local, vetos o un mapa generado.
 
 - **Si te toca elegir o vetar,** se usa la lista que dejaste guardada. No hace falta estar conectado. Sin lista, se sortea.
-- **Mapa secreto:** nadie lo sabe hasta que empieza cada batalla. Sólo puedes usar formaciones para cualquier mapa, y no hay avisos: decir «aquí no cabe» sería decirte el mapa.
+- **Mapa secreto:** nadie lo sabe hasta que empieza cada batalla. Sólo puedes usar formaciones para cualquier mapa, y no hay avisos: decir «aquí no cabe» sería decirte el mapa. **Ojo:** si el torneo juega siempre en el mismo mapa, por rotación o por jornadas, varias batallas lo comparten. En cuanto empieza la primera, se sabe el de las demás.
 - **«Qué ha salido»** enseña el mapa, el bando y cada paso de la elección.
 
 Al terminar la batalla puedes ver la salida real en el replay.

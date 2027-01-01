@@ -372,7 +372,11 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
         )}
         <dt>Mapa</dt>
         <dd>
-          {b.mapId ? `${b.mapName ?? b.mapId} (versión ${b.mapVersion})` : "Secreto hasta que empiece la batalla"}
+          {b.mapId
+            ? `${b.mapName ?? b.mapId} (versión ${b.mapVersion})`
+            : b.status === "failed"
+              ? "Era secreto, y la batalla no llegó a empezar"
+              : "Secreto hasta que empiece la batalla"}
         </dd>
         <dt>Duración</dt>
         <dd data-testid="battle-duration">

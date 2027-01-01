@@ -36,6 +36,28 @@ export const GENERATED_LIMITS = { widthM: [60, 200], heightM: [50, 150], wallDen
 
 const KEYS = ["schema", "policy", "sidePolicy", "secret", "fixedMapId", "byRound", "chooser", "generated"];
 
+/** Sólo los campos de la política elegida: lo demás que llegue en una petición no se guarda. Se usa ya validada. */
+export function cleanMapPolicy(c: MapPolicyConfig): MapPolicyConfig {
+  const out: MapPolicyConfig = { schema: 1, policy: c.policy, sidePolicy: c.sidePolicy, secret: c.secret };
+  if (c.policy === "fixed") out.fixedMapId = c.fixedMapId;
+  if (c.policy === "per_round") out.byRound = [...c.byRound!];
+  if (c.policy === "home_choice") out.chooser = c.chooser ?? "home";
+  if (c.policy === "generated") {
+    const { widthM, heightM, wallDensity } = c.generated!;
+    out.generated = { widthM, heightM, wallDensity };
+  }
+  return out;
+}
+
+/** Con qué otras batallas comparte mapa una secreta: al empezar la primera, el de las demás deja de ser un secreto. */
+export function secretWarning(policy: MapPolicy): string | null {
+  if (policy === "fixed")
+    return "Como el mapa es siempre el mismo, al empezar la primera batalla del torneo se sabrá el de todas las demás.";
+  if (policy === "rotation" || policy === "per_round")
+    return "Como toda la jornada comparte mapas, al empezar sus primeras batallas se sabrán los de las demás de esa jornada.";
+  return null;
+}
+
 /** Problemas de la política para un torneo con esos mapas y esos juegos por enfrentamiento. Vacío = válida. */
 export function mapPolicyProblems(c: unknown, t: { pool: readonly string[]; games: number }): string[] {
   if (!c || typeof c !== "object" || Array.isArray(c)) return ["Falta la política de mapas"];
@@ -51,19 +73,21 @@ export function mapPolicyProblems(c: unknown, t: { pool: readonly string[]; game
 
   const pool = new Set(t.pool);
   if (p.policy !== "generated" && pool.size === 0) out.push("El torneo no tiene mapas entre los que elegir");
-  if (p.policy === "fixed" && !(typeof p.fixedMapId === "string" && pool.has(p.fixedMapId)))
+  // Lo que venga se comprueba siempre, también si es de otra política; lo obligatorio, sólo en la suya.
+  const used = (policy: MapPolicy, v: unknown) => p.policy === policy || v !== undefined;
+  if (used("fixed", p.fixedMapId) && !(typeof p.fixedMapId === "string" && pool.has(p.fixedMapId)))
     out.push("Elige como mapa fijo uno de los mapas del torneo");
   if (p.policy === "rotation" && pool.size < 2) out.push("La rotación necesita al menos dos mapas");
   if (p.policy === "veto" && pool.size < Math.max(2, t.games))
     out.push(`Los vetos necesitan al menos ${Math.max(2, t.games)} mapas`);
-  if (p.policy === "per_round") {
+  if (used("per_round", p.byRound)) {
     if (!Array.isArray(p.byRound) || p.byRound.length === 0 || p.byRound.length > 64)
       out.push("Indica el mapa de cada jornada");
     else if (p.byRound.some((m) => !pool.has(m))) out.push("Hay una jornada con un mapa que no es del torneo");
   }
-  if (p.policy === "home_choice" && p.chooser !== undefined && p.chooser !== "home" && p.chooser !== "alternate")
+  if (p.chooser !== undefined && p.chooser !== "home" && p.chooser !== "alternate")
     out.push("Indica quién elige el mapa: el local siempre o por turnos");
-  if (p.policy === "generated") {
+  if (used("generated", p.generated)) {
     const g = p.generated;
     for (const k of ["widthM", "heightM", "wallDensity"] as const) {
       const [min, max] = GENERATED_LIMITS[k];

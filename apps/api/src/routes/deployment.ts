@@ -2,7 +2,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { Router, type Request } from "express";
 import type { MapDecision } from "../../../../packages/competition/contracts.js";
-import { mapPolicyProblems, type MapPolicyConfig } from "../../../../packages/competition/map-policy.js";
+import {
+  cleanMapPolicy,
+  mapPolicyProblems,
+  type MapPolicyConfig,
+} from "../../../../packages/competition/map-policy.js";
 import { homeTeamOf } from "../../../../packages/competition/sides.js";
 import { audit } from "../audit.js";
 import { getReadableBattleOr404, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
@@ -118,7 +122,7 @@ export function deploymentRoutes(db: Db, vis: () => BattleVisibility): Router {
         await tx("tournament_map_policies")
           .insert({
             tournament_id: t.id,
-            config: JSON.stringify(config),
+            config: JSON.stringify(cleanMapPolicy(config)),
             nonce,
             commitment: createHash("sha256").update(nonce).digest("hex"),
             version: (cur?.version ?? 0) + 1,
@@ -173,11 +177,21 @@ export function deploymentRoutes(db: Db, vis: () => BattleVisibility): Router {
       req.auth,
       vis(),
     )) as Row[];
-    // Los pasos de un juego cuentan los vetos de todos: con mapa secreto esperan a que empiece el último.
+    // Los pasos de un juego cuentan los vetos de todos: con mapa secreto esperan a que empiece el último. El que ya no
+    // se va a jugar no cuenta; el que falló y aún se puede reencolar, sí.
     const pending = new Set(
-      (await db("battles").where({ tournament_id: t.id }).whereNull("map_id").select("match_id")).map(
-        (b: Row) => b.match_id,
-      ),
+      (
+        await db("battles as b")
+          .join("matches as m", "m.id", "b.match_id")
+          .where("b.tournament_id", t.id)
+          .whereNull("b.map_id")
+          .whereNot((w) =>
+            w
+              .where("b.status", "failed")
+              .where((x) => x.where("b.failure_kind", "cancelled").orWhereIn("m.state", ["finished", "failed"])),
+          )
+          .select("b.match_id")
+      ).map((b: Row) => b.match_id),
     );
     res.setHeader("Cache-Control", "no-store");
     res.json({

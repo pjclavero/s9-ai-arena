@@ -4,6 +4,7 @@ import type { Formation } from "../../../../../packages/competition/contracts.js
 import {
   GENERATED_LIMITS,
   mapPolicyProblems,
+  secretWarning,
   type MapPolicy,
   type MapPolicyConfig,
   type MapPreferences,
@@ -36,6 +37,7 @@ interface Setup {
   formationByMap: Record<string, Chosen>;
   mapWarnings: { mapId: string; side: string; message: string }[] | null;
   editable: boolean;
+  captainOnly: boolean;
   version: number;
 }
 interface Decision {
@@ -192,7 +194,7 @@ function PolicySummary({ view }: { view: PolicyView }) {
           <p>
             <strong>Bando:</strong> {SIDES[c.sidePolicy]}
           </p>
-          {c.secret && <p>Mapa secreto: se sabrá al empezar cada batalla.</p>}
+          {c.secret && <p>Mapa secreto: se sabrá al empezar cada batalla. {secretWarning(c.policy)}</p>}
         </>
       )}
       <p>Mapas del torneo: {view.pool.join(", ")}</p>
@@ -369,6 +371,11 @@ function PolicyEditor(props: { base: string; view: PolicyView; onSaved(): void }
             <input type="checkbox" checked={c.secret} onChange={(e) => setC({ ...c, secret: e.target.checked })} /> Mapa
             secreto hasta que empiece cada batalla
           </label>
+          {c.secret && secretWarning(c.policy) && (
+            <p className="warn" data-testid="secret-warning">
+              {secretWarning(c.policy)} Si no quieres que pase, elige otra forma: sorteo, vetos o mapa generado.
+            </p>
+          )}
           {problems.length > 0 && (
             <ul className="warn" data-testid="map-policy-problems">
               {problems.map((p) => (
@@ -402,6 +409,7 @@ function SetupEditor(props: {
   const [byMap, setByMap] = useState<Record<string, string>>(
     Object.fromEntries(Object.entries(s.formationByMap).map(([m, c]) => [m, c.formationId])),
   );
+  const [bots, setBots] = useState(s.bots);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const uid = useId();
@@ -417,7 +425,7 @@ function SetupEditor(props: {
     if (v === "veto") vetoes.push(m);
     setPrefs({ ...prefs, favourites, vetoes });
   }
-  const up = (list: string[], i: number) => [...list.slice(0, i - 1), list[i], list[i - 1], ...list.slice(i + 1)];
+  const up = <T,>(list: T[], i: number): T[] => [...list.slice(0, i - 1), list[i], list[i - 1], ...list.slice(i + 1)];
 
   async function save() {
     setBusy(true);
@@ -428,6 +436,7 @@ function SetupEditor(props: {
         preferences: prefs,
         formationId: generic || null,
         formationByMap: mapsKnown ? Object.fromEntries(Object.entries(byMap).filter(([, id]) => id)) : {},
+        ...(bots.length > 1 ? { botOrder: bots.map((b) => b.botId) } : {}),
       });
       props.onSaved();
     } catch (e) {
@@ -463,7 +472,13 @@ function SetupEditor(props: {
   return (
     <Panel data-testid={`setup-${s.participantId}`}>
       <h3>Preparar {s.name}</h3>
-      {!s.editable && <p>Las inscripciones están cerradas: esto es lo que se usa.</p>}
+      {!s.editable && (
+        <p>
+          {s.captainOnly
+            ? "Esto lo prepara el capitán del equipo. Aquí ves lo que hay guardado."
+            : "Las inscripciones están cerradas: esto es lo que se usa."}
+        </p>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -528,7 +543,23 @@ function SetupEditor(props: {
         )}
         <fieldset>
           <legend>Salida</legend>
-          {s.bots.length > 1 && <p>Puestos: {s.bots.map((b) => `${b.slot}, ${b.name}`).join("; ")}.</p>}
+          {bots.length > 1 && (
+            <>
+              <p>Puestos, en este orden:</p>
+              <ol data-testid="bot-order">
+                {bots.map((b, i) => (
+                  <li key={b.botId}>
+                    {b.name}{" "}
+                    {i > 0 && s.editable && (
+                      <button type="button" aria-label={`Subir ${b.name}`} onClick={() => setBots(up(bots, i))}>
+                        Subir
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
           {picker(null, generic, setGeneric, s.formation)}
           {mapsKnown &&
             policy.pool.map((m) =>
@@ -578,7 +609,8 @@ function Decisions({ items }: { items: Decision[] }) {
           <a href={`#/battles/${d.battleId}`}>
             Ronda {d.round}, juego {d.gameIndex}
           </a>
-          : {d.map ? d.map.name : "mapa secreto"} · local en {d.homeTeam === "A" ? "rojo" : "azul"}
+          : {d.map ? d.map.name : d.trace ? "no llegó a jugarse" : "mapa secreto"} · local en{" "}
+          {d.homeTeam === "A" ? "rojo" : "azul"}
           {d.trace && (
             <details>
               <summary>Cómo se decidió</summary>

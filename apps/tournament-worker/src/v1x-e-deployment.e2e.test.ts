@@ -44,6 +44,8 @@ let base: InternalMap;
 let seq = 0;
 /** Bot que gana todas sus batallas. */
 const winner = new Set<string>();
+/** Lo que se pregunta con la batalla en marcha. */
+let during: (() => Promise<void>) | null = null;
 const MAPS = ["e-uno", "e-dos", "e-tres", "e-cuatro", "e-cinco", "e-seis", "e-siete"];
 
 const driver: AgentDriver = {
@@ -51,6 +53,7 @@ const driver: AgentDriver = {
   async run({ engine, vehicles }) {
     for (const v of vehicles) engine.attachBot(v.vehicleId, new IdleBot(v.botId));
     const result = engine.run(200);
+    await during?.();
     const best = vehicles.find((v) => winner.has(v.botId));
     return { result: best ? { ...result, winner: best.team, score: { [best.team]: 3 } } : result };
   },
@@ -444,6 +447,56 @@ describe("mapa secreto", () => {
     await drain();
   });
 
+  it("[E_SECRETO] un juego anulado sin empezar no deja ocultos para siempre los pasos de los demás", async () => {
+    const t = await tournament({ maps: MAPS, games: 2, config: { policy: "draw", sidePolicy: "swap", secret: true } });
+    await close(t.id);
+    await drain(scheduler);
+    const [one, two] = await battlesOf(t.id);
+    const traces = async () => {
+      const { items } = await call("get", `/tournaments/${t.id}/map-decisions`, organizer);
+      return items.map((i: Row) => [Boolean(i.map), Boolean(i.trace)]);
+    };
+    await h.db("battles").where({ id: two.id }).update({ status: "failed", failure_kind: "cancelled" });
+    expect(await traces()).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+    // Fallo técnico con el enfrentamiento abierto: se puede reencolar, así que sigue siendo un secreto.
+    await h.db("battles").where({ id: one.id }).update({ status: "failed", failure_kind: "infrastructure" });
+    expect((await traces())[0]).toEqual([false, false]);
+    await h.db("battles").where({ id: one.id }).update({ status: "scheduled", failure_kind: "none" });
+    await drain();
+    expect((await battlesOf(t.id)).map((b) => b.status)).toEqual(["finished", "failed"]);
+    expect(await traces()).toEqual([
+      [true, true],
+      [false, true],
+    ]);
+  });
+
+  it("[E_SECRETO] si el torneo pasa a secreto, una formación ya guardada para un mapa deja de usarse", async () => {
+    const map = { mapId: "e-uno", mapVersion: 1 };
+    const f = await call(
+      "post",
+      "/formations",
+      dev,
+      { name: "Sólo uno", shape: "line", slots: presetSlots("line", 1), map },
+      201,
+    );
+    const policy = (secret: boolean) => ({ schema: 1, policy: "draw", sidePolicy: "swap", secret });
+    const deployments = [];
+    for (const secret of [false, true]) {
+      const t = await tournament({ maps: ["e-uno"], config: policy(false) });
+      await prepare(t.id, t.bots[0], { formationByMap: { "e-uno": f.id } });
+      if (secret) await call("put", `/tournaments/${t.id}/map-policy`, organizer, { version: 1, config: policy(true) });
+      await close(t.id);
+      await drain();
+      const [b] = await battlesOf(t.id);
+      expect([b.status, b.map_id]).toEqual(["finished", "e-uno"]);
+      deployments.push((await h.db("battle_deployments").where({ battle_id: b.id })).length);
+    }
+    expect(deployments).toEqual([1, 0]);
+  });
+
   it("[E_SECRETO] la validación responde lo mismo sea cual sea el mapa, y no admite formaciones de un mapa", async () => {
     const slots = presetSlots("line", 1);
     const f = await call("post", "/formations", dev, { name: "Suelta", shape: "line", slots }, 201);
@@ -536,7 +589,18 @@ describe("formaciones", () => {
     await drain(scheduler);
     const [b] = await battlesOf(t.id);
     await call("get", `/battles/${b.id}/deployment`, dev, undefined, 404);
-    await drain();
+    // Con la batalla en marcha la salida ya está guardada, y no se enseña a nadie: diría dónde está el rival.
+    let asked = 0;
+    during = async () => {
+      expect(await h.db("battle_deployments").where({ battle_id: b.id })).toHaveLength(1);
+      expect((await battlesOf(t.id))[0].status).toBe("running");
+      for (const token of [dev, organizer, admin, null]) {
+        await call("get", `/battles/${b.id}/deployment`, token, undefined, 404);
+        asked++;
+      }
+    };
+    await drain().finally(() => (during = null));
+    expect(asked).toBe(4);
     const d: ResolvedDeployment = await call("get", `/battles/${b.id}/deployment`, dev);
     expect(d.adjustments.map((a) => a.botId)).toEqual([t.bots[0].botId]);
     expect((await battlesOf(t.id))[0].status).toBe("finished");
@@ -551,6 +615,17 @@ describe("permisos y concurrencia", () => {
     const edit = { name: "Robada", shape: "line", slots, version: 1 };
     expect((await call("put", `/formations/${f.id}`, other, edit, 404)).error).toBe("formation_not_found");
     await call("delete", `/formations/${f.id}`, other, undefined, 404);
+    // Lo que la base no puede guardar se rechaza, no revienta.
+    for (const bad of [
+      { name: "a\u0000b" },
+      { map: { mapId: "e-uno", mapVersion: 2 ** 31 } },
+      { map: { mapId: "e-uno", mapVersion: 1e300 } },
+      { map: { mapId: "e\u0000uno", mapVersion: 1 } },
+    ])
+      expect(
+        (await call("post", "/formations", dev, { name: "F", shape: "line", slots, ...bad }, 400)).error,
+        JSON.stringify(bad),
+      ).toBe("formation_invalid");
     await call("get", "/formations", null, undefined, 401);
 
     const t = await tournament({ maps: ["e-uno", "e-dos"] });
@@ -563,9 +638,16 @@ describe("permisos y concurrencia", () => {
     const bad = { ...config, policy: "fixed", fixedMapId: "e-tres" };
     const r = await call("put", `/tournaments/${t.id}/map-policy`, organizer, { version: 0, config: bad }, 400);
     expect(r.error).toBe("map_policy_invalid");
+    // Opciones de otra política: con un tipo equivocado no entran; correctas, no se guardan.
+    const wrong = { ...config, byRound: "e-uno" };
+    await call("put", `/tournaments/${t.id}/map-policy`, organizer, { version: 0, config: wrong }, 400);
+    const extra = { ...config, byRound: ["e-uno"], fixedMapId: "e-dos" };
+    expect(
+      (await call("put", `/tournaments/${t.id}/map-policy`, organizer, { version: 0, config: extra })).config,
+    ).toEqual(config);
     await close(t.id);
     for (const [p, tok, b] of [
-      [`/tournaments/${t.id}/map-policy`, organizer, { version: 0, config }],
+      [`/tournaments/${t.id}/map-policy`, organizer, { version: 1, config }],
       [`${path}/${t.bots[0].botId}`, dev, body],
     ] as const)
       expect((await call("put", p, tok, b, 409)).error).toBe("deployment_locked");

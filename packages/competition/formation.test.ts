@@ -174,6 +174,13 @@ describe("formaciones", () => {
     for (const bad of ["{", "null", "[]", JSON.stringify({ ...back, formatVersion: 2 }), " ".repeat(70_000)])
       expect(() => importFormation(bad)).toThrow();
     expect(() => importFormation(JSON.stringify({ ...back, slots: [] }))).toThrow(/puestos/);
-    expect(() => importFormation(JSON.stringify({ ...back, map: { mapId: 3 } }))).toThrow(/mapa/);
+    for (const map of [
+      { mapId: 3 },
+      { mapId: "a", mapVersion: 2 ** 31 },
+      { mapId: "a", mapVersion: 1e300 },
+      { mapId: "a\u0000", mapVersion: 1 },
+    ])
+      expect(() => importFormation(JSON.stringify({ ...back, map })), JSON.stringify(map)).toThrow(/mapa/);
+    expect(() => importFormation(JSON.stringify({ ...back, name: "a\u0000b" }))).toThrow(/caracteres/);
   });
 });

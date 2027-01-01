@@ -113,6 +113,20 @@ describe("editor de formaciones", () => {
     expect(field("Giro del chasis (°)").value).toBe("0");
   });
 
+  it("en el puesto elegido los tiradores se pueden tocar con el dedo, y cada uno gira lo suyo", () => {
+    const e = editor();
+    const touch = (n: number, k: string) => slot(n).querySelector(`[data-touch=${k}]`);
+    // 30 m de dibujo en una pantalla de 320 px: 24 px es el mínimo para un dedo.
+    for (const k of ["heading", "turret"])
+      expect((2 * Number(touch(1, k)!.getAttribute("r")) * 320) / 30, k).toBeGreaterThanOrEqual(24);
+    expect(touch(2, "heading")).toBeNull();
+    fireEvent.pointerDown(touch(1, "heading")!, { clientX: 125, clientY: 138 });
+    fireEvent.pointerMove(e.svg, { clientX: 225, clientY: 150 });
+    fireEvent.pointerUp(e.svg);
+    expect(field("Giro del chasis (°)").value).toBe("90");
+    expect(field("Giro de la torreta (°)").value).toBe("0");
+  });
+
   it("se puede escribir la posición, y el solape se explica y no deja guardar", () => {
     const e = editor();
     fireEvent.change(field("Derecha (m)"), { target: { value: "1" } });

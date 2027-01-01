@@ -11,7 +11,7 @@ import { Battle, type BattleConfig } from "../../arena-engine/src/sim/battle.js"
 import { resolveSpawnGroups } from "../../arena-engine/src/sim/modes.js";
 import { competitionPorts } from "../../api/src/services/competition-ports.js";
 import { battleStarters, lockedFormation } from "../../api/src/services/lineups.js";
-import type { StoredFormations } from "../../api/src/services/formations.js";
+import { entriesInOrder, type StoredFormations } from "../../api/src/services/formations.js";
 import type { BattleRow } from "./battle-runner.js";
 import { InfrastructureFailure } from "./errors.js";
 
@@ -25,32 +25,21 @@ interface Plan {
 
 /**
  * Quién sale en cada puesto. Con alineación, los que juegan DE VERDAD esta batalla: un suplente ocupa el puesto de quien
- * sustituye. Sin ella, el orden de inscripción, como en la V1.
+ * sustituye. Sin ella, el orden guardado en la preparación.
  */
-async function placesOf(db: Knex, battle: BattleRow, participantId: string, lineup: boolean) {
-  if (lineup) {
-    const side = (await battleStarters(db, battle.id)).find((s) => s.teamId === participantId);
-    if (!side)
-      throw new InfrastructureFailure(
-        "engine_start_failure",
-        `lineup_pending: la batalla ${battle.id} no tiene puestos`,
-      );
-    return new Map(side.starters.map((s) => [s.bot.botId, s.slot]));
-  }
-  const entries: { bot_id: string }[] = await db("entries")
-    .where({ tournament_id: battle.tournament_id })
-    .where((q) => q.where({ bot_id: participantId }).orWhere({ team_id: participantId }))
-    .orderBy([{ column: "created_at" }, { column: "id" }])
-    .select("bot_id");
-  return new Map(entries.map((e, i) => [e.bot_id, i + 1]));
+async function lineupPlaces(db: Knex, battle: BattleRow, participantId: string) {
+  const side = (await battleStarters(db, battle.id)).find((s) => s.teamId === participantId);
+  if (!side)
+    throw new InfrastructureFailure("engine_start_failure", `lineup_pending: la batalla ${battle.id} no tiene puestos`);
+  return new Map(side.starters.map((s) => [s.bot.botId, s.slot]));
 }
 
 /** Formación y puestos de un participante. Manda la de la alineación; si no eligió, la de la preparación del torneo. */
 async function planOf(db: Knex, battle: BattleRow, participantId: string, ports: LineupPort): Promise<Plan | null> {
   const lineup = await ports.lockedLineup(db, battle.match_id!, participantId);
-  const places = await placesOf(db, battle, participantId, lineup !== null);
+  const fixed = lineup && (await lineupPlaces(db, battle, participantId));
   const own = lineup && (await lockedFormation(db, battle.match_id!, participantId));
-  if (own) return { slots: own.slots, places };
+  if (own) return { slots: own.slots, places: fixed! };
   const setup = await db("tournament_setups")
     .where({ tournament_id: battle.tournament_id, participant_id: participantId })
     .first("formations");
@@ -59,7 +48,9 @@ async function planOf(db: Knex, battle: BattleRow, participantId: string, ports:
   const policy = await db("tournament_map_policies").where({ tournament_id: battle.tournament_id }).first("config");
   // Con mapa secreto no valen las formaciones pensadas para un mapa, aunque se guardaran antes de hacerlo secreto.
   const chosen = (policy?.config.secret ? undefined : saved.byMap[battle.map_id]) ?? saved.default;
-  return chosen ? { slots: chosen.slots, places } : null;
+  if (!chosen) return null;
+  const entries = fixed ? [] : await entriesInOrder(db, battle.tournament_id!, participantId, saved.order);
+  return { slots: chosen.slots, places: fixed ?? new Map(entries.map((e, i) => [e.bot_id, i + 1])) };
 }
 
 /**

@@ -34,6 +34,8 @@ const DEG = 180 / Math.PI;
 /** Medio lado del dibujo, en metros: la zona y un margen para los tiradores. */
 const VIEW_M = DEPLOY_ZONE_RADIUS_M + 3;
 const TURN = 15 / DEG;
+/** Radio de la zona que se puede tocar de cada tirador: en un móvil de 320 px son 24 px de ancho. */
+const TOUCH_M = 1.15;
 const round2 = (n: number) => Math.round(n * 100) / 100 + 0;
 
 /** Un puesto nunca sale de la zona: si se arrastra fuera, se queda en el borde. */
@@ -304,7 +306,9 @@ export function FormationEditor(props: {
           const r = CHASSIS_RADIUS_M[sizeOf(s.slot)];
           const handle = (a: number, d: number) => ({ cx: Math.sin(a) * d, cy: -Math.cos(a) * d });
           const hull = handle(s.heading, r);
-          const gun = handle(s.turretHeading, r + 1.1);
+          const gun = handle(s.turretHeading, r + 1.3);
+          // Más adentro que el punto que se ve, para no pisar el tirador de la torreta.
+          const hullTouch = handle(s.heading, r - 0.4);
           const on = s.slot === current.slot;
           return (
             <g
@@ -344,6 +348,25 @@ export function FormationEditor(props: {
                 data-handle="turret"
                 onPointerDown={(e) => grab(e, s, "turretHeading")}
               />
+              {/* Sólo en el puesto elegido: en los demás taparían al vecino. */}
+              {on && (
+                <>
+                  <circle
+                    {...gun}
+                    r={TOUCH_M}
+                    fill="transparent"
+                    data-touch="turret"
+                    onPointerDown={(e) => grab(e, s, "turretHeading")}
+                  />
+                  <circle
+                    {...hullTouch}
+                    r={TOUCH_M}
+                    fill="transparent"
+                    data-touch="heading"
+                    onPointerDown={(e) => grab(e, s, "heading")}
+                  />
+                </>
+              )}
             </g>
           );
         })}

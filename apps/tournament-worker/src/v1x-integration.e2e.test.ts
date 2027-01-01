@@ -339,6 +339,54 @@ describe("sin ninguna política", () => {
   }, 300_000);
 });
 
+describe("equipos sin alineaciones", () => {
+  it("los puestos son los que ordenó el capitán; el resto del equipo lo ve, pero no lo cambia", async () => {
+    const { h, red, blue, call } = f;
+    const t = await f.openTournament(null, { maps: ["i-uno"] });
+    const slots = [6, 1.5, -3, -7.5].map((forward, i) => ({
+      slot: i + 1,
+      forward,
+      right: 0,
+      heading: 0,
+      turretHeading: 0,
+    }));
+    const body = { name: "En fila", shape: "custom", slots, teamId: red.id };
+    const formation = await ok(call("post", "/formations", red.mate, body), 201);
+    const path = `/tournaments/${t}/setups`;
+    const order = [2, 0, 3, 1].map((i) => red.bots[i]);
+    const setup = {
+      version: 0,
+      preferences: { favourites: [], vetoes: [], side: null },
+      formationId: formation.id,
+      botOrder: order,
+    };
+    await ok(call("put", `${path}/${red.id}`, red.mate, setup), 403);
+    await ok(call("put", `${path}/${red.id}`, blue.captain, setup), 404);
+    for (const botOrder of [order.slice(1), [...order.slice(1), order[1]], [...order.slice(1), blue.bots[0]], "x"])
+      expect((await ok(call("put", `${path}/${red.id}`, red.captain, { ...setup, botOrder }), 400)).message).toContain(
+        "orden de los puestos",
+      );
+    const saved = await ok(call("put", `${path}/${red.id}`, red.captain, setup));
+    expect(saved).toMatchObject({ editable: true, captainOnly: false });
+    expect(saved.bots.map((b: Row) => [b.slot, b.botId])).toEqual(order.map((id, i) => [i + 1, id]));
+    const [seen] = (await ok(call("get", path, red.mate))).items;
+    expect(seen).toMatchObject({ editable: false, captainOnly: true, version: 1, bots: saved.bots });
+    // Guardar otra cosa sin decir el orden no lo cambia.
+    const { botOrder: _, ...rest } = setup;
+    expect((await ok(call("put", `${path}/${red.id}`, red.captain, { ...rest, version: 1 }))).bots).toEqual(saved.bots);
+
+    await ok(call("post", `/tournaments/${t}/actions/close-entries`, f.tokens.organizer, {}));
+    await drain();
+    const [b] = await battlesOf(t);
+    expect(b.status).toBe("finished");
+    const d = (await competitionPorts.deployment(h.db, b.id))!;
+    const rival = d.poses.find((p) => blue.bots.includes(p.botId))!;
+    const mine = d.poses.filter((p) => red.bots.includes(p.botId));
+    // En fila hacia el rival: el puesto 1 es el más cercano.
+    expect(mine.sort((p, q) => Math.abs(p.x - rival.x) - Math.abs(q.x - rival.x)).map((p) => p.botId)).toEqual(order);
+  }, 300_000);
+});
+
 describe("vuelta atrás", () => {
   it("044, 043 y 042 se deshacen sobre datos reales sin tocar lo jugado, y se vuelven a aplicar", async () => {
     const db = f.h.db;
@@ -350,7 +398,14 @@ describe("vuelta atrás", () => {
       return out;
     };
     const before = await state();
-    for (const name of DROPPED) await rollbackNamed(db, name);
+    await rollbackNamed(db, DROPPED[0]);
+    // Un bando que no es el de la paridad no cabe en la V1: se niega, y nada cambia.
+    const sided = () => db("battles").whereNotNull("home_team");
+    await sided().where({ game_index: 2 }).update({ home_team: "A" });
+    await expect(rollbackNamed(db, DROPPED[1])).rejects.toThrow(/reparto de bandos/);
+    expect(await state()).toEqual(before);
+    await sided().update({ home_team: db.raw("CASE WHEN game_index % 2 = 1 THEN 'A' ELSE 'B' END") });
+    for (const name of DROPPED.slice(1)) await rollbackNamed(db, name);
     expect(await state()).toEqual(before);
     for (const table of ["memory_spaces", "formations", "map_decisions", "team_lineups"])
       expect(await db.schema.hasTable(table), table).toBe(false);

@@ -4575,6 +4575,7 @@ paths:
       responses:
         '200': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentSetup' } } } }
         '400': { description: 'formation_invalid o map_policy_invalid (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'Del equipo decide su capitán', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '404': { description: 'No existe o no es tuyo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '409': { description: 'deployment_locked o version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
   /tournaments/{tournamentId}/map-decisions:
@@ -5195,7 +5196,7 @@ components:
         version: { type: integer }
     TournamentSetup:
       type: object
-      required: [participantId, name, bots, preferences, formation, formationByMap, mapWarnings, editable, version]
+      required: [participantId, name, bots, preferences, formation, formationByMap, mapWarnings, editable, captainOnly, version]
       properties:
         participantId: { type: string, description: Bot o equipo }
         name: { type: string }
@@ -5224,6 +5225,7 @@ components:
               side: { type: string }
               message: { type: string }
         editable: { type: boolean }
+        captainOnly: { type: boolean, description: 'Es de un equipo tuyo que capitanea otra persona: se ve, pero no se cambia' }
         version: { type: integer, description: '0 = sin guardar' }
     TournamentSetupInput:
       type: object
@@ -5233,6 +5235,7 @@ components:
         preferences: { $ref: '#/components/schemas/MapPreferences' }
         formationId: { type: string, nullable: true }
         formationByMap: { type: object, additionalProperties: { type: string } }
+        botOrder: { type: array, items: { type: string }, description: 'Bots inscritos en el orden de sus puestos. Sin él, se conserva el guardado.' }
     MapDecisionView:
       type: object
       required: [battleId, matchId, round, gameIndex, homeTeam, map, trace]
@@ -5252,7 +5255,7 @@ components:
         trace:
           type: array
           nullable: true
-          description: 'Pasos de la elección. Nulo mientras quede un juego del enfrentamiento con mapa secreto.'
+          description: 'Pasos de la elección. Nulo mientras quede por jugar un juego del enfrentamiento con mapa secreto.'
           items:
             type: object
             required: [step, by]

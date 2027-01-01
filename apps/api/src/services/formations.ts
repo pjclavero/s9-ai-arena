@@ -7,6 +7,7 @@ import type { Formation, FormationSlot } from "../../../../packages/competition/
 import {
   cleanSlot,
   deployMapOf,
+  isMapRef,
   validateFormation,
   validateOnMap,
   type FormationProblem,
@@ -18,6 +19,7 @@ import { hiddenBotIds, PRIVATE_BOT_LABEL } from "../battle-access.js";
 import { getCatalog } from "./catalog.js";
 import { formationChanged } from "./lineups.js";
 import { mapPolicyOf } from "./map-decisions.js";
+import { managesTeam } from "./team-membership.js";
 
 type Viewer = { userId: string; rank: number };
 export const competitionError = (code: CompetitionErrorCode, message: string, extra: Record<string, unknown> = {}) =>
@@ -74,8 +76,7 @@ async function cleanFormation(db: Db, body: unknown) {
   const map = b.map ?? null;
   if (map) {
     const ok =
-      typeof map.mapId === "string" &&
-      Number.isInteger(map.mapVersion) &&
+      isMapRef(map) &&
       (await db("map_versions")
         .where({ map_id: map.mapId, version: map.mapVersion, state: "published" })
         .first("version"));
@@ -157,6 +158,8 @@ export interface ChosenFormation {
 export interface StoredFormations {
   default: ChosenFormation | null;
   byMap: Record<string, ChosenFormation>;
+  /** Bots en el orden de sus puestos, tal como se guardó. */
+  order?: string[];
 }
 type Row = Record<string, unknown>;
 
@@ -169,6 +172,25 @@ export const canPrepare = (t: Row) => t.state === "open" || t.state === "draft";
 export const lockedError = () =>
   competitionError("deployment_locked", "Las inscripciones están cerradas: la preparación ya no se puede cambiar");
 
+/**
+ * Puestos: el orden guardado y, detrás, quien se inscribiera después. ÚNICA regla: la usan esta pantalla y el worker. Los
+ * bots de un equipo se inscriben a la vez, así que la fecha sola no los ordena.
+ */
+export async function entriesInOrder(
+  db: Db,
+  tournamentId: string,
+  participantId: string,
+  order: readonly string[] = [],
+) {
+  const rows = (await db("entries")
+    .where({ tournament_id: tournamentId })
+    .where((w) => w.where({ bot_id: participantId }).orWhere({ team_id: participantId }))
+    .orderBy([{ column: "created_at" }, { column: "bot_id" }])
+    .select("bot_id", "loadout_revision")) as { bot_id: string; loadout_revision: number | null }[];
+  const at = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
+  return rows.sort((a, b) => at(a.bot_id) - at(b.bot_id));
+}
+
 interface SetupBot {
   slot: number;
   botId: string;
@@ -176,19 +198,22 @@ interface SetupBot {
 }
 
 /** Bots inscritos de un participante, en el orden de sus puestos, con el radio de su chasis. */
-async function botsOf(db: Db, t: Row, participantId: string): Promise<SetupBot[]> {
-  const rows = (await db("entries")
-    .where({ "entries.tournament_id": t.id })
-    .where((w) => w.where("entries.bot_id", participantId).orWhere("entries.team_id", participantId))
-    .leftJoin("bot_loadouts as l", function () {
-      this.on("l.bot_id", "entries.bot_id").andOn("l.revision", "entries.loadout_revision");
-    })
-    .orderBy([{ column: "entries.created_at" }, { column: "entries.id" }])
-    .select("entries.bot_id", "l.chassis", "l.catalog_version")) as Row[];
+async function botsOf(db: Db, t: Row, participantId: string, order?: readonly string[]): Promise<SetupBot[]> {
+  const entries = await entriesInOrder(db, String(t.id), participantId, order);
+  const loadouts = (await db("bot_loadouts")
+    .whereIn(
+      "bot_id",
+      entries.map((e) => e.bot_id),
+    )
+    .select("bot_id", "revision", "chassis", "catalog_version")) as Row[];
+  const rows = entries.map((e) => ({
+    ...loadouts.find((l) => l.bot_id === e.bot_id && l.revision === e.loadout_revision),
+    bot_id: e.bot_id,
+  })) as Row[];
   const catalogs = new Map<string, Awaited<ReturnType<typeof getCatalog>>>();
   const out: SetupBot[] = [];
   for (const r of rows) {
-    const version = r.catalog_version as string | null;
+    const version = r.catalog_version as string | undefined;
     if (version && !catalogs.has(version)) catalogs.set(version, await getCatalog(db, version));
     const chassis = version ? findModule(catalogs.get(version)!, String(r.chassis)) : undefined;
     out.push({ slot: out.length + 1, botId: String(r.bot_id), radiusM: chassis?.radiusM ?? null });
@@ -196,19 +221,33 @@ async function botsOf(db: Db, t: Row, participantId: string): Promise<SetupBot[]
   return out;
 }
 
-/** Participantes de este torneo que prepara esta persona: sus bots, o sus equipos si es por equipos. */
-async function ownParticipants(db: Db, t: Row, userId: string): Promise<{ id: string; name: string }[]> {
-  return t.format === "teams"
-    ? db("teams")
-        .whereIn("id", db("entries").where({ tournament_id: t.id }).whereNotNull("team_id").select("team_id"))
-        .whereIn("id", teamIdsOf(db, userId))
-        .orderBy("name")
-        .select("id", "name")
-    : db("bots")
-        .whereIn("id", db("entries").where({ tournament_id: t.id }).select("bot_id"))
-        .where({ owner_id: userId })
-        .orderBy("name")
-        .select("id", "name");
+interface Participant {
+  id: string;
+  name: string;
+  /** Lo ve, pero no lo cambia: del equipo decide su capitán, igual que en la alineación. */
+  captainOnly: boolean;
+}
+
+/** Participantes de este torneo que ve esta persona: sus bots, o sus equipos si es por equipos. */
+async function ownParticipants(db: Db, t: Row, viewer: Viewer): Promise<Participant[]> {
+  if (t.format === "teams") {
+    const teams = (await db("teams")
+      .whereIn("id", db("entries").where({ tournament_id: t.id }).whereNotNull("team_id").select("team_id"))
+      .whereIn("id", teamIdsOf(db, viewer.userId))
+      .orderBy("name")
+      .select("id", "name", "captain_id")) as Row[];
+    return teams.map((x) => ({
+      id: String(x.id),
+      name: String(x.name),
+      captainOnly: !managesTeam(viewer, x),
+    }));
+  }
+  const bots = (await db("bots")
+    .whereIn("id", db("entries").where({ tournament_id: t.id }).select("bot_id"))
+    .where({ owner_id: viewer.userId })
+    .orderBy("name")
+    .select("id", "name")) as { id: string; name: string }[];
+  return bots.map((b) => ({ ...b, captainOnly: false }));
 }
 
 const radiiOf = (bots: readonly SetupBot[]) =>
@@ -234,10 +273,10 @@ async function mapWarnings(db: Db, t: Row, saved: StoredFormations, bots: readon
   return out;
 }
 
-export async function setupToJson(db: Db, t: Row, viewer: Viewer, p: { id: string; name: string }) {
+export async function setupToJson(db: Db, t: Row, viewer: Viewer, p: Participant) {
   const row = await db("tournament_setups").where({ tournament_id: t.id, participant_id: p.id }).first();
   const saved = (row?.formations ?? { default: null, byMap: {} }) as StoredFormations;
-  const bots = await botsOf(db, t, p.id);
+  const bots = await botsOf(db, t, p.id, saved.order);
   const ids = bots.map((b) => b.botId);
   const hidden = await hiddenBotIds(db, viewer as Parameters<typeof hiddenBotIds>[1], ids, { tournamentId: t.id });
   const names = new Map(
@@ -255,14 +294,15 @@ export async function setupToJson(db: Db, t: Row, viewer: Viewer, p: { id: strin
     formationByMap: Object.fromEntries(Object.entries(saved.byMap).map(([m, c]) => [m, brief(c)])),
     // Con mapa secreto, `null`: no se ha comprobado nada sobre ningún mapa, y la respuesta es la misma con cualquiera.
     mapWarnings: mapsKnown ? await mapWarnings(db, t, saved, bots) : null,
-    editable: canPrepare(t),
+    editable: canPrepare(t) && !p.captainOnly,
+    captainOnly: p.captainOnly,
     version: (row?.version as number | undefined) ?? 0,
   };
 }
 
 export async function listSetups(db: Db, t: Row, viewer: Viewer) {
   const out = [];
-  for (const p of await ownParticipants(db, t, viewer.userId)) out.push(await setupToJson(db, t, viewer, p));
+  for (const p of await ownParticipants(db, t, viewer)) out.push(await setupToJson(db, t, viewer, p));
   return out;
 }
 
@@ -273,12 +313,14 @@ export async function saveSetup(db: Db, tournamentId: string, participantId: str
     preferences?: unknown;
     formationId?: unknown;
     formationByMap?: unknown;
+    botOrder?: unknown;
   };
   return db.transaction(async (tx) => {
     // El mismo cerrojo que el cierre: lo que se guarda antes vale para todo el torneo; lo de después se rechaza.
     const t = await tx("tournaments").where({ id: tournamentId }).forUpdate().first();
-    const p = t && (await ownParticipants(tx, t, viewer.userId)).find((x) => x.id === participantId);
+    const p = t && (await ownParticipants(tx, t, viewer)).find((x) => x.id === participantId);
     if (!p) return null;
+    if (p.captainOnly) throw forbidden("Sólo el capitán del equipo puede hacer esto");
     if (!canPrepare(t)) throw lockedError();
     const cur = await tx("tournament_setups").where({ tournament_id: t.id, participant_id: p.id }).first();
     if (b.version !== (cur?.version ?? 0)) throw staleVersion(cur?.version ?? 0);
@@ -295,8 +337,12 @@ export async function saveSetup(db: Db, tournamentId: string, participantId: str
     if (secret && Object.keys(byMap).length)
       throw fail([{ message: "Con mapa secreto sólo se admite una formación que valga para cualquier mapa" }]);
 
-    const bots = await botsOf(tx, t, p.id);
     const before = (cur?.formations ?? { default: null, byMap: {} }) as StoredFormations;
+    const enrolled = (await entriesInOrder(tx, t.id, p.id, before.order)).map((e) => e.bot_id);
+    const order = (b.botOrder ?? enrolled) as string[];
+    if (!Array.isArray(order) || order.length !== enrolled.length || enrolled.some((id) => !order.includes(id)))
+      throw fail([{ message: "El orden de los puestos tiene que llevar cada bot inscrito una sola vez" }]);
+    const bots = await botsOf(tx, t, p.id, order);
     const pick = async (id: unknown, mapId: string | null): Promise<ChosenFormation> => {
       const kept = mapId === null ? before.default : before.byMap[mapId];
       const exists = typeof id === "string" && isUuid(id) && (await tx("formations").where({ id }).first("id"));
@@ -323,6 +369,7 @@ export async function saveSetup(db: Db, tournamentId: string, participantId: str
     const formations: StoredFormations = {
       default: b.formationId == null ? null : await pick(b.formationId, null),
       byMap: {},
+      order,
     };
     for (const [m, id] of Object.entries(byMap)) formations.byMap[m] = await pick(id, m);
 

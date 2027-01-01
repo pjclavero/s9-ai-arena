@@ -154,6 +154,7 @@ export function validateFormation(
 
   if (typeof f.name !== "string" || !f.name.trim() || f.name.length > MAX_FORMATION_NAME)
     add("name", [], `Ponle un nombre de hasta ${MAX_FORMATION_NAME} caracteres`);
+  else if (/[\u0000-\u001f\u007f]/.test(f.name)) add("name", [], "El nombre tiene caracteres que no se pueden guardar");
   if (!(FORMATION_SHAPES as readonly unknown[]).includes(f.shape)) add("shape", [], "El tipo de formación no existe");
   const slots = f.slots;
   if (!Array.isArray(slots) || slots.length < 1 || slots.length > MAX_FORMATION_SLOTS) {
@@ -313,6 +314,18 @@ export function validateOnMap(
 
 // ───────────────────────────── Fichero de intercambio ─────────────────────────────
 
+/** `{ mapId, mapVersion }` con valores que la base puede guardar. No dice si el mapa existe. */
+export const isMapRef = (m: unknown): m is NonNullable<Formation["map"]> => {
+  const { mapId, mapVersion } = (m ?? {}) as { mapId?: unknown; mapVersion?: unknown };
+  return (
+    typeof mapId === "string" &&
+    /^[\w.-]{1,128}$/.test(mapId) &&
+    Number.isInteger(mapVersion) &&
+    (mapVersion as number) >= 1 &&
+    (mapVersion as number) <= 2_147_483_647
+  );
+};
+
 export interface FormationFile {
   format: "s9-arena-formation";
   formatVersion: 1;
@@ -356,7 +369,6 @@ export function importFormation(text: string): FormationFile {
   const bad = validateFormation(d).find((p) => p.severity === "error");
   if (bad) throw new Error(bad.message);
   const m = d.map;
-  if (m != null && !(typeof m.mapId === "string" && Number.isInteger(m.mapVersion) && m.mapVersion > 0))
-    throw new Error("El mapa de la formación no es válido");
+  if (m != null && !isMapRef(m)) throw new Error("El mapa de la formación no es válido");
   return exportFormation({ ...d, map: m ?? null });
 }
