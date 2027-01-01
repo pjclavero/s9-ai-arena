@@ -279,11 +279,11 @@ describe("campeonato", () => {
     const points = async (id: string) =>
       (await ok("get", `/tournaments/${id}/points-table`)).rows.map((r: Body) => [r.participantId, r.total]);
     const undo: (() => Promise<unknown>)[] = [];
-    const annul = async (tournament_id: string, home: number) => {
+    const annul = async (tournament_id: string, home: number, round = 1) => {
       const b = await h
         .db("battles")
         .join("matches", "matches.id", "battles.match_id")
-        .where({ "battles.tournament_id": tournament_id, "matches.round": 1 })
+        .where({ "battles.tournament_id": tournament_id, "matches.round": round })
         .whereRaw("matches.pairing->>'home' = ?", [bots[home].botId])
         .first("battles.id");
       const mark = (reverted_at: Date | null) => h.db("battles").where({ id: b.id }).update({ reverted_at });
@@ -292,15 +292,17 @@ describe("campeonato", () => {
     };
     const plain = await points(stages[0]);
     await annul(stages[0], A); // Ana–Blas, sin plantilla
+    await annul(stages[0], A, 2); // Ana–Ciro: a Ana no le queda nada
     await annul(stages[7], C); // Ciro–Ana, en la final, con reglas congeladas
     expect(await points(stages[0])).toEqual(plain);
     expect((await points(stages[7])).map((r: unknown[]) => r[1])).toEqual([3, 3, 0]);
     const t = await tableOf(cup.id);
     const won = (i: number, ref: string) =>
-      t.rows.find((r: Body) => r.participantId === bots[i].botId).contributions.find((c: Body) => c.ref === ref)
-        .multiplied;
-    // En el primero Ana y Blas quedan a 3: el orden sale de los desempates, y los dos siguen sumando puesto.
-    expect([won(A, stages[0]), won(B, stages[0]), won(C, stages[0])].sort()).toEqual([15, 18, 25]);
+      t.rows
+        .find((r: Body) => r.participantId === bots[i].botId)
+        .contributions.find((c: Body) => c.ref === ref)?.multiplied;
+    // El primero lo ganaba Ana. En el campeonato sólo queda Blas–Ciro; su propia tabla, sin plantilla, no cambia.
+    expect([won(A, stages[0]), won(B, stages[0])]).toEqual([undefined, 25]);
     expect([won(A, stages[7]), won(C, stages[7])].sort()).toEqual([36, 50]);
     for (const u of undo) await u();
     expect((await tableOf(cup.id)).rows.map((r: Body) => r.total)).toEqual([161, 138, 127]);
