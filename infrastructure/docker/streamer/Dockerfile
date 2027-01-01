@@ -19,6 +19,11 @@ RUN apk add --no-cache chromium ffmpeg xvfb bash nodejs npm su-exec \
  && apk del npm \
  && rm -rf /root/.npm
 
+# Política administrada de Chromium: sin la barra de Google Translate en la emisión. El argumento
+# `--disable-features=Translate` ya no hace nada (Chromium quitó esa función en la 138). Esta es la ruta que lee el
+# Chromium de Alpine; la de Chrome es otra (/etc/opt/chrome). Lo comprueba la autoprueba de render de abajo.
+COPY infrastructure/docker/streamer/chromium-policy.json /etc/chromium/policies/managed/s9-streamer.json
+
 COPY tsconfig.json /app/tsconfig.json
 COPY apps/streamer /app/apps/streamer
 # B13 · El preflight del directorio de datos vive en packages/data-dir porque lo
@@ -103,8 +108,9 @@ RUN ARENA_DATA_DIRS=/data/replays /data-dir-entrypoint.sh sh -euc '\
 # vídeo «válido»: nadie miraba el contenido). Con el Chromium, el Xvfb, el ffmpeg y el
 # supervisor REALES de la imagen, sin red: (+) una página con contenido abre la puerta
 # BROADCAST_RENDER_READY y TODOS los frames del MP4 son visibles, el primero incluido;
-# (−) una página blanca NO la abre, no se graba nada y acaba en `render_not_ready`. Si
-# cualquiera de los dos falla, el build falla aquí.
+# (−) una página blanca NO la abre, no se graba nada y acaba en `render_not_ready`; y una página
+# en español se graba sin que el navegador pinte nada encima (la barra de traducción). Si
+# cualquiera falla, el build falla aquí.
 # Y no deja rastro: ni perfil de Chromium (su SingletonLock bloquearía al Chromium real:
 # «profile in use», código 21) ni nada más en el HOME del servicio.
 RUN /data-dir-entrypoint.sh tsx /app/apps/streamer/src/render-selftest.ts \

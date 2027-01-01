@@ -238,7 +238,7 @@ describe("parseSelftestDisplay", () => {
     expect(parseSelftestDisplay(":98.0")).toBe(98);
   });
   it("DISPLAY_MAL_FORMADO: un valor mal formado da un error claro, no NaN", () => {
-    for (const v of ["abc", ":", ":x1", "-5", ":0", "1e3", ":95:1", " :95", ":99999", ":31999"]) {
+    for (const v of ["abc", ":", ":x1", "-5", ":0", "1e3", ":95:1", " :95", ":99999", ":31999", ":31998"]) {
       expect(() => parseSelftestDisplay(v), v).toThrow(/SELFTEST_DISPLAY mal formado/);
     }
   });

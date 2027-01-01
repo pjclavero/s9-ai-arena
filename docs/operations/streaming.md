@@ -281,6 +281,19 @@ laboratorio), pero sí una vez en el primer arranque de la autoprueba dentro del
 (sin `init` y con 64 MiB de `/dev/shm`): por eso la puerta se queda como defensa y no se afirma
 que el cuelgue haya desaparecido en todo contexto.
 
+### La barra de traducción
+
+`/broadcast` está en español y el Chromium de la imagen va en inglés, así que ofrece traducir la página: la barra
+«Spanish | English» sale arriba a la derecha 1-2 s después de pintar y se queda todo el vídeo. No hace falta Internet.
+
+- `--disable-features=Translate` no lo evita. Chromium quitó esa función en la 138 e ignora sin avisar los nombres que no
+  conoce; la imagen lleva la 142. `--lang=es` tampoco cambia el idioma de Chromium en Linux.
+- Lo evita la política administrada `TranslateEnabled: false`, en `infrastructure/docker/streamer/chromium-policy.json`. La
+  imagen la copia a `/etc/chromium/policies/managed/`, la ruta que lee Chromium (Chrome lee `/etc/opt/chrome/policies`).
+  Vale para cualquier forma de arrancarlo, y se ve en `chrome://policy`.
+- Lo vigila la autoprueba de la imagen (`render-selftest.ts`, caso `navegador`), que mira el vídeo y no el argumento. Exige
+  una interfaz de red además de `lo`: con `--network none` Chromium no enseña la barra nunca y la prueba se da por fallida.
+
 ## Administración desde la web
 
 Pantalla **Administración → Streaming** (`#/streaming`, sólo `admin`; el RBAC lo aplica la
@@ -1033,6 +1046,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 | `WHITE_FRAME_REGRESSION` (#256) | Nueva | `apps/streamer/src/render-gate.test.ts` (display en blanco ⇒ ni ffmpeg ni relé, `render_not_ready`, `failed`); `frame-check.test.ts` (blanco codificado de verdad con x264/yuv420p); ⚙ autoprueba negativa del Dockerfile |
 | `BROADCAST_DOM_RENDER` / `PHASER_CANVAS_RENDER` (#256) | Nueva ⚙ | `tests/streaming-e2e/issue-256.sh` con `S9_256_CDP=1` (sonda CDP del Chromium real: `broadcast-stage`, canvas, contexto, escena) — local |
 | `XVFB_FRAME_VISIBLE` / `FFMPEG_FRAME_VISIBLE` (#256) | Nueva ⚙ | autoprueba del Dockerfile (`render-selftest.ts`, en cada build de la CI: todos los frames del MP4 visibles, el primero incluido); `issue-256.sh` (Xvfb, MP4, FLV antes del relé y lo recibido por MediaMTX) — local |
+| `BROWSER_UI_NOT_IN_VIDEO` | Nueva ⚙ | autoprueba del Dockerfile (`render-selftest.ts`, caso `navegador`: 10 s de una página en español y nada ajeno a ella en ningún frame del MP4); `frame-check.test.ts` (`foreignCells`) |
 | `RECORD_AND_RTMPS_RENDER_PATH_EQUIVALENT` (#256) | Nueva ⚙ | `issue-256.sh`: matriz {record, rtmps} × {en curso, terminada}; argv de Chromium y FFmpeg comparados (A3) |
 
 ## Defectos y limitaciones conocidos
@@ -1041,7 +1055,7 @@ scripts locales). Las marcadas con ⚙ ejecutan **ffmpeg o procesos reales**.
 |---|---|---|---|
 | EQ5-1 | P1 | Autodirector de torneo: sólo veía las 100 últimas batallas globales | **corregido** (usa `GET /tournaments/{id}/battles`) |
 | EQ5-2 | P1 | «Torneo terminado» en mitad del torneo (un visitante no ve las programadas); «Batalla 1 / 1» | **corregido** (el final lo decide `tournaments.state`) |
-| EQ5-3 | P2 | Barra de Google Translate fija en el vídeo; puntero del Xvfb visible al arrancar | **corregido** (`--lang=es`, `--disable-features=Translate`, `-draw_mouse 0`); verificado en un MP4 grabado por la imagen construida desde la rama |
+| EQ5-3 | P2 | Barra de Google Translate fija en el vídeo; puntero del Xvfb visible al arrancar | **corregido**: puntero con `-draw_mouse 0`; barra con la política administrada de la imagen ([detalle](#la-barra-de-traducción)). El primer arreglo (`--disable-features=Translate`) dejó de funcionar con Chromium 138 y la barra volvió |
 | EQ5-4 | P3 | Rótulos con UUID en vez del nombre del bot; «Torneo terminado» en una batalla suelta | **corregido** |
 | EQ5-5 | P2 | Clave de emisión en el argv de FFmpeg (visible con `ps` en el host) | **corregido** (EQ5b, ADR-023): relé RTMP(S) en el propio streamer; ffmpeg escribe FLV por el fd 3 |
 | EQ5-6 | P2 | `init` del espectador con snapshot vivo aunque haya retardo (reconectar saltaba el retardo) | **corregido** en el gateway; la declaración de `delaySeconds` en rulesets sigue **abierta** (reglas) |
