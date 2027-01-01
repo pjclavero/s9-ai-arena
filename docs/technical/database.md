@@ -51,6 +51,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `039_seasons` | `seasons` (una sola oficial abierta; registra `season-1`) y `championships`; en `tournaments`, `purpose`, `championship_id`, `stage` y la clave ajena de `season_id`. Ver [seasons.md](seasons.md) |
 | `040_rule_templates` | `rule_templates`, `rule_template_versions` (inmutables) y `tournament_rules` (reglas de puntos de un torneo, congeladas al cerrar inscripciones). Añade `tournaments.champion_team_id`, el campeón por equipos. En `championships`, la clave ajena a la plantilla y el trigger que congela las reglas al abrir. No toca filas: un torneo sin reglas propias puntúa como siempre ([competition-scoring.md](competition-scoring.md)) |
 | `041_scoped_ratings` | `scoped_ratings`, `scoped_rating_events`, `rating_profiles` y `rating_season_profiles`: Elo de versión y de equipo, y el perfil de cada temporada. No rellena el pasado ni toca el Elo individual ([rating-scopes.md](rating-scopes.md)) |
+| `045_champion_review` | `tournaments.champion_status` (`firm` en los que ya había) y `tournament_champion_events`, el historial del campeón, que sólo crece ([champion-review.md](champion-review.md)) |
 
 ## Cómo se aplican
 
@@ -151,8 +152,8 @@ Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de na
 temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
 workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
 `pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
-sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. `revertOfficialBattle` exige el rol dueño: hoy no la
-llama ningún servicio. `bot-manager`,
+sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. Al anular un resultado, la API
+sólo marca la batalla y el worker devuelve su Elo: ni ella escribe en el Elo ni él puede anular. `bot-manager`,
 `arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
 comando con `-U postgres` falla.
 

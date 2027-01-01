@@ -55,6 +55,7 @@ import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../bat
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
 import { openSeasonFor, purposeOf } from "../services/seasons.js"; // v1x:A
+import { publicChampion } from "../services/champion-review.js"; // v1x:A
 import {
   assertBattlesWithinLimit,
   assertTournamentCreatable,
@@ -491,6 +492,7 @@ export function tournamentRoutes(
         ...(await tournamentsFor(db, req.auth, [t]))[0],
         entryCount: Number(entries?.n ?? 0),
         ...(await competitionOf(t)), // v1x:A
+        championReview: await publicChampion(db, req.auth, t), // v1x:A
         battlePlan: await battlePlanOf(db, t),
         viewerCanManage: canManageTournament(req.auth, t),
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta

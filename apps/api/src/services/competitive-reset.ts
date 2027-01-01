@@ -109,6 +109,8 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   championships: { klass: "PRESERVE", reason: "campeonatos (039): configuración; se quedan sin los torneos borrados" },
   // v1x:B · reglamento
   tournament_rules: { klass: "RESET", reason: "reglas de puntos de torneos borrados (040, FK CASCADE)" },
+  // v1x:A · sin paso propio: ningún servicio tiene permiso para borrar en él.
+  tournament_champion_events: { klass: "RESET", reason: "historial del campeón de torneos borrados (045, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",

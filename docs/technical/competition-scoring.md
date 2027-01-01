@@ -154,7 +154,7 @@ La V1 sí las contaba en la tabla del torneo. Es un cambio aprobado por el propi
 Lo ya decidido no se rehace:
 
 - En una eliminatoria, quien pasó de ronda sigue habiendo pasado.
-- El campeón de un torneo terminado se conserva. `tournamentChampion` da el guardado, el que sale hoy y si difieren, también por equipos (`tournaments.champion_team_id`, desde la 040). La tabla lo avisa con `championDiffers`. Ratificarlo o rectificarlo desde la web está pendiente.
+- El campeón de un torneo terminado se conserva. `tournamentChampion` da el guardado, el que sale hoy y si difieren, también por equipos (`tournaments.champion_team_id`, desde la 040). La tabla lo avisa con `championDiffers`. Si difieren, queda provisional hasta que un administrador lo ratifica o lo rectifica ([resultados anulados](champion-review.md)).
 
 ## Pruebas
 

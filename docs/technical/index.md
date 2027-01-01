@@ -167,6 +167,8 @@ clasificación.
 
 → Plantillas y puntos deportivos, en desarrollo: [competition-scoring.md](competition-scoring.md)
 
+→ Anular un resultado y revisar al campeón, en desarrollo: [champion-review.md](champion-review.md)
+
 ### Replays
 
 Cómo se escribe un replay, su formato (JSONL comprimido con índice), dónde se guarda, cómo se lee

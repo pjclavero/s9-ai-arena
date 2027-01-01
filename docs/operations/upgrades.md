@@ -472,11 +472,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates` y `041_scoped_ratings`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings` y `045_champion_review`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (041 → 040 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (045 → 041 → 040 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -1044,7 +1044,10 @@ No hay datos que recuperar: el servicio no guardaba nada.
 - **Elo de versiones y de equipos (migración 041, `041_scoped_ratings`):** ver [rating-scopes.md](../technical/rating-scopes.md).
   - **Orden:** después de la 039, con los mismos roles y servicios. Empieza vacío: no recalcula el pasado. Probada en `apps/api/src/db/migration-041.test.ts`.
   - **Vuelta atrás:** el código anterior funciona con ella aplicada. `rollback:name 041_scoped_ratings` borra esos dos Elo y los perfiles, y **no se pueden reconstruir**. El Elo de los bots no cambia.
-  - **En las tres:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
+- **Anular un resultado y revisar al campeón (migración 045, `045_champion_review`):** ver [champion-review.md](../technical/champion-review.md).
+  - **Orden:** después de la 040. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos: con el worker anterior, una batalla anulada no devuelve su Elo. Probada en `apps/api/src/db/migration-045.test.ts`.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada, pero no devuelve el Elo de lo que se acabe de anular: espera a que no queden trabajos `update_standings`. `rollback:name 045_champion_review` se niega si ya hay historial, porque lo borraría.
+  - **En las cuatro:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

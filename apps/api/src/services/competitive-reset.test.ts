@@ -275,6 +275,13 @@ async function seed(db: Db): Promise<void> {
     template_version: rules.version,
     scoring: JSON.stringify(rules.scoring),
   });
+  await db("tournament_champion_events").insert({
+    tournament_id: T2,
+    status: "ratified",
+    previous_id: B1,
+    champion_id: B1,
+    reason: "x",
+  });
   await db("system_settings").insert({ key: "replays.janitor.enabled", value: JSON.stringify(false), updated_by: U1 });
   const [op] = await db("admin_operations").insert({ kind: "system.noop", status: "pending" }).returning("id");
   await db("admin_operations").where({ id: op.id }).update({ status: "cancelled", finished_at: db.fn.now() });

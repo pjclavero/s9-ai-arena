@@ -339,7 +339,7 @@ export async function previewSeason(db: Db, id: string, action: unknown): Promis
   return planOf(db, s, action as SeasonAction);
 }
 
-function reasonOf(v: unknown): string {
+export function reasonOf(v: unknown): string {
   if (typeof v !== "string" || !v.trim() || v.trim().length > 256 || v.includes("\0"))
     throw badRequest("Escribe el motivo, de hasta 256 caracteres");
   return v.trim();

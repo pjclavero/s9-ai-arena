@@ -170,6 +170,7 @@ export function ruleTemplateRoutes(db: Db): Router {
       rows: table.rows.map((r) => pointsRowToJson(r, who)),
       champion: shown && who(shown),
       championDiffers: champion.differs,
+      championStatus: t.champion_status,
       battlesWithoutStats: table.battlesWithoutStats,
     });
   });

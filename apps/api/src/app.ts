@@ -57,6 +57,7 @@ import { standingsRoutes } from "./routes/standings.js";
 // v1x:A · temporadas
 import { seasonRoutes } from "./routes/seasons.js";
 import { championshipRoutes } from "./routes/championships.js";
+import { championReviewRoutes } from "./routes/champion-review.js";
 // v1x:B · reglamento
 import { ruleTemplateRoutes } from "./routes/rule-templates.js";
 // v1x:C · Elo
@@ -393,6 +394,7 @@ export function createApp(cfg: AppConfig): express.Express {
   // v1x:A · temporadas
   app.use(seasonRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   app.use(championshipRoutes(cfg.db));
+  app.use(championReviewRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
   // v1x:B · reglamento
   app.use(ruleTemplateRoutes(cfg.db));
   // v1x:C · Elo

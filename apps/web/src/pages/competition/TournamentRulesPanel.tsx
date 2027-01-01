@@ -9,6 +9,7 @@ import { Button, Field, Panel } from "../../ui/primitives.js";
 import { V1_RULES, type TemplateKind } from "../../../../../packages/competition/templates.js";
 import type { ScoringRules } from "../../../../../packages/competition/contracts.js";
 import { ScoringEditor } from "./ScoringEditor.js";
+import type { ChampionStatus } from "./ChampionReview.js";
 import { PointsTable, type PointsTableRow } from "./PointsTable.js";
 import { RulesError } from "./RulesError.js";
 import { describeRules, type RuleTemplate } from "./rules-labels.js";
@@ -28,6 +29,7 @@ interface TablePayload {
   rows: PointsTableRow[];
   champion: { name: string } | null;
   championDiffers: boolean;
+  championStatus?: ChampionStatus;
   battlesWithoutStats: number;
 }
 
@@ -195,8 +197,10 @@ function ExplainedTable(props: { path: string }) {
           )}
           {t.championDiffers && (
             <p className="warn" data-testid="champion-differs">
-              El campeón se decidió al terminar el torneo y ya no es el que sale con la tabla de hoy. De momento se
-              conserva.
+              El campeón no es el que sale con la tabla de hoy.{" "}
+              {t.championStatus === "ratified" || t.championStatus === "rectified"
+                ? "Lo ha decidido un administrador tras revisarlo."
+                : "De momento se conserva."}
             </p>
           )}
           <PointsTable rows={t.rows} caption="Puntos de cada participante" />

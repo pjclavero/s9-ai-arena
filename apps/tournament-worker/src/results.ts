@@ -652,7 +652,7 @@ async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
 export const settleHooks: { beforeFinishCheck?: (tournamentId: string) => Promise<void> } = {};
 
 /** Cerrojo por torneo: serializa «último resultado» y «otra batalla que falla». */
-async function lockTournament(trx: Knex, tournamentId: string): Promise<void> {
+export async function lockTournament(trx: Knex, tournamentId: string): Promise<void> {
   await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", [`tournament-settle:${tournamentId}`]);
 }
 

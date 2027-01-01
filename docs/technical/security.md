@@ -85,9 +85,9 @@ Los roles son jerárquicos (rango = posición en la lista):
   | `team_captain` | 7 |
   | `organizer` | 20 |
   | `moderator` | 2 |
-  | `admin` | 98 |
+  | `admin` | 102 |
 
-  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` el 2027-01-01 (contrato 0.50.0, 223). Las 20 de `organizer` son generar mapas, crear, cerrar, cancelar y simular un torneo, gestionar su invitación, elegir su temporada y sus reglas, y llevar las plantillas propias; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
+  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` el 2027-01-01 (contrato 0.50.0, 227). Las 20 de `organizer` son generar mapas, crear, cerrar, cancelar y simular un torneo, gestionar su invitación, elegir su temporada y sus reglas, y llevar las plantillas propias; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
 - Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, cambio y recuperación de contraseña, cierre de sesión, auxiliares de torneos).

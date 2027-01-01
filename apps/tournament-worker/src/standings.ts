@@ -20,7 +20,16 @@
 import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import type { Knex } from "knex";
 import { invalidateStandingsCache, updateStandings } from "../../api/src/services/standings.js";
-import { isTechnicalLimit, pairingOf, seriesOutcome, sortTable, type TableRow } from "./results.js";
+import {
+  isTechnicalLimit,
+  lockTournament,
+  pairingOf,
+  seriesOutcome,
+  sortTable,
+  tournamentChampion,
+  type TableRow,
+} from "./results.js";
+import { reviewChampion, type ChampionStatus, type Decision } from "./champion.js";
 import { applyBattleRating, revertBattleRatingInTrx, seasonRatings, INITIAL_RATING } from "./ratings.js";
 import { applyScopedRatings, revertScopedRatingsInTrx } from "./scoped-ratings.js";
 import type { JobRow } from "./queue.js";
@@ -36,8 +45,11 @@ export async function handleUpdateStandings(job: JobRow, ctx: HandlerContext): P
   const t = await db("tournaments").where({ id: tournamentId }).first();
   if (!t) throw new Error(`update_standings: torneo ${tournamentId} inexistente`);
 
-  // T9.3: rating Elo de la batalla OFICIAL (idempotente por battle_id).
-  if (battleId) await applyBattleRating(db, battleId);
+  // T9.3: rating Elo de la batalla OFICIAL (idempotente por battle_id) o, si se ha anulado, su devolución.
+  if (battleId) {
+    await returnAnnulledRatings(db, battleId);
+    await applyBattleRating(db, battleId);
+  }
 
   await recomputeSeasonStandings(db, t.season_id as string, t.mode as string);
 
@@ -310,25 +322,61 @@ export type RevertOutcome =
   | "nothing_to_revert";
 
 /**
- * Anula a efectos competitivos una batalla OFICIAL terminada, esté o no puntuada ya.
- * En UNA transacción con la fila de la batalla bloqueada: pone la marca propia
- * `battles.reverted_at` (independiente del Elo) y deshace su Elo si lo tenía
- * (`revertBattleRatingInTrx`). Si el job `update_standings` de esa batalla llega después,
- * `applyBattleRating` ve la marca y no aplica Elo. Después recalcula la clasificación de su
- * temporada y modo. Idempotente. (Hoy no la invoca ningún endpoint: es el punto de entrada
- * para quien la necesite; ver informe EQ2.)
+ * Anula a efectos competitivos una batalla OFICIAL terminada, esté o no puntuada ya, dentro de la transacción de quien
+ * llama: pone la marca propia `battles.reverted_at` y, si el torneo había terminado, revisa a su campeón (champion.ts).
+ * Desde ahí no cuenta en ninguna tabla. Falta devolver su Elo (`returnAnnulledRatings`). No rehace ningún cruce ni toca
+ * una temporada cerrada.
+ *
+ * Cerrojos, en este orden: el torneo (el consultivo de su cierre y su fila), la batalla y la temporada.
  */
-export async function revertOfficialBattle(db: Knex, battleId: string): Promise<RevertOutcome> {
-  const outcome = await db.transaction(async (trx): Promise<RevertOutcome> => {
-    const b = await trx("battles").where({ id: battleId }).forUpdate().first();
-    if (!b || !b.official || b.status !== "finished" || isTechnicalLimit(b.result)) return "nothing_to_revert";
-    if (b.reverted_at) return "already_reverted";
-    const t = b.tournament_id ? await trx("tournaments").where({ id: b.tournament_id }).first("season_id") : undefined;
-    if (t && !(await seasonAcceptsResults(trx, t.season_id as string))) return "season_closed";
-    await trx("battles").where({ id: battleId }).update({ reverted_at: trx.fn.now() });
+export async function annulBattleInTrx(
+  trx: Knex.Transaction,
+  battleId: string,
+  by: Decision,
+): Promise<{ outcome: RevertOutcome; championStatus: ChampionStatus | null }> {
+  const not = (outcome: RevertOutcome) => ({ outcome, championStatus: null });
+  const tournamentId = (await trx("battles").where({ id: battleId }).first("tournament_id"))?.tournament_id;
+  if (tournamentId) await lockTournament(trx, tournamentId);
+  const t = tournamentId ? await trx("tournaments").where({ id: tournamentId }).forUpdate().first() : undefined;
+  const b = await trx("battles").where({ id: battleId }).forUpdate().first();
+  if (!b || !b.official || b.status !== "finished" || isTechnicalLimit(b.result)) return not("nothing_to_revert");
+  if (b.reverted_at) return not("already_reverted");
+  // Una oficial sin torneo puntuó en la temporada vigente entonces: la dice su apunte.
+  const seasonId = (t ?? (await trx("rating_events").where({ battle_id: battleId }).first("season_id")))?.season_id;
+  if (seasonId && !(await seasonAcceptsResults(trx, seasonId))) return not("season_closed");
+  const champion = t?.state === "finished" ? await tournamentChampion(trx, t) : null;
+  await trx("battles").where({ id: battleId }).update({ reverted_at: trx.fn.now() });
+  return {
+    outcome: "reverted",
+    championStatus: champion && (await reviewChampion(trx, t, champion, battleId, by)),
+  };
+}
+
+/** Devuelve los tres Elo de una batalla ya anulada. Idempotente; sobre una sin anular no hace nada. */
+export async function returnAnnulledRatings(db: Knex, battleId: string): Promise<void> {
+  await db.transaction(async (trx) => {
+    const b = await trx("battles").where({ id: battleId }).forUpdate().first("reverted_at");
+    if (!b?.reverted_at) return;
+    const event = await trx("rating_events").where({ battle_id: battleId }).first("season_id");
+    if (event && !(await seasonAcceptsResults(trx, event.season_id))) return;
     await revertBattleRatingInTrx(trx, battleId);
     await revertScopedRatingsInTrx(trx, battleId); // v1x:C
-    return "reverted";
+  });
+}
+
+/**
+ * La anulación entera, de una vez: marca, campeón, Elo y clasificación. Idempotente. La web la hace en dos pasos, porque
+ * la API no tiene permiso sobre el Elo: marca ella y el Elo lo devuelve el worker en `update_standings`.
+ */
+export async function revertOfficialBattle(
+  db: Knex,
+  battleId: string,
+  by: Decision = { actorId: null, reason: "Anulada fuera de la web" },
+): Promise<RevertOutcome> {
+  const outcome = await db.transaction(async (trx) => {
+    const done = await annulBattleInTrx(trx, battleId, by);
+    if (done.outcome === "reverted") await returnAnnulledRatings(trx, battleId);
+    return done.outcome;
   });
   if (outcome === "nothing_to_revert" || outcome === "season_closed") return outcome;
   const t = await db("battles")

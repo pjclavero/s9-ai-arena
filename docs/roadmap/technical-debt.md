@@ -684,7 +684,7 @@ Estados posibles:
 <a id="td-021"></a>
 ## TD-021 — Código muerto en motor y ratings
 
-- **Estado:** PARCIAL: `radioReaches` ya no existe. Quedan `revertBattleRating` y `revertOfficialBattle`, que sólo usan las pruebas.
+- **Estado:** PARCIAL: `radioReaches` ya no existe. Quedan `revertBattleRating` y `revertOfficialBattle`, que sólo usan las pruebas; la web anula con las piezas de la segunda ([resultados anulados](../technical/champion-review.md)).
 - **Auditoría 2027-01-01 (main `9c37f683`):** Sí. Quedan `revertBattleRating` y `revertOfficialBattle`, a las que sólo llaman las pruebas. Dónde: `apps/tournament-worker/src/ratings.ts:210`; `apps/tournament-worker/src/standings.ts:293`; prueba `standings-season.test.ts`.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `radioReaches` (`apps/arena-engine/src/sim/sensors.ts:227`) solo se importa en `sim/battle.ts:48` y no se llama; `revertBattleRating` (`apps/tournament-worker/src/ratings.ts:166`) solo lo usan los tests.
 - **Prioridad:** P4

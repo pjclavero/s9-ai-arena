@@ -10,8 +10,8 @@
  *
  * `s9_api` escribe sólo con las órdenes (INSERT, UPDATE, DELETE) que su código usa en cada tabla, sin bajar a columnas.
  * Un SELECT … FOR UPDATE o FOR SHARE exige UPDATE en cada tabla que bloquea, aunque no la cambie (`user_roles`).
- * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. Lo que nadie llama
- * en marcha no tiene permiso: `revertOfficialBattle` (tournament-worker) exige el rol dueño.
+ * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. El
+ * worker no puede anular una batalla: sólo devolver el Elo de una ya anulada.
  *
  * Los roles son globales del servidor y no viajan en `pg_dump`; por eso no es una migración. Se aplica al terminar
  * `cli.ts migrate|bootstrap` cuando los roles existen o hay contraseñas para crearlos.
@@ -95,8 +95,9 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_replay: "SELECT, UPDATE (diagnostics)",
   },
   battle_stats: { s9_api: RD, s9_worker: "SELECT, INSERT, DELETE" },
+  // La API no escribe en el Elo: al anular una batalla sólo la marca, y quien lo devuelve es el worker.
   ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
-  rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT" },
+  rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (reverted)" },
   standings: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, DELETE" },
   // Sin escritores en el código. DELETE: el reset de V1 la bloquea en exclusiva (LOCK TABLE lo exige).
   achievements: { s9_api: RD },
@@ -139,14 +140,16 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // El worker sólo las LEE: el cierre se coordina con un cerrojo consultivo (tournament-worker/src/season.ts).
   seasons: { s9_api: RIU, s9_worker: R },
   championships: { s9_api: RIU },
+  // Historial: sólo crece. El reset previo a V1 lo vacía por la clave ajena, sin permiso propio.
+  tournament_champion_events: { s9_api: RI },
   // v1x:B · reglamento
   rule_templates: { s9_api: RIU },
   rule_template_versions: { s9_api: RI },
   tournament_rules: { s9_api: RW, s9_worker: R },
   // v1x:C · Elo
-  // El worker no anula (`revertOfficialBattle` exige el rol dueño) ni ve los perfiles editables: sólo la copia congelada.
+  // El worker devuelve el Elo de una batalla anulada, pero no ve los perfiles editables: sólo la copia congelada.
   scoped_ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
-  scoped_rating_events: { s9_api: RD, s9_worker: RI },
+  scoped_rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (reverted)" },
   rating_profiles: { s9_api: RW },
   rating_season_profiles: { s9_api: RW, s9_worker: R },
   // v1x:D · alineaciones

@@ -252,6 +252,33 @@ export async function getChampionshipTable(
   };
 }
 
+/** Lo que aporta hoy un torneo a su campeonato, en orden. `null`: no está en ninguno. Para las vistas previas de un admin. */
+export async function championshipPoints(
+  db: Db,
+  auth: Parameters<typeof hiddenBotIds>[1],
+  tournament: { id: string; championship_id: string | null },
+) {
+  if (!tournament.championship_id) return null;
+  const c = (await db("championships").where({ id: tournament.championship_id }).first()) as Row;
+  const { rows } = await getChampionshipTable(db, auth, c.id, { admin: true });
+  return {
+    id: c.id as string,
+    name: c.name as string,
+    state: c.state as Championship["state"],
+    rows: rows.map((r) => {
+      const mine = r.contributions.find((x) => x.ref === tournament.id);
+      return {
+        id: r.participantId!,
+        name: r.name,
+        rank: r.rank,
+        total: r.total,
+        /** Lo que le da este torneo; 0 también si se descarta. */
+        fromTournament: mine?.counted ? mine.multiplied : 0,
+      };
+    }),
+  };
+}
+
 /** Borrador → en juego → cerrado. Cancelar se puede desde los dos primeros: suelta los torneos que no han jugado. */
 const NEXT: Record<string, string[]> = { draft: ["active", "cancelled"], active: ["closed", "cancelled"] };
 

@@ -19,6 +19,8 @@ import { m041_scoped_ratings } from "./migration-041.js";
 // v1x:D · alineaciones · import de la migración 042
 // v1x:E · mapas y despliegue · import de la migración 043
 // v1x:F · memoria · import de la migración 044
+// v1x:A · campeón provisional · import de la migración 045
+import { m045_champion_review } from "./migration-045.js";
 
 export interface Migration {
   name: string;
@@ -2106,6 +2108,8 @@ export const MIGRATIONS: Migration[] = [
   // v1x:D · alineaciones · migración 042
   // v1x:E · mapas y despliegue · migración 043
   // v1x:F · memoria · migración 044
+  // v1x:A · campeón provisional · migración 045
+  m045_champion_review,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2253,6 +2257,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
+  // v1x:A · tabla y columna propias (migration-045.test.ts). Se niega si ya hay historial.
+  "045_champion_review",
 ]);
 
 /**

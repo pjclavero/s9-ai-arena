@@ -34,6 +34,7 @@ import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
 import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
 import { TournamentCompetitionLine } from "./competition/TournamentCompetition.js"; // v1x:A
+import { ChampionLine, ChampionReviewPanel, type PublicChampion } from "./competition/ChampionReview.js"; // v1x:A
 import { clearInvitation, pendingInvitation } from "../tournament-invitation.js";
 
 export interface TournamentBattle {
@@ -133,7 +134,11 @@ export function BattleLink({ battle }: { battle: TournamentBattle }) {
  */
 export function TournamentDetailPage(props: { id: string; me: Me | null }) {
   const [detail, reloadDetail] = useResource(
-    () => api<Tournament>("GET", `/tournaments/${encodeURIComponent(props.id)}`),
+    () =>
+      api<Tournament & { championReview?: PublicChampion | null }>(
+        "GET",
+        `/tournaments/${encodeURIComponent(props.id)}`,
+      ),
     [props.id],
   );
 
@@ -402,6 +407,7 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                 )}
               </p>
               <TournamentCompetitionLine tournament={t} onChanged={reloadDetail} />
+              <ChampionLine review={t.championReview} />
               <TournamentSettings tournament={t} />
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (
@@ -582,6 +588,11 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
 
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
+
+      {/* v1x:A · sólo si se ha anulado alguna batalla que lo ponga en duda. */}
+      {detail.status === "ready" && detail.data.championReview && props.me?.roles.includes("admin") && (
+        <ChampionReviewPanel tournamentId={props.id} me={props.me} onDone={() => reloadDetail({ silent: true })} />
+      )}
 
       {/* v1x:B · con qué reglas puntúa y la tabla explicada. */}
       {detail.status === "ready" && (

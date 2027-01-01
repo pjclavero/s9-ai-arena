@@ -49,6 +49,7 @@ import {
   type ParticipantLike,
 } from "../battle-result.js";
 import { LiveStatus, StatusBadge } from "../ui/primitives.js";
+import { AnnulBattlePanel } from "./competition/AnnulBattlePanel.js"; // v1x:A
 
 interface DetailParticipant extends ParticipantLike {
   cpuMs?: number | null;
@@ -63,6 +64,8 @@ interface BattleDetail extends BattleLike {
   mapVersion: number;
   tournamentId?: string;
   official?: boolean;
+  /** v1x:A · un administrador anuló el resultado. */
+  annulled?: boolean;
   createdAt?: string;
   participants: DetailParticipant[];
   /** R-RULES · copia de las reglas con que se jugó (ausente en batallas anteriores). */
@@ -281,6 +284,14 @@ export function BattleDetailPage(props: { id: string; me?: Me | null }) {
             {stats.status === "ready" && Object.keys(stats.data.diagnostics ?? {}).length > 0 && (
               <DiagnosticsSection b={b} diagnostics={stats.data.diagnostics} />
             )}
+            {/* v1x:A · la API decide si se puede; aquí sólo se ofrece donde tiene sentido. */}
+            {props.me?.roles.includes("admin") &&
+              b.status === "finished" &&
+              b.official &&
+              b.tournamentId &&
+              !b.annulled && (
+                <AnnulBattlePanel battleId={props.id} me={props.me} onDone={() => reloadBattle({ silent: true })} />
+              )}
           </>
         )}
       </ResourceView>
@@ -302,6 +313,11 @@ function BattleHeader({ b }: { b: BattleDetail }) {
           {v.score && <> · marcador {v.score}</>}
           {v.endReason && <> · {v.endReason}</>}
           {v.agentsNote && <StatusBadge variant="warn"> · {v.agentsNote}</StatusBadge>}
+        </p>
+      )}
+      {b.annulled && (
+        <p className="warn" data-testid="battle-annulled">
+          Resultado anulado: la batalla se jugó, pero no cuenta para el rating ni para ninguna tabla.
         </p>
       )}
       {b.status === "failed" && (

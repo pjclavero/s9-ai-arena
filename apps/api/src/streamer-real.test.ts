@@ -450,6 +450,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "040_rule_templates",
       // v1x:C · scoped_ratings, scoped_rating_events, rating_profiles y rating_season_profiles: tablas propias.
       "041_scoped_ratings",
+      // v1x:A · historial del campeón y su estado: tabla y columna propias (migration-045.test.ts).
+      "045_champion_review",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

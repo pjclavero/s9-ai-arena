@@ -4495,6 +4495,114 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { description: 'tournament_season_locked · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  # v1x:A · anular un resultado y revisar al campeón
+  /admin/battles/{battleId}/annul/preview:
+    post:
+      tags: [admin]
+      operationId: previewBattleAnnulment
+      summary: >-
+        Qué pasaría al anular el resultado de una batalla oficial terminada: Elo que se devuelve, tabla, campeón,
+        campeonato y cruces que ya salieron de él. Lo calcula anulando en una transacción que se deshace: no cambia nada.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '200': { description: Vista previa, content: { application/json: { schema: { $ref: '#/components/schemas/AnnulmentPlan' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'battle_already_annulled · battle_not_annullable · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/battles/{battleId}/annul:
+    post:
+      tags: [admin]
+      operationId: annulBattle
+      summary: >-
+        Anula el resultado de una batalla oficial terminada. Deja de contar en el acto y, si el torneo había terminado y su
+        campeón ya no es el que sale, lo deja provisional. El worker devuelve los tres Elo y recalcula la clasificación
+        poco después (`update_standings`). No rehace cruces ni borra nada. No se puede deshacer. Queda en la auditoría
+        (`battle.annulled`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, confirmPhrase, password]
+              properties:
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de previewBattleAnnulment' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Resultado anulado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [battleId, annulled, championStatus]
+                properties:
+                  battleId: { type: string }
+                  annulled: { type: boolean }
+                  championStatus:
+                    description: 'null si el torneo no ha terminado'
+                    oneOf: [{ $ref: '#/components/schemas/ChampionStatus' }, { type: 'null' }]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'battle_already_annulled · battle_not_annullable · season_closed. No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/champion:
+    get:
+      tags: [admin, tournaments]
+      operationId: getChampionReview
+      summary: 'Campeón de un torneo, el que sale hoy de sus resultados, su historial y lo que aporta a su campeonato.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Revisión del campeón, content: { application/json: { schema: { $ref: '#/components/schemas/ChampionReview' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [admin, tournaments]
+      operationId: decideChampion
+      summary: >-
+        Ratifica a un campeón provisional o lo rectifica hacia otro participante del torneo. Sólo cambia quién consta como
+        campeón: ni puntos, ni Elo, ni clasificación; por eso vale con la temporada cerrada. Queda en el historial y en la
+        auditoría (`tournament.champion_ratified`, `tournament.champion_rectified`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, version, reason, confirmPhrase, password]
+              properties:
+                decision: { enum: [ratify, rectify] }
+                championId: { type: string, description: 'Sólo al rectificar: bot o equipo del torneo' }
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de getChampionReview' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Cómo queda, content: { application/json: { schema: { $ref: '#/components/schemas/ChampionReview' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · champion_not_in_doubt. No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
   /championships:
     get:
       tags: [seasons]
@@ -4928,7 +5036,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [state, unit, rows, champion, championDiffers, battlesWithoutStats]
+                required: [state, unit, rows, champion, championDiffers, championStatus, battlesWithoutStats]
                 properties:
                   state: { type: string }
                   unit: { enum: [bot, team] }
@@ -4941,6 +5049,7 @@ paths:
                     description: >-
                       El campeón guardado al terminar ya no es el primero de la tabla, normalmente porque se anuló alguna
                       batalla. Se conserva.
+                  championStatus: { $ref: '#/components/schemas/ChampionStatus' }
                   battlesWithoutStats:
                     type: integer
                     description: Batallas cuyas bonificaciones todavía no se han podido contar
@@ -5268,6 +5377,104 @@ components:
             rankedBots: { type: integer }
             convertedAt: { type: string, format: date-time, nullable: true, description: 'Cuándo pasó de oficial a pruebas' }
             closeReason: { type: string, nullable: true }
+    ChampionStatus:
+      enum: [firm, provisional, ratified, rectified]
+      description: >-
+        `provisional`: se anuló una batalla y el campeón está por confirmar. Se conserva hasta que un administrador lo
+        ratifica o lo rectifica.
+    NamedParticipant:
+      type: object
+      required: [id, name]
+      properties: { id: { type: string }, name: { type: string } }
+    NamedParticipantOrNull:
+      oneOf: [{ $ref: '#/components/schemas/NamedParticipant' }, { type: 'null' }]
+    TableChange:
+      type: object
+      required: [id, name, before, after]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        before: { type: object, description: 'Puesto 0: no estaba', properties: { rank: { type: integer }, total: { type: number } } }
+        after: { type: object, properties: { rank: { type: integer }, total: { type: number } } }
+    AnnulmentPlan:
+      type: object
+      required: [battleId, tournament, ratings, table, champion, championship, laterMatches, confirmPhrase]
+      properties:
+        battleId: { type: string }
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        ratings:
+          type: array
+          description: 'Elo que se devuelve. Vacío: no había movido ninguno, y ya no lo moverá.'
+          items:
+            type: object
+            required: [scope, name, from, to]
+            properties: { scope: { enum: [bot, bot_version, team] }, name: { type: string }, from: { type: number }, to: { type: number } }
+        table: { type: array, description: 'Filas que cambian en la tabla del torneo', items: { $ref: '#/components/schemas/TableChange' } }
+        champion:
+          type: [object, 'null']
+          description: 'Sólo si el torneo ha terminado. `status` es el estado en que queda.'
+          properties:
+            current: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+            computed: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+            status: { $ref: '#/components/schemas/ChampionStatus' }
+        championship:
+          type: [object, 'null']
+          description: 'El campeonato del torneo, recalculado con sus reglas fijadas'
+          properties:
+            id: { type: string }
+            name: { type: string }
+            state: { type: string }
+            changes: { type: array, items: { $ref: '#/components/schemas/TableChange' } }
+        laterMatches:
+          type: array
+          description: 'Cruces emparejados a partir de este resultado. No se rehacen.'
+          items:
+            type: object
+            required: [id, round, home, away, played]
+            properties: { id: { type: string }, round: { type: integer }, home: { type: string }, away: { type: string }, played: { type: boolean } }
+        confirmPhrase: { type: string }
+    ChampionReview:
+      type: object
+      required: [tournament, status, version, champion, computed, participants, canRatify, canRectify, seasonClosed, championship, history, confirmPhrases]
+      properties:
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        status: { $ref: '#/components/schemas/ChampionStatus' }
+        version: { type: integer }
+        champion: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+        computed: { allOf: [{ $ref: '#/components/schemas/NamedParticipantOrNull' }], description: 'El que sale hoy, sin las batallas anuladas' }
+        participants: { type: array, items: { $ref: '#/components/schemas/NamedParticipant' } }
+        canRatify: { type: boolean }
+        canRectify: { type: boolean }
+        seasonClosed: { type: boolean }
+        championship:
+          type: [object, 'null']
+          description: 'Lo que aporta hoy este torneo a su campeonato. Ratificar o rectificar no lo cambia.'
+          properties:
+            id: { type: string }
+            name: { type: string }
+            state: { type: string }
+            rows:
+              type: array
+              items:
+                type: object
+                properties: { id: { type: string }, name: { type: string }, rank: { type: integer }, total: { type: number }, fromTournament: { type: number } }
+        history:
+          type: array
+          description: 'De lo último a lo primero. No se borra.'
+          items:
+            type: object
+            required: [id, status, at, by, reason, battleId, previous, champion, computed]
+            properties:
+              id: { type: string }
+              status: { $ref: '#/components/schemas/ChampionStatus' }
+              at: { type: string, format: date-time }
+              by: { type: string, nullable: true }
+              reason: { type: string }
+              battleId: { type: string, nullable: true }
+              previous: { $ref: '#/components/schemas/NamedParticipant' }
+              champion: { $ref: '#/components/schemas/NamedParticipant' }
+              computed: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+        confirmPhrases: { type: object, properties: { ratify: { type: string }, rectify: { type: string } } }
     SeasonPlan:
       type: object
       required: [action, season, allowed, problem, blockers, unfinished, closes, tournaments, battles, rankedBots, leavesNoOfficial, confirmPhrase]
@@ -6195,6 +6402,13 @@ components:
             season: { allOf: [{ $ref: '#/components/schemas/SeasonRef' }], description: 'Sólo en getTournament' }
             championship: { type: object, nullable: true, description: 'Sólo en getTournament', properties: { id: { type: string }, name: { type: string } } }
             seasonLocked: { type: boolean, description: 'Sólo en getTournament: ya no puede cambiar de temporada' }
+            championReview:
+              type: object
+              nullable: true
+              description: 'Sólo en getTournament. null mientras el campeón sea firme. Sin motivo ni quién lo decidió.'
+              properties:
+                status: { enum: [provisional, ratified, rectified] }
+                champion: { type: object, properties: { id: { type: string, nullable: true }, name: { type: string } } }
             battlePlan:
               type: object
               description: 'TD-085 · sólo en getTournament: batallas del torneo completo con lo inscrito ahora.'
@@ -6290,6 +6504,7 @@ components:
         mapVersion: { type: integer }
         rulesetId: { type: string }
         mapName: { type: string, description: 'UX-D · nombre del mapa para la UI.' }
+        annulled: { type: boolean, description: 'Presente y true si un administrador anuló el resultado: no cuenta en ningún sitio' }
         createdAt: { type: string, format: date-time }
         participants:
           type: array

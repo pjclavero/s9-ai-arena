@@ -197,6 +197,8 @@ export function battleToJson(
       };
     }),
     result: b.result ?? undefined,
+    // v1x:A · anulada por un administrador: se jugó, pero no cuenta.
+    ...(b.reverted_at ? { annulled: true } : {}),
     failureKind: b.failure_kind,
     createdAt: b.created_at ? new Date(b.created_at as string).toISOString() : undefined,
     startedAt: b.started_at ? new Date(b.started_at as string).toISOString() : undefined,
