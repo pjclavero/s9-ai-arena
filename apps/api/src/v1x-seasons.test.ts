@@ -229,6 +229,27 @@ describe("v1x:A · temporadas", () => {
     expect((await table("season-1"))[0].wins).toBe(2); // la de pruebas lleva su propia cuenta
   });
 
+  it("ni un límite técnico o de grabación, ni una batalla anulada, ni una no oficial cuentan en nada", async () => {
+    const official = rowsOnly(await scored(season.id));
+    const ended = (endReason: string) => ({
+      result: JSON.stringify({ winner: null, score: { A: 0, B: 0 }, endReason }),
+    });
+    for (const change of [
+      ended("technical_limit"),
+      ended("recording_limit"),
+      { reverted_at: new Date() },
+      { official: false },
+    ]) {
+      const t = (await newTournament()).body.id as string;
+      const battleId = await battleOver(t);
+      await h.db("battles").where({ id: battleId }).update(change);
+      await h.db("tournaments").where({ id: t }).update({ state: "finished" });
+      expect(await applyBattleRating(worker, battleId)).toBe(false);
+      await recomputeSeasonStandings(worker, season.id, "deathmatch");
+      expect(rowsOnly(await scored(season.id)), JSON.stringify(change)).toEqual(official);
+    }
+  });
+
   it("un torneo cambia de temporada mientras no haya jugado, y sólo lo cambia quien lo gestiona", async () => {
     const id = (await newTournament({ seasonId: "season-1" })).body.id as string;
     const move = (seasonId: unknown, who = "organizer") =>
@@ -256,6 +277,14 @@ describe("v1x:A · temporadas", () => {
     expect((await run(season.id, "close")).body.blockers).toMatchObject([{ kind: "result", state: "finished" }]);
     await applyPending();
     expect(await preview(season.id, "close")).toMatchObject({ allowed: true, blockers: [] });
+    // Un torneo cancelado con una batalla aún en marcha: su resultado también contaría.
+    const cancelled = (await newTournament()).body.id as string;
+    const running = await battleOver(cancelled);
+    await h.db("battles").where({ id: running }).update({ status: "running" });
+    await h.db("tournaments").where({ id: cancelled }).update({ state: "cancelled" });
+    expect((await preview(season.id, "close")).blockers).toMatchObject([{ kind: "result", state: "cancelled" }]);
+    await h.db("battles").where({ id: running }).update({ status: "failed" });
+    expect((await preview(season.id, "close")).allowed).toBe(true);
   });
 
   it("el cierre espera al resultado que se está escribiendo, y el que llega después ya no cuenta", async () => {

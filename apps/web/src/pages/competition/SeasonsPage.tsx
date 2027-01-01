@@ -69,7 +69,7 @@ function Blockers(props: { plan: SeasonPlan }) {
             `${labelOf(TOURNAMENT_STATE_NAME, b.state).toLowerCase()}, con ${b.battles} batallas. Tiene que terminar, cancelarse o, si no ha jugado, cambiar de temporada.`
           ) : (
             <>
-              ha terminado, pero falta aplicar el resultado de {b.battles} batallas. Espera un momento o míralo en{" "}
+              falta aplicar el resultado de {b.battles} batallas. Espera un momento o míralo en{" "}
               <a href="#/queue">Batallas y cola</a>.
             </>
           )}

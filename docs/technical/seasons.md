@@ -42,7 +42,7 @@ Sin ninguna oficial abierta, `GET /standings` sin `seasonId` devuelve una lista 
 
 ## Cerrar mientras se juega
 
-El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar o un resultado sin aplicar (trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
+El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar o un resultado sin aplicar (una batalla todavía en marcha de un torneo cancelado, o trabajos `process_result` y `update_standings` en cola, en curso o en revisión).
 
 Quien escribe un resultado toma un cerrojo compartido de la temporada, y quien la cierra, el exclusivo. Así, lo que ya se estaba escribiendo entra entero, y lo que llega después no cuenta. Crear un torneo bloquea la fila de su temporada, con el mismo efecto.
 

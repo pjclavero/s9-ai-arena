@@ -211,7 +211,10 @@ export interface SeasonPlan {
   confirmPhrase: string;
 }
 
-/** Torneos sin terminar y, después, resultados terminados que el worker aún no ha aplicado (o que están por revisar). */
+/**
+ * Torneos sin terminar y, después, resultados que faltan en los terminados o cancelados: batallas aún en marcha y las que
+ * el worker no ha aplicado (o están por revisar). Sin esto se perderían: una temporada cerrada no los admite.
+ */
 async function blockersOf(db: Db, id: string): Promise<SeasonBlocker[]> {
   const { rows } = (await db.raw(
     `SELECT 'tournament' AS kind, t.id, t.name, t.state,
@@ -223,12 +226,13 @@ async function blockersOf(db: Db, id: string): Promise<SeasonBlocker[]> {
   )) as { rows: Row[] };
   // En una sentencia POSTERIOR: un torneo termina en la misma transacción que encola su último resultado.
   const pending = (await db.raw(
-    `SELECT 'result' AS kind, t.id, t.name, t.state, count(DISTINCT b.id)::int AS battles
-       FROM jobs j
-       JOIN battles b ON b.id::text = j.payload->>'battleId'
+    `SELECT 'result' AS kind, t.id, t.name, t.state, count(*)::int AS battles
+       FROM battles b
        JOIN tournaments t ON t.id = b.tournament_id
-      WHERE j.kind IN ('process_result','update_standings') AND j.status IN ('queued','running','needs_review')
-        AND t.season_id = :id AND t.state IN ('finished','cancelled')
+      WHERE t.season_id = :id AND t.state IN ('finished','cancelled')
+        AND (b.status = 'running' OR b.id::text IN (
+              SELECT j.payload->>'battleId' FROM jobs j
+               WHERE j.kind IN ('process_result','update_standings') AND j.status IN ('queued','running','needs_review')))
       GROUP BY t.id, t.name, t.state ORDER BY t.name, t.id`,
     { id },
   )) as { rows: Row[] };
