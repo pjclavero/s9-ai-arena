@@ -74,4 +74,4 @@ Nadie elige en directo: valen las preferencias guardadas (`favourites`, `vetoes`
 - `Battle.defaultStarts(config)` dice dónde saldría cada bot sin despliegue y cuánto gira su torreta.
 - El replay guarda la **salida real**, no la formación pedida. `verify` parte de ella.
 - Las reapariciones usan las salidas del mapa.
-- Por qué no sube la versión del motor: [ADR-XXX](../adr/ADR-XXX-salida-inicial-en-el-motor.md).
+- Por qué no sube la versión del motor: [ADR-039](../adr/ADR-039-salida-inicial-en-el-motor.md).
