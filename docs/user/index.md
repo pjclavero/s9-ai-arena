@@ -42,6 +42,7 @@ crear bot → programarlo → equiparlo → publicar una versión → batallas �
 | Ver una batalla en directo | [Visor y espectador](viewer.md) |
 | Revisar una batalla terminada | [Replays](replays.md) |
 | Medir cómo juega mi bot | [Estadísticas](statistics.md) |
+| Que mi bot recuerde entre batallas, y probar caminos distintos | [Memoria](memory.md) |
 | Gestionar la plataforma (administradores) | [Administración](administration.md) |
 
 ## La ayuda está también dentro de la web
