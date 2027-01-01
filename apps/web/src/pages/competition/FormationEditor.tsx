@@ -280,7 +280,7 @@ export function FormationEditor(props: {
             pointerEvents="none"
           >
             <rect width={arena.widthM} height={arena.heightM} fill="#1c2620" />
-            {[...arena.walls, ...arena.destructibles].map((b, i) => (
+            {([...arena.walls, ...arena.destructibles] as DeployMap["walls"]).map((b, i) => (
               <rect
                 key={i}
                 x={b.position.x - b.halfW}
@@ -288,11 +288,7 @@ export function FormationEditor(props: {
                 width={2 * b.halfW}
                 height={2 * b.halfH}
                 fill={i < arena.walls.length ? "#77818c" : "#8a6a3b"}
-                transform={
-                  "rotation" in b && b.rotation
-                    ? `rotate(${b.rotation * DEG} ${b.position.x} ${b.position.y})`
-                    : undefined
-                }
+                transform={b.rotation ? `rotate(${b.rotation * DEG} ${b.position.x} ${b.position.y})` : undefined}
               />
             ))}
           </g>

@@ -34,6 +34,58 @@ export interface DeployMap {
   spawns: { team: string; position: Pt; heading: number }[];
 }
 
+interface Shape {
+  shape: string;
+  position?: Pt;
+  widthM?: number;
+  heightM?: number;
+  radiusM?: number;
+  rotation?: number;
+  points?: Pt[];
+}
+/** Documento de mapa tal como lo entrega la API. */
+export interface MapDocument {
+  widthM: number;
+  heightM: number;
+  layers: {
+    walls: Shape[];
+    destructibles?: Shape[];
+    zones?: (Shape & { zoneType: string })[];
+    spawns: DeployMap["spawns"];
+  };
+}
+
+/**
+ * Del documento de mapa a lo que hace falta aquí. Hace lo mismo que `toEngineMap` (lo comprueba la prueba), que la web no
+ * puede importar: no está en su imagen.
+ */
+export function deployMapOf(doc: MapDocument): DeployMap {
+  const box = (s: Shape) => {
+    if (s.shape === "polygon") {
+      const xs = (s.points ?? []).map((p) => p.x);
+      const ys = (s.points ?? []).map((p) => p.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      return { position: { x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, halfW: (x1 - x0) / 2, halfH: (y1 - y0) / 2 };
+    }
+    const position = s.position ?? { x: 0, y: 0 };
+    if (s.shape === "circle") return { position, halfW: s.radiusM ?? 0, halfH: s.radiusM ?? 0 };
+    return { position, halfW: (s.widthM ?? 0) / 2, halfH: (s.heightM ?? 0) / 2, rotation: s.rotation ?? 0 };
+  };
+  return {
+    widthM: doc.widthM,
+    heightM: doc.heightM,
+    walls: doc.layers.walls.map(box),
+    destructibles: (doc.layers.destructibles ?? []).map(box),
+    zones: (doc.layers.zones ?? [])
+      .filter((z) => z.zoneType === "damage")
+      .map((z) => {
+        const b = box(z);
+        return { kind: "damage", position: z.position ?? { x: 0, y: 0 }, radiusM: Math.min(b.halfW, b.halfH) };
+      }),
+    spawns: doc.layers.spawns.map(({ team, position, heading }) => ({ team, position, heading })),
+  };
+}
+
 /** Separación deseada: dos chasis pesados caben con su hueco. */
 const SPACING_M = 2 * CHASSIS_RADIUS_M.heavy + DEPLOY_MARGIN_M;
 

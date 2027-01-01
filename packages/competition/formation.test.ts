@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isClearOfMap, type ArenaMap } from "../../apps/arena-engine/src/sim/modes.js";
+import { toEngineMap } from "../../apps/map-service/src/to-engine-map.js";
+import type { InternalMap } from "../../apps/map-service/src/types.js";
 import { EXAMPLES } from "./examples.js";
 import {
   CHASSIS_RADIUS_M,
   DEPLOY_ZONE_RADIUS_M,
+  deployMapOf,
   deployZone,
   exportFormation,
   importFormation,
@@ -113,6 +116,34 @@ describe("formaciones", () => {
   it("en un mapa corto las dos zonas dejan hueco entre ellas", () => {
     const s = (team: string, x: number) => ({ team, position: { x, y: 10 }, heading: 0 });
     expect(deployZone([s("a", 5)], [s("b", 20)]).radiusM).toBe(5);
+  });
+
+  it("lee un documento de mapa igual que el motor", () => {
+    const doc = JSON.parse(
+      readFileSync(new URL("../../maps/mvp-arena-01.json", import.meta.url), "utf8"),
+    ) as InternalMap;
+    doc.layers.walls.push(
+      { shape: "circle", position: { x: 50, y: 20 }, radiusM: 3 },
+      { shape: "rect", position: { x: 70, y: 20 }, widthM: 4, heightM: 9, rotation: 0.3 },
+      {
+        shape: "polygon",
+        points: [
+          { x: 1, y: 2 },
+          { x: 5, y: 2 },
+          { x: 3, y: 9 },
+        ],
+      },
+    );
+    doc.layers.zones = [
+      { objectId: "z1", zoneType: "damage", shape: "rect", position: { x: 9, y: 9 }, widthM: 4, heightM: 6 },
+      { objectId: "z2", zoneType: "cover", shape: "circle", position: { x: 9, y: 9 }, radiusM: 2 },
+    ];
+    const engine = toEngineMap(doc);
+    const mine = deployMapOf(doc);
+    expect(mine.spawns).toEqual(engine.spawns);
+    for (let x = 0; x <= doc.widthM; x += 0.9)
+      for (let y = 0; y <= doc.heightM; y += 0.9)
+        expect(misfit({ x, y }, 1.6, mine), `${x},${y}`).toBe(misfit({ x, y }, 1.6, engine));
   });
 
   it("dice lo mismo que el motor sobre qué punto está libre", () => {
