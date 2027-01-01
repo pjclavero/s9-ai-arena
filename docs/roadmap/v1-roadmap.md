@@ -147,6 +147,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Fases visuales R16.4–R16.8 (sonido, texturas, niebla y sombreado, shaders, CDN) | R16.1–R16.3 hechas | `docs/roadmap/pending-features.md` |
 | Utilidades (comando `utility`) | El catálogo no trae piezas de utilidad y el comando se rechaza. Exige versión nueva del motor | [pending-features.md](pending-features.md#utilidades), #233 |
 | Visión compartida de equipo (`sharedTeamVision`) | Se anuncia siempre `false`; la simulación no la tiene. Exige versión nueva del motor | [pending-features.md](pending-features.md#vision-compartida), #232 |
+| **Reglamento de equipos (V1.1)**: seguir con los bots que arrancan, incomparecencia, partidas sin resultado, y descalificados sin puntos por la victoria de sus compañeros | **Sólo diseño**, aprobado en concepto por el operador; quedan cinco decisiones. No exige versión nueva del motor | [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md), [TD-088](technical-debt.md#td-088) |
 | SDK .NET y SDK Java | Sólo `README.md` | `sdks/dotnet`, `sdks/java` |
 | Percepción de objetivos en captura de bandera | `observation.objectives` sólo da la posición de la bandera en su base; ningún sensor detecta la caída ni la transportada | rescatado de #326; [objetivos](../user/bots/objetivos.md) |
 | Ampliar blindajes, chasis y energía | Hoy hay 5 chasis, 8 blindajes y 3 piezas de energía. Auditar primero las diferencias reales; piezas nuevas sólo con un hueco demostrado | rescatado de #326; `docs/user/equipment-catalog.md` |
