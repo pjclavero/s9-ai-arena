@@ -106,6 +106,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   correcto para un bot cuya última versión está retirada.
 
 ### Cambiado
+- Streaming: el límite de CPU del retransmisor pasa de 3 a 4,5, con la misma prioridad baja. Grabando una 4v4 a 1080p30,
+  los fotogramas perdidos bajaron a menos de la mitad.
 - Equipos: ya no se añade a nadie directamente por su correo, tampoco como administrador. Quitar a un miembro retira
   además la inscripción del equipo en los torneos abiertos donde contaba con sus bots (#395).
 - Contrato de API (OpenAPI) 0.39.0, aditivo: `battleMode` en los trabajos de la cola (#376).

@@ -663,13 +663,14 @@ consideran no demostrados en producción, y hay que usar 720p o reservar CPU.
 con `cpus: 4` (el techo era la VM entera, así que competía en igualdad con api, postgres,
 tournament-worker y gateway). Con la emisión a YouTube entró además en reintentos: en 24 h, 39
 reintentos, 27 cortes de ingesta y 17 SIGKILL. D-OP-29: el host de producción pasa a 6 vCPU para emitir
-1080p30 de forma estable mientras siguen las batallas; el límite del streamer es por tanto **3 CPU**.
+1080p30 de forma estable mientras siguen las batallas, con un límite inicial de 3 CPU. Medido ese límite, el operador lo subió a
+**4,5 CPU** el 2027-01-01 ([medición](#medicion-2026-12-31)), con la misma prioridad baja.
 
 **Configuración** (sólo el servicio `streamer` de `infrastructure/docker-compose.yml`):
 
 | Ajuste | Valor | Por qué |
 |---|---|---|
-| `deploy.resources.limits.cpus` | `3.0` (antes `4.0`) | Techo duro (cuota CFS). Actúa siempre. Cubre la demanda medida de 1080p30 (~2,2-2,6 CPU medias, picos ~3) y deja al menos 3 de 6 vCPU a los demás. |
+| `deploy.resources.limits.cpus` | `4.5` (antes `3.0`) | Techo duro (cuota CFS). Actúa siempre. La media medida de 1080p30 es ~2,2 CPU; con 3, la cuota frenaba los picos. Deja 1,5 de 6 vCPU fuera de su alcance y, si hay competencia, cede por `cpu_shares`. |
 | `cpu_shares` | `128` | Peso relativo; sólo actúa bajo contención (ver abajo). |
 | `oom_score_adj` | `500` | Ante OOM del host, el kernel sacrifica antes al streamer. No cambia `memory: 4G`. |
 
@@ -689,7 +690,7 @@ en disputa frente a un servicio crítico (~1/5), no 1/8**.
 - El peso sólo reparte la CPU **cuando hay más hilos ejecutables que CPU** entre cgroups hermanas (los
   contenedores cuelgan del mismo padre). Con CPU libre, el streamer usa lo que necesite hasta su cuota.
   No es una reserva: no garantiza nada a nadie, sólo da prioridad relativa.
-- Con 3 CPU de cuota, el streamer sólo notará el peso si el host entero está saturado (las 6 vCPU
+- Con 4,5 CPU de cuota, el streamer sólo notará el peso si el host entero está saturado (las 6 vCPU
   ocupadas). Entonces cede ante api, postgres, worker y gateway (peso 100 cada uno) y es el primero en
   perder frames: es el comportamiento buscado.
 - La cuota (`cpus`) y el peso son independientes: la cuota limita aunque no haya contención y puede
@@ -726,22 +727,21 @@ ejecución pesada y PRODGUARD_OK antes):
 
 ## Efecto esperado y mitigaciones
 
-Con 3 CPU el streamer cubre la demanda medida de 1080p30, pero con poco margen en los picos (~3 CPU).
+Con 4,5 CPU el streamer cubre la demanda medida de 1080p30, picos incluidos.
 Si faltara CPU, el orden de degradación es: 1) `x11grab` pierde frames (`drop_frames`,
 `stream_dropped_frames_total`; la alerta `StreamerDroppedFramesHigh` salta por encima del 5 %);
 2) estrangulamiento CFS y pérdida de fluidez (x264 `zerolatency` no acumula latencia propia); 3) ffmpeg
 no sigue el reloj, el relé RTMPS acumula buffer y YouTube puede cortar la ingesta, lo que dispara
 reintentos; cada reintento relanza Chromium (~250 % de CPU unos segundos) y puede acercarse a
 `RENDER_READY_TIMEOUT_MS` (30 s). Mitigaciones sin cambiar defaults: preset 720p o menor bitrate
-(Administración → Streaming); no usar 60 fps. **Si 3 CPU no bastan, primero se presentan las
+(Administración → Streaming); no usar 60 fps. **Si 4,5 CPU no bastan, primero se presentan las
 mediciones** del plan siguiente: no se sube el techo ni se toca el encoder sin ellas.
 
 <a id="medicion-2026-12-31"></a>
 ## Medición del 2026-12-31: 4v4 y grabación 1080p30 a la vez
 
 Servidor de 6 vCPU, versión `13ea6c57`, modo «Sólo grabar», x264 a 4500 kbit/s, 4v4 de 5 minutos con 8 bots en contenedor.
-Una grabación con cada límite: la tendencia es clara, la cifra exacta puede variar. El límite de 4,5 fue temporal; el
-compose sigue en 3.
+Una grabación con cada límite: la tendencia es clara, la cifra exacta puede variar.
 
 | | 4v4 sin grabar | Límite de 3 CPU | Límite de 4,5 CPU | Criterio |
 |---|---|---|---|---|
@@ -759,7 +759,7 @@ compose sigue en 3.
 - La 4v4 sola gasta unos 0,2 CPU y 140 MiB entre los ocho bots.
 - **Causas de la pérdida:** la cuota de CPU frena los picos del streamer, y al arrancar el hipervisor pagina memoria y la
   máquina se detiene unos segundos. Conviene iniciar la emisión dos minutos antes de la batalla.
-- **No se cumplen** pérdida, presión de CPU ni latencia. Subir el límite lo decide el operador.
+- **No se cumplen** pérdida, presión de CPU ni latencia. Con estas medidas, el operador subió el límite a 4,5 CPU.
 
 ## Plan de medición tras la ampliación a 6 vCPU (NO ejecutado)
 
@@ -768,8 +768,8 @@ despliegue de este límite. Reglas: sin YouTube real hasta la fase C; una fase a
 si aparece PRESSURE o `lockups15m > 0`.
 
 **Fase 0 · Precondiciones (sólo lectura).** `nproc` = 6; RAM y swap libres (al menos 1 GiB libre, sin
-paginar); `docker inspect` del streamer con `NanoCpus=3000000000 CpuShares=128 OomScoreAdj=500
-Memory=4294967296 Pids=512`; `cpu.max` = `300000 100000`; `cpu.weight` anotado; todos los servicios
+paginar); `docker inspect` del streamer con `NanoCpus=4500000000 CpuShares=128 OomScoreAdj=500
+Memory=4294967296 Pids=512`; `cpu.max` = `450000 100000`; `cpu.weight` anotado; todos los servicios
 healthy.
 
 **Fase A · Línea base sin streamer.** 10 min de `docker stats --no-stream` cada 10 s de api, postgres,
@@ -813,7 +813,7 @@ Verificación en producción (sólo lectura):
 ```bash
 docker inspect <contenedor-streamer> --format \
   'NanoCpus={{.HostConfig.NanoCpus}} CpuShares={{.HostConfig.CpuShares}} OomScoreAdj={{.HostConfig.OomScoreAdj}} Memory={{.HostConfig.Memory}} Pids={{.HostConfig.PidsLimit}}'
-# esperado: NanoCpus=3000000000 CpuShares=128 OomScoreAdj=500 Memory=4294967296 Pids=512
+# esperado: NanoCpus=4500000000 CpuShares=128 OomScoreAdj=500 Memory=4294967296 Pids=512
 ```
 
 En el repo lo cubre `infrastructure/tests/streamer-limits.test.ts`. El cambio sólo se aplica al

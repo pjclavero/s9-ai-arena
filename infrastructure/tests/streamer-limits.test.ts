@@ -33,9 +33,9 @@ function composeDisponible(): boolean {
 }
 
 describe("streamer: límite de CPU y prioridad (D-OP-26)", () => {
-  it("el techo de CPU es 3 (no la VM entera) y conserva memoria y pids", () => {
+  it("el techo de CPU es 4,5 (no la VM entera: 6) y conserva memoria y pids", () => {
     const l = services.streamer.deploy.resources.limits;
-    expect(Number(l.cpus)).toBe(3);
+    expect(Number(l.cpus)).toBe(4.5);
     const mem = bytesOf(l.memory);
     expect(mem, `memory=${l.memory}`).toBeGreaterThan(0);
     expect(mem, "la memoria del streamer no sube por encima de la de main (4G)").toBeLessThanOrEqual(
@@ -95,7 +95,7 @@ describe("streamer: límite de CPU y prioridad (D-OP-26)", () => {
       const s = JSON.parse(out).services.streamer;
       expect(Number(s.cpu_shares)).toBe(128);
       expect(Number(s.oom_score_adj)).toBe(500);
-      expect(Number(s.deploy.resources.limits.cpus)).toBe(3);
+      expect(Number(s.deploy.resources.limits.cpus)).toBe(4.5);
       const mem = bytesOf(s.deploy.resources.limits.memory);
       expect(mem).toBeGreaterThan(0);
       expect(mem).toBeLessThanOrEqual(MEMORIA_MAX_STREAMER);
