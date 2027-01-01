@@ -343,7 +343,7 @@ describe("actualizar un bot inscrito", () => {
 
 describe("sustitución al empezar", () => {
   /** Bloquea con los inscritos, estropea al titular 1 y juega: entra el primer suplente y consta el motivo. */
-  async function played(breakStarter: (t: string, bot: string) => Promise<Partial<BattleRunnerDeps> | void>) {
+  async function played(breakStarter: (t: string, bot: string) => Promise<Partial<BattleRunnerDeps> | undefined>) {
     const { red } = f;
     const db = f.h.db;
     const t = await f.openTournament(policyOf());
@@ -388,6 +388,7 @@ describe("sustitución al empezar", () => {
           const verdict = await evaluateTournamentBudget(db, [ref], 1);
           const [{ costCredits }] = [...verdict.values()];
           await db("tournaments").where({ id: t }).update({ budget_credits: costCredits });
+          return undefined;
         }),
       ).toEqual(["over_budget"]);
     } finally {
@@ -408,6 +409,7 @@ describe("sustitución al empezar", () => {
           await db("bot_loadouts")
             .where({ id: row.id })
             .update({ modules: JSON.stringify(noAmmo) });
+          return undefined;
         }),
       ).toEqual(["loadout_not_eligible"]);
     } finally {
@@ -428,6 +430,11 @@ describe("por jornadas", () => {
     const [{ id: second }] = await db("matches")
       .insert({ tournament_id: t, round: 2, slot: "R2M1", pairing: JSON.stringify(pairing) })
       .returning("id");
+    // La primera se retrasó media hora: la segunda cuenta desde su hora real, no desde la fecha de las reglas.
+    const later = (col: string) => db.raw("?? + interval '30 minutes'", [col]);
+    await db("match_lineup_windows")
+      .where({ match_id: first })
+      .update({ lock_at: later("lock_at"), starts_at: later("starts_at") });
     await openLineupWindow(db, t, second, 2);
     const at = async (id: string) =>
       new Date((await db("match_lineup_windows").where({ match_id: id }).first("starts_at")).starts_at).getTime();
@@ -441,7 +448,7 @@ describe("por jornadas", () => {
       "Todavía no: antes se juega otra jornada",
     ]);
     expect((await save(first)).status).toBe(200);
-    await f.advance(t, 115);
+    await f.advance(t, 145);
     expect((await save(second)).status).toBe(200);
   });
 });
