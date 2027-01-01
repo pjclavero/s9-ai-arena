@@ -14,6 +14,7 @@
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { randomBytes } from "node:crypto";
+import { needsSecondFactor } from "../services/two-factor.js";
 import type { Db } from "../db/connection.js";
 import { defineOperation } from "../registry.js";
 import { audit } from "../audit.js";
@@ -109,7 +110,7 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
         actorId: userId,
         action: "auth.recovery_kit.generated",
         target: `user:${userId}`,
-        detail: { via: "account", reauth: user.totp_secret ? "password+totp" : "password" },
+        detail: { via: "account", reauth: (await needsSecondFactor(db, user)) ? "password+totp" : "password" },
         correlationId: req.correlationId,
       });
       const status = await recoveryKitStatus(db, userId);
@@ -163,7 +164,8 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
       });
       if (ownerViolation) throw badRequest(ownerViolation);
       // NO se resetea la 2FA: si la cuenta la tiene, el kit solo no basta (dos posesiones).
-      if (user.totp_secret) {
+      const secondFactor = await needsSecondFactor(db, user);
+      if (secondFactor) {
         const guardKey = `recovery-kit-2fa|${user.id}`;
         if (await deps.secondFactorGuard.isBlocked(guardKey)) {
           await reject("second_factor_blocked");
@@ -228,7 +230,7 @@ export function recoveryKitRoutes(deps: RecoveryKitDeps): Router {
         actorId: user.id,
         action: "auth.recovery_kit.redeemed",
         target: `user:${user.id}`,
-        detail: { ip: req.ip ?? null, sessionsRevoked: revoked, secondFactor: !!user.totp_secret },
+        detail: { ip: req.ip ?? null, sessionsRevoked: revoked, secondFactor },
         correlationId: req.correlationId,
       });
       res.status(204).end();

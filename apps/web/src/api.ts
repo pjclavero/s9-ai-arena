@@ -28,6 +28,8 @@ export interface Me {
   email: string;
   roles: string[];
   twoFactorEnabled: boolean;
+  /** `false` = la verificación en dos pasos está apagada en toda la plataforma (Ajustes). */
+  twoFactorAvailable?: boolean;
 }
 
 const BASE = "/api/v1";

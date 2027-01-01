@@ -48,6 +48,7 @@ const SOURCE_TEXT: Record<SystemSetting["source"], string> = {
 export function settingSection(key: string): string {
   if (key.startsWith("worker.")) return "Servicio de batallas: batallas simultáneas, tope de tiempo, bots y reintentos";
   if (key.startsWith("replays.")) return "Replays: almacenamiento y limpieza";
+  if (key.startsWith("accounts.")) return "Entrada a las cuentas";
   return "Otros";
 }
 
@@ -218,6 +219,7 @@ function LimitsCard(props: { settings: SystemSetting[]; onSaved: (s: SystemSetti
 /** Por qué una clave sensible exige reautenticación (lo que puede salir mal). */
 export function criticalReason(key: string): string {
   if (key.startsWith("worker.")) return "puede saturar la máquina o cortar batallas sanas";
+  if (key.startsWith("accounts.")) return "cambia lo que se pide para entrar a todas las cuentas";
   return "puede acabar borrando replays";
 }
 

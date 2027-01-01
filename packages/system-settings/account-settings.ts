@@ -6,6 +6,7 @@ import type { SettingDef } from "./registry.js";
 
 export const REGISTRATION_OPEN = "accounts.registration_open";
 export const ACTIVATION_LINK_HOURS = "accounts.activation_link_hours";
+export const TWO_FACTOR_ENABLED = "accounts.two_factor_enabled";
 
 export const ACCOUNT_SETTING_DEFS: readonly SettingDef[] = [
   {
@@ -31,5 +32,18 @@ export const ACCOUNT_SETTING_DEFS: readonly SettingDef[] = [
     description:
       "Horas que vale un enlace de activación de cuenta. Se aplica a los que se generen desde entonces: los ya " +
       "entregados conservan su fecha.",
+  },
+  {
+    key: TWO_FACTOR_ENABLED,
+    type: "boolean",
+    // También es el valor si lo guardado no se entiende: un dato roto no deja sin segundo factor a quien lo puso.
+    default: true,
+    consumer: "api",
+    apply: "hot",
+    sensitive: true,
+    description:
+      "Verificación en dos pasos. Desactivada, basta con el email y la contraseña: no se pide ningún código a nadie ni " +
+      "se puede activar en una cuenta. No se borra nada: al volver a activarla, las cuentas que la tenían la recuperan " +
+      "con la misma app.",
   },
 ];

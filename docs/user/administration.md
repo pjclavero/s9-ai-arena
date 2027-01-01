@@ -74,6 +74,10 @@ En **Ajustes**, la tarjeta **«Registro de cuentas»** tiene dos opciones. Valen
 - **Registro**: **abierto** (así viene), cualquiera puede crear su cuenta. **Cerrado**, sólo las creas tú (ver [Crear una cuenta](#crear-una-cuenta)). Las cuentas que ya existen y los enlaces entregados siguen funcionando. Si el valor guardado no se puede leer, el registro queda cerrado y la tarjeta lo avisa.
 - **Horas que vale un enlace de activación**: de 1 a 720; 72 si no lo cambias. Los enlaces ya entregados conservan su fecha; para cortar uno, revócalo.
 
+### Verificación en dos pasos (en Ajustes del sistema)
+
+En **Ajustes → Otros ajustes → Entrada a las cuentas**, `accounts.two_factor_enabled` la enciende o la apaga para todas las cuentas. Desmárcala, pulsa **«Guardar»** y confirma con tu contraseña. Apagada, basta con el email y la contraseña en toda la web. No se borra nada: si la vuelves a encender, las cuentas que la tenían tendrán que usar otra vez su app.
+
 ### Captura de bandera (en Ajustes del sistema)
 
 En **Ajustes**, la tarjeta **«Captura de bandera»** habilita o deshabilita las batallas de este modo. El cambio vale al momento, sin reiniciar nada, y queda en la auditoría.

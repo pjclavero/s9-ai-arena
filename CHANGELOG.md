@@ -7,6 +7,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
 ## [Sin publicar]
 
 ### Añadido
+- Administración → **Ajustes**: apagar la verificación en dos pasos en toda la plataforma. Apagada, se entra sólo con el
+  email y la contraseña; no se borra nada y se puede volver a encender (ADR-038). Contrato de API 0.50.0.
 - Bots: el dueño retira una versión publicada desde **Versiones y build**, con una confirmación que explica qué pasa
   con las batallas, los equipos y los torneos (#382).
 - Administración → **Versiones no elegibles**: todas las versiones de la plataforma que ya no pueden jugar, con su

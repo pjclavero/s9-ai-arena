@@ -12,13 +12,13 @@
  * Cada test lleva una ETIQUETA en mayúsculas: scripts/acc-2fa-mutants.mjs la usa para comprobar que el
  * mutante correspondiente lo pone en rojo.
  */
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { codeForStep, freshTotp } from "./testing/totp-codes.js";
 import { TOTP_PERIOD_SECONDS } from "./auth/totp.js";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
-import { seedDev } from "./db/seeds/dev.js";
+import { DEV_PASSWORD, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { createApp } from "./app.js";
 import { FailedLoginGuard } from "./middleware/rate-limit.js";
 import { openTotpEnrollment, sealTotpEnrollment, TOTP_ENROLLMENT_TTL_S } from "./auth/totp-enrollment.js";
@@ -548,5 +548,74 @@ describe("ACC-2FA · estado en getMe", () => {
     const me = await request(app).get("/users/me").set(auth(u.access));
     expect(me.body.twoFactorEnabled).toBe(false);
     expect((await u.login()).status).toBe(200);
+  });
+});
+
+describe("2FA apagada en Ajustes (accounts.two_factor_enabled)", () => {
+  const KEY = "accounts.two_factor_enabled";
+  const store = async (value: unknown) => {
+    await h.db("system_settings").where({ key: KEY }).del();
+    if (value !== undefined) await h.db("system_settings").insert({ key: KEY, value: JSON.stringify(value) });
+  };
+  afterEach(() => store(undefined));
+
+  it("APAGADA_SOLO_PASSWORD: se entra y se reautentica sin código, no se borra nada y al encenderla se vuelve a pedir", async () => {
+    const u = await enabledUser("apagada");
+    const before = await h.db("users").where({ id: u.userId }).first("totp_secret", "recovery_codes");
+    expect((await u.login()).status).toBe(401);
+
+    await store(false);
+    const s = await u.login();
+    expect(s.status).toBe(200);
+    const mala = await request(app).post("/auth/login").send({ email: u.email, password: "no-es-la-buena-xx" });
+    expect(mala.status).toBe(401); // la contraseña se sigue exigiendo
+    const me = await request(app).get("/users/me").set(auth(s.body.accessToken));
+    expect(me.body).toMatchObject({ twoFactorEnabled: false, twoFactorAvailable: false });
+    expect(me.body.recoveryCodesRemaining).toBeUndefined();
+    const row = await h.db("users").where({ id: u.userId }).first();
+    await expect(requireStrongReauth(h.db, row, { password: PASSWORD })).resolves.toBeUndefined();
+    await expect(requireStrongReauth(h.db, row, { password: "no-es-la-buena-xx" })).rejects.toThrow(/contraseña/);
+    expect(await h.db("users").where({ id: u.userId }).first("totp_secret", "recovery_codes")).toEqual(before);
+
+    await store(undefined);
+    expect((await u.login()).status).toBe(401);
+    expect((await u.login(u.recoveryCodes[0])).status).toBe(200);
+  });
+
+  it("APAGADA_NO_SE_ACTIVA: ni alta, ni confirmación, ni códigos nuevos ⇒ 409 two_factor_off", async () => {
+    const u = await newUser("apagada-alta");
+    const s = await setup(u.access);
+    await store(false);
+    const post = (path: string, body: object) => request(app).post(path).set(auth(u.access)).send(body);
+    for (const r of [
+      await post("/auth/2fa/setup", { password: PASSWORD }),
+      await post("/auth/2fa/confirm", {
+        enrollmentToken: s.body.enrollmentToken,
+        totp: await freshTotp(s.body.secret),
+      }),
+      await post("/auth/2fa/recovery-codes", { password: PASSWORD }),
+    ]) {
+      expect(r.status).toBe(409);
+      expect(r.body.error).toBe("two_factor_off");
+    }
+    expect((await h.db("users").where({ id: u.userId }).first()).totp_secret).toBeNull();
+  });
+
+  it("ILEGIBLE_SIGUE_PIDIENDO: un valor guardado que no se entiende no apaga la 2FA", async () => {
+    const u = await enabledUser("ilegible");
+    await store("quizas");
+    expect((await u.login()).status).toBe(401);
+  });
+
+  it("APAGARLA_PIDE_PASSWORD: el cambio en Ajustes exige la contraseña del administrador", async () => {
+    const login = await request(app).post("/auth/login").send({ email: DEV_USERS.admin, password: DEV_PASSWORD });
+    expect(login.status).toBe(200);
+    const patch = (extra: object) =>
+      request(app)
+        .patch("/admin/settings")
+        .set(auth(login.body.accessToken))
+        .send({ changes: [{ key: KEY, value: false, expectedVersion: 0 }], ...extra });
+    expect((await patch({})).status).toBe(401);
+    expect((await patch({ password: DEV_PASSWORD })).status).toBe(200);
   });
 });

@@ -389,6 +389,11 @@ describe("ADM-8 · avisos: aparecen con su condición y desaparecen al resolvers
     const o = await overview();
     expect(o.alerts.find((a) => a.id === "admin_no_2fa")).toMatchObject({ href: "#/account" });
     expect(o.admins).toEqual({ active: 1, withoutTwoFactor: 1 });
+    // Apagada en Ajustes no hay nada que recomendar.
+    await h.db("system_settings").insert({ key: "accounts.two_factor_enabled", value: "false" });
+    expect(await alertIds()).not.toContain("admin_no_2fa");
+    await h.db("system_settings").where({ key: "accounts.two_factor_enabled" }).del();
+    expect(await alertIds()).toContain("admin_no_2fa");
     await h.db("users").where({ email: DEV_USERS.admin }).update({ totp_secret: "JBSWY3DPEHPK3PXP" });
     expect(await alertIds()).not.toContain("admin_no_2fa");
   });

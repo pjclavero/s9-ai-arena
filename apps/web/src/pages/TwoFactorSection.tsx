@@ -24,6 +24,7 @@ type Stage =
   | { kind: "loading" }
   | { kind: "load-error"; message: string }
   | { kind: "off" }
+  | { kind: "unavailable" }
   | { kind: "enrolling"; otpauthUrl: string; secret: string; enrollmentToken: string }
   | { kind: "codes"; codes: string[]; reason: "enabled" | "regenerated" }
   | { kind: "on"; remaining: number };
@@ -146,6 +147,7 @@ export function TwoFactorSection() {
   async function load() {
     try {
       const me = await api<MeWith2fa>("GET", "/users/me");
+      if (me.twoFactorAvailable === false) return setStage({ kind: "unavailable" });
       setStage(me.twoFactorEnabled ? { kind: "on", remaining: me.recoveryCodesRemaining ?? 0 } : { kind: "off" });
     } catch (err) {
       setStage({ kind: "load-error", message: twoFactorErrorMessage(err, "reauth") });
@@ -256,6 +258,7 @@ export function TwoFactorSection() {
     goTo({ kind: "on", remaining: n });
   }
 
+  if (stage.kind === "unavailable") return null; // apagada en Ajustes: no hay nada que ofrecer
   return (
     <div className="card" data-testid="twofa-section">
       <h2>Verificación en dos pasos</h2>
