@@ -759,12 +759,12 @@ Una grabación con cada límite: la tendencia es clara, la cifra exacta puede va
 | | 4v4 sin grabar | Límite de 3 CPU | Límite de 4,5 CPU | Criterio |
 |---|---|---|---|---|
 | FPS medio | — | 30,0 | 30,0 | ≥ 29 |
-| Fotogramas perdidos, sin los 20 s de arranque | — | 3,7 % | 1,6 % | ≤ 1 % |
-| Fotogramas perdidos, sin los primeros 90 s | — | 3,1 % | 0,6 % | — |
+| Fotogramas perdidos, sin los 20 s de arranque | — | 3,8 % | 1,5 % | ≤ 1 % |
+| Fotogramas perdidos, sin los primeros 90 s | — | 3,2 % | 0,6 % | — |
 | CPU del streamer | — | 2,2 | 2,2 | ≤ 3 |
 | Periodos frenados por la cuota | — | 5,5 % | 0 % | ≤ 5 % |
 | Memoria del streamer | — | 599 MiB | 605 MiB | — |
-| Memoria disponible mínima en el servidor | 5,0 GiB | 4,4 GiB | 4,4 GiB | ≥ 1 GiB |
+| Memoria disponible mínima en el servidor | 4,9 GiB | 4,4 GiB | 4,4 GiB | ≥ 1 GiB |
 | Presión de CPU (`some avg10`), máxima | 8 % | 54 % | 27 % | < 10 % |
 | Latencia p95 de `/api/ready` | 1,4 ms | 3,2 ms | 2,2 ms | ≤ 10 % peor |
 | Duración de la 4v4 | 321 s | 340 s | 339 s | ±10 % |

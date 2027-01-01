@@ -818,9 +818,13 @@ exit $rc
     expect(after.ids).toContain(row.result.snapshotId);
     expect(after.lastRun.durationSeconds).toBe(4242);
 
-    // La restauración viva también crea una copia (la previa).
+    // La restauración viva también crea una copia (la previa), y cierra su orden sin esperar a los tamaños que falten.
     const live = await liveRestore(row.result.snapshotId);
-    const r2 = runExecWith(frozen);
+    const r2 = runExecWith(
+      `${frozen}
+eval "real_$(declare -f run_one)"; run_one() { fill_sizes() { echo "TAMANOS PEDIDOS" >&2; FILLED="$1"; }; real_run_one "$@"; }`,
+    );
+    expect(r2.stderr + r2.stdout).not.toContain("TAMANOS PEDIDOS");
     expect(r2.status, r2.stderr).toBe(0);
     const liveRow = await opRow(live.id);
     expect(liveRow.status, JSON.stringify(liveRow.result)).toBe("done");

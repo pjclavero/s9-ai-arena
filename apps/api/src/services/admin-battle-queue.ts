@@ -963,7 +963,9 @@ async function assertBattleReopenable(t: Db, battle: BattleRow): Promise<void> {
   const tour = (await t("tournaments").where({ id: battle.tournament_id! }).first("state")) as
     { state: string } | undefined;
   if (!tour || tour.state !== "running") {
-    throw conflict("tournament_not_running", "El torneo no está en juego: la batalla no se reabre");
+    throw conflict("tournament_not_running", "El torneo no está en juego: la batalla no se reabre", {
+      state: tour?.state ?? null,
+    });
   }
   if (battle.match_id) {
     const m = (await t("matches").where({ id: battle.match_id }).first("state")) as { state: string } | undefined;

@@ -122,7 +122,7 @@ Estados posibles:
 | [TD-088](#td-088) | Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero | P3 | Batallas | ABIERTA |
 | [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
 | [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
-| [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P3 | Batallas | ABIERTA |
+| [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P2 | Batallas | ABIERTA |
 
 ---
 
@@ -339,6 +339,7 @@ Estados posibles:
   - `NO_INTERNAL_TOPOLOGY` guarda ahora como hash los nombres que busca.
 - **Qué queda y por qué:** la subred fija `bot-control` del compose, las rutas `/opt/s9-ai-arena` y el prefijo de imagen `s9arena` son funcionales. El nombre del equipo de desarrollo sigue en cinco guardas que impiden lanzar allí pruebas pesadas. Un identificador de VM sigue en comentarios de `docker-compose.demo.yml` (legado), `runtimes/DIGESTS.lock` e `install-docker-proxy.sh` (cambiarlos haría diferir las copias instaladas).
 - **Fuera de alcance:** el historial de git no se reescribe (decisión del operador). El gate no abre binarios ni comprimidos; se revisaron a mano el dosier `.docx` y el `.zip` de la raíz.
+- **Límites del gate:** sólo reconoce direcciones IPv4 completas: no ve redes abreviadas (`10.0/16`), octetos separados por guiones ni puntos entre corchetes (`[.]`). Los nombres de máquinas sólo se buscan en la documentación vigente, no en el código. Sus hashes no llevan sal: evitan que se lean, no que alguien los adivine probando.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Los documentos vigentes de `docs/` (fuera de `docs/history/`) no contienen topología: lo vigila el test `NO_INTERNAL_TOPOLOGY` (`tests/acceptance/doc-b-roadmap-docs.test.ts`). Quedan 122 líneas con nombres internos (hosts, VM, dominios) en código, tests, CI y configuración fuera de la historia (búsqueda por nombres de host, de máquina virtual y de dominio sobre todo el árbol salvo `docs/history/`), p. ej. `infrastructure/gateway/nginx-behind-proxy.conf:3`, `infrastructure/.env.example`, `.github/workflows/ci.yml:317`. El PR #225 limpió dos comentarios. No hay gate de CI que parsee direcciones.
 - **Prioridad:** P0 (auditoría P0-8)
 - **Área:** Seguridad / repositorio
@@ -1783,7 +1784,7 @@ Estados posibles:
 ## TD-091 — Un fallo de la plataforma con el código guardado de un bot lo descalifica
 
 - **Estado:** ABIERTA
-- **Prioridad:** P3
+- **Prioridad:** P2 para V1.1 (elevada por el operador el 2027-01-01)
 - **Área:** batallas (`apps/tournament-worker/src/battle-runner.ts`, `apps/bot-manager/src/launch-verify.ts`)
 - **Detectado:** 2027-01-01, al diseñar el [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md) (lectura de código, sin reproducir)
 - **Evidencia:** si el artefacto de una versión falta, no tiene firma o está alterado, el bot queda descalificado antes de lanzar. Su autor no puede provocarlo. A mitad de batalla, 20 decisiones seguidas sin respuesta descalifican sin mirar si el fallo fue de la máquina.

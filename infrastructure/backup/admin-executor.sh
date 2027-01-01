@@ -166,10 +166,15 @@ finish_op() { # $1 id $2 done|failed $3 json
   local out
   # F3-02 · La web deja de consultar en cuanto ve la orden terminada: la lista de copias y la última copia se publican
   # ANTES de cerrarla. Sólo en las órdenes que crean copias (`kind` es el de run_one). Si no se puede publicar, o restic
-  # no contesta a tiempo, la orden se cierra igual.
+  # no contesta a tiempo, la orden se cierra igual. Tras una restauración en vivo no se piden los tamaños que falten (hasta
+  # 5 consultas de 30 s): los completa la siguiente publicación.
   case "${kind:-}" in
-    backup.run | restore.live)
+    backup.run)
       publish_snapshots
+      publish_heartbeat
+      ;;
+    restore.live)
+      publish_snapshots sin-tamanos
       publish_heartbeat
       ;;
   esac
@@ -345,15 +350,17 @@ fill_sizes() { # $1 lista JSON, de la más reciente a la más antigua. Deja FILL
 }
 
 # Lista de snapshots (sin rutas) y salud del repositorio: `restic snapshots --json` + jq.
-publish_snapshots() {
+publish_snapshots() { # $1 `sin-tamanos`: no pedir los que falten
   local raw snaps repo
-  if raw="$(timeout "$EXEC_LIST_TIMEOUT" restic snapshots --json 2>/dev/null)" && snaps="$(printf '%s' "$raw" | jq -c '
+  if raw="$(timeout -k 10 "$EXEC_LIST_TIMEOUT" restic snapshots --json 2>/dev/null)" && snaps="$(printf '%s' "$raw" | jq -c '
         [ .[] | select(.id | test("^[0-9a-f]{8,64}$"))
           | {id, shortId: .short_id, time, tags: (.tags // []), host: .hostname,
              sizeBytes: (.summary.total_bytes_processed // null), files: (.summary.total_files_processed // null)} ]
         | sort_by(.time) | reverse | .[:60]' 2>/dev/null)"; then
-    fill_sizes "$snaps"
-    snaps="$FILLED"
+    if [ "${1:-}" != sin-tamanos ]; then
+      fill_sizes "$snaps"
+      snaps="$FILLED"
+    fi
     repo="$(jq -cn --arg t "$(date -u +%FT%TZ)" '{ok:true, checkedAt:$t, error:null}')"
   else
     snaps=""

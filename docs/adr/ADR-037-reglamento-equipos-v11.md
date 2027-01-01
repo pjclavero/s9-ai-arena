@@ -1,6 +1,6 @@
 # ADR-037 · Reglamento de equipos para V1.1: arranques fallidos, descalificados y partidas sin resultado
 
-**Estado:** PROPUESTO, sin implementar (2027-01-01). Hoy rigen la [ADR-036](ADR-036-motor-0-6-0-descalificacion.md) y [TD-088](../roadmap/technical-debt.md#td-088) · **Ámbito previsto:** `apps/tournament-worker`, contrato, web y ayuda. El motor no cambia.
+**Estado:** PROPUESTO, sin implementar (2027-01-01); pendiente de revisarlo con el operador, con los escenarios [A](#escenario-a) y [B](#escenario-b). Hoy rigen la [ADR-036](ADR-036-motor-0-6-0-descalificacion.md) y [TD-088](../roadmap/technical-debt.md#td-088) · **Ámbito previsto:** `apps/tournament-worker`, contrato, web y ayuda. El motor no cambia.
 
 ## Qué aprobó el operador
 
@@ -184,3 +184,37 @@ Un PR por parte, en este orden. Nada se activa hasta la última.
 | 3 | El descalificado cuyo equipo gana | Derrota en su V-D-E, 0 puntos, y Elo sin cambios | Que ese enfrentamiento no aparezca en su V-D-E |
 | 4 | No está claro de quién fue la culpa al arrancar | Repetir una vez; si falla otra vez el mismo bot, es suya | Culpar siempre al bot, como hoy |
 | 5 | Desde cuándo se aplica | Sólo lo creado después de desplegar V1.1, sin recalcular | Al empezar una temporada nueva: más limpio, pero hay que esperar |
+| 6 | [Dos fallos seguidos sin prueba de que la culpa sea del bot](#escenario-a) | Tratarlo como fallo de la plataforma: sin resultado en liga y repetición en eliminatoria, sin penalizar a nadie | Mantener la regla 4 de esta tabla: al segundo fallo del mismo bot, es suya |
+| 7 | [Serie a medias por fallos de la plataforma](#escenario-b) | La serie sólo se decide si las partidas que faltan no pueden cambiar al ganador; si pueden, se repiten | Decidirla con las partidas jugadas, como se propone arriba y como ocurre hoy |
+
+<a id="escenario-a"></a>
+### Escenario A · Dos fallos seguidos sin prueba suficiente
+
+Un bot no se conecta en 5 s, su proceso sigue vivo y no hay informe de error. Se repite y vuelve a pasar lo mismo.
+
+- **Por qué es delicado:** la regla propuesta (pregunta 4) lo da por culpa suya, pero una máquina saturada puede fallar dos veces seguidas. Eso penalizaría a un bot por la infraestructura, y lo aprobado lo prohíbe.
+- **El riesgo contrario:** si nunca se le culpa, un autor puede dejar su bot colgado a propósito para no perder.
+
+| Opción | A favor | En contra |
+|---|---|---|
+| A1. Al segundo fallo, culpa del bot | Cierra el abuso y el torneo avanza | Puede castigar a un inocente |
+| A2. Sin resultado y aviso al organizador, que decide (recomendada) | Nadie pierde sin pruebas | Alguien tiene que mirarlo |
+| A3. Antes del segundo intento, arrancar un bot de control de la plataforma. Si el control falla, es la máquina; si arranca y el bot no, es el bot | Aporta la prueba que falta | Un arranque más; no cubre un fallo que afecte a un solo contenedor |
+
+Con A2 o A3, el abuso se limita contando los casos dudosos de cada versión: a partir de un número, que también hay que decidir, la versión deja de poder inscribirse hasta revisarla.
+
+<a id="escenario-b"></a>
+### Escenario B · Serie disputada a medias
+
+Serie al mejor de tres. A gana la primera; la segunda y la tercera se quedan sin resultado por la plataforma. Con la regla propuesta gana A por 1-0, aunque B podía haber ganado 2-1.
+
+| Situación | ¿Puede cambiar el ganador? | Propuesta |
+|---|---|---|
+| 2-0 y falta la tercera | No | La serie vale |
+| 1-0 y faltan una o dos | Sí: empate o 1-2 | Repetir las que faltan |
+| 1-1 y falta la tercera | Sí | Repetir la que falta |
+| 0-0 y faltan todas | Sí | Sin resultado; en eliminatoria, repetir |
+
+- **Si al repetir vuelve a fallar:** la serie queda sin resultado y las partidas jugadas se conservan, con su replay, pero no reparten puntos de la serie. En eliminatoria, el cuadro espera al organizador.
+- **Elo:** hoy se calcula por batalla, no por serie. Recomendación: las partidas que sí se jugaron siguen contando, porque su resultado es real; las que no, no mueven nada.
+- **Para evitar abusos:** esto sólo se aplica a partidas sin resultado por la plataforma. Una incomparecencia sigue siendo una partida perdida.
