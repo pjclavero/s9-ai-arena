@@ -98,6 +98,8 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
   },
+  // v1x:B · reglamento
+  tournament_rules: { klass: "RESET", reason: "reglas de puntos de torneos borrados (040, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -183,6 +185,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "estado publicado por el ejecutor de copias (031)",
     volatile: true,
   },
+  // v1x:B · reglamento
+  rule_templates: { klass: "PRESERVE", reason: "plantillas de reglamento (040)" },
+  rule_template_versions: { klass: "PRESERVE", reason: "versiones inmutables de las plantillas (040)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -207,6 +212,8 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
   { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
   { table: "entries", sql: "DELETE FROM entries" },
+  // v1x:B · reglamento
+  { table: "tournament_rules", sql: "DELETE FROM tournament_rules" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
   { table: "standings", sql: "DELETE FROM standings" },

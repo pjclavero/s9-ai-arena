@@ -37,6 +37,7 @@ import { ReplayPage } from "./pages/ReplayPage.js";
 import { TournamentsPage } from "./pages/TournamentsPage.js";
 import { AccountPage } from "./pages/AccountPage.js"; // V1-B · #/account (cambio de contraseña)
 import { TournamentDetailPage } from "./pages/TournamentDetailPage.js";
+import { RuleTemplatesPage } from "./pages/competition/RuleTemplatesPage.js"; // v1x:B · plantillas de puntos
 import { BracketPage } from "./pages/BracketPage.js"; // R12 (slice 1, solo lectura): #/tournaments/:id/bracket
 import { BattlesPage } from "./pages/BattlesPage.js";
 // R9 · crear batalla de práctica desde la UI (usa POST /battles seguro; ver BattleNewPage).
@@ -190,6 +191,7 @@ export type StaticPanelRoute =
   | "maintenance"
   // v1x:A · temporadas
   // v1x:B · reglamento
+  | "ruleTemplates"
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
@@ -233,6 +235,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
   // v1x:A · temporadas
   // v1x:B · reglamento
+  { name: "ruleTemplates", pattern: /^#\/rule-templates\/?(?:\?.*)?$/ },
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue
@@ -567,6 +570,8 @@ export function App() {
         return admin(<MaintenancePage me={me!} />);
       // v1x:A · temporadas
       // v1x:B · reglamento
+      case "ruleTemplates":
+        return <RuleTemplatesPage />;
       // v1x:C · Elo
       // v1x:D · alineaciones
       // v1x:E · mapas y despliegue

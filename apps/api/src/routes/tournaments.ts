@@ -49,7 +49,8 @@ import { getVisibleBot } from "../services/bots.js";
 import { ROLE_RANK } from "../openapi.js";
 import { assertCanManageTournament, canManageTournament } from "../services/tournament-access.js";
 // H6 (issue #10) · La tabla por equipos es la de E9; se importa, no se duplica.
-import { leagueTable } from "../../../tournament-worker/src/results.js";
+import { frozenRules, tableWithRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { freezeTournamentRules } from "../services/rule-templates.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
@@ -1056,6 +1057,8 @@ export function tournamentRoutes(
         seeds = Array.from({ length: 8 }, () => randomBytes(16).toString("hex"));
         commitment = createHash("sha256").update(seeds.join("|")).digest("hex");
       }
+      // v1x:B · desde aquí las reglas de puntos no cambian (null = las de V1).
+      const rules = await freezeTournamentRules(db, t.id);
       // Transición condicional: doble barrera además del bloqueo de fila.
       const [updated] = await db("tournaments")
         .where({ id: t.id, state: "open" })
@@ -1071,7 +1074,7 @@ export function tournamentRoutes(
         actorId: req.auth!.userId,
         action: "tournament.entries_closed",
         target: `tournament:${t.id}`,
-        detail: { entries: entries.length },
+        detail: { entries: entries.length, ...(rules ? { rulesHash: rules.hash } : {}) },
         correlationId: req.correlationId,
       });
       return updated;
@@ -1376,7 +1379,8 @@ export function tournamentRoutes(
     if (t.format !== "teams") {
       throw conflict("not_a_team_tournament", "La clasificación por equipos solo existe en torneos de formato 'teams'");
     }
-    const table = await leagueTable(db, t.id as string, /*isTeams*/ true);
+    // v1x:B · con las reglas congeladas del torneo, si eligió plantilla.
+    const table = await tableWithRules(db, t, await frozenRules(db, t.id as string));
     const teamIds = table.map((r) => r.id).filter((id) => id !== null && id !== undefined);
     const teams = teamIds.length > 0 ? await db("teams").whereIn("id", teamIds) : [];
     const nameById = new Map(teams.map((row: Record<string, unknown>) => [row.id as string, row.name as string]));

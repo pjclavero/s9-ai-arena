@@ -10,12 +10,16 @@
  * liga se registra como empate (draw) para ambos.
  */
 import type { Knex } from "knex";
+import type { FrozenRules, ScoringRules } from "../../../packages/competition/contracts.js";
+import { V1_RULES } from "../../../packages/competition/templates.js";
 import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
 import { generateSwissRound, recommendedSwissRounds, type Pairing, type SwissStanding } from "./formats.js";
 import { buildMaterializeContext, materializeBattles, type MaterializeContext } from "./scheduler.js";
 import { enqueueJob, type JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
 import { maintenanceActive } from "./maintenance.js";
+import { frozenRules, tableWithRules } from "./frozen-rules.js";
+import { loadTournamentMatches } from "./match-outcomes.js";
 
 interface MatchRow {
   id: string;
@@ -205,6 +209,8 @@ export async function resolveDependents(mctx: MaterializeContext, finishedSlot: 
 export async function swissStandings(
   db: Knex,
   tournamentId: string,
+  /** v1x:B · puntos de las reglas congeladas del torneo; sin ellas, los de V1. */
+  perMatch: ScoringRules["perMatch"] = V1_RULES.perMatch,
 ): Promise<{ standings: SwissStanding[]; played: Set<string>; rounds: number }> {
   const matches = (await db("matches").where({ tournament_id: tournamentId })) as MatchRow[];
   const points = new Map<string, number>();
@@ -221,14 +227,18 @@ export async function swissStandings(
     rounds = Math.max(rounds, m.round);
     if (p.bye && p.home) {
       byeCount.set(p.home, (byeCount.get(p.home) ?? 0) + 1);
+      points.set(p.home, (points.get(p.home) ?? 0) + perMatch.bye);
       continue;
     }
     if (p.home && p.away) played.add(p.home < p.away ? `${p.home}|${p.away}` : `${p.away}|${p.home}`);
     if (m.state !== "finished") continue;
-    if (m.winner_bot_id) points.set(m.winner_bot_id, (points.get(m.winner_bot_id) ?? 0) + 3);
-    else if (p.home && p.away) {
-      points.set(p.home, (points.get(p.home) ?? 0) + 1);
-      points.set(p.away, (points.get(p.away) ?? 0) + 1);
+    if (m.winner_bot_id) {
+      points.set(m.winner_bot_id, (points.get(m.winner_bot_id) ?? 0) + perMatch.win);
+      const loser = m.winner_bot_id === p.home ? p.away : p.home;
+      if (loser) points.set(loser, (points.get(loser) ?? 0) + perMatch.loss);
+    } else if (p.home && p.away) {
+      points.set(p.home, (points.get(p.home) ?? 0) + perMatch.draw);
+      points.set(p.away, (points.get(p.away) ?? 0) + perMatch.draw);
     }
   }
   const standings: SwissStanding[] = [...points.entries()].map(([id, pts]) => ({
@@ -249,7 +259,8 @@ async function maybeScheduleNextSwissRound(mctx: MaterializeContext): Promise<bo
     .whereNotIn("state", [...CLOSED_MATCH_STATES])
     .first();
   if (unfinished) return false; // la ronda actual no ha terminado
-  const { standings, played, rounds } = await swissStandings(db, t.id);
+  const frozen = await frozenRules(db, t.id);
+  const { standings, played, rounds } = await swissStandings(db, t.id, frozen?.scoring.perMatch);
   const total = recommendedSwissRounds(standings.length);
   if (rounds >= total) return false; // torneo suizo completo
   const pairings = generateSwissRound(standings, played, rounds + 1);
@@ -280,7 +291,13 @@ async function maybeScheduleNextSwissRound(mctx: MaterializeContext): Promise<bo
  * (liga/RR/suizo/equipos) con los desempates documentados en formats.ts
  * (puntos → enfrentamiento directo → diferencia de puntuación → seed).
  */
-async function computeChampion(db: Knex, tournamentId: string, isTeams: boolean): Promise<string | null> {
+async function computeChampion(
+  db: Knex,
+  tournament: { id: string; format: string; state: string },
+  frozen: FrozenRules | null,
+): Promise<string | null> {
+  const tournamentId = tournament.id;
+  const isTeams = tournament.format === "teams";
   const finalMatch = (await db("matches").where({ tournament_id: tournamentId, final: true }).first()) as
     MatchRow | undefined;
   if (finalMatch?.state === "finished") return isTeams ? finalMatch.winner_team_id : finalMatch.winner_bot_id;
@@ -288,7 +305,7 @@ async function computeChampion(db: Knex, tournamentId: string, isTeams: boolean)
   // termina sin campeón antes que coronar por una partida que no se jugó.
   if (finalMatch?.state === "failed") return null;
 
-  const table = await leagueTable(db, tournamentId, isTeams);
+  const table = await tableWithRules(db, tournament, frozen);
   // B · si ningún enfrentamiento llegó a puntuar (todo `failed`), no hay campeón.
   if (!table[0] || table[0].wins + table[0].draws + table[0].losses === 0) return null;
   return table[0].id;
@@ -517,6 +534,20 @@ async function settleMatch(mctx: MaterializeContext, match: MatchRow): Promise<b
   return true;
 }
 
+/** v1x:B · Cuánto se esperan las estadísticas de la última batalla: después se termina con lo que haya. */
+export const BONUS_STATS_WAIT_MS = 10 * 60_000;
+
+/**
+ * v1x:B · Con bonificaciones, el campeón depende de las estadísticas, que otro servicio calcula poco después de la
+ * batalla. Terminar antes podría coronar a otro. Sólo mira torneos cuyas reglas las usan.
+ */
+async function bonusStatsPending(db: Knex, t: { id: string; format: string }, frozen: FrozenRules): Promise<boolean> {
+  if (frozen.scoring.bonuses.length === 0) return false;
+  const last = await db("battles").where({ tournament_id: t.id }).max("finished_at as at").first();
+  if (!last?.at || Date.now() - new Date(last.at).getTime() > BONUS_STATS_WAIT_MS) return false;
+  return (await loadTournamentMatches(db, t, { detail: true })).battlesWithoutStats > 0;
+}
+
 /** ¿Torneo completo? (todo match y toda batalla en estado terminal) → `finished`. */
 async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
   const db = mctx.db;
@@ -531,7 +562,10 @@ async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
     .whereNotIn("status", CLOSED_BATTLE_STATES)
     .first();
   if (openMatch || openBattle) return;
-  const champion = await computeChampion(db, tournamentId, isTeams);
+  const t = await db("tournaments").where({ id: tournamentId }).first("id", "format", "state");
+  const frozen = await frozenRules(db, tournamentId);
+  if (frozen && (await bonusStatsPending(db, t, frozen))) return; // lo termina la pasada periódica de rescate
+  const champion = await computeChampion(db, t, frozen);
   // Idempotente y sólo desde `running`: un torneo cancelado no resucita.
   await db("tournaments")
     .where({ id: tournamentId, state: "running" })

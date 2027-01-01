@@ -16,6 +16,10 @@ Cómo se calculan las tablas de un torneo y de un campeonato y qué admite una p
 - [Límites del administrador](#límites-del-administrador)
 - [De las batallas a los puntos](#de-las-batallas-a-los-puntos)
 - [Equivalencia con la V1](#equivalencia-con-la-v1)
+- [Dónde se guarda](#dónde-se-guarda)
+- [Quién puede qué](#quién-puede-qué)
+- [Reglas congeladas](#reglas-congeladas)
+- [Qué falta conectar](#qué-falta-conectar)
 - [Pruebas](#pruebas)
 - [Documentación relacionada](#documentación-relacionada)
 
@@ -104,13 +108,52 @@ Las estadísticas de una batalla pueden llegar un poco después que su resultado
 
 La plantilla «Liga clásica» tiene los valores de la V1: 3, 1 y 0, descanso a cero y desempate por puntos, directos, diferencia y cabeza de serie. `match-outcomes.test.ts` la compara fila a fila con `leagueTable` en torneos al azar de los cuatro formatos de tabla, con empates, series, descansos, partidas fallidas y límites técnicos.
 
+## Dónde se guarda
+
+Migración `040_rule_templates`:
+
+| Tabla | Qué guarda |
+|---|---|
+| `rule_templates` | Nombre, tipo, dueño, versión vigente y, en las de un organizador, la plantilla de plataforma que le pone los límites |
+| `rule_template_versions` | Las reglas de cada versión. Un trigger impide cambiarlas o borrarlas |
+| `tournament_rules` | La plantilla elegida por un torneo, sus ajustes y la copia congelada. Otro trigger impide tocar una fila congelada |
+
+Un torneo sin fila en `tournament_rules` puntúa como en la V1.
+
+Editar guarda siempre una versión nueva. Quien edita manda la versión que leyó: si cambió mientras tanto, recibe `409 template_version_conflict`. Lo mismo al elegir las reglas de un torneo.
+
+## Quién puede qué
+
+- **Administrador:** lleva las plantillas de plataforma y sus límites, y puede leer las de todos.
+- **Organizador y moderador:** usan las de plataforma y llevan las suyas. Sus reglas se comparan con los límites que la plantilla de plataforma tenga **en ese momento**, también al importar un fichero. Una plantilla ajena da 404.
+- **Cualquiera:** lee las reglas y la tabla explicada de un torneo. Un bot privado ajeno sale como «Bot privado».
+
+Cada escritura deja su apunte en la auditoría (`rule_template.*` y `tournament.rules`).
+
+## Reglas congeladas
+
+`closeEntries` fija las reglas en su misma transacción y con el torneo bloqueado. Elegir reglas toma el mismo cerrojo, así que no puede quedar un torneo cerrado con reglas a medio cambiar. La copia lleva su huella SHA-256 y se comprueba en cada lectura: si no casa, no se puntúa.
+
+[`frozen-rules.ts`](../../apps/tournament-worker/src/frozen-rules.ts) tiene el puerto `frozenRules` y a quien lo usa: el campeón, los emparejamientos del suizo y la clasificación por equipos. Con bonificaciones, el torneo espera hasta diez minutos a las estadísticas de la última batalla antes de coronar a nadie; lo termina la pasada periódica de rescate.
+
+Dos cosas no dependen de la plantilla. En una eliminatoria, el campeón es quien gana la final. Y la clasificación de la temporada sigue sumando 3, 1 y 0.
+
+## Qué falta conectar
+
+- **Campeonatos.** `championshipTable` calcula la tabla a partir de los torneos y `buildFrozenRules` congela las reglas al activarlo, pero nada los llama todavía: la tabla `championships` llega con la migración 039. Hasta entonces, la pantalla enseña el campeonato con resultados de ejemplo.
+- **Amistosos y entrenamientos.** Sus plantillas exigen un torneo que no sea oficial. Se lee de `tournaments.purpose`, que también llega con la 039. Hasta entonces todo torneo es oficial y no se pueden elegir.
+
 ## Pruebas
 
 - `packages/competition/scoring.test.ts`: liga clásica, copa, campeonato de ocho torneos con seis computables y final doble, desempates y validación.
 - `apps/tournament-worker/src/match-outcomes.test.ts`: equivalencia con la V1 y lectura de las filas.
+- `apps/api/src/v1x-rule-templates.test.ts`: permisos, límites, concurrencia, congelado, campeón y privacidad contra PostgreSQL.
+- `apps/api/src/db/migration-040.test.ts`: ida, vuelta, datos de la V1 e inmutabilidad.
+- `apps/web/tests/v1x-rule-templates.test.tsx`: pantallas.
 
 ## Documentación relacionada
 
 - [Contratos de competición](competition-contracts.md)
 - [Torneos](tournaments.md)
+- [Reglas de puntos, para quien organiza](../user/scoring-rules.md)
 - [Reglamento de equipos, propuesto](../adr/ADR-037-reglamento-equipos-v11.md)

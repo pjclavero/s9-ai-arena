@@ -56,6 +56,7 @@ import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./met
 import { standingsRoutes } from "./routes/standings.js";
 // v1x:A · temporadas
 // v1x:B · reglamento
+import { ruleTemplateRoutes } from "./routes/rule-templates.js";
 // v1x:C · Elo
 // v1x:D · alineaciones
 // v1x:E · mapas y despliegue
@@ -388,6 +389,7 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(mapRoutes(cfg.db));
   // v1x:A · temporadas
   // v1x:B · reglamento
+  app.use(ruleTemplateRoutes(cfg.db));
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue

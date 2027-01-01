@@ -27,6 +27,7 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TeamStandings } from "./TeamStandings.js";
+import { TournamentRulesPanel } from "./competition/TournamentRulesPanel.js";
 import { TournamentDryRun } from "./TournamentDryRun.js";
 import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
@@ -579,6 +580,15 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
       {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
 
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
+
+      {/* v1x:B · con qué reglas puntúa y la tabla explicada. */}
+      {detail.status === "ready" && (
+        <TournamentRulesPanel
+          tournamentId={props.id}
+          canManage={detail.data.viewerCanManage === true}
+          isAdmin={(props.me?.roles ?? []).includes("admin")}
+        />
+      )}
 
       <div className="card">
         <h3>Batallas</h3>
