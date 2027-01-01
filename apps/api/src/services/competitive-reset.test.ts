@@ -241,6 +241,14 @@ async function seed(db: Db): Promise<void> {
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });
   // 023-035 (V1): una fila en cada tabla nueva (las de una fila ya las crea su migración).
   await db("tournament_invitations").insert({ tournament_id: T2, token_sha256: "ab".repeat(32), created_by: U1 });
+  // v1x:B · reglas de puntos de un torneo (las plantillas las siembra la 040).
+  const rules = await db("rule_template_versions").first();
+  await db("tournament_rules").insert({
+    tournament_id: T2,
+    template_id: rules.template_id,
+    template_version: rules.version,
+    scoring: JSON.stringify(rules.scoring),
+  });
   await db("system_settings").insert({ key: "replays.janitor.enabled", value: JSON.stringify(false), updated_by: U1 });
   const [op] = await db("admin_operations").insert({ kind: "system.noop", status: "pending" }).returning("id");
   await db("admin_operations").where({ id: op.id }).update({ status: "cancelled", finished_at: db.fn.now() });
