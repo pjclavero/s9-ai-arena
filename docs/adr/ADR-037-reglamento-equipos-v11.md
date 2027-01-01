@@ -52,7 +52,7 @@ Definiciones:
 | Caen a mitad todos los de los dos equipos en el mismo tick | Empate, como hoy (ADR-036): la partida sí se jugó | Descalificados |
 | Un descalificado iba ganando | En individual pierde. En equipo, sus puntos siguen en el marcador colectivo y el equipo puede ganar | El descalificado no recibe la victoria |
 | Falla un bot por causa propia y otro por la plataforma | Manda la plataforma: se repite la batalla entera, con todos | Nadie es penalizado en ese intento |
-| Causa dudosa al arrancar | Se repite una vez; si el mismo bot vuelve a fallar, es causa propia | Según la segunda vez |
+| Causa dudosa al arrancar | Se repite una vez; si el mismo bot vuelve a fallar, es causa propia (**pendiente de la decisión 6**, que recomienda lo contrario) | Según la segunda vez |
 | La plataforma falla hasta agotar los reintentos | Sin resultado, como hoy | Nadie es penalizado |
 
 ### De quién es la culpa
@@ -82,7 +82,7 @@ Coste: un arranque más en esos casos, y los bots sanos pueden arrancar dos vece
 
 - Cada partida se juzga por separado. **Una incomparecencia en la partida 2 de 3 da esa partida al rival**, no la serie. No suma puntos de marcador.
 - Las versiones están congeladas: quien no arranca por un error de su código probablemente fallará en todas las partidas.
-- Una partida sin resultado no cuenta y la serie se decide con las demás: un 1-0 con dos partidas sin resultado es victoria.
+- Una partida sin resultado no cuenta y la serie se decide con las demás: un 1-0 con dos partidas sin resultado es victoria. **Pendiente de la decisión 7**, que recomienda repetirlas.
 - Si ninguna tiene resultado, el enfrentamiento queda sin resultado.
 
 **Qué significa «sin resultado» según el formato:**
@@ -152,7 +152,7 @@ En eliminatorias también se repite la partida que falló por la plataforma cuan
 | Fingir un fallo de la plataforma cuando se va perdiendo | Sólo valen pruebas de la plataforma, y se repite una vez. Si el mismo bot aparece varias veces en batallas anuladas, aviso al administrador |
 | Dos equipos de acuerdo para anular un enfrentamiento | 0 puntos para ambos y, en eliminatoria, no pasa ninguno |
 | No presentarse para regalar Elo a un amigo | Ya es posible hoy perdiendo adrede. No se resuelve aquí |
-| Provocar la duda siempre | Sólo da un segundo intento |
+| Provocar la duda siempre | Sólo da un segundo intento; con la recomendación de la decisión 6, hace falta además limitar los casos dudosos de cada versión |
 | El segundo arranque alarga la cola y otro bot puede fallar en él | Se mide antes de activarlo; sólo ocurre cuando alguien no arranca |
 | Un cuadro parado a la espera del organizador | Aviso visible y opción de dar paso |
 

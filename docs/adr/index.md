@@ -35,7 +35,7 @@ sistema, ver [../technical/index.md](../technical/index.md) y
 | [ADR-034](ADR-034-map-service-biblioteca.md) | `map-service` deja de ser un servicio y queda como biblioteca | propuesto | [TD-017](../roadmap/technical-debt.md#td-017) |
 | [ADR-035](ADR-035-invitaciones-a-equipos.md) | A un equipo se entra aceptando una invitación, con un código que entrega quien invita; no se revela si un correo tiene cuenta (migración 038) | propuesto | #395 |
 | [ADR-036](ADR-036-motor-0-6-0-descalificacion.md) | Motor 0.6.0: un bando con todos sus bots descalificados pierde; los replays de 0.5.0 se verifican con su resultado original | propuesto | #396 |
-| [ADR-037](ADR-037-reglamento-equipos-v11.md) | Reglamento de equipos para V1.1: arranques fallidos, descalificados, partidas sin resultado, series, Elo y clasificaciones | propuesto | **sin implementar**; 5 decisiones pendientes del operador; [TD-088](../roadmap/technical-debt.md#td-088) |
+| [ADR-037](ADR-037-reglamento-equipos-v11.md) | Reglamento de equipos para V1.1: arranques fallidos, descalificados, partidas sin resultado, series, Elo y clasificaciones | propuesto | **sin implementar**; 7 decisiones pendientes del operador; [TD-091](../roadmap/technical-debt.md#td-091); [TD-088](../roadmap/technical-debt.md#td-088) |
 | [ADR-E7-001](ADR-E7-001-migraciones-knex.md) | Migraciones con Knex (programático) | aceptado | vigente: `apps/api/src/db/migrations.ts` |
 | [ADR-E7-002](ADR-E7-002-postgres-embebido-en-tests.md) | PostgreSQL embebido en tests | aceptado | vigente ([../development/testing.md](../development/testing.md)) |
 | [ADR-E7-003](ADR-E7-003-panel-react-vite.md) | Panel web: React + Vite | aceptado | vigente |

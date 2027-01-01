@@ -82,7 +82,7 @@ memoria: no lo habilites, y repite con menos bots por equipo para acotarlo.
 ## Resultados del 2026-12-31
 
 Versión `13ea6c57`, motor 0.6.0, bots públicos de combate (no van a por la bandera). Las tres batallas acabaron `finished`
-al primer intento, con estadísticas, replay verificado, 0 contenedores de bot y sin reinicios del worker.
+al primer intento, con estadísticas y replay verificado (repetido el 2027-01-01: las tres `ready` y con el mismo hash al recalcularlo), 0 contenedores de bot y sin reinicios del worker.
 
 | Batalla | Ticks | Final | Ritmo | `RAM_PEAK` (RSS) |
 |---|---|---|---|---|

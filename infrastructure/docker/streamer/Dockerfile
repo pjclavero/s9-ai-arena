@@ -106,7 +106,8 @@ RUN ARENA_DATA_DIRS=/data/replays /data-dir-entrypoint.sh sh -euc '\
 
 # #256 · AUTOPRUEBA DE RENDER en cada build (la emisión de YouTube salió en BLANCO con el
 # vídeo «válido»: nadie miraba el contenido). Con el Chromium, el Xvfb, el ffmpeg y el
-# supervisor REALES de la imagen, sin red: (+) una página con contenido abre la puerta
+# supervisor REALES de la imagen, sin salir a Internet (pero con una interfaz de red: con
+# `--network none` falla a propósito, porque ahí la barra de traducción no sale nunca): (+) una página con contenido abre la puerta
 # BROADCAST_RENDER_READY y TODOS los frames del MP4 son visibles, el primero incluido;
 # (−) una página blanca NO la abre, no se graba nada y acaba en `render_not_ready`; y una página
 # en español se graba sin que el navegador pinte nada encima (la barra de traducción). Si

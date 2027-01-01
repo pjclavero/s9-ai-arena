@@ -1,7 +1,7 @@
 /**
  * #256 · Autoprueba de render DENTRO de la imagen del streamer (la ejecuta el Dockerfile
  * en cada build de la CI): el MISMO Chromium, Xvfb, ffmpeg y supervisor que en producción,
- * sin red y sin ingesta (modo record).
+ * sin Internet y sin ingesta (modo record). Con `--network none` falla a propósito (ver el control 3).
  *
  *  1. Control POSITIVO: una página con contenido ⇒ la puerta BROADCAST_RENDER_READY se
  *     abre, ffmpeg graba y TODOS los frames del MP4 —el primero incluido— son VISIBLES
