@@ -4939,7 +4939,7 @@ paths:
                   championDiffers:
                     type: boolean
                     description: >-
-                      El campeón guardado al terminar ya no es el primero de la tabla, porque después se anuló alguna
+                      El campeón guardado al terminar ya no es el primero de la tabla, normalmente porque se anuló alguna
                       batalla. Se conserva.
                   battlesWithoutStats:
                     type: integer
