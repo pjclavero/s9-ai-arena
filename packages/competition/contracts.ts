@@ -49,6 +49,8 @@ export const COMPETITION_ERRORS = {
   memory_incompatible: 409,
   memory_not_found: 404,
   memory_protected: 409,
+  /** La fila cambió desde que se leyó. */
+  version_conflict: 409,
 } as const;
 export type CompetitionErrorCode = keyof typeof COMPETITION_ERRORS;
 
@@ -110,13 +112,28 @@ export interface TournamentCompetition {
   stage: number | null;
 }
 
-/** ÚNICO criterio de «esta batalla mueve Elo y clasificación oficial». Lo usan A, B y C. */
+/**
+ * ÚNICO criterio de «esta batalla mueve el Elo y la clasificación de SU temporada». Lo usan A, B y C.
+ *
+ * El tipo de la temporada no entra: las de prueba llevan su propia cuenta, con las mismas reglas, y no salen en el
+ * ranking público porque éste sólo enseña la oficial abierta.
+ */
 export function countsForOfficial(t: {
   purpose: TournamentPurpose;
   battleOfficial: boolean;
   tournamentState: string;
+  /** Anulada después de jugarse. */
+  reverted?: boolean;
+  /** false = la cortó un límite técnico o de grabación, sin resultado deportivo (`battle-end-reasons.ts`). */
+  sportingResult?: boolean;
 }): boolean {
-  return t.purpose === "official" && t.battleOfficial && t.tournamentState !== "draft";
+  return (
+    t.purpose === "official" &&
+    t.battleOfficial &&
+    t.tournamentState !== "draft" &&
+    !t.reverted &&
+    t.sportingResult !== false
+  );
 }
 
 // ───────────────────────────── B · Reglamento y puntos deportivos ─────────────────────────────

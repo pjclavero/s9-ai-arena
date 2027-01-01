@@ -10,6 +10,9 @@ describe("contratos de competición", () => {
     expect(countsForOfficial({ ...base, purpose: "test" })).toBe(false);
     expect(countsForOfficial({ ...base, battleOfficial: false })).toBe(false);
     expect(countsForOfficial({ ...base, tournamentState: "draft" })).toBe(false);
+    expect(countsForOfficial({ ...base, reverted: false, sportingResult: true })).toBe(true);
+    expect(countsForOfficial({ ...base, reverted: true })).toBe(false);
+    expect(countsForOfficial({ ...base, sportingResult: false })).toBe(false);
   });
 
   it("la huella no depende del orden de las claves ni de los campos ausentes, pero sí del orden de las listas", () => {
