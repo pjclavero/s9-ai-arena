@@ -165,6 +165,19 @@ describe("V1 ADM-SETUP · kit de recuperación del admin", () => {
     expect((await login(a.email, NEW_PW)).status).toBe(401); // sigue pidiendo TOTP
   });
 
+  it("[K4b-2fa-apagada] con la 2FA apagada en Ajustes el kit basta, y el secreto se conserva", async () => {
+    const a = await newAccount(true);
+    const s = await login(a.email, PW);
+    expect((await enable2faFor(app, s.body.accessToken, PW)).status).toBe(200);
+    await h.db("system_settings").insert({ key: "accounts.two_factor_enabled", value: "false" });
+    try {
+      expect((await redeem({ email: a.email, recoveryKit: a.kit, newPassword: NEW_PW })).status).toBe(204);
+      expect((await h.db("users").where({ id: a.id }).first()).totp_secret).not.toBeNull();
+    } finally {
+      await h.db("system_settings").where({ key: "accounts.two_factor_enabled" }).del();
+    }
+  });
+
   it("[K5-regenerar-reauth] regenerar exige reautenticación; el kit nuevo sustituye al viejo", async () => {
     const a = await newAccount(true);
     const s = await login(a.email, PW);

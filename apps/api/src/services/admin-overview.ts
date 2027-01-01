@@ -22,6 +22,7 @@
  * janitor (lleva hostname y pid), mensajes de error crudos, ni nada del cuerpo de `/healthz` o `/status` fuera de
  * campos enumerados. Los fallos se describen con códigos fijos (`timeout`, `unreachable`, `http_503`…).
  */
+import { twoFactorOn } from "./two-factor.js";
 import type { Db } from "../db/connection.js";
 import { MIGRATIONS } from "../db/migrations.js";
 import { CTF_ENABLED_SQL, CTF_JOB_SQL, ctfDefault } from "../../../tournament-worker/src/ctf-gate.js";
@@ -428,7 +429,11 @@ async function adminsBlock(db: Db) {
        FROM users u JOIN user_roles ur ON ur.user_id = u.id AND ur.role = 'admin'
       WHERE u.status = 'active'`,
   )) as { rows: Record<string, unknown>[] };
-  return { active: n(r.rows[0]?.active), withoutTwoFactor: n(r.rows[0]?.without_2fa) };
+  return {
+    active: n(r.rows[0]?.active),
+    withoutTwoFactor: n(r.rows[0]?.without_2fa),
+    twoFactorOn: await twoFactorOn(db),
+  };
 }
 
 /**
@@ -1003,7 +1008,7 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
   }
 
   // Administradores
-  if (admins.ok && admins.value.withoutTwoFactor > 0) {
+  if (admins.ok && admins.value.twoFactorOn && admins.value.withoutTwoFactor > 0) {
     const only = admins.value.active === 1;
     alerts.push({
       id: "admin_no_2fa",
@@ -1053,6 +1058,6 @@ export async function getAdminOverview(db: Db, deps: AdminOverviewDeps = {}) {
     backup: backupView,
     janitor: janitorView,
     streamer: streamerView,
-    admins: admins.ok ? admins.value : null,
+    admins: admins.ok ? { active: admins.value.active, withoutTwoFactor: admins.value.withoutTwoFactor } : null,
   };
 }

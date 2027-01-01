@@ -53,6 +53,8 @@ En **«Mi cuenta» → «Sesiones activas»** ves cada navegador o dispositivo c
 
 ## Verificación en dos pasos
 
+Si el administrador la tiene apagada, no aparece en «Mi cuenta» y se entra sólo con el email y la contraseña.
+
 Con la verificación en dos pasos (2FA), además de la contraseña se pide un código de 6 cifras que genera una aplicación de autenticación del móvil (Google Authenticator, Aegis, FreeOTP, 1Password…). Se gestiona en **«Mi cuenta» → «Verificación en dos pasos»**, que muestra si está activada y cuántos **códigos de recuperación** te quedan. Con menos de 3 verás un aviso para que generes otros.
 
 ### Activarla

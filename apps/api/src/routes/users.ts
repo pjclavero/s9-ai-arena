@@ -9,6 +9,7 @@ import { currentRoles, planRoleChange, requireConfirmPhrase, setUserRoles } from
 import { requireStrongReauth } from "./auth.js";
 import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import { isUuid } from "../params.js";
+import { twoFactorOn } from "../services/two-factor.js";
 
 export function userRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): Router {
   const router = Router();
@@ -16,8 +17,13 @@ export function userRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): Ro
   defineOperation(router, "getMe", async (req, res) => {
     const user = await db("users").where({ id: req.auth!.userId }).first();
     const me = userToJson(user, req.auth!.roles, { includePrivate: true });
+    // Con la 2FA apagada en la plataforma nadie la tiene en uso: la web no pide códigos ni ofrece activarla.
+    if (!(await twoFactorOn(db))) {
+      me.twoFactorEnabled = false;
+      me.twoFactorAvailable = false;
+    }
     // ACC-2FA · cuántos códigos de recuperación le quedan (nunca cuáles): la web avisa cuando quedan pocos.
-    if (user.totp_secret) me.recoveryCodesRemaining = recoveryCodesCount(user.recovery_codes);
+    if (me.twoFactorEnabled) me.recoveryCodesRemaining = recoveryCodesCount(user.recovery_codes);
     res.setHeader("Cache-Control", "private, no-store");
     res.json(me);
   });

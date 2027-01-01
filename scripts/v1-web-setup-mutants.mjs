@@ -178,7 +178,7 @@ export const MUTANTES = [
   {
     id: "M-KIT-skip-2fa",
     fichero: F_KIT,
-    de: "if (user.totp_secret) {\n        const guardKey",
+    de: "if (secondFactor) {\n        const guardKey",
     a: "if (false) {\n        const guardKey",
     test: T_KIT,
     nombre: "[K4-2fa-segundo-factor]",

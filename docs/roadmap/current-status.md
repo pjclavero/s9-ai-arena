@@ -12,7 +12,7 @@ REVISADO:        2027-01-01
 CÓDIGO:          main protegida, 4 checks obligatorios; los del commit, en verde
 DESPLEGADO:      los 10 servicios propios en 4f8116e3 (medido el 2027-01-01); map-service, retirado
 MAIN VS PROD:    iguales en 4f8116e3; lo posterior es sólo documentación
-MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.49.0 (187 operaciones) · migraciones hasta la 038, en main y en producción
+MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.50.0 (187 operaciones) · migraciones hasta la 038
 P0 / P1 / P2:    1 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
 P3 CONOCIDOS:    16 P3 y 4 P4 abiertos en el registro
 ```
@@ -147,5 +147,5 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, con
 | Producción: 12 de 12 `healthy`, commit por servicio, 37 migraciones hasta la 038, roles de base de datos, copia posterior y ensayo de restauración correctos | RUNTIME_VERIFIED (2026-12-31) | `docker inspect`, `runtime-drift-scan`, `roles:check`, `network-probe` y registro del servicio de copias |
 | Batalla, torneos individual y 4v4, replay, copias, ajustes y mantenimiento tras el despliegue | REPORTADO (2026-12-04) | informe de despliegue de V1, no versionado |
 | Emisión 4v4 en YouTube con imagen correcta | REPORTADO por el operador (2026-12-07) | issue #256; [medición del bitrate en #372](https://github.com/pjclavero/s9-ai-arena/pull/372) |
-| 187 operaciones, contrato 0.49.0, motor 0.6.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
+| 187 operaciones, contrato 0.50.0, motor 0.6.0 | CODE_VERIFIED | `apps/api/openapi.yaml`, `packages/game-rules/rules-doc.ts` |
 | Recuento de deuda | CODE_VERIFIED | índice de [technical-debt.md](technical-debt.md) |

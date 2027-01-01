@@ -84,6 +84,12 @@ describe("ACC-2FA · estado", () => {
     expect(st.textContent).toContain("6");
   });
 
+  it("W_APAGADA: con la 2FA apagada en la plataforma, Mi cuenta no la ofrece", async () => {
+    routes({ "GET /users/me": () => ({ ...meOff(), twoFactorAvailable: false }) });
+    render(<TwoFactorSection />);
+    await waitFor(() => expect(screen.queryByTestId("twofa-section")).toBeNull());
+  });
+
   it("W_POCOS_CODIGOS: con menos de 3 códigos avisa; con 3 no", async () => {
     expect(LOW_RECOVERY_CODES).toBe(3);
     routes({ "GET /users/me": meOn(2) });

@@ -265,7 +265,10 @@ info:
   # `latestPublishedVersion` cuenta también las versiones congeladas por un torneo. importMap y createBotVersion responden
   # 400 a un formulario mal formado, e importMap 413 a un archivo demasiado grande (antes, 500). Quien crea una batalla de
   # práctica puede verla siempre. Sin migración.
-  version: 0.49.0
+  # 0.50.0 · 2FA desactivable para toda la plataforma (aditivo, sin operaciones nuevas): updateSystemSettings admite
+  # `accounts.two_factor_enabled`. Apagada, no se pide segundo factor en ninguna operación; start2faEnrollment,
+  # confirm2faEnrollment, regenerateRecoveryCodes y disable2fa responden 409 `two_factor_off`, y getMe da `twoFactorAvailable: false`.
+  version: 0.50.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -4389,6 +4392,10 @@ components:
         email: { type: string, format: email, x-private: true }
         roles: { type: array, items: { $ref: '#/components/schemas/Role' }, x-private: true }
         twoFactorEnabled: { type: boolean, x-private: true }
+        twoFactorAvailable:
+          type: boolean
+          x-private: true
+          description: 'Sólo en getMe y sólo con valor false: la 2FA está apagada en Ajustes y no se pide a nadie.'
         recoveryCodesRemaining:
           type: integer
           x-private: true

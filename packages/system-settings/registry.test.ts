@@ -149,6 +149,7 @@ describe("registro de ajustes: construcción", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
       "accounts.activation_link_hours",
       "accounts.registration_open",
+      "accounts.two_factor_enabled",
       "backup.daily_time_utc",
       "backup.replay_retention_days",
       "battles.ctf_enabled",
@@ -184,6 +185,7 @@ describe("registro de ajustes: construcción", () => {
     const BY_KEY: Record<string, string> = {
       "accounts.activation_link_hours": "api",
       "accounts.registration_open": "api",
+      "accounts.two_factor_enabled": "api",
       "battles.ctf_enabled": "api y tournament-worker",
       "limits.bot_versions_per_hour": "api",
       "limits.login_failures": "api",

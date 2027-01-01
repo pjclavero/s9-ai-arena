@@ -220,7 +220,7 @@ const M = [
     "A15",
     "getMe sin recuento de códigos",
     USERS,
-    "    if (user.totp_secret) me.recoveryCodesRemaining = recoveryCodesCount(user.recovery_codes);\n",
+    "    if (me.twoFactorEnabled) me.recoveryCodesRemaining = recoveryCodesCount(user.recovery_codes);\n",
     "",
     T_API,
     "RECUENTO_ME",

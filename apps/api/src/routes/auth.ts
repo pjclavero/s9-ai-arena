@@ -34,6 +34,7 @@ import {
   type RateLimiterLike,
 } from "../middleware/shared-rate-limit.js";
 import { userToJson } from "../serialize.js";
+import { needsSecondFactor, requireTwoFactorOn } from "../services/two-factor.js";
 import { sessionViewToJson } from "../auth/session-view.js";
 import { ROLE_RANK } from "../openapi.js";
 import { isUuid } from "../params.js";
@@ -163,7 +164,7 @@ export async function requireStrongReauth(
   if (typeof body.password !== "string" || !(await verifyPassword(String(user.password_hash), body.password))) {
     throw unauthorized("Reautenticación requerida: contraseña inválida");
   }
-  if (user.totp_secret) {
+  if (await needsSecondFactor(db, user)) {
     const r = await verifySecondFactor(db, user, body.totp);
     if (r === "replay") throw totpReused();
     if (!r) throw unauthorized("Reautenticación requerida: código TOTP o de recuperación inválido");
@@ -365,7 +366,7 @@ export function authRoutes(deps: AuthDeps): Router {
         throw new ApiError(403, "account_blocked", "Cuenta bloqueada: contacta con un administrador");
       }
 
-      if (user.totp_secret) {
+      if (await needsSecondFactor(db, user)) {
         const second = await verifySecondFactor(db, user, totp);
         // REV-5 · repetir el código recién usado no es fuerza bruta: error propio y sin sumar al bloqueo.
         if (second === "replay") throw totpReused();
@@ -544,6 +545,7 @@ export function authRoutes(deps: AuthDeps): Router {
       res.setHeader("Cache-Control", NO_STORE);
       const user = await db("users").where({ id: req.auth!.userId }).first();
       if (!user) throw unauthorized();
+      await requireTwoFactorOn(db);
       if (user.totp_secret) throw conflict("totp_already_enabled", "El 2FA ya está activo");
       const { password } = req.body ?? {};
       await guarded2fa(req, user.id, "setup", async () => {
@@ -579,6 +581,7 @@ export function authRoutes(deps: AuthDeps): Router {
       const { enrollmentToken, totp } = req.body ?? {};
       const user = await db("users").where({ id: userId }).first();
       if (!user) throw unauthorized();
+      await requireTwoFactorOn(db);
       if (user.totp_secret) throw conflict("totp_already_enabled", "El 2FA ya está activo");
       const secret = openTotpEnrollment(enrollmentToken, {
         userId,
@@ -621,6 +624,7 @@ export function authRoutes(deps: AuthDeps): Router {
       const userId = req.auth!.userId;
       const user = await db("users").where({ id: userId }).first();
       if (!user) throw unauthorized();
+      await requireTwoFactorOn(db);
       if (!user.totp_secret) throw conflict("totp_not_enabled", "El 2FA no está activo");
       await guarded2fa(req, userId, "recovery_codes", () => requireStrongReauth(db, user, req.body ?? {}));
       const { plain, hashes } = generateRecoveryCodes();
@@ -650,6 +654,7 @@ export function authRoutes(deps: AuthDeps): Router {
     "disable2fa",
     async (req, res) => {
       const user = await db("users").where({ id: req.auth!.userId }).first();
+      await requireTwoFactorOn(db); // apagada no se pide código: no se puede borrar el que la cuenta conserva
       if (!user.totp_secret) throw conflict("totp_not_enabled", "El 2FA no está activo");
       await guarded2fa(req, user.id, "disable", () => requireStrongReauth(db, user, req.body ?? {}));
       await db("users")
