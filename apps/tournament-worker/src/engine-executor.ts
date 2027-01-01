@@ -330,7 +330,10 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       if (ctx.adminDisqualified.includes(p.bot_id)) continue; // DQ E6: no se lanza
       let loadoutRevision = null as number | null;
       if (battle.tournament_id) {
-        const entry = await db("entries").where({ tournament_id: battle.tournament_id, bot_id: p.bot_id }).first();
+        // v1x:D · sólo si juega la versión inscrita: una añadida después usa su propia revisión, no la de la inscripción.
+        const entry = await db("entries")
+          .where({ tournament_id: battle.tournament_id, bot_id: p.bot_id, version: p.version })
+          .first();
         loadoutRevision = (entry?.loadout_revision as number) ?? null;
       }
       if (loadoutRevision === null) {

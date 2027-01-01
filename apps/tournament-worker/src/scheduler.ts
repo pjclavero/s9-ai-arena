@@ -32,6 +32,7 @@ import {
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
 import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { openLineupWindow } from "../../api/src/services/lineups.js";
 import { tournamentBattleLimit, tournamentBattles } from "../../../packages/game-rules/tournament-size.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
@@ -194,6 +195,9 @@ export async function materializeBattles(
 
   const home = sideBots(pairing.home!);
   const away = sideBots(pairing.away!);
+  // v1x:D · con política de plantilla, quién juega se decide al llegar el plazo: la batalla nace SIN participantes (así
+  // ninguna lectura puede adelantar la alineación) y no se ejecuta antes de su hora. Sin política, como en V1.
+  const lineup = isTeams ? await openLineupWindow(db, t.id, matchId, pairing.round) : null;
 
   for (let g = 1; g <= games; g++) {
     const seed = deriveBattleSeed(mctx.seeds, pairing.slot, g);
@@ -223,11 +227,18 @@ export async function materializeBattles(
     // veces por lado (con rounds_per_pairing par; test de T9.4).
     const homeTeam = g % 2 === 1 ? "A" : "B";
     const awayTeam = g % 2 === 1 ? "B" : "A";
-    await db("participants").insert([
-      ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
-      ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
-    ]);
-    await enqueueJob(db, "run_battle", { battleId: battle.id }, { dedupeKey: `run_battle:${battle.id}` });
+    if (!lineup) {
+      await db("participants").insert([
+        ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
+        ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
+      ]);
+    }
+    await enqueueJob(
+      db,
+      "run_battle",
+      { battleId: battle.id },
+      { dedupeKey: `run_battle:${battle.id}`, ...(lineup ? { runAfter: lineup.startsAt } : {}) },
+    );
     battleIds.push(battle.id as string);
   }
   return battleIds;

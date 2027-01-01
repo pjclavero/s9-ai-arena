@@ -4,6 +4,8 @@ Un torneo por equipos puede llevar una **política de plantilla**. Con ella, cad
 
 - Reglas puras (sin BD, red ni reloj): `packages/competition/lineup.ts`.
 - Tablas: migración `042_lineups` (`apps/api/src/db/migration-042.ts`).
+- Servicio que comparten la API y `tournament-worker`: `apps/api/src/services/lineups.ts`. Rutas: `apps/api/src/routes/lineups.ts`.
+- Pantallas: `apps/web/src/pages/competition/` (`#/lineups`). Guía de uso: [../user/lineups.md](../user/lineups.md).
 - Tipos comunes: [competition-contracts.md](competition-contracts.md).
 
 ## Políticas
@@ -44,3 +46,44 @@ No hay azar ni reloj: las mismas entradas dan siempre el mismo resultado.
 | `lineup_history` | historial privado del equipo. No se copia a `audit_log` |
 
 Un suplente necesita la autorización de su dueño (`team_entry_consents`), igual que un titular. Si la retira, o si el bot sale del equipo con las inscripciones abiertas, deja la plantilla: lo hacen dos disparadores de la base, porque las rutas de V1 no conocen estas tablas. Tras el cierre la plantilla es fija, como en V1.
+
+## Recorrido
+
+1. **Política.** Quien gestiona el torneo la fija con `putRosterPolicy` antes de que se inscriba ningún equipo. Después no cambia (`rules_frozen`).
+2. **Inscripción.** Los titulares entran como en V1. El capitán registra suplentes con `putTeamReserves` mientras las inscripciones están abiertas.
+3. **Calendario.** `materializeBattles` crea el plazo del enfrentamiento y sus batallas **sin participantes**, y encola cada `run_battle` para su hora (`run_after`).
+4. **Preparación.** El capitán guarda la alineación por defecto o la de un enfrentamiento. Cada escritura lleva la versión que leyó: si otra persona cambió algo, recibe `version_conflict`.
+5. **Bloqueo.** Manda el reloj de la base. Pasado `lock_at` nadie puede cambiar nada, aunque todavía no se haya escrito el resultado. Lo escribe quien llegue primero —una lectura, otro cambio o el inicio—, los dos bandos en la misma transacción y con un cerrojo por torneo. No hay ninguna tarea que deba llegar a tiempo.
+6. **Inicio.** `settleBattleLineups` vuelve a comprobar a cada bot con las reglas de V1 (versión, equipamiento, presupuesto, suspensión y firma), sustituye si hace falta y crea los participantes. Un reintento de la misma batalla reutiliza `battle_lineups`: una batalla empezada no cambia.
+
+Una versión añadida después de la inscripción juega con **su** revisión de equipamiento, no con la inscrita.
+
+## Quién ve qué
+
+| | Su equipo y un administrador | Rival, espectador, organización y moderación |
+|---|---|---|
+| Plazos y política | sí | sí |
+| Alineación antes de revelarse | sí | no; tampoco si existe |
+| Alineación revelada | sí | titulares; un bot privado sale como «Bot privado» |
+| Suplentes, motivos de las sustituciones e historial | sí | nunca |
+
+Lo que lo sostiene, y la prueba que se pone roja si se quita (`apps/tournament-worker/src/lineups-secrecy.test.ts`):
+
+- no hay participantes hasta el inicio, así que las lecturas de V1 no tienen nada que enseñar;
+- los trabajos de la cola sólo llevan el identificador de la batalla;
+- el historial no pasa por `audit_log`;
+- quien no es del equipo recibe el mismo 404 haya o no algo guardado, y toda respuesta lleva `private, no-store`.
+
+La prueba lee cada vía con dos alineaciones secretas distintas y sin ninguna, y exige respuestas idénticas.
+
+## Para otros equipos
+
+- `lockedLineup(tx, matchId, teamId)`: el puerto del contrato. `null` si no hay política o aún no se ha bloqueado.
+- `battleStarters(db, battleId)`: el puesto real de cada bot tras las sustituciones del inicio. Es lo que debe usar el despliegue.
+- `formationId` se guarda con la alineación, pero aquí no se comprueba que la formación exista.
+
+## Límites conocidos
+
+- Sólo torneos por equipos con tamaño de equipo fijado.
+- Los plazos se calculan al crear el calendario y no se pueden mover después.
+- Si no queda equipo completo, decide la regla de V1. Lo que cambie depende de [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md).

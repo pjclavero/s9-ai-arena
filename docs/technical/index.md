@@ -161,7 +161,7 @@ API) y cómo guarda y reabre el editor visual.
 Inscripción, congelación de versiones, formatos, calendario, cuadro, series, rating Elo y
 clasificación.
 
-→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
+→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md) · suplentes y alineaciones: [lineups.md](lineups.md)
 → Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
 
 ### Replays

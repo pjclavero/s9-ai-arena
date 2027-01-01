@@ -76,6 +76,7 @@ import { captureInvitationFromLocation, clearAllInvitations, pendingInvitation }
 // V1 ADM-SETUP (D-OP-44) · asistente de primer arranque y kit de recuperación del admin.
 import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
+import { LineupsPage } from "./pages/competition/LineupsPage.js"; // v1x:D · #/lineups
 
 /** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
 const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
@@ -192,6 +193,7 @@ export type StaticPanelRoute =
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
+  | "lineups"
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
   | "account"
@@ -235,6 +237,7 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   // v1x:B · reglamento
   // v1x:C · Elo
   // v1x:D · alineaciones
+  { name: "lineups", pattern: /^#\/lineups\/?(?:\?.*)?$/ },
   // v1x:E · mapas y despliegue
   // v1x:F · memoria
   // V1-B · Mi cuenta (cambio de contraseña).
@@ -569,6 +572,8 @@ export function App() {
       // v1x:B · reglamento
       // v1x:C · Elo
       // v1x:D · alineaciones
+      case "lineups":
+        return <LineupsPage route={route} />;
       // v1x:E · mapas y despliegue
       // v1x:F · memoria
       case "account":
