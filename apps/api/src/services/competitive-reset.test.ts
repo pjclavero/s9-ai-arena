@@ -257,6 +257,17 @@ async function seed(db: Db): Promise<void> {
   });
   await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
   await db("service_heartbeats").insert({ service: "tournament-worker" });
+  // v1x:E (043) · mapas y despliegue.
+  await db("formations").insert({ owner_id: U1, name: "F", shape: "line", slots: "[]" });
+  await db("tournament_map_policies").insert({
+    tournament_id: T1,
+    config: "{}",
+    nonce: "12".repeat(32),
+    commitment: "34".repeat(32),
+  });
+  await db("tournament_setups").insert({ tournament_id: T1, participant_id: B1, preferences: "{}", formations: "{}" });
+  await db("map_decisions").insert({ match_id: M1, game_index: 1, decision: "{}" });
+  await db("battle_deployments").insert({ battle_id: BA1, deployment: "{}" });
   await db("streaming_sessions").insert([
     {
       state: "stopped",
