@@ -414,7 +414,10 @@ function SettingsForm({ settings, onSaved }: { settings: Settings; onSaved: () =
         onSaved();
       }}
       extra={
-        <Field label="Espacio por cuenta (MB)" hint="Cuenta todo: prácticas, ramas y torneos.">
+        <Field
+          label="Espacio por cuenta (MB)"
+          hint="Cuenta todo: prácticas, ramas y torneos. Con mucho más de 32 MB, el servidor puede quedarse sin memoria al guardar."
+        >
           {(c) => (
             <input
               {...c}

@@ -432,6 +432,72 @@ describe("cuotas y fallos", () => {
     expect(await memoryOf(T.rojo)).toEqual([{ n: 1 }, { n: 2 }]);
   });
 
+  it("una batalla que empezó con el capitán anterior no le devuelve la memoria, ni gasta su cuota", async () => {
+    const save = { [B.c1]: out({ team: { add: { n: 1 } } }) };
+    const ids = [await battle([[B.c1]], [[B.b1]]), await battle([[B.c1]], [[B.b1]]), await battle([[B.c1]], [[B.b1]])];
+    for (const id of ids) await pin(id);
+    const owner = async () => (await h.db("memory_spaces").where({ scope: "team" }).first()).owner_id;
+    await finish(ids[0], save);
+    expect(await owner()).toBe(U.ana);
+    await h.db("teams").where({ id: T.rojo }).update({ captain_id: U.cris });
+    try {
+      await finish(ids[1], save);
+      expect(await owner()).toBe(U.cris);
+      expect((await usedBytes(h.db, U.ana)).total).toBe(0);
+      // Se llena la cuota: manda la de Cris, aunque a Ana le quede todo el sitio.
+      await h.db("memory_settings").update({ account_max_bytes: (await usedBytes(h.db, U.cris)).total });
+      await finish(ids[2], save);
+      expect((await journal(ids[2]))[B.c1]).toBe("nothing/account_full");
+    } finally {
+      await h.db("teams").where({ id: T.rojo }).update({ captain_id: U.ana });
+    }
+  });
+
+  describe("equipo borrado con la batalla en marcha", () => {
+    let team: string;
+    let ids: string[];
+    const save = { [B.c1]: null as unknown as CollectedMemory };
+    const owner = async () => (await h.db("memory_spaces").where({ subject_id: team }).first()).owner_id;
+    /** Lo que hace deleteTeam cuando la capitana ya es Cris. */
+    const remove = async (db: Db) => {
+      await db("memory_spaces").where({ team_id: team }).update({ owner_id: U.cris });
+      await db("teams").where({ id: team }).delete();
+    };
+    beforeEach(async () => {
+      save[B.c1] = out({ team: { add: { n: 1 } } });
+      const row = { name: `Breve ${randomUUID()}`, captain_id: U.ana };
+      team = (await h.db("teams").insert(row).returning("id"))[0].id;
+      const entry = h.db("entries").where({ tournament_id: tournament, bot_id: B.c1 });
+      await entry.clone().update({ team_id: team });
+      ids = [];
+      for (let i = 0; i < 3; i++) ids.push(await battle([[B.c1]], [[B.b1]]));
+      for (const id of ids) await pin(id);
+      await entry.clone().update({ team_id: null });
+      await finish(ids[0], save);
+    });
+
+    it("la memoria se queda con quien la tenía, y cuenta en su cuota", async () => {
+      await remove(h.db);
+      await finish(ids[1], save);
+      expect(await owner()).toBe(U.cris);
+      expect(await memoryOf(team)).toEqual([{ n: 1 }, { n: 2 }]);
+      await h.db("memory_settings").update({ account_max_bytes: (await usedBytes(h.db, U.cris)).total });
+      await finish(ids[2], save);
+      expect((await journal(ids[2]))[B.c1]).toBe("nothing/account_full");
+    });
+
+    it("si se borra justo mientras se guarda, tampoco vuelve a la capitana anterior", async () => {
+      const deleting = await h.db.transaction();
+      await remove(deleting);
+      const saving = finish(ids[1], save);
+      await new Promise((r) => setTimeout(r, 200)); // ya ha leído el equipo y espera por el espacio
+      await deleting.commit();
+      await saving;
+      expect(await owner()).toBe(U.cris);
+      expect(await memoryOf(team)).toEqual([{ n: 1 }, { n: 2 }]);
+    });
+  });
+
   it("dos batallas de la misma cuenta que se cierran a la vez no superan su cuota entre las dos", async () => {
     await round();
     await h.db("memory_settings").update({ account_max_bytes: 2 * (await usedBytes(h.db, U.ana)).total });
