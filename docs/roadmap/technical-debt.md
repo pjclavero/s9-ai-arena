@@ -123,6 +123,8 @@ Estados posibles:
 | [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
 | [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
 | [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P2 | Batallas | ABIERTA |
+| [TD-092](#td-092) | El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga | P3 | Motor / visor | ABIERTA |
+| [TD-093](#td-093) | Con la salvaguarda técnica, todos los bots reciben «derrota» | P3 | Motor / protocolo | ABIERTA |
 
 ---
 
@@ -1792,3 +1794,29 @@ Estados posibles:
 - **Mitigación:** el artefacto dañado no se ejecuta, y el motivo queda en el resultado.
 - **Solución prevista:** la del ADR-037, en V1.1.
 - **Condición de cierre:** un artefacto ausente o dañado deja la batalla sin resultado, con su prueba, y la causa de una caída a mitad se distingue cuando hay evidencia de la plataforma.
+
+<a id="td-092"></a>
+## TD-092 — El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** motor (`apps/arena-engine/src/sim/modes.ts`) y visor (`apps/web/src/viewer/overlay.ts`)
+- **Detectado:** 2027-01-01, al validar la captura de bandera con bots que juegan al objetivo
+- **Evidencia:** al morir el portador la bandera cae, pero su `carryingFlag` sólo se limpia al reaparecer. Medido en las 15 batallas con caídas de la prueba en CI. El visor se fía de ese dato (leído en el código, no visto en pantalla). Tampoco tiene un texto para `overtime_started`.
+- **Problema:** durante unos segundos la web puede decir que la bandera la lleva un bot destruido. El resultado, los puntos y los eventos son correctos.
+- **Mitigación:** ninguna necesaria; se corrige sola al reaparecer el bot.
+- **Solución prevista:** en V1.1, que el visor ignore `carryingFlag` si el vehículo no está vivo. Cambiar el motor afectaría al hash de estado y obligaría a subir su versión.
+- **Condición de cierre:** en un replay con caídas, el visor muestra la bandera en el suelo desde `flag_dropped`, y la prórroga se anuncia con un texto.
+
+<a id="td-093"></a>
+## TD-093 — Con la salvaguarda técnica, todos los bots reciben «derrota»
+
+- **Estado:** ABIERTA
+- **Prioridad:** P3
+- **Área:** motor y protocolo (`apps/arena-engine/src/protocol-server.ts`)
+- **Detectado:** 2027-01-01, con la misma prueba
+- **Evidencia:** si la batalla acaba en `technical_limit`, `winner` es nulo y `finish()` envía `outcome: "loss"` a los dos bandos. El protocolo no tiene un valor para «sin resultado».
+- **Problema:** sólo afecta al aviso final que recibe el bot. La plataforma guarda bien la batalla: sin ganador, sin puntos y sin Elo.
+- **Mitigación:** la guía de bots lo avisa.
+- **Solución prevista:** añadir el valor que falta al protocolo junto con el «sin resultado» del [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md).
+- **Condición de cierre:** ningún bot recibe `loss` en una batalla sin ganador, con su prueba.

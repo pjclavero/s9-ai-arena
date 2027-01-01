@@ -26,7 +26,7 @@ Tienes una bandera en tu **base** y tu rival la suya. El objeto de la lista dice
 
 | `state` | Significado |
 |---|---|
-| `at_base` | La bandera está en su base. Es el **único** estado con `position` pública. |
+| `at_base` | La bandera está en su base. Es el **único** estado con `position` en esta lista; dónde cae una bandera lo dice el evento `flag_dropped` ([Eventos](eventos.md)). |
 | `carried` | Alguien la lleva. No sabes dónde está salvo que lo veas con un sensor. |
 | `dropped` | Cayó al suelo porque murió quien la llevaba. Tampoco se publica su posición. |
 | `returning`, `captured` | Estados de transición (vuelve sola a su base; acaba de capturarse). |
@@ -36,7 +36,7 @@ Para jugar a la bandera tu código suele hacer esto:
 1. Conoce dónde está cada base: `welcome.map.bases` (cada una con `team` y `position`).
 2. Ve hasta la **bandera rival** (en su base) y **tócala**, a unos 2 metros: la coges. `self.carryingFlag` pasa a valer el bando dueño de la bandera.
 3. Llévala a **tu base**. Sólo puntúa si **tu bandera está en tu base** (lo habitual en las reglas; si tu bandera la lleva un rival, tienes que recuperarla antes).
-4. Si mueres con la bandera, cae donde estabas. Un rival puede recogerla; un compañero del dueño puede **devolverla tocándola**; y si nadie la toca, vuelve sola a su base pasado un tiempo.
+4. Si mueres con la bandera, cae donde estabas. Un rival puede recogerla; un bot del bando dueño puede **devolverla tocándola**, si no lleva ya otra bandera; y si nadie la toca, vuelve sola a su base pasado un tiempo.
 
 El [ejemplo de equipo](ejemplos.md#6-equipo) lo hace con dos roles: un atacante y un defensor.
 
@@ -50,6 +50,6 @@ No hay lista de objetivos: ganas matando. El `score` es el recuento de bajas.
 
 ## El resultado
 
-Al acabar recibes el `SHUTDOWN` con `result.outcome` (`win`, `loss`, `draw` o `disqualified`) y el marcador final. Si la batalla terminó por la **salvaguarda técnica** de la prórroga (sólo capturar la bandera: detenida por límite técnico), no hay resultado deportivo.
+Al acabar recibes el `SHUTDOWN` con `result.outcome` (`win`, `loss`, `draw` o `disqualified`) y el marcador final. Si la batalla terminó por la **salvaguarda técnica** de la prórroga (sólo capturar la bandera: detenida por límite técnico), no hay resultado deportivo, aunque hoy tu bot recibe `loss` ([defecto conocido](../../roadmap/technical-debt.md#td-093)).
 
 Siguiente: [Eventos](eventos.md).
