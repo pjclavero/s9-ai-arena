@@ -197,15 +197,24 @@ describe("resolución al llegar el plazo", () => {
 });
 
 describe("plazos", () => {
-  const p = { firstMatchAt: FIRST, roundIntervalMinutes: 60, lockMinutesBefore: 10 };
+  const p = { scope: "any_match" as const, firstMatchAt: FIRST, roundIntervalMinutes: 60, lockMinutesBefore: 10 };
   it("cada jornada a su hora y el bloqueo, antes", () => {
     const r2 = matchTimes(p, 2, NOW);
     expect(r2.startsAt.toISOString()).toBe("2027-01-10T13:00:00.000Z");
     expect(r2.lockAt.toISOString()).toBe("2027-01-10T12:50:00.000Z");
   });
-  it("una fecha pasada no deja a nadie sin plazo ni bloquea en el pasado", () => {
-    const r = matchTimes({ ...p, firstMatchAt: "2020-01-01T00:00:00Z" }, 1, NOW);
-    expect(r.lockAt).toEqual(NOW);
-    expect(r.startsAt.toISOString()).toBe("2027-01-10T10:10:00.000Z");
+  it("cerrar tarde retrasa todo el calendario: hay margen y se conserva el intervalo", () => {
+    for (const firstMatchAt of ["2020-01-01T00:00:00Z", null]) {
+      const starts = [1, 2, 3].map((round) => matchTimes({ ...p, firstMatchAt }, round, NOW));
+      expect(starts.map((r) => r.lockAt.toISOString().slice(11, 16))).toEqual(["10:10", "11:10", "12:10"]);
+    }
+    // Sin nada que preparar en cada enfrentamiento, no se espera de más.
+    const closed = matchTimes({ ...p, scope: "default_only", firstMatchAt: null }, 1, NOW);
+    expect(closed.lockAt).toEqual(NOW);
+  });
+  it("una jornada que se crea después cuenta desde la anterior, y nunca nace bloqueada", () => {
+    const previous = { round: 1, startsAt: new Date("2027-01-10T09:30:00Z") };
+    expect(matchTimes(p, 2, NOW, previous).startsAt.toISOString()).toBe("2027-01-10T10:30:00.000Z");
+    expect(matchTimes(p, 1, NOW, previous).lockAt.toISOString()).toBe("2027-01-10T10:10:00.000Z");
   });
 });

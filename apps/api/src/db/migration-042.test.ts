@@ -3,6 +3,7 @@
  *  [MIG042_APLICADA]     lo bloqueado no cambia, una alineación por ámbito y una plantilla por bot;
  *  [MIG042_SUPLENTES]    un suplente deja de serlo sin autorización o fuera del equipo, salvo tras el cierre;
  *  [MIG042_DATOS_V1]     un torneo de V1 no cambia ni gana filas, y se borra como antes;
+ *  [MIG042_SIN_JUGAR]    no se deshace con batallas por jugar sin participantes;
  *  [MIG042_VUELTA_ATRAS] se deshace por nombre sin tocar inscripciones ni batallas, y se reaplica.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -167,6 +168,19 @@ describe("migración 042_lineups", () => {
     await h.db("battles").delete();
     await h.db("tournaments").where({ id: tournament }).delete();
     for (const t of TABLES) expect(await h.db(t).select("*"), t).toEqual([]);
+  });
+
+  it("[MIG042_SIN_JUGAR] con batallas por jugar sin participantes se niega y no toca nada", async () => {
+    const at = new Date();
+    await h
+      .db("match_lineup_windows")
+      .insert({ match_id: match, tournament_id: tournament, starts_at: at, lock_at: at });
+    await h.db("participants").where({ battle_id: battle }).delete();
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/1 batallas de 1 torneos .*cancela esos torneos/s);
+    for (const t of TABLES) expect(await h.db.schema.hasTable(t), t).toBe(true);
+    await h.db("tournaments").where({ id: tournament }).update({ state: "cancelled" });
+    await rollbackNamed(h.db, NAME);
+    await migrateNamed(h.db, NAME);
   });
 
   it("[MIG042_VUELTA_ATRAS] se deshace por nombre, V1 queda idéntico, y se reaplica", async () => {

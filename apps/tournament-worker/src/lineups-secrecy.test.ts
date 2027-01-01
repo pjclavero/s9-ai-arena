@@ -189,6 +189,30 @@ describe("la alineación no se deduce antes de tiempo", () => {
     expect(Number(await count())).toBe(0);
   });
 
+  it("mi propia pantalla no delata si el rival ha tocado su alineación, ni cuántas veces", async () => {
+    const mine = `/tournaments/${t}/teams/${f.blue.id}/lineups`;
+    const presets = `/teams/${f.blue.id}/lineup-presets`;
+    const view = async () => {
+      const [a, b] = [await f.call("get", mine, f.blue.captain), await f.call("get", presets, f.blue.captain)];
+      return `${a.text}${b.text}`.replace(VOLATILE, "");
+    };
+    const save = async () => {
+      const version = (await f.call("get", mine, f.blue.captain)).body.default.lineup?.version ?? 0;
+      const body = { starters: pick(f.blue.bots.slice(0, 4)), reserves: [], version };
+      const r = await f.call("put", `${mine}/default`, f.blue.captain, body);
+      expect(r.status).toBe(200);
+      return r.body.history.map((h: { id: string }) => Number(h.id));
+    };
+    const [first] = await save();
+    const before = await view();
+    for (const s of [...secrets(), ...secrets()]) await put(s);
+    const names = { name: "secreta", starters: f.red.bots.slice(0, 4) };
+    expect((await f.call("put", `/teams/${f.red.id}/lineup-presets`, f.red.captain, names)).status).toBe(200);
+    expect(await view()).toBe(before);
+    // Y el rastro propio que viene DESPUÉS tampoco da un salto.
+    expect((await save())[0]).toBe(first + 1);
+  });
+
   it("auditoría visible: ni quién ni cuándo se preparó una alineación", async () => {
     const log = async () =>
       JSON.stringify(await f.h.db("audit_log").orderBy("id").select("action", "target", "detail"));

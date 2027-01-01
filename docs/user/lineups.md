@@ -37,4 +37,4 @@ Fija las **reglas de alineación** antes de que se inscriba el primer equipo; de
 | Evolutiva | los bots pueden mejorar durante el torneo |
 | Personalizada | eliges cada opción |
 
-Deja tiempo entre jornadas: con la alineación bloqueada 10 minutos antes y jornadas cada 15, el capitán tiene 5 minutos. Como organizador no ves las alineaciones antes que los demás.
+Deja tiempo entre jornadas: con la alineación bloqueada 10 minutos antes y jornadas cada 15, el capitán tiene 5 minutos. Si cierras las inscripciones tarde, el calendario se retrasa para que haya al menos 10 minutos antes del primer bloqueo. Como organizador no ves las alineaciones antes que los demás.

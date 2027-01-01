@@ -7,6 +7,8 @@ import userEvent from "@testing-library/user-event";
 vi.mock("../src/api.js", async (original) => ({ ...(await original<object>()), api: vi.fn() }));
 import { api, ApiRequestError } from "../src/api.js";
 import { LineupsPage } from "../src/pages/competition/LineupsPage.js";
+import { emptySidesText } from "../src/battle-result.js";
+import { BattlesBoard } from "../src/pages/TournamentDetailPage.js";
 import { timeLeft } from "../src/pages/competition/lineup-model.js";
 
 const T = "t-1";
@@ -240,6 +242,19 @@ describe("pantalla de alineaciones", () => {
       version: 0,
       policy: { policy: "evolving", allow: { weapons: true }, windows: {}, maxReserves: 2, maxChanges: null },
     });
+  });
+
+  it("una batalla de torneo por jugar dice que la alineación es secreta, no que falte nadie", () => {
+    const secret = "alineación secreta hasta que empiece la batalla";
+    render(
+      <BattlesBoard
+        battles={[{ id: "x", status: "scheduled", round: 1, mode: "team_deathmatch", participants: [] }]}
+      />,
+    );
+    expect(screen.getByText(secret)).toBeTruthy();
+    expect(screen.queryByText("batalla sin participantes")).toBeNull();
+    expect(emptySidesText("scheduled", false)).toBe("batalla sin participantes");
+    expect(emptySidesText("failed", true)).toBe("batalla sin participantes");
   });
 
   it("dice el tiempo que falta en palabras", () => {

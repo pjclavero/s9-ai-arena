@@ -49,10 +49,10 @@ import {
   tournamentLimitsOf,
   evaluateVersionsEligibility,
 } from "../../api/src/services/version-eligibility.js";
-import { settleBattleLineups } from "../../api/src/services/lineups.js";
+import { lineupStart, settleBattleLineups } from "../../api/src/services/lineups.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
-import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
+import { BattleNotDue, InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
 import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
 import { isTournamentCancelled } from "./scheduler.js";
 import { revealSecretMap } from "../../api/src/services/map-decisions.js";
@@ -308,11 +308,11 @@ async function reserveBattle(
       AND NOT EXISTS (
         SELECT 1 FROM tournaments tc WHERE tc.id = battles.tournament_id AND tc.state = 'cancelled'
       )
-      -- v1x:D+E · con la alineación aún abierta no empieza: si empezara, el mapa secreto se vería antes del bloqueo.
+      -- v1x:D+E · antes de su hora no empieza: si empezara, el mapa secreto se vería con la alineación aún abierta.
       AND (
         NOT EXISTS (SELECT 1 FROM tournament_roster_policies p WHERE p.tournament_id = battles.tournament_id)
         OR EXISTS (
-          SELECT 1 FROM match_lineup_windows w WHERE w.match_id = battles.match_id AND w.lock_at <= clock_timestamp()
+          SELECT 1 FROM match_lineup_windows w WHERE w.match_id = battles.match_id AND w.starts_at <= clock_timestamp()
         )
       )
       -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no empieza ninguna batalla (mismo UPDATE: sin ventana).
@@ -451,6 +451,13 @@ async function adminDisqualifications(
   return adminDq;
 }
 
+/** v1x:D · Antes de su hora el trabajo espera sin gastar intento; sin plazo, es un fallo técnico. */
+function assertDue(battleId: string, due: Awaited<ReturnType<typeof lineupStart>>): void {
+  if (due === "no_window")
+    throw new InfrastructureFailure("engine_start_failure", `a la batalla ${battleId} le falta su plazo`);
+  if (due !== "ready") throw new BattleNotDue(battleId, due.waitMs);
+}
+
 export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
   const leaseMs = deps.leaseMs ?? DEFAULT_LEASE_MS;
   return async (job: JobRow, ctx: HandlerContext) => {
@@ -470,11 +477,13 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
       if (battle.status === "failed") return; // cerrada para revisión: nada que hacer
       // #288 · torneo cancelado: la batalla no se ejecuta ni se toca; el trabajo termina.
       if (await isTournamentCancelled(db, battle.tournament_id)) return;
-      if (battle.status === "scheduled")
+      if (battle.status === "scheduled") {
+        assertDue(battleId, await lineupStart(db, battle));
         throw new InfrastructureFailure(
           "battle_busy",
-          `la batalla ${battleId} aún no ha llegado a su hora, o hay un mantenimiento`,
+          `la batalla ${battleId} no se puede reservar: hay un mantenimiento`,
         );
+      }
       // `running` con lease vivo de OTRO titular: este trabajo es un duplicado.
       throw new InfrastructureFailure(
         "battle_busy",
@@ -511,14 +520,15 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
 
     try {
       // v1x:D · con política de plantilla, aquí se fija quién juega (una sola vez por batalla). Sin ella no hace nada.
-      const settled = await settleBattleLineups(db, battle, (trx, bot) =>
+      const due = await settleBattleLineups(db, battle, (trx, bot) =>
         adminDisqualifications(trx, battleId, [{ ...bot, battle_id: battleId, team: "", outcome: null }], deps),
       );
-      if (!settled) {
-        await releaseBattleClaim(db, battleId, owner);
-        throw new InfrastructureFailure("battle_busy", `la batalla ${battleId} aún no ha llegado a su hora`);
-      }
+      assertDue(battleId, due);
       const participants = await loadBattleParticipants(db, battleId);
+      // Una batalla de torneo sin NADIE no es un empate: falta quién juega (p. ej. tras volver atrás la 042). Es un fallo
+      // técnico. Si hay inscritos y ninguno puede jugar, decide V1, como siempre (ADR-037).
+      if (battle.tournament_id && participants.length === 0)
+        throw new InfrastructureFailure("engine_start_failure", `la batalla ${battleId} no tiene participantes`);
       const adminDq = await adminDisqualifications(
         db,
         battleId,

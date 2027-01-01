@@ -328,6 +328,13 @@ export function participantsBySide<T extends ParticipantLike>(ps: T[]): T[] {
   return groupBySide(ps).flatMap((g) => [...g.items].sort((a, b) => byName(botVersionLabel(a), botVersionLabel(b))));
 }
 
+/** v1x:D · Una batalla de torneo por jugar sin participantes no está vacía: la alineación aún es secreta. */
+export function emptySidesText(status: string, inTournament: boolean): string {
+  return inTournament && status === "scheduled"
+    ? "alineación secreta hasta que empiece la batalla"
+    : "batalla sin participantes";
+}
+
 /**
  * 4v4 · Título de una batalla. Con un bot por bando se mantiene «Alfa vs Beta»
  * (`withSide` añade « (rojo)»). Si algún bando lleva varios bots se agrupa por

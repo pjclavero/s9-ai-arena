@@ -51,10 +51,10 @@ Un suplente necesita la autorización de su dueño (`team_entry_consents`), igua
 
 1. **Política.** Quien gestiona el torneo la fija con `putRosterPolicy` antes de que se inscriba ningún equipo. Después no cambia (`rules_frozen`).
 2. **Inscripción.** Los titulares entran como en V1. El capitán registra suplentes con `putTeamReserves` mientras las inscripciones están abiertas.
-3. **Calendario.** `materializeBattles` crea el plazo del enfrentamiento y sus batallas **sin participantes**, y encola cada `run_battle` para su hora (`run_after`).
+3. **Calendario.** `materializeBattles` crea el plazo del enfrentamiento y sus batallas **sin participantes**, y encola cada `run_battle` para su hora (`run_after`). Hay siempre 10 minutos entre crear el calendario y el primer bloqueo, salvo en la inscripción cerrada: si se cierra tarde, se retrasa todo y se conserva el intervalo entre jornadas.
 4. **Preparación.** El capitán guarda la alineación por defecto o la de un enfrentamiento. Guardar o quitar una alineación y registrar suplentes llevan la versión que se leyó: si otra persona cambió algo, 409 `version_conflict`.
-5. **Bloqueo.** Ninguna batalla se reserva (`claimBattle`) antes del plazo; así, un mapa secreto no se ve con la alineación abierta. Manda el reloj de la base. Pasado `lock_at` nadie puede cambiar nada, aunque todavía no se haya escrito el resultado. Lo escribe quien llegue primero —una lectura, otro cambio o el inicio—, los dos bandos en la misma transacción y con un cerrojo por torneo. No hay ninguna tarea que deba llegar a tiempo.
-6. **Inicio.** `settleBattleLineups` vuelve a comprobar a cada bot con las reglas de V1 (versión, equipamiento, presupuesto, suspensión y firma), sustituye si hace falta y crea los participantes, en el bando que diga `homeTeamOf`. Un reintento de la misma batalla reutiliza `battle_lineups`: una batalla empezada no cambia.
+5. **Bloqueo.** Ninguna batalla se reserva (`claimBattle`) antes de su hora; así, un mapa secreto no se ve con la alineación abierta. Manda el reloj de la base. Pasado `lock_at` nadie puede cambiar nada, aunque todavía no se haya escrito el resultado. Lo escribe quien llegue primero —una lectura, otro cambio o el inicio—, los dos bandos en la misma transacción y con un cerrojo por torneo. El cerrojo se toma SIEMPRE antes que la fila del torneo; al revés hay interbloqueo. No hay ninguna tarea que deba llegar a tiempo.
+6. **Inicio.** `settleBattleLineups` vuelve a comprobar a cada bot con las reglas de V1 (versión, equipamiento, presupuesto, suspensión y firma), sustituye si hace falta y crea los participantes, en el bando que diga `homeTeamOf`. Un reintento de la misma batalla reutiliza `battle_lineups`: una batalla empezada no cambia. Nada se fija antes de `starts_at` según la base: si el worker se adelanta, el trabajo vuelve a la cola sin gastar intento (`BattleNotDue`). Una batalla de torneo sin participantes es un fallo técnico, no un empate.
 
 Una versión añadida después de la inscripción juega con **su** revisión de equipamiento, no con la inscrita.
 
@@ -71,10 +71,12 @@ Lo que lo sostiene, y la prueba que se pone roja si se quita (`apps/tournament-w
 
 - no hay participantes hasta el inicio, así que las lecturas de V1 no tienen nada que enseñar;
 - los trabajos de la cola sólo llevan el identificador de la batalla;
-- el historial no pasa por `audit_log`;
+- el historial no pasa por `audit_log`, y su número es propio de cada equipo: un identificador común diría cuánto ha cambiado el rival;
 - quien no es del equipo recibe el mismo 404 haya o no algo guardado, y toda respuesta lleva `private, no-store`.
 
 La prueba lee cada vía con dos alineaciones secretas distintas y sin ninguna, y exige respuestas idénticas.
+
+Un administrador puede verlo todo (D-OP-44). Si compite en ese torneo, cada lectura o cambio de la alineación de otro equipo queda en la auditoría como `lineup.rival_access`, con el torneo en marcha. Se decide en un solo sitio: `auditRivalAccess`.
 
 ## Para otros equipos
 
