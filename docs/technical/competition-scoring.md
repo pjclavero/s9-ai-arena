@@ -147,7 +147,7 @@ Un campeonato congela las suyas al abrirse ([campeonatos](championships.md#regla
 
 ## Batallas anuladas
 
-Una batalla anulada no cuenta en ningún sitio: ni en la tabla de su torneo, con plantilla o sin ella, ni en el suizo, ni en un campeonato, ni en el Elo o la clasificación de la temporada. La serie se decide con las demás partidas; sin ninguna válida, el enfrentamiento queda sin resultado. Lo resuelve `countedMatch` ([`results.ts`](../../apps/tournament-worker/src/results.ts)).
+Una batalla anulada no cuenta en ningún sitio: ni en la tabla de su torneo, con plantilla o sin ella, ni en el suizo, ni en un campeonato, ni en el Elo o la clasificación de la temporada. La serie se decide con las demás partidas; sin ninguna válida, el enfrentamiento queda sin resultado. En la doble eliminación, la segunda gran final que no hizo falta jugar sólo vale mientras el invicto siga ganando la primera; si no, no hay campeón calculado. Lo resuelven `countedMatch` y `countedInTournament` ([`results.ts`](../../apps/tournament-worker/src/results.ts)).
 
 La V1 sí las contaba en la tabla del torneo. Es un cambio aprobado por el propietario el 2027-01-01.
 

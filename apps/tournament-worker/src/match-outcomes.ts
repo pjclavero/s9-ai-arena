@@ -2,7 +2,7 @@
  * v1x:B · De las filas de un torneo (matches y battles) a sus `MatchOutcome`. ÚNICO sitio que lo hace para
  * los puntos. El Elo no pasa por aquí: va por batalla, no por enfrentamiento (`official-battle.ts`).
  *
- * Mismas reglas que `leagueTableDetailed`, y con la misma función (`countedMatch`): las partidas `failed`, las anuladas
+ * Mismas reglas que `leagueTableDetailed`, y con la misma función (`countedInTournament`): las partidas `failed`, las anuladas
  * y las que no tienen resultado deportivo no cuentan, y un descanso no es una victoria.
  */
 import type { Knex } from "knex";
@@ -16,7 +16,7 @@ import {
 } from "../../../packages/competition/scoring.js";
 import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import { addBotToTeam, emptyTeamStats } from "../../replay-service/src/team-stats.js";
-import { countedMatch, isTechnicalLimit, pairingOf } from "./results.js";
+import { countedInTournament, isTechnicalLimit, pairingOf } from "./results.js";
 
 type Row = Record<string, any>;
 
@@ -59,7 +59,7 @@ export function toTournamentMatches(
     const sideOf = (id: string | null) => (id === p.home ? "home" : id === p.away ? "away" : null);
     const isTeams = tournament.format === "teams";
     const closedWith = sideOf(isTeams ? m.winner_team_id : m.winner_bot_id);
-    const counted = countedMatch(m as never, p, all, isTeams);
+    const counted = countedInTournament(m as never, matches as never, byMatch, isTeams);
     const { games, annulled } = counted;
     if (counted.noResult) {
       out.push({ ...where, advances: closedWith, outcome: { ...base, ...sides, kind: "no_result", winner: null } });
