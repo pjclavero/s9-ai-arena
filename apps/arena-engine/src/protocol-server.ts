@@ -49,6 +49,7 @@ import {
   type CollectedMemory,
   type MemoryOffer,
 } from "../../../packages/competition/memory.js";
+import { MAX_BOT_MESSAGE_BYTES } from "../../../packages/protocol/limits.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_DIR = join(__dirname, "..", "..", "..", "packages", "protocol", "schemas");
@@ -386,7 +387,7 @@ export class ProtocolServer {
       this.wss = opts.wss;
       this.ownsWss = false;
     } else {
-      this.wss = new WebSocketServer({ port: opts.port ?? 0 });
+      this.wss = new WebSocketServer({ port: opts.port ?? 0, maxPayload: MAX_BOT_MESSAGE_BYTES });
       this.ownsWss = true;
     }
     this.wss.on("connection", (ws) => this.handleConnection(ws));
