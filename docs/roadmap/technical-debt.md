@@ -40,7 +40,7 @@ Estados posibles:
 | [TD-005](#td-005) | Autorización de participantes | P0 | Seguridad | CERRADA (PR #152) |
 | [TD-006](#td-006) | Runtime mezclado sin identidad de build | P0 | Runtime | CERRADA (2026-12-31, medido en producción) |
 | [TD-007](#td-007) | Backup sin alertas, sin snapshots de VM, apagado no limpio | P0 | Operación | MEJORADA |
-| [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | PARCIAL (0 direcciones reales y gate; se cierra al llegar a `main`) |
+| [TD-008](#td-008) | Topología en el repo público | P0 | Seguridad | CERRADA (PR #404) |
 | [TD-009](#td-009) | Reproductor y visor rotos (Phaser) | P1 | Web | CERRADA en `main` (PR #152); incluida en producción |
 | [TD-010](#td-010) | Editor de mapas sólo cliente | P1 | Mapas | CERRADA |
 | [TD-011](#td-011) | Equipos incompletos, listado anónimo | P1 | Equipos | CERRADA |
@@ -333,7 +333,7 @@ Estados posibles:
 <a id="td-008"></a>
 ## TD-008 — Topología de infraestructura en el repositorio público
 
-- **Estado:** PARCIAL. Condición cumplida en la rama `chore/v1-td008-topologia`; se cierra cuando esté en `main` con el gate en verde.
+- **Estado:** CERRADA (PR #404): en `main` desde el 2027-01-01, con el gate en verde en la CI.
 - **Medida 2026-12-31 (por parseo de todo lo que sigue git, `docs/history/` incluido):**
   - Antes: 1 dirección real, en un comentario de `nginx-behind-proxy.conf`, y 1 de prueba con forma de red doméstica (2 usos). Ahora, 0 y 0.
   - Nombres de máquinas, identificadores de VM y dominio propio: fuera de comentarios, mensajes, pruebas y del dominio de `infrastructure/.env.example`. No cambia ninguna configuración efectiva.
@@ -861,7 +861,7 @@ Estados posibles:
 
 ## TD-031 — Imágenes de servicio vulnerables y sin escaneo
 
-- **Estado:** PARCIAL: bases renovadas y escaneo, desplegados el 2026-12-31; imágenes Node sin dependencias de desarrollo en #404. El escaneo sólo bloquea las CRITICAL con arreglo: quedan HIGH.
+- **Estado:** PARCIAL: bases renovadas y escaneo, desplegados el 2026-12-31; imágenes Node sin dependencias de desarrollo, desplegadas el 2027-01-01 (#404). El escaneo sólo bloquea las CRITICAL con arreglo: quedan HIGH.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sin re-medir en esta pasada. El gate de escaneo corre en la CI (`.github/workflows/ci.yml:848-876`, `scan-gate.mjs`).
 - **Prioridad:** P1
 - **Área:** Seguridad / imágenes Docker de los servicios Node (`infrastructure/docker/node-service/Dockerfile` y afines)
@@ -1802,7 +1802,7 @@ Estados posibles:
 <a id="td-092"></a>
 ## TD-092 — El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga
 
-- **Estado:** CERRADA (PR #404), corregida en el visor
+- **Estado:** CERRADA (PR #404), corregida en el visor; desplegada el 2027-01-01
 - **Prioridad:** P3
 - **Área:** motor (`apps/arena-engine/src/sim/modes.ts`) y visor (`apps/web/src/viewer/overlay.ts`)
 - **Detectado:** 2027-01-01, al validar la captura de bandera con bots que juegan al objetivo

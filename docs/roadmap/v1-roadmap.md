@@ -12,7 +12,7 @@ integrado, probado, validado en laboratorio, desplegado y verificado en producci
 [current-status.md](current-status.md). Los defectos con identificador viven en
 [technical-debt.md](technical-debt.md); los síntomas en [known-issues.md](known-issues.md).
 
-Base: `main` en `13ea6c57` (2026-12-31). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
+Base: `main` en `4f8116e3` (2027-01-01). El trabajo pendiente, en un solo sitio y por orden: [Pendientes por prioridad](#pendientes-por-prioridad). Referencias de PR e issues: `https://github.com/pjclavero/s9-ai-arena/pull/<n>` y `…/issues/<n>`.
 
 ## Índice
 
@@ -84,7 +84,7 @@ Lista única a 2026-12-31. Los bloques van en el orden propuesto; dentro de cada
 
 | Qué | Depende de | Referencias |
 |---|---|---|
-| Streamer con bitrate constante, ya desplegado: fijar 6800 kbit/s, grabación corta y comprobarlo en una emisión real | sesión de administrador del operador | #372 |
+| Streamer con bitrate constante, ya desplegado: fijar 6800 kbit/s y comprobarlo en una emisión real | sesión de administrador del operador | #372 |
 | Descartar desde la web las cuatro batallas CTF en `needs_review` | sesión de administrador del operador; autorizado | TD-076 |
 
 ### 2. Incidencia de infraestructura (independiente)
@@ -107,7 +107,7 @@ El requisito del operador es **poder gestionarlo todo desde la web**. Los huecos
 
 ### 5. Endurecimiento antes de abrir a terceros
 
-Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
+Pendientes: TD-033 (capa 3), TD-031 (vulnerabilidades HIGH) y TD-063 (LLMNR en el servidor). Hecho y desplegado el 2027-01-01: TD-008 (#404). Hechos y desplegados el 2026-12-31: TD-041 (#395), la capa 2 de TD-033 (#392) y, en #389, TD-043, TD-060, TD-079 y la capa 1 de TD-033.
 
 ### 6. Optimización y simplificación
 
@@ -116,7 +116,7 @@ Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31
 | Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
 | Capturas de bandera: corregidas y validadas; autorizadas en práctica, a falta de descartar cuatro batallas antiguas | #331 |
-| Emisión y batalla 4v4 a la vez: medido. Con el límite de 3 CPU se pierde más del 1 % de fotogramas; con 4,5, el vigente desde el 2027-01-01, baja a menos de la mitad | [medición](../operations/streaming.md#medicion-2026-12-31) |
+| Emisión y batalla 4v4 a la vez: medido. Con 4,5 CPU, el límite vigente desde el 2027-01-01, dos de tres pruebas pierden menos del 1 % y la otra, el 1,57 %. Opciones medidas en CI, sin implementar: pintar a 30 FPS en el visor de emisión (−21 % de CPU) y x264 con dos hilos (−17 % en ffmpeg) | [medición](../operations/streaming.md#medicion-2027-01-01) |
 
 ### 7. Mejoras visuales y funcionalidades nuevas
 

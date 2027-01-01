@@ -6,7 +6,7 @@
 con su causa resumida y la entrada de deuda que los sigue. La causa técnica completa está en
 [technical-debt.md](technical-debt.md).
 
-- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-31 en lo que cambió con el despliegue de `13ea6c57`.
+- Revisado el 2026-12-23 contra `main` (`60acf35d`); actualizado el 2026-12-31 y el 2027-01-01 en lo que cambió con los despliegues de `13ea6c57` y `4f8116e3`.
 - Los síntomas de la auditoría de octubre que ya están resueltos se han archivado en
   [../history/status/known-issues-2026-10.md](../history/status/known-issues-2026-10.md).
 - «Sin re-comprobar» = viene de una auditoría anterior y ningún cambio posterior de `main` lo cita.
@@ -46,8 +46,8 @@ con su causa resumida y la entrada de deuda que los sigue. La causa técnica com
 | Restaurar desde la papelera un replay que **ya superó su retención** sin marcarlo «Proteger»: el janitor, que es quien devuelve los ficheros de la papelera, lo vuelve a retirar en esa misma pasada | la restauración no cambia su antigüedad; «Proteger» sí lo excluye de la retención (O-2). Protégelo antes o a la vez que lo restauras | (P3, post-V1) |
 | Justo después de arrancar el contenedor `backup`, la primera verificación de un snapshot desde la web puede dar 409 `unknown_snapshot` | el ejecutor aún no ha publicado la lista de snapshots (O-1) | recargar y repetir (P3) |
 | La restauración viva desde la web no restaura los **secretos** y su copia de ficheros es **aditiva**: no borra los ficheros creados después del snapshot | cambiar secretos con los servicios en marcha los dejaría sin acceso; no borrar es deliberado | [restore.md](../operations/restore.md) |
-| En el vídeo de las emisiones y grabaciones sale fija la barra de Google Translate del navegador | Chromium ignora desde la 138 la opción que la quitaba. Corregido en `main`, sin desplegar: no emitir en público hasta desplegarlo | [detalle](../operations/streaming.md#la-barra-de-traducción) |
-| Concurrencia validada: **1** batalla a la vez. Más de una no está medido en la configuración de referencia (6 vCPU, ≈ 7 GB). Una emisión 1080p30 con una 4v4 a la vez [sí lo está](../operations/streaming.md#medicion-2026-12-31) | presupuesto de recursos fijo; el streamer tiene un techo de 4,5 CPU | [worker-concurrency.md](../operations/worker-concurrency.md) |
+| En alguna grabación o emisión 1080p30 con una 4v4 a la vez se pierde más del 1 % de los fotogramas, en ráfagas de pocos segundos | sin causa demostrada: ocurre sin frenado de CPU. Una de tres pruebas: 1,57 % | [medición](../operations/streaming.md#medicion-2027-01-01) |
+| Concurrencia validada: **1** batalla a la vez. Más de una no está medido en la configuración de referencia (6 vCPU, ≈ 7 GB). Una emisión 1080p30 con una 4v4 a la vez [sí lo está](../operations/streaming.md#medicion-2027-01-01) | presupuesto de recursos fijo; el streamer tiene un techo de 4,5 CPU | [worker-concurrency.md](../operations/worker-concurrency.md) |
 | «Estado del sistema» dice que el worker late aunque haya varias réplicas y una esté caída | una fila de latido por servicio; V1 ejecuta un único worker | (P3) |
 | Sin el perfil `observability` no hay Alertmanager: los avisos (backup fallido o antiguo, worker sin latido, disco, cuota de replays, administrador sin 2FA…) se ven en «Estado del sistema» de la web | el perfil de observabilidad es opcional y aparte | [TD-007](technical-debt.md#td-007) |
 | YouTube avisa de bitrate bajo durante la emisión, sobre todo con la escena quieta | `libx264` trata la tasa como un techo. Corregido (#372) y desplegado el 2026-12-23. La tasa configurada sigue en 4500 kbit/s; hay que fijar 6800. Falta comprobarlo en una emisión real | #372 |
