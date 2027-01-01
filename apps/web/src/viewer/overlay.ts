@@ -89,13 +89,15 @@ export class OverlayState {
         // usa la fracción, así que se expresa como hullLevel/20.
         hullHp: typeof v.hullLevel === "number" ? v.hullLevel : v.hullHp,
         hullHpMax: typeof v.hullLevel === "number" ? HULL_LEVEL_N : v.hullHpMax,
-        carryingFlag: v.carryingFlag ?? null,
+        // TD-092 · el motor deja `carryingFlag` puesto en un vehículo destruido hasta que reaparece,
+        // pero la bandera ya está en el suelo.
+        carryingFlag: v.alive === false ? null : (v.carryingFlag ?? null),
         modules: Object.fromEntries((v.modules ?? []).map((m: any) => [m.slot, m.state])),
         armorBrokenSectors: armorBrokenSectorsOf(v.armorBroken),
       });
       // El snapshot es la verdad más fresca también para la bandera: si alguien
       // la lleva, está "carried" aunque el evento aún no haya llegado.
-      if (v.carryingFlag) this.flags.set(v.carryingFlag, "carried");
+      if (v.carryingFlag && v.alive !== false) this.flags.set(v.carryingFlag, "carried");
     }
   }
 
@@ -148,6 +150,12 @@ export class OverlayState {
         break;
       case "zone_captured":
         this.push(e, `Zona capturada por ${e.team}`);
+        break;
+      case "overtime_started":
+        this.push(e, "Empieza la prórroga");
+        break;
+      case "technical_limit":
+        this.push(e, "Detenida por límite técnico");
         break;
       // R3.6 · algunos motores/modos anuncian el fin como EVENTO en el propio
       // stream (no sólo como mensaje `result` del canal). Se normaliza igual.

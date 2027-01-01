@@ -123,7 +123,7 @@ Estados posibles:
 | [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
 | [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | ABIERTA |
 | [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P2 | Batallas | ABIERTA |
-| [TD-092](#td-092) | El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga | P3 | Motor / visor | ABIERTA |
+| [TD-092](#td-092) | El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga | P3 | Motor / visor | CERRADA (PR #404) |
 | [TD-093](#td-093) | Con la salvaguarda técnica, todos los bots reciben «derrota» | P3 | Motor / protocolo | ABIERTA |
 
 ---
@@ -1798,15 +1798,14 @@ Estados posibles:
 <a id="td-092"></a>
 ## TD-092 — El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (PR #404), corregida en el visor
 - **Prioridad:** P3
 - **Área:** motor (`apps/arena-engine/src/sim/modes.ts`) y visor (`apps/web/src/viewer/overlay.ts`)
 - **Detectado:** 2027-01-01, al validar la captura de bandera con bots que juegan al objetivo
 - **Evidencia:** al morir el portador la bandera cae, pero su `carryingFlag` sólo se limpia al reaparecer. Medido en las 15 batallas con caídas de la prueba en CI. El visor se fía de ese dato (leído en el código, no visto en pantalla). Tampoco tiene un texto para `overtime_started`.
 - **Problema:** durante unos segundos la web puede decir que la bandera la lleva un bot destruido. El resultado, los puntos y los eventos son correctos.
-- **Mitigación:** ninguna necesaria; se corrige sola al reaparecer el bot.
-- **Solución prevista:** en V1.1, que el visor ignore `carryingFlag` si el vehículo no está vivo. Cambiar el motor afectaría al hash de estado y obligaría a subir su versión.
-- **Condición de cierre:** en un replay con caídas, el visor muestra la bandera en el suelo desde `flag_dropped`, y la prórroga se anuncia con un texto.
+- **Solución:** el visor ignora `carryingFlag` si el vehículo está destruido, y anuncia la prórroga con un texto. El motor no cambia: el dato entra en el hash de estado y obligaría a subir su versión.
+- **Condición de cierre:** tras `flag_dropped` el visor muestra la bandera en el suelo, y la prórroga se anuncia con palabras. Cumplida con pruebas (`apps/web/tests/viewer-r36.test.ts`).
 
 <a id="td-093"></a>
 ## TD-093 — Con la salvaguarda técnica, todos los bots reciben «derrota»

@@ -14,7 +14,7 @@ DESPLEGADO:      los 10 servicios propios en 13ea6c57 (medido el 2026-12-31); ma
 MAIN VS PROD:    iguales en 13ea6c57. Falta desplegar el último lote: imágenes de Node más pequeñas (#401) y defectos menores
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.49.0 (187 operaciones) · migraciones hasta la 038, en main y en producción
 P0 / P1 / P2:    2 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    20 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    19 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -101,7 +101,7 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 7 P2, 20 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 7 P2, 19 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|

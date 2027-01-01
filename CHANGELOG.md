@@ -106,6 +106,8 @@ adopta [Versionado Semántico](https://semver.org/lang/es/) a partir de la 0.5.0
   correcto para un bot cuya última versión está retirada.
 - Emisión: la barra de Google Translate ya no sale en el vídeo. La autoprueba de la imagen del streamer mira el vídeo y
   falla si el navegador pinta algo encima de la página.
+- Visor: un bot destruido ya no aparece con la bandera en la mano y la prórroga se anuncia con palabras. La ayuda y la
+  guía de bots dicen que la radio tiene alcance, como ya hacía el motor.
 
 ### Cambiado
 - Streaming: el límite de CPU del retransmisor pasa de 3 a 4,5, con la misma prioridad baja. Grabando una 4v4 a 1080p30,

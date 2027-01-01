@@ -338,8 +338,8 @@ export function Radio() {
         <code>radio_dropped</code>.
       </p>
       <Note>
-        Hoy la radio no tiene alcance: el valor «Alcance» del módulo de radio no lo usa el motor (ver «Efecto real» en{" "}
-        <a href={helpHref("equipamiento", "radio")}>Equipamiento → Radio</a>).
+        El mensaje sólo llega a los compañeros que están dentro del alcance de tu radio, medido desde donde lo emitiste (ver{" "}
+        <a href={helpHref("equipamiento", "radio")}>Equipamiento → Radio</a>). Si no llega, nadie te avisa.
       </Note>
       <SchemaFields
         schema={SCHEMAS.command}
