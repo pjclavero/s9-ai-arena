@@ -31,6 +31,8 @@ Qué tiene que demostrar cada equipo (A a F) para dar por buena su parte, qué p
 
 **Los valores esperados no se regeneran para que pase una prueba.** Salen del código de la V1. Si una función nueva cambia uno, la función está mal o hace falta una decisión del propietario.
 
+**Única excepción aprobada**, por decisión del contrato de competición: sin sesión, `GET /standings?seasonId=season-9` (una temporada que no existe) pasa de `200 []` a `404 season_not_found`. `V1_API` exige lo primero si no existe la tabla `seasons` y lo segundo si existe. Cualquier otro cambio, también en esa petición, la pone en rojo. El fichero de valores esperados no se ha tocado.
+
 ## La instalación ficticia de la V1
 
 `apps/api/src/testing/v1-installation.ts` sirve a todos los equipos. Crea una instalación con:

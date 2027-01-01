@@ -72,10 +72,19 @@ describe("V1 · migrar no cambia nada", () => {
     }
   });
 
+  /** La 039 exige que la temporada de un torneo exista: sin registrarla antes, fallaría el UPDATE y no la foto. */
+  const registerSeason2 = `DO $$ BEGIN
+    IF to_regclass('seasons') IS NOT NULL THEN
+      INSERT INTO seasons (id, name, kind, state, starts_at) VALUES ('season-2', 'season-2', 'test', 'active', now());
+    END IF;
+  END $$`;
   /** Defectos que una migración podría colar. Cada uno se deshace al terminar. */
   const open = V1_TOURNAMENTS["abierto-1"];
   const defects: [string, string][] = [
-    ["reclasifica un torneo jugado", `UPDATE tournaments SET season_id = 'season-2' WHERE state = 'finished'`],
+    [
+      "reclasifica un torneo jugado",
+      `${registerSeason2}; UPDATE tournaments SET season_id = 'season-2' WHERE state = 'finished'`,
+    ],
     ["cancela un torneo abierto", `UPDATE tournaments SET state = 'cancelled' WHERE id = '${open}'`],
     ["borra un apunte del historial", `DELETE FROM rating_events WHERE id = (SELECT min(id) FROM rating_events)`],
     ["mueve un Elo una milésima", `UPDATE ratings SET rating = rating + 0.001 WHERE bot_id = '${V1_BOTS.s1}'`],
@@ -125,7 +134,17 @@ describe("V1 · migrar no cambia nada", () => {
 
     it("[V1_API] cada papel ve lo mismo que en la V1", async () => {
       expect(V1_EXPECTED.api.length).toBeGreaterThan(50);
-      for (const { as, path, status, body } of V1_EXPECTED.api) {
+      const seasons = await h.db.schema.hasTable("seasons");
+      let exceptions = 0;
+      for (const row of V1_EXPECTED.api) {
+        const { as, path } = row;
+        let { status, body } = row;
+        // ÚNICA excepción aprobada (docs/testing/v1x-aceptacion.md): con temporadas registradas, una que no existe da 404.
+        if (seasons && as === "anónimo" && path === "/standings?seasonId=season-9") {
+          expect({ status, body }).toEqual({ status: 200, body: [] });
+          [status, body] = [404, { error: "season_not_found" }];
+          exceptions++;
+        }
         const r = request(app).get(path);
         const res = await (as === "anónimo" ? r : r.set("Authorization", `Bearer ${tokens[as as V1User]}`));
         expect(res.status, `${as} ${path}`).toBe(status);
@@ -133,6 +152,7 @@ describe("V1 · migrar no cambia nada", () => {
         if (Array.isArray(body)) expect(res.body, `${as} ${path}`).toHaveLength(body.length);
         expect({ body: res.body }, `${as} ${path}`).toMatchObject({ body });
       }
+      expect(exceptions).toBe(seasons ? 1 : 0);
     });
 
     it("[V1_ROLES] ninguna operación de la V1 desaparece ni cambia de rol", () => {
