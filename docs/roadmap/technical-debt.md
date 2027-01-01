@@ -53,25 +53,25 @@ Estados posibles:
 | [TD-018](#td-018) | Pruebas que no detectan regresiones | P3 | Pruebas | MEJORADA |
 | [TD-019](#td-019) | Nightly rojo, deploy-staging falso verde | P3 | CI | PARCIAL (nightly en verde; falta `deploy-staging`) |
 | [TD-020](#td-020) | Endpoints de salud/identidad engañosos | P2 | Operación | CERRADA (PR #393) |
-| [TD-021](#td-021) | Código muerto | P4 | Motor / ratings | ABIERTA |
+| [TD-021](#td-021) | Código muerto | P4 | Motor / ratings | PARCIAL |
 | [TD-022](#td-022) | Errores y estados de la web | P2 | Web | CERRADA (2026-12-31) |
 | [TD-023](#td-023) | Administración sólo por SSH | P2 | Administración | CERRADA (2026-12-31) |
-| [TD-024](#td-024) | Instalación no reproducible | P2 | Instalación | ABIERTA |
+| [TD-024](#td-024) | Instalación no reproducible | P2 | Instalación | PARCIAL |
 | [TD-025](#td-025) | Restauración sin ensayo reciente | P1 | Operación | MEJORADA (ensayo real el 2026-12-04; sin periodicidad) |
 | [TD-026](#td-026) | Canal Redis sin productor | P4 | Cola | ABIERTA |
 | [TD-027](#td-027) | Artefactos de despliegue fuera del repo | P4 | Operación | ABIERTA |
 | [TD-028](#td-028) | Espectador en directo sin secreto en el worker | P1 | Espectador | CERRADA |
 | [TD-029](#td-029) | Clasificación pública vacía por desajuste de temporada | P1 | Ranking | CERRADA |
 | [TD-030](#td-030) | Variables de la API que el compose no entrega | P2 | Configuración | CERRADA |
-| [TD-031](#td-031) | Imágenes de servicio vulnerables y sin escaneo | P1 | Seguridad / imágenes | ABIERTA |
+| [TD-031](#td-031) | Imágenes de servicio vulnerables y sin escaneo | P1 | Seguridad / imágenes | PARCIAL (quedan vulnerabilidades HIGH con arreglo) |
 | [TD-032](#td-032) | Compatibilidad modo ↔ ruleset ↔ mapa sin validar en `POST /battles` | P1 | API / batallas | CERRADA |
 | [TD-033](#td-033) | Anfitrión de bots con credenciales de BD en la red `arena` | P1 | Seguridad / arquitectura | PARCIAL (capas 1 y 2 hechas, #389 y #392) |
 | [TD-034](#td-034) | Límite de arranque del bot medido en tiempo de pared | P1 | Bots / build | CERRADA en la integración `integration/production-readiness` (REVIEW + CI real); incluida en el commit de producción RC5.5 |
 | [TD-035](#td-035) | Volúmenes `arena_bot_sources` y `arena_build_cache` sin uso | P4 | Infraestructura | ABIERTA |
 | [TD-036](#td-036) | Procedencia del código no expuesta en la API de batallas | P3 | API / bots | ABIERTA |
 | [TD-037](#td-037) | Un bot no puede enfrentarse a otra versión de sí mismo | P3 | Batallas / BD | ABIERTA |
-| [TD-038](#td-038) | Una batalla en vivo no se reproduce por semilla | P3 | Motor | ABIERTA |
-| [TD-039](#td-039) | Camino legado `/run` sin consumidor | P3 | Código muerto | ABIERTA |
+| [TD-038](#td-038) | Una batalla en vivo no se reproduce por semilla | P3 | Motor | CERRADA (documentado) |
+| [TD-039](#td-039) | Camino legado `/run` sin consumidor | P3 | Código muerto | CERRADA (DUPLICADA de TD-074) |
 | [TD-040](#td-040) | Contenedores de bots parados sin borrar | P3 | Operación | CERRADA |
 | [TD-041](#td-041) | Altas de miembros por email: oráculo de cuentas y sin consentimiento | P2 | Seguridad / equipos | CERRADA (PR #395) |
 | [TD-042](#td-042) | Sin borrado de mapas ni versiones, ni cesión de capitanía | P3 | Mapas / equipos | PARCIAL (la cesión, hecha en #395) |
@@ -81,7 +81,7 @@ Estados posibles:
 | [TD-046](#td-046) | `absolute_redirect off` falta en la conf del contenedor web | P3 | Gateway / web | ABIERTA |
 | [TD-047](#td-047) | Batallas y estadísticas exponen participantes de bots privados | P1 | Seguridad / batallas | CERRADA (PR #178) |
 | [TD-048](#td-048) | `NODE_ENV` no se fija en las imágenes | P2 | Configuración | ABIERTA |
-| [TD-049](#td-049) | Fallbacks silenciosos menores | P3 | Web / API | ABIERTA |
+| [TD-049](#td-049) | Fallbacks silenciosos menores | P3 | Web / API | PARCIAL |
 | [TD-051](#td-051) | Proxy de Docker sin límite de imagen, contenedor ni cliente | P0 | Seguridad / bots | CERRADA (PR #164, RC2) |
 | [TD-052](#td-052) | Sin E2E contenedor → proxy | P0 | CI | CERRADA (RC2): `container-proxy-e2e` obligatorio en `main` |
 | [TD-053](#td-053) | Sin firewall de host en 2375; redes internas alcanzan sshd | P1 | Seguridad / operación | CERRADA (PR #164, RC2); aplicación en el host a cargo del operador |
@@ -89,12 +89,12 @@ Estados posibles:
 | [TD-055](#td-055) | `deploy-contract.json` desfasado | P2 | Operación / despliegue | ABIERTA |
 | [TD-056](#td-056) | `Documentation=` de la unidad del proxy roto | P3 | Operación | CERRADA (PR #164, RC2) |
 | [TD-057](#td-057) | Árbol de despliegue con ficheros de root | P2 | Operación | CERRADA (2026-12-31, medido en producción) |
-| [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | ABIERTA (operador) |
+| [TD-058](#td-058) | Restos de un smoke manual en producción | P3 | Operación | CERRADA (2026-12-31, medido en producción) |
 | [TD-059](#td-059) | `/healthz` de la API ciego al nivel de migraciones | P2 | Operación / API | ABIERTA |
 | [TD-060](#td-060) | `.env` 0644 y `secrets/` 0755 en el host | P2 | Seguridad / operación | CERRADA (#389), desplegada el 2026-12-31 |
 | [TD-061](#td-061) | Seccomp de los bots sin `sendmmsg` (DNS roto) | P0 | Bots / sandbox | CERRADA (PR #164, RC2) |
 | [TD-062](#td-062) | El proxy ejecuta código de un árbol no sólo de root | P1 | Seguridad / operación | CERRADA en `main` (PR #167); migración de producción a cargo del operador |
-| [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (sin medir) |
+| [TD-063](#td-063) | Otros servicios del host en todas las interfaces | P3 | Seguridad / red | ABIERTA (medida; hace falta antes de abrir a terceros) |
 | [TD-064](#td-064) | `init-secrets.sh` seguía enlaces simbólicos al endurecer los secretos | P1 | Seguridad / operación | CERRADA (PR #169) |
 | [TD-065](#td-065) | `status=finished` no garantiza stats materializados | P3 | API / contrato de batallas | CERRADA (PR #178) |
 | [TD-066](#td-066) | Streaming: clave en argv de FFmpeg, sin retención de MP4 ni alerta; YouTube sin probar | P3 | Streaming / operación | CERRADA (emisión real verificada el 2026-12-07; el bitrate va en #372) |
@@ -591,7 +591,7 @@ Estados posibles:
 <a id="td-018"></a>
 ## TD-018 — Pruebas que no detectan regresiones de producto y seguridad
 
-- **Estado:** MEJORADA (cierre funcional: nuevas pruebas con mutación; sigue sin CI con Docker)
+- **Estado:** MEJORADA (cierre funcional: nuevas pruebas con mutación; navegador y Docker ya corren en la CI obligatoria; falta una tabla de permisos escrita a mano)
 - **Prioridad:** P3
 - **Área:** Pruebas
 - **Detectado:** 2026-10-15
@@ -655,7 +655,7 @@ Estados posibles:
 <a id="td-021"></a>
 ## TD-021 — Código muerto en motor y ratings
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: `radioReaches` ya no existe. Quedan `revertBattleRating` y `revertOfficialBattle`, que sólo usan las pruebas.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sigue ABIERTA: `radioReaches` (`apps/arena-engine/src/sim/sensors.ts:227`) solo se importa en `sim/battle.ts:48` y no se llama; `revertBattleRating` (`apps/tournament-worker/src/ratings.ts:166`) solo lo usan los tests.
 - **Prioridad:** P4
 - **Área:** Motor / ratings
@@ -722,7 +722,7 @@ Estados posibles:
 <a id="td-024"></a>
 ## TD-024 — Instalación no reproducible y readiness no desplegado
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: el primer administrador se crea en el navegador y `check-env.mjs` rechaza etiquetas vacías. Falta quitar `latest` del compose y probar una instalación limpia.
 - **Prioridad:** P2
 - **Área:** Instalación
 - **Detectado:** 2026-10-15
@@ -739,6 +739,7 @@ Estados posibles:
 ## TD-025 — Restauración limitada y sin ensayo reciente
 
 - **Estado:** MEJORADA
+- **Actualización 2026-12-31:** ensayo aislado desde la web, correcto (37 de 37 migraciones y 48 de 48 ficheros). Sigue sin periodicidad fijada.
 - **Actualización 2026-12-23 (main `4e2fe305`):** la administración web verifica snapshots y ensaya la restauración (#359), y antes del despliegue de V1 (2026-12-04) se restauró una copia real con los checksums correctos. Los E2E de restauración van en la CI. Para cerrar falta acreditar el arranque del sistema restaurado y un job programado de restauración en verde; aparte, fijar la periodicidad.
 - **Prioridad:** P1
 - **Área:** Operación (restore)
@@ -860,7 +861,7 @@ Estados posibles:
 
 ## TD-031 — Imágenes de servicio vulnerables y sin escaneo
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: bases renovadas y escaneo, desplegados el 2026-12-31; imágenes Node sin dependencias de desarrollo en #404. El escaneo sólo bloquea las CRITICAL con arreglo: quedan HIGH.
 - **Auditoría 2026-11-02 (main `e3bf2fa`):** Sin re-medir en esta pasada. El gate de escaneo corre en la CI (`.github/workflows/ci.yml:848-876`, `scan-gate.mjs`).
 - **Prioridad:** P1
 - **Área:** Seguridad / imágenes Docker de los servicios Node (`infrastructure/docker/node-service/Dockerfile` y afines)
@@ -988,7 +989,7 @@ Estados posibles:
 <a id="td-038"></a>
 ## TD-038 — Una batalla en vivo no se reproduce por semilla
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (2027-01-01): es así por diseño y ya está documentado en [project.md](../overview/project.md).
 - **Prioridad:** P3
 - **Área:** Motor
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1000,7 +1001,7 @@ Estados posibles:
 <a id="td-039"></a>
 ## TD-039 — Camino legado `/run` sin consumidor
 
-- **Estado:** ABIERTA
+- **Estado:** CERRADA (DUPLICADA de [TD-074](#td-074)).
 - **Prioridad:** P3
 - **Área:** Código muerto
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1043,7 +1044,7 @@ Estados posibles:
 - **Área:** Mapas / equipos
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
 - **Evidencia:** TD-NEW-C4 (DEV-C).
-- **Problema:** No se puede retirar contenido ni transferir un equipo.
+- **Problema:** se pueden retirar versiones de bot y de mapa y ceder la capitanía, pero no borrar nada.
 - **Solución prevista:** Endpoints y UI con auditoría.
 - **Condición de cierre:** E2E de borrado y cesión.
 
@@ -1138,7 +1139,7 @@ Estados posibles:
 <a id="td-049"></a>
 ## TD-049 — Fallbacks silenciosos menores
 
-- **Estado:** ABIERTA
+- **Estado:** PARCIAL: los loadouts ya muestran el error. Quedan `apps/web/src/api.ts` y las rutas `maps.ts` y `battles.ts` de la API.
 - **Prioridad:** P3
 - **Área:** Web / API
 - **Detectado:** 2026-10-18, cierre funcional (REVIEW)
@@ -1256,7 +1257,7 @@ Estados posibles:
 <a id="td-058"></a>
 ## TD-058 — Restos de un smoke manual en producción
 
-- **Estado:** ABIERTA (decisión del operador)
+- **Estado:** CERRADA (2026-12-31, medido en producción): sólo hay contenedores del compose.
 - **Prioridad:** P3
 - **Área:** Operación
 - **Detectado:** 2026-10-20, RC1 (REVIEW)
@@ -1360,7 +1361,7 @@ Estados posibles:
 <a id="td-063"></a>
 ## TD-063 — Otros servicios del host escuchan en todas las interfaces
 
-- **Estado:** ABIERTA (sin medir)
+- **Estado:** ABIERTA. Medido el 2026-12-30: además de SSH, el servidor abre 5355, 8080 y 8443 en todas las interfaces, y el cortafuegos sólo cubre SSH y el proxy de Docker. Falta la sonda desde un contenedor.
 - **Prioridad:** P3
 - **Área:** Seguridad / red
 - **Detectado:** 2026-10-21, RC2 (DEV-SECOPS)
@@ -1413,6 +1414,8 @@ Estados posibles:
 - [docs/technical/battles.md](../technical/battles.md): ciclo de batalla.
 
 ## Verificación
+
+> Tabla de la auditoría del 2026-10-15, conservada como historia: varias filas ya no son ciertas. El estado vigente es el de cada ficha.
 
 | Afirmación | Estado | Fuente |
 |---|---|---|
@@ -1494,6 +1497,7 @@ Estados posibles:
 ## TD-070 — CTF en torneos: bandos A/B frente a bases y banderas red/blue
 
 - **Estado:** ABIERTA (fuera de V1, decisión del operador D-OP-2)
+- **Actualización 2027-01-01:** desde #337 la API rechaza ambos modos al crear el torneo, con o sin reglas (400 `tournament_mode_not_allowed`).
 - **Actualización 2026-11-20 (main `80f4952`):** el rechazo sólo existe con `rules.preset`. Con reglas clásicas (lo que envía la web) `POST /tournaments` acepta CTF y control de zona, se inscriben bots y se cierran inscripciones; la única batalla falla al arrancar (`engine_start_failure`), el torneo termina sin campeón y consume reintentos de cola. Caracterización: `apps/tournament-worker/src/v1-tournament-ctf-zone.e2e.test.ts` (PR #317, abierto). Propuesta pendiente de decisión: rechazar ambos modos en `createTournament` (cambio de contrato) y quitarlos del selector web.
 - **Prioridad:** P3
 - **Área:** Torneos / reglas
@@ -1550,7 +1554,7 @@ Estados posibles:
 - **Detectado:** 2026-11-23, riesgo RB-R4 del informe de recursos V1 (la ruta API → arena-engine ejecuta fuera de la concurrencia del worker)
 - **Evidencia:** `POST /run` ejecutaba batallas con contenedores reales sin pasar por el límite de concurrencia del tournament-worker; el runner estaba cableado en producción (`DOCKER_PROXY_URL`). El lanzador HTTP de la API no lo importa nadie (`server-wiring.test.ts`), pero el secreto interno estaba montado en la API y el motor aceptaba la llamada.
 - **Mitigación aplicada (V1 BLOCK-RUN):** `/run` responde 404 salvo `ARENA_ENGINE_RUN_ENABLED=1`/`true` (el compose no lo define), antes de comprobar la credencial; la API ya no monta `arena_engine_internal_secret`. Tests `V1-RUN-*` y `infrastructure/tests/engine-run-blocked.test.ts`, con mutantes en `scripts/mutants-v1-block-run.sh`. El riesgo RB-R4 queda **cerrado por este bloqueo** (no por la retirada del código). El cambio de compose sólo surte efecto al desplegar.
-- **Problema residual:** código muerto y superficie: la ruta, el lanzador, sus tests y `ARENA_ENGINE_URL`/`ARENA_ENGINE_RUN_TIMEOUT_MS` en la API. `ARENA_ENGINE_SHARED_SECRET_FILE` ya se retiró del compose de la API y del modelo de readiness (V1 deploy-prep, R-10); el lanzador muerto aún la lee si se le pasa.
+- **Problema residual:** código muerto y superficie: la ruta, el lanzador, sus tests y `ARENA_ENGINE_URL` y `S9_ENABLE_REAL_BATTLE_RUNS` en el compose; `ARENA_ENGINE_RUN_TIMEOUT_MS` sólo la lee el lanzador muerto. `ARENA_ENGINE_SHARED_SECRET_FILE` ya se retiró del compose de la API y del modelo de readiness (V1 deploy-prep, R-10); el lanzador muerto aún la lee si se le pasa.
 - **Solución prevista (después de V1):** borrar el lanzador y sus tests, `POST /run` y el interruptor, el secreto `arena_engine_internal_secret` (y su generación en `init-secrets.sh`), las variables huérfanas de la API y la clave del modelo de readiness; arena-engine quedaría como librería.
 - **Condición de cierre:** ningún `git grep` de `/run` de arena-engine, del lanzador ni del secreto; readiness sin la clave; stack desplegado verificado.
 - **Fixtures de deriva (estáticos):** `infrastructure/tests/compose-canonical-check.test.ts` y `runtime-drift-scan.test.ts` esperan hoy un `SECRETO_INESPERADO`/«secreto no declarado: arena_engine_internal_secret» en la API porque el fixture de deriva de producción (`infrastructure/tests/fixtures`) es una captura estática del contenedor vivo. NO se cierra sola al desplegar: cuando se recapturen los hechos tras el despliegue (la API sin el secreto), esas dos aserciones se pondrán rojas y habrá que revertirlas a la lista anterior (sólo los tres secretos ausentes), de forma intencionada.

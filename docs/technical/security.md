@@ -90,7 +90,6 @@ Los roles son jerárquicos (rango = posición en la lista):
   Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` en `main` eb1a3f9f (106). Las 5 de `organizer` son `generateMap`, `createTournament`, `closeEntries`, `cancelTournament` y `dryRunTournament`; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
-- **Excepción conocida:** la composición de participantes de una batalla no comprueba la propiedad ni la visibilidad ([TD-005](../roadmap/technical-debt.md#td-005)).
 - Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, recuperación y cierre de sesión, auxiliares de torneos).
 - **Limitación de las pruebas:** `rbac-matrix.test.ts` genera sus expectativas a partir del propio contrato, así que no detecta que se rebaje un `x-min-role` ([TD-018](../roadmap/technical-debt.md#td-018)).
 

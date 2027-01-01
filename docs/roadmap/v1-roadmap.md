@@ -113,7 +113,7 @@ Pendientes: TD-033 (capa 3), TD-031 y TD-008. Hechos y desplegados el 2026-12-31
 
 | Qué | Referencias |
 |---|---|
-| Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-039, TD-074 |
+| Decidir si se retiran `bot-manager` y `arena-engine` como servicios; antes hay que demostrar que nada los usa. `map-service` ya está retirado (ADR-034) | TD-074 |
 | Memoria de los procesos Node y del worker | #185 |
 | Capturas de bandera: corregidas y validadas; falta decidir si se habilitan | #331 |
 | Emisión y batalla 4v4 a la vez: medido. Con el límite de 3 CPU se pierde más del 1 % de fotogramas; con 4,5, el vigente desde el 2027-01-01, baja a menos de la mitad | [medición](../operations/streaming.md#medicion-2026-12-31) |
@@ -130,7 +130,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Torneos con 13 participantes y byes de punta a punta | sólo unitarios | #317 |
 | Carga y concurrencia del worker, pruebas dependientes del reloj | `apps/tournament-worker/src/load-config.ts` | #297 |
 | Hardening antes de abrir a terceros | `docs/roadmap/technical-debt.md` | TD-031, TD-033 |
-| Reproducir una batalla en vivo por semilla | — | TD-038 |
+| Reproducir una batalla en vivo por semilla (hoy no es posible por diseño; se reproduce el replay) | — | TD-038 |
 | Filtración por inferencia en la proyección pública del motor (identidad de entidades, torreta, blindaje) | `packages/projection` | #261, #262, #263 |
 | Rendimiento de memoria | — | #185 |
 | Observaciones P3 del streaming administrado | `apps/streamer`, `apps/web` | #241, #252 |
@@ -142,7 +142,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 |---|---|---|
 | **Streaming V2 y Broadcast Manager** (`StreamSession`, `BroadcastItem`, `BroadcastQueue`, control de retención por batalla, pestañas de Retransmisión) | **Sólo diseño**: ni los tipos ni las tablas existen en `main`. Ver la [sección propia](#streaming-v2-y-broadcast-manager) | [#275](https://github.com/pjclavero/s9-ai-arena/pull/275) (MS-1, borrador) |
 | Matchmaking, `prepare-battle`, auto-run de torneos | No existe (`git grep` vacío en `apps`, `packages`, `infrastructure`) | diseños archivados en `docs/history/disenos` |
-| Borrado de mapas, versiones de mapa y bots; cesión de capitanía | No hay operaciones | TD-042 |
+| Borrado de mapas, versiones de mapa y bots | No hay operaciones; se pueden retirar | TD-042 |
 | Campeón del torneo en la API (`championBotId` / `championTeamId`) | `champion_bot_id` sólo en base de datos y nulo en equipos | observación V1C-D02 |
 | Fases visuales R16.4–R16.8 (sonido, texturas, niebla y sombreado, shaders, CDN) | R16.1–R16.3 hechas | `docs/roadmap/pending-features.md` |
 | Utilidades (comando `utility`) | El catálogo no trae piezas de utilidad y el comando se rechaza. Exige versión nueva del motor | [pending-features.md](pending-features.md#utilidades), #233 |
@@ -155,7 +155,7 @@ Composición visual de bots (#253), Streaming V2 (#275) y el resto de [Versión 
 | Presupuesto de recursos verificable por servicio | Propuesta sin aplicar. **Se conserva en #335** (abierto): prueba que cruza presupuesto y compose, guion de medición y pruebas de liberación de recursos. Sus cifras son de noviembre: antes de aplicarla hay que repetirlas con las imágenes vigentes, incluida una 4v4 con emisión; la memoria del streamer que propone (1,5 GB) está sin validar | #335, #185 |
 | Composición visual de bots | Sólo inventario, matriz de piezas, contrato y su prueba. **Se conserva en #253** (abierto, sobre la rama `mejoras-visuales`) como punto de partida de las mejoras gráficas | #253 |
 | WebRTC para espectadores | Descartado | [ADR-R14](../adr/ADR-R14-webrtc.md) |
-| Retirar o convertir en autoridad `arena-engine` como servicio | Sin consumidor | TD-039 |
+| Retirar o convertir en autoridad `arena-engine` como servicio | Sin consumidor | TD-074 |
 
 ## Defectos y exclusiones de V1
 

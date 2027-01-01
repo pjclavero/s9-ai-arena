@@ -14,7 +14,7 @@ DESPLEGADO:      los 10 servicios propios en 13ea6c57 (medido el 2026-12-31); ma
 MAIN VS PROD:    iguales en 13ea6c57. Falta desplegar el último lote: imágenes de Node más pequeñas (#401) y defectos menores
 MOTOR / API:     motor 0.6.0 · contrato OpenAPI 0.49.0 (187 operaciones) · migraciones hasta la 038, en main y en producción
 P0 / P1 / P2:    2 P0, 3 P1 y 7 P2 abiertos en el registro de deuda
-P3 CONOCIDOS:    19 P3 y 4 P4 abiertos en el registro
+P3 CONOCIDOS:    16 P3 y 4 P4 abiertos en el registro
 ```
 
 ## Índice
@@ -101,14 +101,14 @@ La máquina de producción se **congela** a ratos: varios segundos, hasta unos 3
 
 ## Prioridades abiertas
 
-Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 7 P2, 19 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
+Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, contando como abiertas las que no están CERRADAS: 2 P0, 3 P1, 7 P2, 16 P3 y 4 P4. Las prioridades heredadas de la auditoría de octubre no se han reordenado; las altas posteriores llevan la suya.
 
 | Id | Prioridad | Estado | Qué falta |
 |---|---|---|---|
 | [TD-007](technical-debt.md#td-007) | P0 | MEJORADA | probar que llega el aviso de copia fallida; instantánea base de la máquina; apagado limpio |
 | [TD-008](technical-debt.md#td-008) | P0 | PARCIAL | fusionar en `main` el árbol sin direcciones reales, con su gate en verde |
 | [TD-025](technical-debt.md#td-025) | P1 | MEJORADA | fijar la periodicidad del ensayo de restauración |
-| [TD-031](technical-debt.md#td-031) | P1 | ABIERTA | vulnerabilidades en imágenes de servicio |
+| [TD-031](technical-debt.md#td-031) | P1 | PARCIAL | vulnerabilidades HIGH en imágenes de servicio; ninguna CRITICAL con arreglo |
 | [TD-033](technical-debt.md#td-033) | P1 | PARCIAL | el proceso que habla con los bots aún tiene credenciales de BD, ya con permisos mínimos (falta la capa 3) |
 
 ## Blocked
@@ -125,7 +125,7 @@ Recuento del índice de [technical-debt.md](technical-debt.md) a 2027-01-01, con
 | Altas de equipo por correo: revelan si una cuenta existe | CORREGIDO (#395), desplegado el 2026-12-31 | [TD-041](technical-debt.md#td-041) |
 | Inscribir en un torneo revela si un bot privado existe (400 frente a 403) | CORREGIDO (#377), desplegado el 2026-12-30 | issue #247 |
 | Registro de cuentas | CERRADO en producción por decisión del operador; las altas las hace un administrador con enlace de activación (#385) | [TD-012](technical-debt.md#td-012) |
-| Imágenes con vulnerabilidades HIGH/CRITICAL | ABIERTO | [TD-031](technical-debt.md#td-031) |
+| Imágenes con vulnerabilidades HIGH | PARCIAL | [TD-031](technical-debt.md#td-031) |
 | Topología interna en el repositorio público | PARCIAL (falta fusionar) | [TD-008](technical-debt.md#td-008) |
 | Permisos de `.env` y `secrets/` en el host | CERRADO (#389), aplicado en el host el 2026-12-31 | [TD-060](technical-debt.md#td-060) |
 | Rol `organizer` con visibilidad global | CERRADO (#311) | issue #306 |

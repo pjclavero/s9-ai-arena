@@ -27,7 +27,7 @@ La idea nace del dosier técnico del proyecto («motor 2D modular»), que está 
 repositorio. Propone un juego de programación en el que la habilidad está en el **código del
 bot** y en la **elección del equipamiento**, no en los reflejos. Pide tres cosas:
 
-- **Justicia:** el mismo mapa, la misma semilla y el mismo código dan el mismo resultado. El motor es determinista y cada replay se puede re-simular para verificarlo.
+- **Justicia:** el mismo mapa, la misma semilla y el mismo código dan el mismo resultado si los bots responden en los mismos momentos. En una batalla en vivo influye el ritmo de respuesta de cada bot, así que repetirla con la misma semilla puede acabar distinto. El motor es determinista y cada replay se puede re-simular para verificarlo.
 - **Seguridad:** el código de los usuarios es código no confiable. Se analiza, se firma y sólo se ejecuta en contenedores aislados, nunca en los servicios de la plataforma.
 - **Competición:** torneos con varios formatos, rating Elo, ranking, estadísticas y espectadores.
 
