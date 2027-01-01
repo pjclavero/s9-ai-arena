@@ -1,6 +1,6 @@
 # Mapas, bandos y despliegue
 
-Cómo se elige el mapa y el bando de cada juego y dónde sale cada bot. Contrato común: [competition-contracts.md](competition-contracts.md). Uso: [formaciones](../user/formations.md).
+Cómo se elige el mapa y el bando de cada juego y dónde sale cada bot. Contrato común: [competition-contracts.md](competition-contracts.md). Uso: [formaciones](../user/maps.md#formaciones-de-salida).
 
 **Estado:** en desarrollo (v1x, equipo E). Un torneo sin política de mapas ni formaciones se juega como en la V1.
 
