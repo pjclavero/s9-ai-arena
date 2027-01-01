@@ -1,6 +1,6 @@
-# ADR-XXX · Salidas iniciales opcionales, sin subir la versión del motor
+# ADR-039 · Salidas iniciales opcionales, sin subir la versión del motor
 
-**Estado:** propuesto (número provisional; lo asigna el coordinador) · **Ámbito:** `apps/arena-engine/src/sim/battle.ts`, `replay.ts`, `checkpoint.ts`, `apps/replay-service/src/s9r/completeness.ts`.
+**Estado:** PROPUESTO · **Ámbito:** `apps/arena-engine/src/sim/battle.ts`, `replay.ts`, `checkpoint.ts`, `apps/replay-service/src/s9r/completeness.ts`.
 
 ## Contexto
 
