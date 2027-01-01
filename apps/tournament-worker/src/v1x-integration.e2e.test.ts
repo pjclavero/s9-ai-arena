@@ -122,12 +122,11 @@ async function ok(r: ReturnType<LineupFixture["call"]>, status = 200) {
 async function drain(w = worker) {
   for (let i = 0; i < 40; i++) {
     const n = await w.drain();
-    // Un reintento espera su turno: aquí no se espera.
+    // Un reintento, o un juego que espera al anterior, aguarda unos segundos: aquí no se espera.
     const waiting = await f.h
       .db("jobs")
       .where({ status: "queued" })
-      .whereIn("payload", f.h.db("jobs").select("payload").where("attempts", ">", 0))
-      .where("attempts", ">", 0)
+      .whereRaw("run_after > now() AND run_after <= now() + interval '1 minute'")
       .update({ run_after: f.h.db.fn.now() });
     if (n === 0 && waiting === 0) return;
     if (w === scheduler) return;
@@ -220,7 +219,8 @@ describe("mejor de tres 4v4 con todo activado", () => {
       ["finished", "none", 1],
       ["finished", "none", 1],
     ]);
-    expect(attempts.filter((id) => id === battles[0].id)).toHaveLength(2);
+    // En orden, aunque haya que repetir el primero: los demás lo esperan.
+    expect(attempts).toEqual([0, 0, 1, 2].map((i) => battles[i].id));
 
     const decisions: MapDecision[] = await h
       .db("map_decisions")
@@ -266,7 +266,7 @@ describe("mejor de tres 4v4 con todo activado", () => {
 
   it("cada juego empieza con lo aprendido; el cortado no enseña nada y su repetición, una sola vez", async () => {
     const { h, red, blue } = f;
-    // Cuatro intentos de ocho bots. La cola no ordena los juegos de una serie, así que se sigue el orden real.
+    // Cuatro intentos de ocho bots.
     expect(runner.launches).toHaveLength(32);
     const seen = [0, 8, 16, 24].map((i) =>
       runner.launches.slice(i, i + 8).map((l) => {
@@ -274,18 +274,7 @@ describe("mejor de tres 4v4 con todo activado", () => {
         return [m.individual?.jugadas ?? 0, m.team?.aportes ?? 0];
       }),
     );
-    // Cada batalla parte de lo que enseñaron las YA terminadas cuando empezó por primera vez: el corte no enseña, y la
-    // repetición no ve lo que otras hayan enseñado entretanto.
-    const start = new Map<string, number>();
-    let taught = 0;
-    const expected = attempts.slice(0, 4).map((id, i) => {
-      if (!start.has(id)) start.set(id, taught);
-      const cutHere = id === battles[0].id && attempts.indexOf(id) === i;
-      if (!cutHere) taught++;
-      return Array(8).fill([start.get(id)!, 4 * start.get(id)!]);
-    });
-    expect(taught).toBe(3);
-    expect(seen).toEqual(expected);
+    expect(seen).toEqual([0, 0, 1, 2].map((taught) => Array(8).fill([taught, 4 * taught])));
     const heads: Row[] = await h
       .db("memory_spaces as s")
       .join("memory_snapshots as x", (j) => j.on("x.space_id", "s.id").andOn("x.n", "s.last_n"))

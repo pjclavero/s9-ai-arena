@@ -66,15 +66,16 @@ export class InfrastructureFailure extends Error {
 }
 
 /**
- * v1x:D · La batalla tiene hora y aún no ha llegado. No es un fallo: el trabajo vuelve a la cola para entonces y no gasta
- * un intento (un reloj adelantado unos segundos no puede dar la batalla por fallida).
+ * v1x:D · A la batalla aún no le toca: no ha llegado su hora o espera a un juego anterior de su serie. No es un fallo: el
+ * trabajo vuelve a la cola para entonces y no gasta un intento.
  */
 export class BattleNotDue extends InfrastructureFailure {
   constructor(
     battleId: string,
     readonly waitMs: number,
+    why = "aún no ha llegado a su hora",
   ) {
-    super("battle_busy", `la batalla ${battleId} aún no ha llegado a su hora`);
+    super("battle_busy", `la batalla ${battleId} ${why}`);
   }
 }
 

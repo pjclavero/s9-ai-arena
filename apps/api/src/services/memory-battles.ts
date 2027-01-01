@@ -196,6 +196,32 @@ export async function memoryPolicy(db: Db, tournamentId: string): Promise<Memory
   return row ? asJson<MemoryPolicy>(row.policy) : null;
 }
 
+/**
+ * SQL, para una consulta sobre `battles`: ¿le toca esperar a un juego anterior de su serie? Sólo en batallas oficiales de
+ * un torneo con memoria, donde cada juego parte de lo que enseñaron los anteriores. La memoria se funde en la misma
+ * transacción que cierra la batalla: «terminada» quiere decir también «fundida». Uno fallido o cancelado no se espera;
+ * tampoco uno que ya nadie va a jugar (ni trabajo vivo ni quien lo esté ejecutando): la serie no se queda atascada.
+ */
+export const WAITS_FOR_SERIES_SQL = `(
+  battles.official
+  AND EXISTS (
+    SELECT 1 FROM memory_tournament_policies mp
+    WHERE mp.tournament_id = battles.tournament_id AND (mp.policy->>'enabled')::boolean
+  )
+  AND EXISTS (
+    SELECT 1 FROM battles prev
+    WHERE prev.match_id = battles.match_id AND prev.game_index < battles.game_index
+      AND prev.status IN ('scheduled', 'running')
+      AND (
+        (prev.status = 'running' AND prev.lease_expires_at > now())
+        OR EXISTS (
+          SELECT 1 FROM jobs pj
+          WHERE pj.dedupe_key = 'run_battle:' || prev.id AND pj.status IN ('queued', 'running')
+        )
+      )
+  )
+)`;
+
 async function freezeTournamentMemory(trx: Db, battle: BattleRef, participants: Participant[]): Promise<Frozen | null> {
   if (!battle.tournament_id || !battle.official) return null;
   const policy = await memoryPolicy(trx, battle.tournament_id);
@@ -387,6 +413,8 @@ export type MemoryOutcome =
 export interface CommitInput {
   battleId: string;
   battleCreatedAt: Date | string;
+  /** Número de juego de su serie; 1 si no es de una serie. */
+  gameIndex?: number;
   /** Sólo una batalla terminada con normalidad enseña algo. */
   counts: boolean;
   disqualified: ReadonlySet<string>;
@@ -530,7 +558,7 @@ async function learn(trx: Db, input: CommitInput, f: Frozen, revisions: Revision
       writes.forEach((w, i) => {
         const changes = pick(w);
         if (!changes) return;
-        const order = contributionOrder(input.battleCreatedAt, input.battleId, b.slot, i);
+        const order = contributionOrder(orderOf(input), b.slot, i);
         t.items.push({ botId: b.botId, order, schema: out.memorySchema, changes });
       });
     };
@@ -555,6 +583,7 @@ async function learn(trx: Db, input: CommitInput, f: Frozen, revisions: Revision
   }
   return results;
 }
+const orderOf = (i: CommitInput): string => battleOrder(i.battleCreatedAt, i.battleId, i.gameIndex);
 type PickChanges = (w: MemoryWrite) => MemoryChanges | null;
 
 const FOLD_OUTCOME = {
@@ -609,7 +638,7 @@ async function saveSpace(trx: Db, input: CommitInput, f: Frozen, t: Target): Pro
 
   // Lo que aprendieron batallas posteriores en el orden se vuelve a fundir con lo de ésta: ni empezar ni acabar antes
   // da ventaja. Si la instantánea de partida está dañada, se parte de otra anterior y se funde también lo de después.
-  const mineOrder = battleOrder(input.battleCreatedAt, input.battleId);
+  const mineOrder = orderOf(input);
   const start = foldBase(
     snaps.map((s) => ({ n: s.n, order: s.fold_order })),
     mineOrder,

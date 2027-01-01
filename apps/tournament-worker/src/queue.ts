@@ -127,11 +127,10 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
     WHERE id = (
       SELECT id FROM jobs
       WHERE kind = ANY(:kinds)
-        -- GREATEST: run_after se escribe con la hora del SERVIDOR (db.fn.now())
-        -- y el parametro de reloj llega del cliente; se acepta la mas avanzada
-        -- de las dos para que ni un desfase de milisegundos ni los relojes
-        -- simulados de los tests dejen trabajos elegibles sin reclamar.
-        AND run_after <= GREATEST(CAST(:now AS timestamptz), now())
+        -- Manda la hora del SERVIDOR. Un reloj dado a proposito (los simulados
+        -- de los tests) cuenta si va por delante; el de este proceso, no: si
+        -- fuera adelantado reclamaria una y otra vez lo que aun no toca.
+        AND run_after <= GREATEST(CAST(:givenNow AS timestamptz), now())
         AND (
           status = 'queued'
           OR (status = 'running' AND locked_at < :staleBefore AND attempts < max_attempts)
@@ -154,6 +153,7 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
     {
       workerId: opts.workerId,
       now,
+      givenNow: opts.now ?? null,
       kinds,
       staleBefore,
       parkMsg: PARK_MESSAGE,
@@ -423,8 +423,8 @@ export async function failJobInfrastructure(
 }
 
 /**
- * v1x:D · El trabajo se adelantó a su hora: vuelve a la cola sin contar como intento. La espera se suma a la hora de
- * ESTE proceso (`now`), que es la que lo reclamó antes de tiempo; si va atrasada, manda la de la base y no se adelanta.
+ * v1x:D · Al trabajo aún no le toca: vuelve a la cola sin contar como intento. La espera se suma a la hora de la BASE,
+ * la misma con la que se calculó: un proceso con el reloj torcido no retrasa ni adelanta a los demás.
  */
 export async function deferJob(db: Knex, job: JobRow, waitMs: number, now: Date = new Date()): Promise<boolean> {
   const n = await fenced(db("jobs").where({ id: job.id }), fenceOf(job)).update({
@@ -432,7 +432,7 @@ export async function deferJob(db: Knex, job: JobRow, waitMs: number, now: Date 
     locked_by: null,
     locked_at: null,
     attempts: Math.max(0, job.attempts - 1),
-    run_after: new Date(now.getTime() + waitMs),
+    run_after: db.raw("clock_timestamp() + (? * interval '1 millisecond')", [waitMs]),
     updated_at: now,
   });
   return n === 1;

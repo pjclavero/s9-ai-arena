@@ -9,6 +9,7 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 ## Índice
 
 - [Ciclo de una batalla](#ciclo-de-una-batalla)
+- [Series](#series)
 - [Protocolo](#protocolo)
 - [Espacios y aislamiento](#espacios-y-aislamiento)
 - [Cómo se funden las aportaciones](#cómo-se-funden-las-aportaciones)
@@ -24,12 +25,25 @@ La memoria son datos JSON. El servidor nunca ejecuta ni deserializa código, y e
 
 1. **Al crear una práctica** se congela qué bots tienen memoria y en qué rama (`memory_battles`). En un torneo se congela al empezar cada batalla, con la política del torneo.
 2. **Al empezar**, el servidor fija la instantánea de la que parte cada bot y le entrega una copia. Un reintento de la misma batalla parte de lo mismo.
+   Los juegos de una serie se juegan **en orden**: ver [Series](#series).
 3. **Durante la batalla** no hay almacenamiento compartido: cada bot trabaja con su copia y habla con su equipo sólo por la radio de siempre.
 4. **Al acabar**, las aportaciones se validan y se guardan en la misma transacción que cierra la batalla. Si la batalla no se cierra, no se aprende nada.
 
 Si falla el almacenamiento de la memoria, el resultado deportivo se guarda igual y el registro dice `storage_failed`. Cada espacio y cada línea del registro se guardan por separado: un fallo en lo de un bot no impide aprender a los demás.
 
 Una instantánea dañada (no cuadra con su huella o no se puede leer) no llega a ningún bot ni detiene la batalla: se parte de la anterior sana y queda escrito en el registro del servicio. En la web y en la API responde `409 memory_damaged`, y su dueño puede borrarla.
+
+## Series
+
+Sin memoria, los juegos de una serie pueden correr a la vez, como en la V1. En un torneo con la memoria encendida, un juego no se reserva hasta que los anteriores de su serie han terminado, han fallado del todo o se han cancelado. Como la memoria se funde al cerrar la batalla, cada juego empieza con lo que enseñaron los anteriores.
+
+- La condición (`WAITS_FOR_SERIES_SQL`) está dentro de la reserva de la batalla, así que vale con cualquier número de workers.
+- El juego que espera vuelve a la cola y se mira otra vez a los 5 segundos. No gasta intentos ni ocupa el worker.
+- Un juego que falla por un problema técnico se espera mientras se reintenta. Agotados los intentos, queda `failed` y la serie sigue sin lo que habría enseñado.
+- Tampoco se espera a uno que ya nadie va a jugar: pendiente, sin trabajo vivo en la cola y sin nadie que lo ejecute.
+- Si un administrador repite un juego fallido, lo esperan los que aún no hayan empezado. Los ya jugados no cambian, y el repetido parte de la memoria que haya entonces.
+
+El orden es dentro de cada serie. Dos enfrentamientos distintos pueden jugarse a la vez, también si comparten bot.
 
 ## Protocolo
 
@@ -65,7 +79,7 @@ Un espacio es la pareja sujeto y contexto. Dos espacios distintos no comparten n
 
 Un bot no envía la memoria entera, sino cambios: `remove` (borra claves), `set` (escribe claves) y `add` (suma a un contador), en ese orden.
 
-- Las aportaciones se ordenan por fecha de creación de la batalla, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Ni quién empezó antes ni quién acabó antes influye.
+- Las aportaciones se ordenan por fecha de creación de la batalla, su número de juego en la serie, su identificador, el puesto del bot (bando e identificador) y el número de mensaje. Ni quién empezó antes ni quién acabó antes influye.
 - Si dos escriben la misma clave, vale la última de ese orden.
 - Cada aportación entra entera o no entra.
 - **Base de cada escritura.** Se parte de la última instantánea cuyo contenido es todo anterior, en ese orden, a lo que falta por fundir, y lo de después se vuelve a fundir en orden. No se pasa de una instantánea importada, copiada o heredada, ni de la que sigue a una borrada: no se pueden rehacer.

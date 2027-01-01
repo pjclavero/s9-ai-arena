@@ -11,6 +11,8 @@ Está apagada mientras alguien no la encienda:
 
 En una práctica sólo recuerdan los bots de quien la crea. Lo aprendido en prácticas nunca llega a un torneo por sí solo, ni al revés.
 
+En un torneo con memoria, los juegos de un mismo enfrentamiento se juegan **uno detrás de otro**: el segundo empieza con lo aprendido en el primero. Si uno falla o se cancela, los demás siguen sin lo que habría enseñado. Sin memoria pueden jugarse a la vez.
+
 ## Quién la ve
 
 Sólo su dueño. La memoria que un equipo guarda en un torneo la ven sus miembros actuales y la gestiona su capitán. Ni el rival, ni el organizador, ni un administrador ven los datos, y no aparecen en la batalla ni en su replay.

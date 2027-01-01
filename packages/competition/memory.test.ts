@@ -4,6 +4,7 @@ import { canonicalHashInput } from "./contracts.js";
 import {
   buildExchange,
   checkData,
+  battleOrder,
   contributionOrder,
   diffData,
   environmentDifferences,
@@ -91,7 +92,7 @@ describe("política", () => {
 
 describe("fusión de aportaciones", () => {
   const at = (battle: string, slot: number, changes: Contribution["changes"], schema = "v1"): Contribution => ({
-    order: contributionOrder("2027-01-01T10:00:00Z", battle, slot, 1),
+    order: contributionOrder(battleOrder("2027-01-01T10:00:00Z", battle), slot, 1),
     schema,
     changes,
   });

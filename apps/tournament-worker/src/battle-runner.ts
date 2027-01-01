@@ -54,6 +54,7 @@ import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
 import { BattleNotDue, InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
 import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
+import { maintenanceActive } from "./maintenance.js";
 import { isTournamentCancelled } from "./scheduler.js";
 import { revealSecretMap } from "../../api/src/services/map-decisions.js";
 import type { HandlerContext, JobHandler } from "./worker.js";
@@ -68,7 +69,7 @@ import {
 } from "./battle-resources.js";
 import { BattleMemoryMeter, type BattleMemoryReport } from "./battle-memory.js";
 // v1x:F · memoria persistente de los bots (no confundir con battle-memory.ts, que mide la RAM).
-import { commitBattleMemory, pinBattleMemory } from "../../api/src/services/memory-battles.js";
+import { commitBattleMemory, pinBattleMemory, WAITS_FOR_SERIES_SQL } from "../../api/src/services/memory-battles.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
 import { canonicalHashInput } from "../../../packages/competition/contracts.js";
 import { sha256Hex, type CollectedMemory, type MemoryOffer } from "../../../packages/competition/memory.js";
@@ -314,6 +315,8 @@ async function reserveBattle(
           SELECT 1 FROM match_lineup_windows w WHERE w.match_id = battles.match_id AND w.starts_at <= clock_timestamp()
         )
       )
+      -- v1x:E+F · con memoria, los juegos de una serie van en orden (mismo UPDATE: sin ventana).
+      AND NOT ${WAITS_FOR_SERIES_SQL}
       -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no empieza ninguna batalla (mismo UPDATE: sin ventana).
       -- V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta.
       AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
@@ -457,6 +460,10 @@ function assertDue(battleId: string, due: Awaited<ReturnType<typeof lineupStart>
   if (due !== "ready") throw new BattleNotDue(battleId, due.waitMs);
 }
 
+/** Cada cuánto vuelve a mirar un juego si ya acabó el anterior de su serie. */
+const SERIES_WAIT_MS = 5_000;
+const RETRY_RESERVE_MS = 500;
+
 export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
   const leaseMs = deps.leaseMs ?? DEFAULT_LEASE_MS;
   return async (job: JobRow, ctx: HandlerContext) => {
@@ -478,10 +485,15 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
       if (await isTournamentCancelled(db, battle.tournament_id)) return;
       if (battle.status === "scheduled") {
         assertDue(battleId, await lineupStart(db, battle));
-        throw new InfrastructureFailure(
-          "battle_busy",
-          `la batalla ${battleId} no se puede reservar: hay un mantenimiento`,
-        );
+        const waits = await db("battles").where({ id: battleId }).whereRaw(WAITS_FOR_SERIES_SQL).first("id");
+        if (waits) throw new BattleNotDue(battleId, SERIES_WAIT_MS, "espera a un juego anterior de su serie");
+        if (await maintenanceActive(db))
+          throw new InfrastructureFailure(
+            "battle_busy",
+            `la batalla ${battleId} no se puede reservar: hay un mantenimiento`,
+          );
+        // Lo que impedía reservarla acaba de terminar (llegó su hora, acabó el juego anterior): se vuelve a probar.
+        throw new BattleNotDue(battleId, RETRY_RESERVE_MS, "ya se puede reservar");
       }
       // `running` con lease vivo de OTRO titular: este trabajo es un duplicado.
       throw new InfrastructureFailure(
@@ -802,6 +814,7 @@ async function finishBattle(
     await commitBattleMemory(trx, {
       battleId: battle.id,
       battleCreatedAt: battle.created_at,
+      gameIndex: battle.game_index,
       counts: endReason === "completed",
       disqualified,
       outputs: execution.memoryByBot ?? {},

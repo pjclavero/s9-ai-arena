@@ -291,15 +291,18 @@ export interface Contribution {
   changes: MemoryChanges;
 }
 
-/** Puesto de una batalla en el orden de fusión: fecha de creación y, a igualdad, identificador. */
-export const battleOrder = (createdAt: Date | string, battleId: string): string =>
-  `${new Date(createdAt).toISOString()}|${battleId}`;
+const pad = (n: number) => String(n).padStart(4, "0");
 
-/** Orden de fusión: la batalla, el puesto del bot en ella y su mensaje. */
-export function contributionOrder(createdAt: Date | string, battleId: string, slot: number, write: number): string {
-  const pad = (n: number) => String(n).padStart(4, "0");
-  return `${battleOrder(createdAt, battleId)}|${pad(slot)}|${pad(write)}`;
-}
+/**
+ * Puesto de una batalla en el orden de fusión: fecha de creación, número de juego e identificador. Los juegos de una
+ * serie nacen a la vez: sin el número, el primero podría fundirse encima del segundo.
+ */
+export const battleOrder = (createdAt: Date | string, battleId: string, game = 1): string =>
+  `${new Date(createdAt).toISOString()}#${pad(game)}|${battleId}`;
+
+/** Orden de fusión: la batalla (`battleOrder`), el puesto del bot en ella y su mensaje. */
+export const contributionOrder = (battle: string, slot: number, write: number): string =>
+  `${battle}|${pad(slot)}|${pad(write)}`;
 
 export type FoldOutcome = "applied" | "incompatible" | "too_big" | "invalid";
 
