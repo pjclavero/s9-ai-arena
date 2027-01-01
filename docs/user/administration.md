@@ -350,7 +350,8 @@ En **Torneos → Ver los campeonatos**. Cualquiera los ve; sólo un administrado
 
 1. **Crea un borrador** con nombre, temporada y quién compite: bots o equipos.
 2. **Elige los torneos** y su orden. Sólo valen torneos oficiales de la misma temporada. Uno que ya ha jugado no se puede añadir, quitar ni mover.
-3. **Ábrelo** para que lo vea todo el mundo, y **ciérralo** cuando sus torneos hayan terminado. Cerrado, ya no cambia.
+3. **Elige las reglas de puntos**, una plantilla de tipo campeonato. Sin elegir nada, se suman los puntos de cada torneo. Para que una final valga doble, pon el multiplicador en las reglas **de esa final**.
+4. **Ábrelo** para que lo vea todo el mundo: las reglas quedan fijadas. **Ciérralo** cuando sus torneos hayan terminado. Cerrado, ya no cambia.
 
 Cancelarlo no borra ningún resultado: los torneos que no han jugado quedan sueltos.
 

@@ -36,7 +36,7 @@ Los equipos que desarrollan temporadas, reglamento, Elo, alineaciones, despliegu
 | F | Memoria e intercambio | 044 | `MemoryPolicy`, `MemorySnapshot`, `MemoryExchange` |
 | G | Validación independiente | ninguna | ninguno |
 
-`MatchOutcome` lo produce B y lo usa C. El contrato es del coordinador.
+`MatchOutcome` lo produce y lo usa B, para los puntos. El Elo va por batalla. El contrato es del coordinador.
 
 ## Ficheros compartidos
 
@@ -54,7 +54,7 @@ Cada equipo escribe sólo debajo de su marca `v1x:<letra>` en `migrations.ts`, `
 - **Lo secreto no se insinúa.** Una alineación o un mapa todavía ocultos responden igual que si no existieran, también en errores, cachés, eventos y exportaciones.
 - **Errores:** los códigos de `COMPETITION_ERRORS`. Se añaden ahí antes de usarlos.
 - **Posiciones:** metros y radianes, relativas a la zona de salida; `forward` apunta al rival.
-- **Oficial o no:** sólo lo decide `countsForOfficial`. Los amistosos y las pruebas no mueven ninguna clasificación.
+- **Oficial o no:** sólo lo decide `countsForOfficial`. Los amistosos, las pruebas, las batallas anuladas y las que no tienen resultado deportivo no mueven ninguna clasificación.
 
 ## Puertos
 

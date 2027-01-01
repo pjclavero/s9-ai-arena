@@ -37,6 +37,6 @@ En **Administración → Perfiles de Elo** decides cómo se calculan el Elo de v
 
 Sin perfil, una temporada usa las reglas de siempre: 1000 y la K del torneo (24 si no se cambia).
 
-Al empezar temporada hay tres opciones: empezar de cero, seguir con el Elo de otra temporada o conservar una parte. La última se puede guardar y ver con un ejemplo, pero **no usar**: falta la revisión deportiva.
+Al empezar temporada hay tres opciones: empezar de cero, seguir con el Elo de otra temporada o conservar una parte. La temporada de la que se hereda tiene que estar **cerrada**. Si es la oficial, abre la nueva, que la cierra, y elige el perfil antes de la primera batalla. Conservar una parte se puede guardar y ver con un ejemplo, pero **no usar**: falta la revisión deportiva.
 
 **Comparar con el recálculo** vuelve a calcular los tres Elo y la clasificación de una temporada y enseña lo que no coincida. Sólo mira, no corrige nada.

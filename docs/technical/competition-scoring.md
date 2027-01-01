@@ -2,9 +2,9 @@
 
 ## Resumen
 
-Cómo se calculan las tablas de un torneo y de un campeonato y qué admite una plantilla de reglamento. El cálculo es puro y está en [`packages/competition/scoring.ts`](../../packages/competition/scoring.ts); las plantillas de fábrica y su validación, en [`templates.ts`](../../packages/competition/templates.ts). Un torneo sin plantilla puntúa igual que en la V1.
+Cómo se calculan las tablas de un torneo y de un campeonato y qué admite una plantilla de reglamento. El cálculo es puro y está en [`packages/competition/scoring.ts`](../../packages/competition/scoring.ts); la validación de las plantillas, en [`templates.ts`](../../packages/competition/templates.ts). Un torneo sin plantilla puntúa igual que en la V1.
 
-**Estado:** en desarrollo, sin desplegar.
+**Estado:** implementado en la rama de desarrollo, sin desplegar.
 
 ## Índice
 
@@ -19,7 +19,7 @@ Cómo se calculan las tablas de un torneo y de un campeonato y qué admite una p
 - [Dónde se guarda](#dónde-se-guarda)
 - [Quién puede qué](#quién-puede-qué)
 - [Reglas congeladas](#reglas-congeladas)
-- [Qué falta conectar](#qué-falta-conectar)
+- [Batallas anuladas](#batallas-anuladas)
 - [Pruebas](#pruebas)
 - [Documentación relacionada](#documentación-relacionada)
 
@@ -100,7 +100,9 @@ Cada plantilla de plataforma dice qué puede cambiar un organizador y entre qué
 
 ## De las batallas a los puntos
 
-[`apps/tournament-worker/src/match-outcomes.ts`](../../apps/tournament-worker/src/match-outcomes.ts) convierte las filas de un torneo en `MatchOutcome`. Es el único sitio que interpreta batallas para puntuar; quien calcule Elo parte de ahí (`loadTournamentMatches`).
+[`apps/tournament-worker/src/match-outcomes.ts`](../../apps/tournament-worker/src/match-outcomes.ts) convierte las filas de un torneo en `MatchOutcome`. Es el único sitio que lo hace para los puntos. El Elo no parte de ahí: va por batalla, no por enfrentamiento ([cuándo puntúa](rating-scopes.md#cuándo-puntúa-una-batalla)).
+
+Qué bando es el local lo dice `homeTeamOf` ([`sides.ts`](../../packages/competition/sides.ts)): el guardado en la batalla o, si no hay, la paridad del juego.
 
 Las estadísticas de una batalla pueden llegar un poco después que su resultado. Con bonificaciones, `battlesWithoutStats` dice cuántas faltan.
 
@@ -116,9 +118,12 @@ Migración `040_rule_templates`:
 |---|---|
 | `rule_templates` | Nombre, tipo, dueño, versión vigente y, en las de un organizador, la plantilla de plataforma que le pone los límites |
 | `rule_template_versions` | Las reglas de cada versión. Un trigger impide cambiarlas o borrarlas |
-| `tournament_rules` | La plantilla elegida por un torneo, sus ajustes y la copia congelada. Otro trigger impide tocar una fila congelada |
+| `championships` (de la 039) | La plantilla elegida y, desde que se abre, la copia de sus reglas. Un trigger impide cambiarla |
+| `tournament_rules` | La plantilla elegida por un torneo, sus ajustes y la copia congelada. Otro trigger impide cambiar una fila congelada; se borra con su torneo |
 
-Un torneo sin fila en `tournament_rules` puntúa como en la V1.
+Un torneo sin fila en `tournament_rules`, o con la fila vacía, puntúa como en la V1. La fila vacía es la de quien volvió a «las de siempre»: conserva el contador de versión.
+
+La 040 siembra las seis plantillas de fábrica con valores escritos en la propia migración.
 
 Editar guarda siempre una versión nueva. Quien edita manda la versión que leyó: si cambió mientras tanto, recibe `409 template_version_conflict`. Lo mismo al elegir las reglas de un torneo.
 
@@ -126,7 +131,7 @@ Editar guarda siempre una versión nueva. Quien edita manda la versión que ley�
 
 - **Administrador:** lleva las plantillas de plataforma y sus límites, y puede leer las de todos.
 - **Organizador y moderador:** usan las de plataforma y llevan las suyas. Sus reglas se comparan con los límites que la plantilla de plataforma tenga **en ese momento**, también al importar un fichero. Una plantilla ajena da 404.
-- **Cualquiera:** lee las reglas y la tabla explicada de un torneo. Un bot privado ajeno sale como «Bot privado».
+- **Cualquiera:** lee las reglas y la tabla explicada de un torneo. Si salen de la plantilla de un organizador, no se dice cuál. Un bot privado ajeno sale como «Bot privado».
 
 Cada escritura deja su apunte en la auditoría (`rule_template.*` y `tournament.rules`).
 
@@ -138,10 +143,18 @@ Cada escritura deja su apunte en la auditoría (`rule_template.*` y `tournament.
 
 Dos cosas no dependen de la plantilla. En una eliminatoria, el campeón es quien gana la final. Y la clasificación de la temporada sigue sumando 3, 1 y 0.
 
-## Qué falta conectar
+Un campeonato congela las suyas al abrirse ([campeonatos](championships.md#reglas-de-puntos-y-clasificación)). Las plantillas de amistoso y de entrenamiento sólo sirven en un torneo con `purpose` distinto de `official`, y las demás, en uno oficial.
 
-- **Campeonatos.** `championshipTable` calcula la tabla a partir de los torneos y `buildFrozenRules` congela las reglas al activarlo, pero nada los llama todavía: la tabla `championships` llega con la migración 039. Hasta entonces, la pantalla enseña el campeonato con resultados de ejemplo.
-- **Amistosos y entrenamientos.** Sus plantillas exigen un torneo que no sea oficial. Se lee de `tournaments.purpose`, que también llega con la 039. Hasta entonces todo torneo es oficial y no se pueden elegir.
+## Batallas anuladas
+
+| Dónde | Qué pasa con una batalla anulada |
+|---|---|
+| Torneo sin plantilla | Sigue contando, como en la tabla de la V1 |
+| Torneo con reglas congeladas | No cuenta. La serie se decide con las demás partidas; sin ninguna válida, queda sin resultado |
+| Campeonato | No cuenta, tenga plantilla o no el torneo |
+| Elo y clasificación de la temporada | No cuenta, como en la V1 |
+
+En una eliminatoria no se rehace el cuadro: quien pasó de ronda sigue habiendo pasado. El campeón guardado de un torneo terminado tampoco cambia: si ya no es el primero de la tabla, ésta lo avisa (`championDiffers`).
 
 ## Pruebas
 
@@ -149,6 +162,7 @@ Dos cosas no dependen de la plantilla. En una eliminatoria, el campeón es quien
 - `apps/tournament-worker/src/match-outcomes.test.ts`: equivalencia con la V1 y lectura de las filas.
 - `apps/api/src/v1x-rule-templates.test.ts`: permisos, límites, concurrencia, congelado, campeón y privacidad contra PostgreSQL.
 - `apps/api/src/db/migration-040.test.ts`: ida, vuelta, datos de la V1 e inmutabilidad.
+- `apps/api/src/v1x-integration.test.ts`: campeonato completo con la API y el worker reales.
 - `apps/web/tests/v1x-rule-templates.test.tsx`: pantallas.
 
 ## Documentación relacionada

@@ -206,7 +206,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 ## Rutas del contrato no recogidas en las tablas anteriores
 
-Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 187 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento.
+Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 223 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md) y [Elo](rating-scopes.md).
 
 | operationId | Método y ruta | Rol mínimo |
 |---|---|---|
@@ -297,6 +297,42 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `cancelAdminTournament` | `POST /admin/tournaments/{tournamentId}/cancel` | admin |
 | `getAdminOverview` | `GET /admin/overview` | admin |
 | `getStreamingAdmin` y las demás de `/admin/streaming…` | ver la tabla «Administración» | admin |
+| `listSeasons` | `GET /seasons` | visitor |
+| `listAdminSeasons` | `GET /admin/seasons` | admin |
+| `createSeason` | `POST /admin/seasons` | admin |
+| `updateSeason` | `PATCH /admin/seasons/{seasonId}` | admin |
+| `previewSeasonAction` | `POST /admin/seasons/{seasonId}/preview` | admin |
+| `activateSeason` | `POST /admin/seasons/{seasonId}/activate` | admin |
+| `closeSeason` | `POST /admin/seasons/{seasonId}/close` | admin |
+| `convertSeason` | `POST /admin/seasons/{seasonId}/convert` | admin |
+| `setTournamentSeason` | `PUT /tournaments/{tournamentId}/season` | organizer |
+| `listChampionships` | `GET /championships` | visitor |
+| `createChampionship` | `POST /championships` | admin |
+| `getChampionship` | `GET /championships/{championshipId}` | visitor |
+| `updateChampionship` | `PATCH /championships/{championshipId}` | admin |
+| `setChampionshipState` | `POST /championships/{championshipId}/state` | admin |
+| `setChampionshipTournaments` | `PUT /championships/{championshipId}/tournaments` | admin |
+| `setChampionshipRules` | `PUT /championships/{championshipId}/rules` | admin |
+| `getChampionshipTable` | `GET /championships/{championshipId}/table` | visitor |
+| `listRuleTemplates` | `GET /rule-templates` | organizer |
+| `previewRuleTemplate` | `POST /rule-templates/preview` | organizer |
+| `importRuleTemplate` | `POST /rule-templates/import` | organizer |
+| `getRuleTemplate` | `GET /rule-templates/{templateId}` | organizer |
+| `duplicateRuleTemplate` | `POST /rule-templates/{templateId}/duplicate` | organizer |
+| `createRuleTemplateVersion` | `POST /rule-templates/{templateId}/versions` | organizer |
+| `setRuleTemplateArchived` | `PUT /rule-templates/{templateId}/archive` | organizer |
+| `exportRuleTemplate` | `GET /rule-templates/{templateId}/export` | organizer |
+| `getTournamentRules` | `GET /tournaments/{tournamentId}/rules` | visitor |
+| `setTournamentRules` | `PUT /tournaments/{tournamentId}/rules` | organizer |
+| `getTournamentPointsTable` | `GET /tournaments/{tournamentId}/points-table` | visitor |
+| `listRatings` | `GET /ratings` | visitor |
+| `getRatingHistory` | `GET /ratings/history` | visitor |
+| `listRatingProfiles` | `GET /admin/rating-profiles` | admin |
+| `createRatingProfile` | `POST /admin/rating-profiles` | admin |
+| `updateRatingProfile` | `PUT /admin/rating-profiles/{profileId}` | admin |
+| `deleteRatingProfile` | `DELETE /admin/rating-profiles/{profileId}` | admin |
+| `assignRatingProfile` | `PUT /admin/rating-seasons/{seasonId}` | admin |
+| `compareRatings` | `GET /admin/ratings/compare` | admin |
 
 ## Extensiones fuera del contrato
 
@@ -353,7 +389,7 @@ Verificado contra `27f70bb`.
 |---|---|---|
 | Rutas y roles del contrato (tablas anteriores) | CODE_VERIFIED | `apps/api/openapi.yaml` (operaciones con `x-min-role` volcadas con un script) |
 | El rol mínimo sale del contrato | CODE_VERIFIED | `apps/api/src/registry.ts:20-60` |
-| Rutas del contrato que faltan en las tablas (0.50.0, 187 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
+| Rutas del contrato que faltan en las tablas (0.50.0, 223 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
 | 8 extensiones con `defineExtension` | CODE_VERIFIED | `grep -rn "defineExtension(" apps/api/src/routes` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |

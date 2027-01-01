@@ -34,7 +34,11 @@ Las tres piden la versión leída, la frase de la vista previa y la contraseña 
 
 ## Qué cuenta
 
-Lo decide únicamente `countsForOfficial` ([contrato](competition-contracts.md)): batalla oficial, de un torneo con `purpose = 'official'` que no esté en borrador. Los torneos `friendly` y `test` se juegan igual, pero no cambian ni el Elo ni la clasificación de su temporada.
+Lo decide únicamente `countsForOfficial` ([contrato](competition-contracts.md)): batalla oficial, con resultado deportivo y sin anular, de un torneo con `purpose = 'official'` que no esté en borrador. Lo usan, a través de `official-battle.ts`, los tres Elo, la clasificación y la comparación. Los torneos `friendly` y `test` se juegan igual, pero no cambian ni el Elo ni la clasificación de su temporada.
+
+En una temporada de pruebas valen las mismas reglas: sus batallas mueven los tres Elo y la clasificación **de esa temporada**, nunca los de la oficial.
+
+El perfil de Elo de una temporada se elige en [Perfiles de Elo](rating-scopes.md#perfiles-de-elo) y se guarda en `rating_season_profiles`; `ratingProfileId` lo lee de ahí.
 
 Manda la temporada **del torneo**, no la fecha. Un torneo sólo cambia de temporada mientras no tenga ninguna batalla: el Elo no se puede recalcular.
 
@@ -48,7 +52,7 @@ El cierre se niega, con la lista, si queda un torneo sin terminar ni cancelar, u
 
 Quien escribe un resultado toma un cerrojo compartido de la temporada, y quien la cierra, el exclusivo. Así, lo que ya se estaba escribiendo entra entero, y lo que llega después no cuenta. Crear un torneo bloquea la fila de su temporada, con el mismo efecto.
 
-Una temporada cerrada no cambia ni al arrancar el worker, que recalcula las demás, ni al revertir una batalla (`season_closed`).
+Las tres valoraciones comprueban la temporada con el mismo cerrojo y dentro de su transacción. Una temporada cerrada no cambia ni al arrancar el worker, que recalcula las demás, ni al revertir una batalla (`season_closed`).
 
 ## API
 

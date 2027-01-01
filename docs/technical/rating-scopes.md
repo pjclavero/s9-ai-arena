@@ -4,7 +4,7 @@
 
 Hay tres valoraciones independientes. La individual de cada bot es la de V1 y no cambia. Se añaden la de cada **versión** de un bot y la de cada **equipo**, con su propio historial y sus propios rivales.
 
-**Estado:** implementado y probado en la cadena de ramas `v1x/c-elo` y `v1x/c-elo-web`; sin desplegar.
+**Estado:** implementado en la rama de desarrollo, sin desplegar.
 
 ## Índice
 
@@ -31,13 +31,17 @@ Hay tres valoraciones independientes. La individual de cada bot es la de V1 y no
 - **Una versión nueva abre la suya desde el valor inicial.** El Elo individual del bot sigue donde estaba.
 - **Ninguno depende de los puntos deportivos.** Ganar un campeonato no suma Elo.
 
-La unidad es la **batalla**, como en V1, no el enfrentamiento: un mejor de tres puede mover el Elo tres veces.
+La unidad es la **batalla**, como en V1, no el enfrentamiento: un mejor de tres puede mover el Elo tres veces. Por eso no parte de `MatchOutcome`, que es de los puntos.
 
 ## Cuándo puntúa una batalla
 
-Los mismos filtros que el Elo individual: oficial, terminada, con resultado deportivo, sin anular, de un torneo que no esté en borrador y que no sea un descanso. Además se aplica `countsForOfficial`: los amistosos y las pruebas no puntúan. Un torneo sin propósito guardado cuenta como oficial.
+Hay un criterio, `countsForOfficial`, y un sitio que lo aplica a las filas: [`official-battle.ts`](../../apps/tournament-worker/src/official-battle.ts). Lo usan los tres Elo, la clasificación de la temporada y la comparación. Puntúa una batalla oficial, terminada, con resultado deportivo (ni `technical_limit` ni `recording_limit`), sin anular y que no sea un descanso, de un torneo oficial que no esté en borrador. Los amistosos y las pruebas no puntúan.
+
+La temporada tiene que admitir resultados: una cerrada no cambia en ninguno de los tres. Se comprueba dentro de la transacción que escribe. Una temporada de pruebas lleva su propia cuenta con las mismas reglas.
 
 El Elo de equipo exige que **los dos** equipos tengan identidad persistente, es decir, que el torneo sea por equipos y que sus inscripciones lleven el equipo (`entries.team_id`). Si falta uno, no puntúa ninguno: la suma dejaría de ser cero. Las versiones sí puntúan.
+
+Qué equipo jugó en cada bando lo dice `homeTeamOf` ([`sides.ts`](../../packages/competition/sides.ts)): el local guardado en la batalla o, si no hay, la paridad del juego.
 
 El resultado del equipo es el de la batalla. Un integrante descalificado no lo cambia; en el Elo de versión cuenta como derrota, igual que en V1. Las decisiones de [ADR-037](../adr/ADR-037-reglamento-equipos-v11.md) siguen pendientes.
 
@@ -68,10 +72,10 @@ Una temporada sin perfil usa las reglas de V1: 1000 de partida y la K del torneo
 | Al cambiar de temporada | Base | Estado |
 |---|---|---|
 | Reinicio | El valor inicial | Disponible |
-| Continuidad | La valoración de la temporada de origen | Disponible |
+| Continuidad | La valoración de la temporada de origen, que tiene que estar **cerrada** | Disponible |
 | Herencia parcial | `inicial + fracción × (anterior − inicial)` | **Propuesta**: la base de datos no admite una temporada que la use hasta la revisión deportiva |
 
-La temporada guarda una copia del perfil. Se puede asignar o quitar mientras no tenga ningún apunte en los ámbitos nuevos; después la API responde `rules_frozen`. Un cerrojo por temporada impide asignarlo a la vez que se guarda el primer apunte.
+La temporada tiene que existir y no estar cerrada. Guarda una copia del perfil. Se puede asignar o quitar mientras no tenga ningún apunte en los ámbitos nuevos; después la API responde `rules_frozen`. Un cerrojo por temporada impide asignarlo a la vez que se guarda el primer apunte.
 
 El mínimo de batallas y la inactividad sólo quitan el puesto en la lista (`ladderStatus`): no cambian el Elo.
 
@@ -98,7 +102,7 @@ Pantallas: `#/ratings` (`RatingsPage.tsx`) y `#/rating-profiles` (`RatingProfile
 
 - cambios que no son los que da la fórmula, o que no parten de donde acabó el anterior;
 - valoraciones y V-D-E que no son la suma de sus apuntes;
-- batallas que tenían que puntuar y no lo hicieron, o al revés; las que siguen en cola no cuentan como diferencia;
+- batallas que tenían que puntuar y no lo hicieron, o al revés; las que siguen en cola no cuentan como diferencia. En versión y equipo sólo se echa en falta lo jugado después de aplicar la migración 041: lo anterior (`beforeScopes`) y lo que el perfil deja fuera (`outsideProfile`) se cuenta aparte;
 - filas de la clasificación por puntos distintas de las recalculadas.
 
 Límite: una anulación no guarda cuándo ocurrió. Si un sujeto tiene alguna, no se comprueba que sus apuntes encadenen; lo demás, sí.

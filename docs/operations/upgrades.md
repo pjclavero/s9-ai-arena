@@ -472,11 +472,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations` y `039_seasons`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates` y `041_scoped_ratings`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (039 → 038 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (041 → 040 → … → 023). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -1037,7 +1037,14 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Migración 039:** crea `seasons` y `championships`, añade tres columnas y dos claves ajenas a `tournaments` y registra `season-1` como oficial abierta. El ranking no cambia. **Bloquea `tournaments` mientras se aplica:** hazlo sin actividad. Probada en `apps/api/src/db/migration-039.test.ts`.
   - **Orden:** la migración y los roles, antes que nada; después `api`, `tournament-worker` y `web`, juntos. Con la API o el worker nuevos y sin la 039 fallan el ranking, los torneos y la puntuación.
   - **Después, una copia nueva**, por lo mismo que con la 036.
-  - **Vuelta atrás:** mientras sólo exista `season-1`, el código anterior funciona con la 039 aplicada y no hace falta deshacerla. **Si ya se abrió otra temporada, no vuelvas sólo a las imágenes anteriores:** tienen `season-1` fija, así que los torneos nuevos nacerían en ella, y puntuarían los amistosos y las temporadas cerradas. Mientras siga aplicada, el reset previo a V1 del código anterior se niega. `rollback:name 039_seasons` borra los nombres, los tipos y los estados, los campeonatos y la marca de amistoso; conserva torneos, Elo y clasificación.
+  - **Vuelta atrás:** mientras sólo exista `season-1`, el código anterior funciona con la 039 aplicada y no hace falta deshacerla. **Si ya se abrió otra temporada, no vuelvas sólo a las imágenes anteriores:** tienen `season-1` fija, así que los torneos nuevos nacerían en ella, y puntuarían los amistosos y las temporadas cerradas. Mientras siga aplicada, el reset previo a V1 del código anterior se niega. Antes de la 039 hay que deshacer la 041 y la 040, que usan sus tablas; si no, se niega. `rollback:name 039_seasons` borra los nombres, los tipos y los estados, los campeonatos y la marca de amistoso; conserva torneos, Elo y clasificación.
+- **Reglas de puntos y campeonatos (migración 040, `040_rule_templates`):** ver [competition-scoring.md](../technical/competition-scoring.md).
+  - **Orden:** después de la 039 y antes de los servicios nuevos, que se recrean juntos. Lleva permisos nuevos: aplica los roles. Probada en `apps/api/src/db/migration-040.test.ts`.
+  - **Vuelta atrás:** `rollback:name 040_rule_templates` borra las plantillas y las reglas elegidas. Un campeonato abierto conserva su copia. Un torneo en juego con reglas propias pasaría a ordenarse con las de la V1: no la deshagas con torneos así sin terminar.
+- **Elo de versiones y de equipos (migración 041, `041_scoped_ratings`):** ver [rating-scopes.md](../technical/rating-scopes.md).
+  - **Orden:** después de la 039, con los mismos roles y servicios. Empieza vacío: no recalcula el pasado. Probada en `apps/api/src/db/migration-041.test.ts`.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada. `rollback:name 041_scoped_ratings` borra esos dos Elo y los perfiles, y **no se pueden reconstruir**. El Elo de los bots no cambia.
+  - **En las tres:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

@@ -17,7 +17,7 @@ Una plantilla es un juego de reglas con nombre. La plataforma trae seis:
 | Amistoso | Torneos que no son oficiales |
 | Entrenamiento | Pruebas que no son oficiales |
 
-Los campeonatos, los amistosos y los entrenamientos están en desarrollo: sus plantillas se pueden ver y preparar, pero todavía no se pueden usar en un torneo.
+La de campeonato la elige un administrador al preparar un [campeonato](administration.md#campeonatos). Las de amistoso y entrenamiento sólo salen en torneos creados como tales.
 
 Las ves todas en «Torneos» → «Ver las plantillas de reglas de puntos». **Ver un ejemplo** enseña una tabla con resultados inventados.
 
@@ -35,6 +35,10 @@ Al **cerrar las inscripciones** las reglas quedan fijadas. Ya no se pueden cambi
 Con las inscripciones cerradas, el mismo apartado enseña la tabla. «Ver la cuenta» dice de dónde sale cada punto: cada enfrentamiento, cada bonificación y cada penalización. La columna «Desempate» dice qué criterio separó a quienes iban igualados.
 
 En una copa, quienes caen en la misma ronda comparten puesto.
+
+## Entender un campeonato
+
+En **Torneos → Ver los campeonatos**, «Ver la clasificación y las reglas» enseña cuánto aporta cada torneo, cuáles valen doble, qué resultados se descartan por no estar entre los mejores y qué torneos aún no suman. La cuenta de un bot privado no se enseña.
 
 ## Crear tus plantillas
 
