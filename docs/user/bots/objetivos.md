@@ -28,7 +28,7 @@ Tienes una bandera en tu **base** y tu rival la suya. El objeto de la lista dice
 |---|---|
 | `at_base` | La bandera está en su base. Es el **único** estado con `position` en esta lista; dónde cae una bandera lo dice el evento `flag_dropped` ([Eventos](eventos.md)). |
 | `carried` | Alguien la lleva. No sabes dónde está salvo que lo veas con un sensor. |
-| `dropped` | Cayó al suelo porque murió quien la llevaba. Tampoco se publica su posición. |
+| `dropped` | Cayó al suelo porque murió quien la llevaba. Su posición no sale en esta lista; la da el evento `flag_dropped`. |
 | `returning`, `captured` | Estados de transición (vuelve sola a su base; acaba de capturarse). |
 
 Para jugar a la bandera tu código suele hacer esto:
