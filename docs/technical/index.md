@@ -164,6 +164,8 @@ clasificación.
 → [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
 → Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
 
+→ Plantillas y puntos deportivos, en desarrollo: [competition-scoring.md](competition-scoring.md)
+
 ### Replays
 
 Cómo se escribe un replay, su formato (JSONL comprimido con índice), dónde se guarda, cómo se lee

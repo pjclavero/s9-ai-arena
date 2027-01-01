@@ -446,6 +446,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "038_team_invitations",
       // v1x:A · seasons, championships y columnas propias de tournaments (migration-039.test.ts).
       "039_seasons",
+      // v1x:B · plantillas y reglas de torneo: tablas propias (migration-040.test.ts).
+      "040_rule_templates",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

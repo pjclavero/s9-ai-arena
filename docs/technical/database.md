@@ -49,6 +49,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
 | `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
 | `039_seasons` | `seasons` (una sola oficial abierta; registra `season-1`) y `championships`; en `tournaments`, `purpose`, `championship_id`, `stage` y la clave ajena de `season_id`. Ver [seasons.md](seasons.md) |
+| `040_rule_templates` | `rule_templates`, `rule_template_versions` (inmutables) y `tournament_rules` (reglas de puntos de un torneo, congeladas al cerrar inscripciones). No toca filas: un torneo sin reglas propias puntúa como siempre ([competition-scoring.md](competition-scoring.md)) |
 
 ## Cómo se aplican
 

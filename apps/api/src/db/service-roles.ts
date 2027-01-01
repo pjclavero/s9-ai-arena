@@ -140,6 +140,9 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   seasons: { s9_api: RIU, s9_worker: R },
   championships: { s9_api: RIU },
   // v1x:B · reglamento
+  rule_templates: { s9_api: RIU },
+  rule_template_versions: { s9_api: RI },
+  tournament_rules: { s9_api: RW, s9_worker: R },
   // v1x:C · Elo
   // v1x:D · alineaciones
   // v1x:E · mapas y despliegue

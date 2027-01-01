@@ -4625,6 +4625,250 @@ paths:
 
 
   # v1x:B · reglamento
+  /rule-templates:
+    get:
+      tags: [tournaments]
+      operationId: listRuleTemplates
+      summary: Plantillas de reglamento de la plataforma y las propias, con su versión vigente. Un administrador ve todas.
+      x-min-role: organizer
+      responses:
+        '200':
+          description: Plantillas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RuleTemplate' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /rule-templates/preview:
+    post:
+      tags: [tournaments]
+      operationId: previewRuleTemplate
+      summary: Calcula una tabla de ejemplo con unas reglas. No guarda nada.
+      x-min-role: organizer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, scoring]
+              properties:
+                kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+      responses:
+        '200':
+          description: Tabla de ejemplo, con participantes inventados
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, rows]
+                properties:
+                  kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+                  rows: { type: array, items: { $ref: '#/components/schemas/PointsTableRow' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /rule-templates/import:
+    post:
+      tags: [tournaments]
+      operationId: importRuleTemplate
+      summary: Crea una plantilla a partir de un fichero exportado. Los límites de la administración se aplican igual.
+      x-min-role: organizer
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplateFile' } } }
+      responses:
+        '201':
+          description: Plantilla creada
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /rule-templates/{templateId}:
+    get:
+      tags: [tournaments]
+      operationId: getRuleTemplate
+      summary: Una plantilla con todas sus versiones.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      responses:
+        '200':
+          description: Plantilla y versiones, la más nueva primero
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RuleTemplate'
+                  - type: object
+                    required: [versions]
+                    properties:
+                      versions:
+                        type: array
+                        items:
+                          type: object
+                          required: [version, scoring, createdAt]
+                          properties:
+                            version: { type: integer }
+                            scoring: { $ref: '#/components/schemas/ScoringRules' }
+                            createdAt: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/duplicate:
+    post:
+      tags: [tournaments]
+      operationId: duplicateRuleTemplate
+      summary: Copia una plantilla. La copia de un administrador es de plataforma; la de quien organiza, suya.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 64 } } }
+      responses:
+        '201':
+          description: Plantilla creada
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/versions:
+    post:
+      tags: [tournaments]
+      operationId: createRuleTemplateVersion
+      summary: Guarda los cambios como versión nueva. Las versiones anteriores y los torneos que las usan no cambian.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, scoring]
+              properties:
+                expectedVersion: { type: integer, minimum: 1, description: La versión que se estaba editando }
+                name: { type: string, minLength: 1, maxLength: 64 }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+                organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+      responses:
+        '201':
+          description: Plantilla con la versión nueva
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /rule-templates/{templateId}/archive:
+    put:
+      tags: [tournaments]
+      operationId: setRuleTemplateArchived
+      summary: Archiva una plantilla o la recupera. Archivada no se puede elegir; los torneos que ya la usan siguen igual.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [archived], properties: { archived: { type: boolean } } }
+      responses:
+        '200':
+          description: Plantilla
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/export:
+    get:
+      tags: [tournaments]
+      operationId: exportRuleTemplate
+      summary: Fichero con las reglas de la versión vigente. Sin dueño ni identificadores.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      responses:
+        '200':
+          description: Fichero de plantilla
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplateFile' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/rules:
+    get:
+      tags: [tournaments]
+      operationId: getTournamentRules
+      summary: Reglas de puntos de un torneo. Sin plantilla (`default`) son las de siempre.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200':
+          description: Reglas del torneo
+          content: { application/json: { schema: { $ref: '#/components/schemas/TournamentRules' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [tournaments]
+      operationId: setTournamentRules
+      summary: >-
+        Elige la plantilla de un torneo, con ajustes opcionales, hasta que se cierran las inscripciones. `templateId`
+        null vuelve a las reglas de siempre. Sólo quien creó el torneo o el staff.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [templateId, expectedVersion]
+              properties:
+                templateId: { type: [string, 'null'], format: uuid }
+                templateVersion: { type: integer, minimum: 1, description: La versión vigente que se ha visto }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+                expectedVersion: { type: integer, minimum: 0, description: 0 si el torneo no tenía reglas propias }
+      responses:
+        '200':
+          description: Reglas del torneo
+          content: { application/json: { schema: { $ref: '#/components/schemas/TournamentRules' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /tournaments/{tournamentId}/points-table:
+    get:
+      tags: [tournaments, standings]
+      operationId: getTournamentPointsTable
+      summary: >-
+        Tabla de un torneo con cada sumando, cada penalización y el desempate que decidió la posición. Un bot privado
+        ajeno sale como «Bot privado», sin identificador.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200':
+          description: Tabla explicada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, unit, rows, champion, battlesWithoutStats]
+                properties:
+                  state: { type: string }
+                  unit: { enum: [bot, team] }
+                  rows: { type: array, items: { $ref: '#/components/schemas/PointsTableRow' } }
+                  champion:
+                    type: [object, 'null']
+                    properties: { id: { type: [string, 'null'] }, name: { type: string } }
+                  battlesWithoutStats:
+                    type: integer
+                    description: Batallas cuyas bonificaciones todavía no se han podido contar
+        '404': { $ref: '#/components/responses/NotFound' }
+
   # v1x:C · Elo
   # v1x:D · alineaciones
   # v1x:E · mapas y despliegue
@@ -4648,6 +4892,7 @@ components:
     BuildId: { name: buildId, in: path, required: true, schema: { type: string } }
     MapId: { name: mapId, in: path, required: true, schema: { type: string } }
     BattleId: { name: battleId, in: path, required: true, schema: { type: string } }
+    TemplateId: { name: templateId, in: path, required: true, schema: { type: string } }
     TournamentId: { name: tournamentId, in: path, required: true, schema: { type: string } }
     JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
@@ -4813,6 +5058,120 @@ components:
         leavesNoOfficial: { type: boolean, description: 'El ranking público se queda sin temporada vigente' }
         confirmPhrase: { type: string }
     # v1x:B · reglamento
+    RuleTemplateKind: { enum: [league, championship, cup, friendly, training, teams] }
+    ScoringRules:
+      type: object
+      required: [perMatch, byPosition, multiplier, bonuses, penalties, bestResults, minParticipation, tiebreakers]
+      additionalProperties: false
+      properties:
+        perMatch:
+          type: object
+          required: [win, draw, loss, bye]
+          properties: { win: { type: number }, draw: { type: number }, loss: { type: number }, bye: { type: number } }
+        byPosition: { type: array, maxItems: 64, items: { type: number }, description: 'Puntos por puesto; sólo en campeonatos' }
+        multiplier: { type: number, description: Factor del torneo en su campeonato. Se aplica antes de elegir los mejores resultados }
+        bonuses:
+          type: array
+          items:
+            type: object
+            required: [objective, points]
+            properties:
+              objective: { enum: [enemy_kills, survivors] }
+              points: { type: number }
+              max: { type: number }
+        penalties:
+          type: array
+          items:
+            type: object
+            required: [reason, points]
+            properties: { reason: { enum: [disqualification] }, points: { type: number } }
+        bestResults: { type: [integer, 'null'], description: 'null = cuentan todos' }
+        minParticipation: { type: integer }
+        tiebreakers:
+          type: array
+          items: { enum: [points, wins, score_difference, score_for, head_to_head, best_position, fewer_penalties, seed] }
+    RuleLimits:
+      type: object
+      description: 'Campo → límite para quien organiza. Un campo que no está no se puede cambiar.'
+      additionalProperties:
+        type: object
+        properties:
+          min: { type: number }
+          max: { type: number }
+          allowed: { type: array, items: { type: string } }
+    RuleTemplate:
+      type: object
+      required: [templateId, version, kind, name, scope, mine, ownerName, editable, archived, formats, scoring, organizerLimits, updatedAt]
+      properties:
+        templateId: { type: string, format: uuid }
+        version: { type: integer }
+        kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        name: { type: string }
+        scope: { enum: [platform, organizer] }
+        mine: { type: boolean }
+        ownerName: { type: [string, 'null'] }
+        editable: { type: boolean, description: Quien pregunta puede guardar versiones nuevas }
+        archived: { type: boolean }
+        formats: { type: array, items: { type: string }, description: Formatos de torneo que la admiten }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+        updatedAt: { type: string, format: date-time }
+    RuleTemplateFile:
+      type: object
+      required: [format, formatVersion, kind, name, scoring]
+      additionalProperties: false
+      properties:
+        format: { const: s9-arena-rule-template }
+        formatVersion: { const: 1 }
+        kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+    TournamentRules:
+      type: object
+      required: [state, version, template, customized, scoring, availableKinds, canChange]
+      properties:
+        state: { enum: [default, chosen, frozen] }
+        version: { type: integer }
+        template:
+          type: [object, 'null']
+          properties:
+            templateId: { type: string, format: uuid }
+            version: { type: integer }
+            name: { type: string }
+            kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        customized: { type: boolean, description: Con ajustes sobre la plantilla }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        availableKinds: { type: array, items: { $ref: '#/components/schemas/RuleTemplateKind' } }
+        canChange: { type: boolean, description: Las inscripciones siguen abiertas }
+        frozenAt: { type: string, format: date-time }
+        hash: { type: string, description: Huella SHA-256 de las reglas fijadas }
+    PointsTableRow:
+      type: object
+      required: [rank, name, participantId, total, contributions, tiebreak]
+      properties:
+        rank: { type: integer }
+        name: { type: string }
+        participantId: { type: [string, 'null'] }
+        total: { type: number }
+        wins: { type: integer }
+        draws: { type: integer }
+        losses: { type: integer }
+        scoreDiff: { type: number }
+        contributions:
+          type: array
+          items:
+            type: object
+            required: [ref, label, raw, multiplied, counted]
+            properties:
+              ref: { type: string }
+              label: { type: string }
+              raw: { type: number }
+              multiplied: { type: number }
+              counted: { type: boolean, description: 'false = descartado por no estar entre los mejores' }
+        tiebreak:
+          type: [object, 'null']
+          properties: { rule: { type: string }, value: { type: [number, string] } }
     # v1x:C · Elo
     # v1x:D · alineaciones
     # v1x:E · mapas y despliegue

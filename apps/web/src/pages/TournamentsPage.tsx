@@ -210,6 +210,10 @@ export function TournamentsPage(props: { me: Me | null }) {
       {props.me && (
         <div className="card">
           <h3>Crear torneo</h3>
+          {/* v1x:B */}
+          <p>
+            <a href="#/rule-templates">Ver las plantillas de reglas de puntos</a>
+          </p>
           {/* La UI no oculta el formulario por rol: la autorización real es de la API (cap. 16). */}
           <form onSubmit={onCreate}>
             <p>

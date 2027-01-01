@@ -13,6 +13,7 @@ import type { Knex } from "knex";
 // v1x:A · temporadas · import de la migración 039
 import { m039_seasons } from "./migration-039.js";
 // v1x:B · reglamento · import de la migración 040
+import { m040_rule_templates } from "./migration-040.js";
 // v1x:C · Elo · import de la migración 041
 // v1x:D · alineaciones · import de la migración 042
 // v1x:E · mapas y despliegue · import de la migración 043
@@ -2096,6 +2097,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:A · temporadas · migración 039
   m039_seasons,
   // v1x:B · reglamento · migración 040
+  m040_rule_templates,
   // v1x:C · Elo · migración 041
   // v1x:D · alineaciones · migración 042
   // v1x:E · mapas y despliegue · migración 043
@@ -2226,6 +2228,7 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // Tablas y columnas propias. Los torneos conservan su `season_id`.
   "039_seasons",
   // v1x:B · reglamento · migración 040, si se puede revertir por nombre
+  "040_rule_templates",
   // v1x:C · Elo · migración 041, si se puede revertir por nombre
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
