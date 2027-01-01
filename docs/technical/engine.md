@@ -165,6 +165,7 @@ Esquemas JSON en `packages/protocol/schemas/*.schema.json` (`hello`, `welcome`, 
 ## Replay, snapshot y hash
 
 - **Replay** (`replay.ts`): JSONL con `header` (semilla, ruleset completo, mapa, participantes y versiones), `cmd`, `evt`, `snap`, `hash` y `result`. La verdad es la cabecera más los comandos; eventos y snapshots son redundantes y sirven al visor.
+- **Despliegue**: `BattleConfig.initialPoses` (opcional) fija la salida de cada bot en el tick 0. Ausente, el motor coloca como siempre y nada cambia. Presente, la cabecera la guarda y lleva `formatVersion: 3`. Ver [deployment.md](deployment.md).
 - **Verificación**: `verify(replay)` re-simula con `ReplayAgent` (reproduce los comandos grabados) y compara los hashes de estado y el `finalStateHash`. Si diverge, informa del tick.
 - **Estadísticas**: `resimulateWithEvents` regenera los eventos privados para el cálculo de estadísticas.
 

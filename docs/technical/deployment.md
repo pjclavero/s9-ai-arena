@@ -67,3 +67,11 @@ Nadie elige en directo: valen las preferencias guardadas (`favourites`, `vetoes`
 ## Traza
 
 `MapDecision.trace` guarda cada paso (`veto`, `pick`, `pick_by_draw`, `decider`, `side_choice:blue`…) y quién lo dio. Con la semilla y las preferencias se puede repetir la decisión.
+
+## En el motor y en el replay
+
+- El motor recibe la salida ya resuelta (`initialPoses`): una por bot, o ninguna. Si no vale, la batalla no arranca.
+- `Battle.defaultStarts(config)` dice dónde saldría cada bot sin despliegue y cuánto gira su torreta.
+- El replay guarda la **salida real**, no la formación pedida. `verify` parte de ella.
+- Las reapariciones usan las salidas del mapa.
+- Por qué no sube la versión del motor: [ADR-XXX](../adr/ADR-XXX-salida-inicial-en-el-motor.md).
