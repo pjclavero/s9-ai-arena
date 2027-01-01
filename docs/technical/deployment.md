@@ -13,6 +13,7 @@ Cómo se elige el mapa y el bando de cada juego y dónde sale cada bot. Contrato
 | `deployment.ts` | Coloca las formaciones en el mapa de la batalla | no |
 | `map-selection.ts` | Decide mapa y bando de cada juego de un enfrentamiento | no |
 | `hash.ts` | Huellas y sorteos con semilla | no |
+| `sides.ts` | Qué equipo del motor es el local de un juego | sí |
 
 Todas son funciones puras: la misma entrada da la misma salida.
 
@@ -75,3 +76,52 @@ Nadie elige en directo: valen las preferencias guardadas (`favourites`, `vetoes`
 - El replay guarda la **salida real**, no la formación pedida. `verify` parte de ella.
 - Las reapariciones usan las salidas del mapa.
 - Por qué no sube la versión del motor: [ADR-XXX](../adr/ADR-XXX-salida-inicial-en-el-motor.md).
+
+## Dónde se guarda
+
+Migración `043_deployment`:
+
+| Tabla | Qué lleva |
+|---|---|
+| `formations` | Formaciones de una persona o de un equipo |
+| `tournament_map_policies` | Política del torneo, semilla de los sorteos (`nonce`) y su huella (`commitment`) |
+| `tournament_setups` | Por participante: preferencias y **copia** de las formaciones elegidas |
+| `map_decisions` | Decisión de cada juego (puerto `mapDecision`) |
+| `battle_deployments` | Salida real de cada batalla (puerto `deployment`) |
+
+- `battles.home_team` dice qué equipo es el local; vacío, manda la paridad del juego, como en la V1. Quien calcule un resultado por bandos usa `homeTeamOf` (`sides.ts`), nunca la paridad: con otro reparto daría la victoria a quien no es.
+- Política y preparación se cambian hasta cerrar las inscripciones, con el torneo bloqueado. Después, `deployment_locked`.
+- Sin fila en `tournament_map_policies`, el calendario sigue el camino de la V1.
+
+## Quién hace qué
+
+1. **Al programar** (`materializeBattles`), el worker decide la serie entera y la guarda en la misma transacción.
+2. **Al empezar** (`claimBattle`), una batalla con mapa secreto recibe su mapa en la misma transacción que la reserva.
+3. **Antes de crear el motor** (`deployBattle`), se juntan las formaciones de los dos bandos, se adaptan y se guarda la salida. Repetir la batalla da la misma.
+
+El orden de los puestos es el de inscripción. Si hay alineación bloqueada (equipo D), mandan su orden y su formación; hoy ese puerto responde `null`.
+
+## Mapa secreto
+
+- `battles.map_id` está vacío hasta que empieza la batalla, y la base no admite una batalla empezada sin mapa. Ninguna consulta lo puede enseñar por descuido, tampoco a quien organiza o administra.
+- `map-decisions` responde `map: null`, y `trace: null` mientras quede un juego del enfrentamiento por empezar: los pasos dicen qué mapas quedan.
+- Un mapa generado secreto no existe en la base hasta que se usa.
+- Al preparar, sólo se comprueba la formación. No se abre ningún mapa, así que ni la respuesta ni el tiempo dependen de él. No se admiten formaciones hechas para un mapa.
+- El mapa fijo o los de cada jornada sólo los ve quien organiza, que es quien los ha puesto.
+- El lote de semillas del torneo no sirve para adivinarlo: los sorteos usan `nonce`, que se publica al terminar. Entonces cualquiera puede repetirlos.
+
+## Semillas
+
+`nonce` → `sha256(nonce:tournament)` ordena la rotación; `sha256(nonce:match:<slot>)` hace los sorteos de un enfrentamiento. Un mapa generado sale de su propio identificador.
+
+## Al desplegar
+
+- Primero la migración y los permisos (`db-setup`); después API y worker **juntos**. Un worker anterior no entiende una batalla sin mapa.
+- Vuelta atrás (`rollback:name 043_deployment`): las batallas secretas sin empezar reciben su mapa y dejan de ser secretas. Si alguna espera un mapa generado, se niega y no cambia nada: termina o cancela antes esos torneos. **Se pierde `home_team`:** si algún torneo, también terminado, usó un reparto distinto de `swap`, el código anterior recalcularía mal sus series. En ese caso, restaura la copia en vez de volver atrás.
+
+## Pruebas
+
+- `packages/competition/*.test.ts`: funciones puras.
+- `apps/arena-engine/tests/deployment.test.ts`: motor y replay.
+- `apps/api/src/db/migration-043.test.ts`: migración.
+- `apps/tournament-worker/src/v1x-e-deployment.e2e.test.ts`: de la API al replay, con los roles reales de la base.

@@ -1,5 +1,6 @@
 /** Formaciones de salida: lista, edición, copia, importación y exportación. */
 import { useEffect, useState } from "react";
+import type { Formation } from "../../../../../packages/competition/contracts.js";
 import {
   deployMapOf,
   exportFormation,
@@ -11,7 +12,7 @@ import {
 } from "../../../../../packages/competition/formation.js";
 import { api } from "../../api.js";
 import { EmptyState, FormError, Panel } from "../../ui/primitives.js";
-import { deleteFormation, readFormations, saveFormation, type SavedFormation } from "./formation-store.js";
+import { ResourceView, useResource } from "../../resource.js";
 import { FormationEditor, type FormationDraft, type KnownMap } from "./FormationEditor.js";
 
 const SHAPE_NAME = { line: "Línea", column: "Columna", wedge: "Cuña", custom: "Personalizada" } as const;
@@ -32,10 +33,13 @@ const loadArena = async (mapId: string, v: number): Promise<DeployMap> =>
   deployMapOf(await api<MapDocument>("GET", `/maps/${encodeURIComponent(mapId)}/versions/${v}/content`));
 
 export function FormationsPage() {
-  const [list, setList] = useState<SavedFormation[]>(readFormations);
+  const [list, reload] = useResource(async () => (await api<{ items: Formation[] }>("GET", "/formations")).items, []);
+  const [teams, setTeams] = useState<{ id: string; name: string }[]>([]);
+  const [teamId, setTeamId] = useState("");
+  const [busy, setBusy] = useState(false);
   const [maps, setMaps] = useState<KnownMap[]>([]);
   const [mapsError, setMapsError] = useState(false);
-  const [editing, setEditing] = useState<{ id?: string; draft: FormationDraft } | null>(null);
+  const [editing, setEditing] = useState<{ saved?: Formation; draft: FormationDraft } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
 
@@ -45,26 +49,46 @@ export function FormationsPage() {
       (m) => alive && setMaps(m),
       () => alive && setMapsError(true),
     );
+    // Sin equipos a mano se guarda como propia: no impide usar la pantalla.
+    api<{ items: { id: string; name: string; isMember?: boolean }[] }>("GET", "/teams?limit=100").then(
+      (t) => alive && setTeams(t.items.filter((x) => x.isMember)),
+      () => undefined,
+    );
     return () => {
       alive = false;
     };
   }, []);
 
-  function run(action: () => void, done: string) {
+  async function run(action: () => Promise<unknown>, done: string) {
     setError(null);
     setNotice("");
+    setBusy(true);
     try {
-      action();
+      await action();
       setNotice(done);
-      setList(readFormations());
+      reload({ silent: true });
       return true;
     } catch (e) {
       setError(e);
       return false;
+    } finally {
+      setBusy(false);
     }
   }
+  const create = (f: FormationDraft, team: string | null) =>
+    api("POST", "/formations", { name: f.name, shape: f.shape, slots: f.slots, map: f.map, teamId: team });
+  const save = (f: FormationDraft, saved?: Formation) =>
+    saved
+      ? api("PUT", `/formations/${saved.id}`, {
+          name: f.name,
+          shape: f.shape,
+          slots: f.slots,
+          map: f.map,
+          version: saved.version,
+        })
+      : create(f, teamId || null);
 
-  function download(f: SavedFormation) {
+  function download(f: Formation) {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify(exportFormation(f), null, 2)], { type: "application/json" }),
     );
@@ -77,13 +101,13 @@ export function FormationsPage() {
 
   async function upload(file: File) {
     const text = await file.text();
-    run(() => saveFormation(importFormation(text)), "Formación importada.");
+    await run(async () => create(importFormation(text), teamId || null), "Formación importada.");
   }
 
   if (editing)
     return (
       <Panel>
-        <h2>{editing.id ? "Editar formación" : "Nueva formación"}</h2>
+        <h2>{editing.saved ? "Editar formación" : "Nueva formación"}</h2>
         {mapsError && (
           <p className="warn">No se han podido cargar los mapas: sólo puedes hacer formaciones genéricas.</p>
         )}
@@ -96,7 +120,10 @@ export function FormationsPage() {
             setEditing(null);
             setError(null);
           }}
-          onSave={(f) => run(() => saveFormation(f, editing.id), "Formación guardada.") && setEditing(null)}
+          saving={busy}
+          onSave={(f) =>
+            void run(() => save(f, editing.saved), "Formación guardada.").then((ok) => ok && setEditing(null))
+          }
         />
       </Panel>
     );
@@ -108,13 +135,31 @@ export function FormationsPage() {
         Una formación dice dónde y hacia dónde miran tus bots al empezar. En cuanto empieza la batalla deciden ellos. Si
         un puesto no cabe en el mapa, el servidor lo mueve al hueco válido más cercano.
       </p>
-      <p>Se guardan en este navegador. Exporta las que quieras conservar o llevar a otro equipo.</p>
+      <p>
+        Sólo las ves tú; las de un equipo, todos sus miembros. Para usarlas, abre «Mapas, bandos y salida» en el torneo.
+      </p>
       <p role="status">{notice}</p>
       <FormError error={error} />
+      {teams.length > 0 && (
+        <p>
+          <label>
+            Las nuevas son{" "}
+            <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
+              <option value="">mías</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  del equipo {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </p>
+      )}
       <button
         type="button"
         onClick={() => {
           setNotice("");
+          setError(null);
           setEditing({ draft: { name: "", shape: "wedge", slots: presetSlots("wedge", 4), map: null } });
         }}
       >
@@ -132,46 +177,59 @@ export function FormationsPage() {
           }}
         />
       </label>
-      {list.length === 0 ? (
-        <EmptyState message="Todavía no tienes formaciones." data-testid="formations-empty" />
-      ) : (
-        <ul data-testid="formations-list">
-          {list.map((f) => (
-            <li key={f.id}>
-              <strong>{f.name}</strong> · {SHAPE_NAME[f.shape]} · {f.slots.length}{" "}
-              {f.slots.length === 1 ? "bot" : "bots"} · {f.map ? `mapa ${f.map.mapId}` : "cualquier mapa"}{" "}
-              <button type="button" aria-label={`Editar ${f.name}`} onClick={() => setEditing({ id: f.id, draft: f })}>
-                Editar
-              </button>{" "}
-              <button
-                type="button"
-                aria-label={`Duplicar ${f.name}`}
-                onClick={() =>
-                  run(
-                    () => saveFormation({ ...f, name: `${f.name} (copia)`.slice(0, MAX_FORMATION_NAME) }),
-                    "Formación duplicada.",
-                  )
-                }
-              >
-                Duplicar
-              </button>{" "}
-              <button type="button" aria-label={`Exportar ${f.name}`} onClick={() => download(f)}>
-                Exportar
-              </button>{" "}
-              <button
-                type="button"
-                aria-label={`Borrar ${f.name}`}
-                onClick={() =>
-                  window.confirm(`¿Borrar la formación «${f.name}»?`) &&
-                  run(() => deleteFormation(f.id), "Formación borrada.")
-                }
-              >
-                Borrar
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ResourceView resource={list} label="tus formaciones" onRetry={reload}>
+        {(items) =>
+          items.length === 0 ? (
+            <EmptyState message="Todavía no tienes formaciones." data-testid="formations-empty" />
+          ) : (
+            <ul data-testid="formations-list">
+              {items.map((f) => (
+                <li key={f.id}>
+                  <strong>{f.name}</strong> · {SHAPE_NAME[f.shape]} · {f.slots.length}{" "}
+                  {f.slots.length === 1 ? "bot" : "bots"} · {f.map ? `mapa ${f.map.mapId}` : "cualquier mapa"}
+                  {f.ownerTeamId && ` · ${teams.find((t) => t.id === f.ownerTeamId)?.name ?? "de un equipo"}`}{" "}
+                  <button
+                    type="button"
+                    aria-label={`Editar ${f.name}`}
+                    onClick={() => {
+                      setNotice("");
+                      setError(null);
+                      setEditing({ saved: f, draft: f });
+                    }}
+                  >
+                    Editar
+                  </button>{" "}
+                  <button
+                    type="button"
+                    aria-label={`Duplicar ${f.name}`}
+                    onClick={() =>
+                      void run(
+                        () => create({ ...f, name: `${f.name} (copia)`.slice(0, MAX_FORMATION_NAME) }, f.ownerTeamId),
+                        "Formación duplicada.",
+                      )
+                    }
+                  >
+                    Duplicar
+                  </button>{" "}
+                  <button type="button" aria-label={`Exportar ${f.name}`} onClick={() => download(f)}>
+                    Exportar
+                  </button>{" "}
+                  <button
+                    type="button"
+                    aria-label={`Borrar ${f.name}`}
+                    onClick={() =>
+                      window.confirm(`¿Borrar la formación «${f.name}»?`) &&
+                      void run(() => api("DELETE", `/formations/${f.id}`), "Formación borrada.")
+                    }
+                  >
+                    Borrar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      </ResourceView>
     </Panel>
   );
 }

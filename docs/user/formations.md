@@ -40,4 +40,25 @@ En mapas cortos la zona es más pequeña, para que nadie empiece encima del riva
 
 ## Copiar, exportar e importar
 
-Cada formación tiene «Duplicar», «Exportar» (un fichero `.json`) e «Importar» lo lee de vuelta. De momento se guardan en tu navegador.
+Cada formación tiene «Duplicar», «Exportar» (un fichero `.json`) e «Importar» lo lee de vuelta. Sólo las ves tú. Si la guardas para un equipo, la ven y la cambian todos sus miembros.
+
+## Usarlas en un torneo
+
+Abre el torneo → «Mapas, bandos y salida» → «Preparar…», **antes de que cierren las inscripciones**:
+
+1. Elige una formación para cualquier mapa y, si quieres, otra para alguno concreto.
+2. Guarda. Te dirá qué tendrá que ajustar el servidor en cada mapa.
+
+El torneo se queda con una **copia**. Si luego cambias la formación, vuelve a guardar la preparación.
+
+En equipos, el puesto 1 es para el primer bot inscrito, el 2 para el segundo, y así.
+
+## Mapas y bandos
+
+Quien organiza decide en esa misma pantalla cómo se eligen el mapa y el bando: fijo, sorteo, rotación, por jornada, lo elige el local, vetos o un mapa generado.
+
+- **Si te toca elegir o vetar,** se usa la lista que dejaste guardada. No hace falta estar conectado. Sin lista, se sortea.
+- **Mapa secreto:** nadie lo sabe hasta que empieza cada batalla. Sólo puedes usar formaciones para cualquier mapa, y no hay avisos: decir «aquí no cabe» sería decirte el mapa.
+- **«Qué ha salido»** enseña el mapa, el bando y cada paso de la elección.
+
+Al terminar la batalla puedes ver la salida real en el replay.

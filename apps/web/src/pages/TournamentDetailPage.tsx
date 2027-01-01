@@ -400,6 +400,9 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                 )}
               </p>
               <TournamentSettings tournament={t} />
+              <p>
+                <a href={`#/tournaments/${encodeURIComponent(props.id)}/maps`}>Mapas, bandos y salida</a>
+              </p>
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (
                 <TournamentInvitationPanel

@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 
 vi.mock("../src/api.js", () => ({ api: vi.fn() }));
 import { api } from "../src/api.js";
+import type { Formation } from "../../../packages/competition/contracts.js";
 import { exportFormation, presetSlots } from "../../../packages/competition/formation.js";
 import { FormationEditor, type FormationDraft } from "../src/pages/competition/FormationEditor.js";
 import { FormationsPage } from "../src/pages/competition/FormationsPage.js";
@@ -21,10 +22,32 @@ const draft = (over: Partial<FormationDraft> = {}): FormationDraft => ({
 const slot = (n: number) => screen.getByRole("button", { name: new RegExp(`^Puesto ${n}:`) });
 const field = (name: string | RegExp) => screen.getByLabelText(name) as HTMLInputElement;
 
+/** Lo que guarda el servidor de mentira. */
+let stored: Formation[];
+
 beforeEach(() => {
-  window.localStorage.clear();
+  stored = [];
   apiMock.mockReset();
-  apiMock.mockImplementation(async (_m: string, path: string) => {
+  apiMock.mockImplementation(async (method: string, path: string, body?: Partial<Formation>) => {
+    if (path === "/teams?limit=100")
+      return {
+        items: [
+          { id: "t1", name: "Los Zorros", isMember: true },
+          { id: "t2", name: "Ajeno" },
+        ],
+      };
+    if (path === "/formations" && method === "GET") return { items: structuredClone(stored) };
+    if (path === "/formations") {
+      const { teamId, ...f } = body as Formation & { teamId: string | null };
+      stored.push({ ...f, id: `f${stored.length + 1}`, ownerTeamId: teamId, version: 1 });
+      return stored.at(-1);
+    }
+    const i = stored.findIndex((f) => path === `/formations/${f.id}`);
+    if (i >= 0 && method === "DELETE") return void stored.splice(i, 1);
+    if (i >= 0 && method === "PUT") {
+      if (body!.version !== stored[i].version) throw new Error("Alguien lo cambió");
+      return (stored[i] = { ...stored[i], ...body, version: stored[i].version + 1 });
+    }
     if (path === "/maps")
       return {
         items: [
@@ -125,35 +148,42 @@ describe("editor de formaciones", () => {
 });
 
 describe("página de formaciones", () => {
+  const names = () =>
+    within(screen.getByTestId("formations-list"))
+      .getAllByRole("listitem")
+      .map((i) => i.querySelector("strong")!.textContent);
+
   it("crear, editar, duplicar y borrar", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     render(<FormationsPage />);
-    expect(screen.getByTestId("formations-empty")).toBeTruthy();
+    await screen.findByTestId("formations-empty");
+    fireEvent.change(await screen.findByLabelText("Las nuevas son"), { target: { value: "t1" } });
     fireEvent.click(screen.getByRole("button", { name: "Nueva formación" }));
     fireEvent.change(field("Nombre"), { target: { value: "Ataque" } });
     save();
-    expect(screen.getByRole("status").textContent).toBe("Formación guardada.");
-    fireEvent.click(screen.getByRole("button", { name: "Duplicar Ataque" }));
-    fireEvent.click(screen.getByRole("button", { name: "Editar Ataque (copia)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Duplicar Ataque" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Ataque (copia)" }));
     fireEvent.change(field("Nombre"), { target: { value: "Defensa" } });
     save();
-    const items = within(screen.getByTestId("formations-list")).getAllByRole("listitem");
-    expect(items.map((i) => i.querySelector("strong")!.textContent)).toEqual(["Ataque", "Defensa"]);
+    await waitFor(() => expect(names()).toEqual(["Ataque", "Defensa"]));
+    expect(screen.getByTestId("formations-list").textContent).toContain("Los Zorros");
+    expect(stored.map((f) => [f.ownerTeamId, f.version])).toEqual([
+      ["t1", 1],
+      ["t1", 2],
+    ]);
     fireEvent.click(screen.getByRole("button", { name: "Borrar Ataque" }));
-    expect(screen.queryByText("Ataque")).toBeNull();
+    await waitFor(() => expect(names()).toEqual(["Defensa"]));
     confirm.mockRestore();
   });
 
-  it("no dice «guardada» si el navegador no deja guardar", () => {
-    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("cuota");
-    });
+  it("si el servidor rechaza el cambio, lo dice y no cierra el editor", async () => {
+    stored = [{ ...draft(), id: "f1", ownerTeamId: null, version: 1 }];
     render(<FormationsPage />);
-    fireEvent.click(screen.getByRole("button", { name: "Nueva formación" }));
-    fireEvent.change(field("Nombre"), { target: { value: "X" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Mía" }));
+    stored[0].version = 2;
     save();
-    expect(screen.getByRole("alert").textContent).toContain("no deja guardar");
-    set.mockRestore();
+    expect((await screen.findByRole("alert")).textContent).toContain("Alguien lo cambió");
+    expect(field("Nombre").value).toBe("Mía");
   });
 
   it("importa lo exportado y explica un fichero que no vale", async () => {
@@ -180,6 +210,6 @@ describe("página de formaciones", () => {
       /Aviso: El puesto 1 se sale del mapa \(salida red\)/,
     );
     save();
-    expect(screen.getByTestId("formations-list").textContent).toContain("mapa arena");
+    expect((await screen.findByTestId("formations-list")).textContent).toContain("mapa arena");
   });
 });

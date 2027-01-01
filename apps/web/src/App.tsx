@@ -56,6 +56,7 @@ import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB 
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
 import { FormationsPage } from "./pages/competition/FormationsPage.js";
+import { TournamentMapsPage } from "./pages/competition/TournamentMapsPage.js";
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
 import { ReplaysPage } from "./pages/ReplaysPage.js"; // R7-A · listado global de replays
@@ -131,6 +132,7 @@ export function matchPanelRoute(
   route: string,
 ):
   | { kind: "tournamentBracket"; id: string }
+  | { kind: "tournamentMaps"; id: string }
   | { kind: "tournament"; id: string }
   | { kind: "battles"; botFilter?: string }
   | { kind: "battle-new" }
@@ -140,6 +142,8 @@ export function matchPanelRoute(
   // lo captura el patrón de detalle (que solo mira el primer segmento tras el id).
   const bracket = /^#\/tournaments\/([^/?]+)\/bracket(?:[/?]|$)/.exec(route);
   if (bracket) return { kind: "tournamentBracket", id: decodeURIComponent(bracket[1]) };
+  const maps = /^#\/tournaments\/([^/?]+)\/maps(?:[/?]|$)/.exec(route);
+  if (maps) return { kind: "tournamentMaps", id: decodeURIComponent(maps[1]) };
   const detail = /^#\/tournaments\/([^/?]+)/.exec(route);
   if (detail) return { kind: "tournament", id: decodeURIComponent(detail[1]) };
   if (/^#\/battles\/new/.test(route)) return { kind: "battle-new" }; // R9 (antes del match general de #/battles)
@@ -610,6 +614,8 @@ export function App() {
   return shell(
     panelRoute?.kind === "tournamentBracket" ? (
       <BracketPage id={panelRoute.id} />
+    ) : panelRoute?.kind === "tournamentMaps" ? (
+      <TournamentMapsPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "tournament" ? (
       <TournamentDetailPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "battle-new" ? ( // R9
