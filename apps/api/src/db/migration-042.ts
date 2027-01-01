@@ -1,8 +1,8 @@
 /**
  * v1x:D · Migración 042 · Plantilla inscrita, alineaciones por defecto y por enfrentamiento, plazos e historial.
  *
- * Sólo crea tablas propias, y dos disparadores que retiran a un suplente cuando deja de estar autorizado. Un torneo sin fila en `tournament_roster_policies` funciona como en V1: juega quien está en
- * `entries`. Los titulares inscritos siguen en `entries`; aquí sólo se guardan los suplentes y lo que se elige después.
+ * Sólo crea tablas propias, y dos disparadores que retiran a un suplente cuando deja de estar autorizado. Un torneo sin
+ * fila en `tournament_roster_policies` funciona como en V1: juega quien está en `entries`. Los titulares inscritos siguen en `entries`; aquí sólo se guardan los suplentes y lo que se elige después.
  * Guía: docs/technical/lineups.md.
  */
 import type { Knex } from "knex";
@@ -144,7 +144,18 @@ export const m042_lineups = {
     `);
   },
   // Vuelta atrás: se pierden políticas, suplentes, alineaciones e historial. Inscripciones, batallas y resultados siguen.
+  // Se niega si queda alguna batalla por jugar que aún no tiene participantes: V1 no sabría ponérselos.
   async down(db: Knex): Promise<void> {
+    const { rows } = await db.raw(`
+      SELECT count(*)::int AS battles, count(DISTINCT t.id)::int AS tournaments
+        FROM battles b JOIN match_lineup_windows w ON w.match_id = b.match_id JOIN tournaments t ON t.id = b.tournament_id
+       WHERE b.status <> 'finished' AND t.state NOT IN ('finished', 'cancelled')
+         AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.battle_id = b.id)`);
+    if (rows[0].battles > 0)
+      throw new Error(
+        `042_lineups no se puede revertir: ${rows[0].battles} batallas de ${rows[0].tournaments} torneos con alineaciones ` +
+          "aún no tienen participantes. Espera a que terminen o cancela esos torneos",
+      );
     await db.raw(`
       DROP TRIGGER IF EXISTS tournament_reserve_consent ON team_entry_consents;
       DROP TRIGGER IF EXISTS tournament_reserve_team ON bots;

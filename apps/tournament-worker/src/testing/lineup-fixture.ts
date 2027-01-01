@@ -10,7 +10,7 @@ import { DEV_USERS, seedDev } from "../../../api/src/db/seeds/dev.js";
 import { tokenFor } from "../../../api/src/testing/helpers.js";
 import { createApp } from "../../../api/src/app.js";
 import { FakeBotManager } from "../../../api/src/services/bot-manager.js";
-import type { BattleContext, BattleExecution } from "../battle-runner.js";
+import type { BattleContext, BattleExecution, BattleRunnerDeps } from "../battle-runner.js";
 import { makeRunBattleHandler } from "../battle-runner.js";
 import { handleGenerateSchedule } from "../scheduler.js";
 import type { JobRow } from "../queue.js";
@@ -45,7 +45,7 @@ export interface LineupFixture {
   /** Adelanta el reloj de ese torneo: resta minutos a plazos y trabajos. */
   advance(tournamentId: string, minutes: number): Promise<void>;
   /** Ejecuta una batalla con el worker de verdad y un motor de mentira que gana A. */
-  play(battleId: string): Promise<BattleContext>;
+  play(battleId: string, deps?: Partial<BattleRunnerDeps>): Promise<BattleContext>;
   stop(): Promise<void>;
 }
 
@@ -166,7 +166,7 @@ export async function startLineupFixture(): Promise<LineupFixture> {
         .whereRaw("payload->>'battleId' IN (SELECT id::text FROM battles WHERE tournament_id = ?)", [tournamentId])
         .update({ run_after: back("run_after") });
     },
-    async play(battleId) {
+    async play(battleId, deps = {}) {
       let seen: BattleContext | undefined;
       const executor = async (ctx: BattleContext): Promise<BattleExecution> => {
         seen = ctx;
@@ -179,7 +179,7 @@ export async function startLineupFixture(): Promise<LineupFixture> {
           versions: { engine: "test" },
         };
       };
-      await makeRunBattleHandler({ executor })(
+      await makeRunBattleHandler({ executor, ...deps })(
         { id: randomUUID(), kind: "run_battle", payload: { battleId }, attempts: 1 } as unknown as JobRow,
         { db: await h.as("s9_worker"), workerId: "lineups" },
       );

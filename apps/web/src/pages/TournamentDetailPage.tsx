@@ -17,6 +17,7 @@ import {
   labelOf,
   modeName,
   sidesTitle,
+  emptySidesText,
   type ParticipantLike,
 } from "../battle-result.js";
 import {
@@ -108,7 +109,7 @@ export const CLOSE_CONFIRM_TEXT =
 
 /** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). Con varios bots por equipo, agrupados. */
 function battleLabel(b: TournamentBattle): string {
-  return sidesTitle(b.participants, botVersionLabel) || "batalla sin participantes";
+  return sidesTitle(b.participants, botVersionLabel) || emptySidesText(b.status, true);
 }
 
 export function BattleLink({ battle }: { battle: TournamentBattle }) {

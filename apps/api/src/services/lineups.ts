@@ -77,6 +77,39 @@ async function lockTournamentLineups(trx: Db, tournamentId: string): Promise<voi
   await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 42))", [`lineups:${tournamentId}`]);
 }
 
+/**
+ * P3-2 · Un administrador lo ve todo (D-OP-44), también la alineación de un rival suyo. Si compite en ese torneo, queda
+ * en la auditoría ANTES de enseñarle o cambiar nada. Es el ÚNICO sitio donde se decide: para prohibirlo, aquí se lanza
+ * `lineupHidden()`. Sin `tournamentId` (configuraciones del equipo) se miran todos los torneos en los que coinciden.
+ */
+async function auditRivalAccess(
+  db: Db,
+  actor: TeamActor,
+  teamId: string,
+  access: "read" | "write",
+  tournamentId?: string,
+): Promise<void> {
+  if (actor.rank < ROLE_RANK.admin || !isUuid(teamId) || (tournamentId !== undefined && !isUuid(tournamentId))) return;
+  if (await db("team_members").where({ team_id: teamId, user_id: actor.userId }).first("user_id")) return;
+  const entered = (condition: string) => `EXISTS (
+    SELECT 1 FROM entries e JOIN bots b ON b.id = e.bot_id
+     WHERE e.tournament_id = t.id AND COALESCE(e.team_id, b.team_id) ${condition})`;
+  const shared: string[] = await db("tournaments as t")
+    .join("tournament_roster_policies as p", "p.tournament_id", "t.id")
+    .whereNotIn("t.state", ["finished", "cancelled"])
+    .modify((q) => void (tournamentId && q.where("t.id", tournamentId)))
+    .whereRaw(entered("= ?"), [teamId])
+    .whereRaw(entered("IN (SELECT team_id FROM team_members WHERE user_id = ?)"), [actor.userId])
+    .pluck("t.id");
+  for (const id of shared)
+    await audit(db, {
+      actorId: actor.userId,
+      action: "lineup.rival_access",
+      target: `tournament:${id}`,
+      detail: { teamId, access },
+    });
+}
+
 async function addHistory(
   db: Db,
   h: {
@@ -169,7 +202,10 @@ export async function saveRosterPolicy(
       const parsed = parseRosterPolicy(body.policy, size);
       if (!parsed.policy)
         throw new ApiError(400, "lineup_invalid", parsed.errors.join(". "), { errors: parsed.errors });
-      const row = { policy: json(parsed.policy), version: (current?.version ?? 0) + 1, updated_at: trx.fn.now() };
+      // Tras quitarla no se vuelve a empezar: quien tenía la pantalla abierta no puede pisar la nueva.
+      const target = `tournament:${t.id}`;
+      const [{ n }] = await trx("audit_log").where({ action: "tournament.roster_policy_set", target }).count("* as n");
+      const row = { policy: json(parsed.policy), version: Number(n) + 1, updated_at: trx.fn.now() };
       await trx("tournament_roster_policies")
         .insert({ ...where, ...row })
         .onConflict("tournament_id")
@@ -401,7 +437,19 @@ export async function openLineupWindow(
 ): Promise<{ startsAt: Date } | null> {
   const current = await rosterPolicyOf(trx, tournamentId);
   if (!current) return null;
-  const { startsAt, lockAt } = matchTimes(current.policy, round, await dbNow(trx));
+  const before = await trx("match_lineup_windows as w")
+    .join("matches as m", "m.id", "w.match_id")
+    .where({ "w.tournament_id": tournamentId })
+    .where("m.round", "<=", round)
+    .orderBy([
+      { column: "m.round", order: "desc" },
+      { column: "w.starts_at", order: "desc" },
+    ])
+    .first("m.round", "w.starts_at");
+  const previous = before && { round: Number(before.round), startsAt: new Date(before.starts_at) };
+  // `now()` es la de la transacción: todos los enfrentamientos de una misma tanda salen con la misma hora.
+  const { rows } = await trx.raw("SELECT now() AS now");
+  const { startsAt, lockAt } = matchTimes(current.policy, round, new Date(rows[0].now), previous);
   await trx("match_lineup_windows").insert({
     match_id: matchId,
     tournament_id: tournamentId,
@@ -423,25 +471,30 @@ export interface BattleToSettle {
  * de la misma batalla encuentra `battle_lineups` y no vuelve a elegir: una batalla empezada no cambia.
  *
  * `disqualify` es la comprobación administrativa de V1 (suspensiones, firma del artefacto): un titular que no la pasa
- * se sustituye igual que los demás. Devuelve `false` si el plazo aún no ha pasado.
+ * se sustituye igual que los demás.
+ *
+ * Nada se fija antes de `starts_at` según el reloj de la BASE, el mismo con el que se puso la hora: `waitMs` es lo que
+ * falta. `no_window`: el torneo usa alineaciones y a esta batalla le falta el plazo; no se puede jugar como en V1.
  */
 export async function settleBattleLineups(
   db: Db,
   battle: BattleToSettle,
   disqualify: (trx: Db, bot: { bot_id: string; version: number }) => Promise<string[]>,
-): Promise<boolean> {
-  if (!battle.tournament_id) return true;
+): Promise<"ready" | "no_window" | { waitMs: number }> {
+  if (!battle.tournament_id) return "ready";
   const window = { match_id: battle.match_id };
   // Sin plazo sólo se juega como en V1 si el torneo no tiene política: que falte no quiere decir que no se use.
   if (!battle.match_id || !(await db("match_lineup_windows").where(window).first("match_id")))
-    return !(await rosterPolicyOf(db, battle.tournament_id));
+    return (await rosterPolicyOf(db, battle.tournament_id)) ? "no_window" : "ready";
   return db.transaction(async (trx) => {
     await lockTournamentLineups(trx, battle.tournament_id!);
-    if (await trx("battle_lineups").where({ battle_id: battle.id }).first("team_id")) return true;
+    if (await trx("battle_lineups").where({ battle_id: battle.id }).first("team_id")) return "ready";
+    const { starts_at: startsAt } = await trx("match_lineup_windows").where(window).first("starts_at");
+    const waitMs = new Date(startsAt).getTime() - (await dbNow(trx)).getTime();
+    if (waitMs > 0) return { waitMs };
     const t = await trx("tournaments").where({ id: battle.tournament_id }).first();
     await lockDue(trx, t, battle.match_id!);
-    const { locked_at: lockedAt, started_at: startedAt } = await trx("match_lineup_windows").where(window).first();
-    if (!lockedAt) return false;
+    const { started_at: startedAt } = await trx("match_lineup_windows").where(window).first("started_at");
     const match = await trx("matches").where({ id: battle.match_id }).first("pairing");
     const [home, away] = sidesOf(match);
     // Igual que V1: el local es el bando A en los juegos impares.
@@ -487,7 +540,7 @@ export async function settleBattleLineups(
       await trx("match_lineup_windows")
         .where(window)
         .update({ started_at: trx.raw("clock_timestamp()") });
-    return true;
+    return "ready";
   });
 }
 
@@ -565,19 +618,28 @@ async function reservesVersion(db: Db, tournamentId: string, teamId: string): Pr
   return Number((await db("lineup_history").where(saved).count("* as n"))[0].n);
 }
 
-/** Lo mismo, para escribir: sólo el capitán o un administrador, con el torneo sujeto y el cerrojo tomado. */
+/**
+ * Lo mismo, para escribir: sólo el capitán o un administrador. Primero se rechaza lo que no procede, sin sujetar nada.
+ * Después, SIEMPRE el cerrojo antes que la fila del torneo: el bloqueo y el inicio la tocan (claves ajenas) con el
+ * cerrojo ya tomado, y al revés se interbloquean. Con todo sujeto se vuelve a mirar.
+ */
 async function captainContext(
   trx: Db,
   actor: TeamActor,
   tournamentId: string,
   teamId: string,
-  lock: "share" | "update" = "share",
+  opts: { lock?: "share" | "update"; check?: (t: Row) => void } = {},
 ): Promise<TeamContext> {
-  const ctx = await teamContext(trx, actor, tournamentId, teamId, lock);
-  if (!ctx.canEdit) throw forbidden("Solo el capitán del equipo puede hacer esto");
-  if (!isLive(ctx.t)) throw conflict("lineup_locked", "El torneo ya ha terminado");
-  await lockTournamentLineups(trx, ctx.t.id);
-  return ctx;
+  const allowed = async (lock?: "share" | "update") => {
+    const ctx = await teamContext(trx, actor, tournamentId, teamId, lock);
+    if (!ctx.canEdit) throw forbidden("Solo el capitán del equipo puede hacer esto");
+    if (!isLive(ctx.t)) throw conflict("lineup_locked", "El torneo ya ha terminado");
+    opts.check?.(ctx.t);
+    return ctx;
+  };
+  const { t } = await allowed();
+  await lockTournamentLineups(trx, t.id);
+  return allowed(opts.lock ?? "share");
 }
 
 // ------------------------------------------------------------------------ equipo: lectura
@@ -597,6 +659,11 @@ const lineupJson = (row: Row | undefined, issues: LineupIssue[] = []) =>
 
 /** Todo lo que necesita la pantalla del equipo. Sólo suyo: del rival, únicamente el nombre y el calendario públicos. */
 export async function readTeamLineups(db: Db, actor: TeamActor, tournamentId: string, teamId: string) {
+  await auditRivalAccess(db, actor, teamId, "read", tournamentId);
+  return teamView(db, actor, tournamentId, teamId);
+}
+
+async function teamView(db: Db, actor: TeamActor, tournamentId: string, teamId: string) {
   const ctx = await teamContext(db, actor, tournamentId, teamId);
   const { t, team, policy } = ctx;
   await lockDueForReading(db, t);
@@ -614,7 +681,15 @@ export async function readTeamLineups(db: Db, actor: TeamActor, tournamentId: st
     .where({ "h.tournament_id": t.id, "h.team_id": team.id })
     .orderBy("h.id", "desc")
     .limit(100)
-    .select("h.id", "h.match_id", "h.action", "h.detail", "h.at", "u.display_name");
+    // Su número DENTRO del equipo: el de la tabla es común, y sus saltos dirían cuánto ha cambiado el rival.
+    .select(
+      db.raw("row_number() OVER (ORDER BY h.id) AS n"),
+      "h.match_id",
+      "h.action",
+      "h.detail",
+      "h.at",
+      "u.display_name",
+    );
   return {
     tournament: { id: t.id, name: t.name, state: t.state, mode: t.mode },
     team: { id: team.id, name: team.name },
@@ -652,7 +727,7 @@ export async function readTeamLineups(db: Db, actor: TeamActor, tournamentId: st
       };
     }),
     history: history.map((h) => ({
-      id: String(h.id),
+      id: String(h.n),
       matchId: h.match_id,
       action: h.action,
       detail: h.detail,
@@ -719,6 +794,7 @@ export async function saveTeamLineup(
   matchId: string | null,
   body: Row,
 ) {
+  await auditRivalAccess(db, actor, teamId, "write", tournamentId);
   await db.transaction(async (trx) => {
     const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId);
     const choice = parseChoice(body);
@@ -744,7 +820,14 @@ export async function saveTeamLineup(
       await trx("team_lineups")
         .where({ id: current.id })
         .update({ ...row, version: current.version + 1 });
-    else await trx("team_lineups").insert({ ...where, match_id: matchId, ...row });
+    else {
+      // Tras quitarla, la versión sigue contando: quien leyó la anterior no puede pisar la nueva creyendo que es la suya.
+      const [{ n }] = await trx("lineup_history")
+        .where({ ...where, match_id: matchId })
+        .whereIn("action", ["match_saved", "match_cleared", "default_saved"])
+        .count("* as n");
+      await trx("team_lineups").insert({ ...where, match_id: matchId, ...row, version: Number(n) + 1 });
+    }
     await addHistory(trx, {
       tournamentId: t.id,
       teamId: team.id,
@@ -758,7 +841,7 @@ export async function saveTeamLineup(
       },
     });
   });
-  return readTeamLineups(db, actor, tournamentId, teamId);
+  return teamView(db, actor, tournamentId, teamId);
 }
 
 /** Con el cerrojo: primero se escribe lo ya vencido (un cambio tardío no puede alcanzarlo) y luego se mira el plazo. */
@@ -798,6 +881,7 @@ export async function deleteMatchLineup(
   matchId: string,
   version: number,
 ) {
+  await auditRivalAccess(db, actor, teamId, "write", tournamentId);
   await db.transaction(async (trx) => {
     const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId);
     await assertOpenForChanges(trx, t, team.id, policy, matchId);
@@ -816,7 +900,7 @@ export async function deleteMatchLineup(
       });
     }
   });
-  return readTeamLineups(db, actor, tournamentId, teamId);
+  return teamView(db, actor, tournamentId, teamId);
 }
 
 /** Suplentes, en orden. Mismas condiciones que un titular de V1: del equipo, autorizado por su dueño y que pueda jugar. */
@@ -824,10 +908,13 @@ export async function saveReserves(db: Db, actor: TeamActor, tournamentId: strin
   const reserves = refList(body.reserves, "reserves", 16);
   const ids = reserves.map((r) => r.botId);
   if (new Set(ids).size !== ids.length) throw badRequest("reserves repite un bot");
-  await db.transaction(async (trx) => {
-    const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId, "update");
+  const check = (t: Row) => {
     if (t.state !== "open")
       throw conflict("entries_closed", "Los suplentes se registran con las inscripciones abiertas");
+  };
+  await auditRivalAccess(db, actor, teamId, "write", tournamentId);
+  await db.transaction(async (trx) => {
+    const { t, team, policy } = await captainContext(trx, actor, tournamentId, teamId, { lock: "update", check });
     assertVersion(body.version, await reservesVersion(trx, t.id, team.id));
     if (reserves.length > policy.maxReserves)
       throw new ApiError(400, "lineup_invalid", `Como máximo ${policy.maxReserves} suplentes`);
@@ -894,7 +981,7 @@ export async function saveReserves(db: Db, actor: TeamActor, tournamentId: strin
       detail: { reserves },
     });
   });
-  return readTeamLineups(db, actor, tournamentId, teamId);
+  return teamView(db, actor, tournamentId, teamId);
 }
 
 async function assertPlayable(trx: Db, t: Row, refs: BotVersionRef[], userId: string): Promise<void> {
@@ -965,10 +1052,12 @@ export async function admitBotVersion(
 ) {
   if (!Number.isInteger(version) || (version as number) < 1) throw badRequest("version debe ser un número de versión");
   const next = version as number;
+  await auditRivalAccess(db, actor, teamId, "write", tournamentId);
   await db.transaction(async (trx) => {
+    // El cerrojo, antes que la fila (ver captainContext).
+    await lockTournamentLineups(trx, (await teamContext(trx, actor, tournamentId, teamId)).t.id);
     const { t, team, policy } = await teamContext(trx, actor, tournamentId, teamId, "share");
     if (!isLive(t)) throw conflict("lineup_locked", "El torneo ya ha terminado");
-    await lockTournamentLineups(trx, t.id);
     const botId = canonicalUuid(rawBotId);
     const bot = (await teamRoster(trx, t, team.id)).bots.find((b) => b.botId === botId);
     if (!bot) throw lineupHidden();
@@ -1007,7 +1096,7 @@ export async function admitBotVersion(
       detail: { botId, version: next },
     });
   });
-  return readTeamLineups(db, actor, tournamentId, teamId);
+  return teamView(db, actor, tournamentId, teamId);
 }
 
 // ------------------------------------------------------------------------ configuraciones del equipo
@@ -1021,7 +1110,11 @@ async function presetTeam(db: Db, actor: TeamActor, teamId: string, write: boole
 }
 
 export async function listPresets(db: Db, actor: TeamActor, teamId: string) {
-  const team = await presetTeam(db, actor, teamId, false);
+  await auditRivalAccess(db, actor, teamId, "read");
+  return presetsOf(db, await presetTeam(db, actor, teamId, false));
+}
+
+async function presetsOf(db: Db, team: Row) {
   const rows: Row[] = await db("team_lineup_presets").where({ team_id: team.id }).orderByRaw("lower(name)");
   return {
     items: rows.map((r) => ({
@@ -1065,8 +1158,9 @@ export async function savePreset(db: Db, actor: TeamActor, teamId: string, body:
     reserves: json(reserves),
     updated_at: db.fn.now(),
   };
+  await auditRivalAccess(db, actor, teamId, "write");
+  const team = await presetTeam(db, actor, teamId, true);
   await db.transaction(async (trx) => {
-    const team = await presetTeam(trx, actor, teamId, true);
     await trx("teams").where({ id: team.id }).forNoKeyUpdate().first("id");
     const own = await trx("bots").where({ team_id: team.id }).whereIn("id", ids).pluck("id");
     if (own.length !== ids.length) throw conflict("team_bot_not_member", "Algún bot no pertenece a este equipo");
@@ -1076,10 +1170,11 @@ export async function savePreset(db: Db, actor: TeamActor, teamId: string, body:
       throw conflict("lineup_presets_limit", `Como máximo ${MAX_PRESETS} configuraciones por equipo`);
     await trx("team_lineup_presets").insert({ team_id: team.id, ...row });
   });
-  return listPresets(db, actor, teamId);
+  return presetsOf(db, team);
 }
 
 export async function deletePreset(db: Db, actor: TeamActor, teamId: string, presetId: string): Promise<void> {
+  await auditRivalAccess(db, actor, teamId, "write");
   const team = await presetTeam(db, actor, teamId, true);
   const gone = isUuid(presetId)
     ? await db("team_lineup_presets").where({ id: presetId, team_id: team.id }).delete()

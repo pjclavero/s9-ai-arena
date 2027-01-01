@@ -52,7 +52,7 @@ import {
 import { settleBattleLineups } from "../../api/src/services/lineups.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
-import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
+import { BattleNotDue, InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
 import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
 import { isTournamentCancelled } from "./scheduler.js";
 import type { HandlerContext, JobHandler } from "./worker.js";
@@ -461,11 +461,14 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
       const settled = await settleBattleLineups(db, battle, (trx, bot) =>
         adminDisqualifications(trx, battleId, [{ ...bot, battle_id: battleId, team: "", outcome: null }], deps),
       );
-      if (!settled) {
-        await releaseBattleClaim(db, battleId, owner);
-        throw new InfrastructureFailure("battle_busy", `la batalla ${battleId} aún no ha llegado a su hora`);
-      }
+      if (settled === "no_window")
+        throw new InfrastructureFailure("engine_start_failure", `a la batalla ${battleId} le falta su plazo`);
+      if (settled !== "ready") throw new BattleNotDue(battleId, settled.waitMs);
       const participants = await loadBattleParticipants(db, battleId);
+      // Una batalla de torneo sin NADIE no es un empate: falta quién juega (p. ej. tras volver atrás la 042). Es un fallo
+      // técnico. Si hay inscritos y ninguno puede jugar, decide V1, como siempre (ADR-037).
+      if (battle.tournament_id && participants.length === 0)
+        throw new InfrastructureFailure("engine_start_failure", `la batalla ${battleId} no tiene participantes`);
       const adminDq = await adminDisqualifications(
         db,
         battleId,

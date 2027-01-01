@@ -318,18 +318,29 @@ export function resolveLineup(
 
 // ------------------------------------------------------------------------ plazos
 
+/** Minutos que tiene siempre el capitán entre que se crea el calendario y el primer bloqueo. */
+export const PREPARATION_MINUTES = 10;
+
 /**
- * Inicio previsto y bloqueo de un enfrentamiento de la jornada `round` (desde 1). Nunca antes de que pase el plazo de
- * bloqueo desde `now`: los dos bandos tienen siempre el mismo margen.
+ * Inicio previsto y bloqueo de un enfrentamiento de la jornada `round` (desde 1). Si la primera fecha ya no da margen
+ * (se cerró tarde), se retrasa TODO el calendario y se conserva el intervalo entre jornadas. `previous` es una jornada ya
+ * programada de ese torneo: las siguientes cuentan desde ella (en un cuadro se crean cuando acaba la anterior).
  */
 export function matchTimes(
-  p: Pick<RosterPolicyConfig, "firstMatchAt" | "roundIntervalMinutes" | "lockMinutesBefore">,
+  p: Pick<RosterPolicyConfig, "scope" | "firstMatchAt" | "roundIntervalMinutes" | "lockMinutesBefore">,
   round: number,
   now: Date,
+  previous?: { round: number; startsAt: Date },
 ): { startsAt: Date; lockAt: Date } {
   const min = 60_000;
-  const earliest = now.getTime() + p.lockMinutesBefore * min;
-  const first = p.firstMatchAt ? Date.parse(p.firstMatchAt) : earliest;
-  const startsAt = Math.max(earliest, first + (round - 1) * p.roundIntervalMinutes * min);
+  // Con «sólo la de por defecto» no hay nada que preparar en cada enfrentamiento: no se espera.
+  const margin = p.scope === "default_only" ? 0 : PREPARATION_MINUTES;
+  const earliest = now.getTime() + (margin + p.lockMinutesBefore) * min;
+  const from = previous ?? {
+    round: 1,
+    startsAt: new Date(Math.max(earliest, p.firstMatchAt ? Date.parse(p.firstMatchAt) : 0)),
+  };
+  const planned = from.startsAt.getTime() + (round - from.round) * p.roundIntervalMinutes * min;
+  const startsAt = Math.max(earliest, planned);
   return { startsAt: new Date(startsAt), lockAt: new Date(startsAt - p.lockMinutesBefore * min) };
 }

@@ -423,6 +423,22 @@ export async function failJobInfrastructure(
 }
 
 /**
+ * v1x:D · El trabajo se adelantó a su hora: vuelve a la cola sin contar como intento. La espera se suma a la hora de
+ * ESTE proceso (`now`), que es la que lo reclamó antes de tiempo; si va atrasada, manda la de la base y no se adelanta.
+ */
+export async function deferJob(db: Knex, job: JobRow, waitMs: number, now: Date = new Date()): Promise<boolean> {
+  const n = await fenced(db("jobs").where({ id: job.id }), fenceOf(job)).update({
+    status: "queued",
+    locked_by: null,
+    locked_at: null,
+    attempts: Math.max(0, job.attempts - 1),
+    run_after: new Date(now.getTime() + waitMs),
+    updated_at: now,
+  });
+  return n === 1;
+}
+
+/**
  * Fallo NO clasificado (bug del propio worker): ni deportivo ni de
  * infraestructura conocida. El 19.2 solo autoriza reintentos ante fallos de
  * infraestructura, así que va directo a revisión manual sin reintentos.

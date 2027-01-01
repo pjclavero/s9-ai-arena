@@ -20,6 +20,7 @@ import {
   summarizeBattle,
   winnerText,
   sidesTitle,
+  emptySidesText,
   type BattleLike,
   type ParticipantLike,
 } from "../battle-result.js";
@@ -110,7 +111,7 @@ export function BattlesPage(props: { botFilter?: string }) {
                       <td>
                         <a href={`#/battles/${encodeURIComponent(b.id)}`} data-testid="battle-detail-link">
                           {sidesTitle(b.participants, botVersionLabel, { withSide: true }) ||
-                            "batalla sin participantes"}
+                            emptySidesText(b.status, !!b.tournamentId)}
                         </a>
                       </td>
                       <td>{MODE_TEXT[b.mode] ?? b.mode}</td>

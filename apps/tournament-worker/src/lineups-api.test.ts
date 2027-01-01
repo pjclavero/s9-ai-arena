@@ -1,7 +1,13 @@
 /** v1x:D · Alineaciones por la API: permisos, plazos, límites, actualizaciones, concurrencia y un torneo de V1 intacto. */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { lockedLineup } from "../../api/src/services/lineups.js";
+import type { Knex } from "knex";
+import { DEV_USERS } from "../../api/src/db/seeds/dev.js";
+import { lockedLineup, openLineupWindow } from "../../api/src/services/lineups.js";
+import { evaluateTournamentBudget } from "../../api/src/services/version-eligibility.js";
+import { makeRunBattleHandler, type BattleRunnerDeps } from "./battle-runner.js";
+import { EXAMPLE_LOADOUT } from "./testing/fixtures.js";
+import { TournamentWorker } from "./worker.js";
 import {
   pick,
   policyOf,
@@ -25,20 +31,21 @@ const starting = (team: FixtureTeam) => pick(team.bots.slice(0, 4));
 const oneChange = (team: FixtureTeam) => pick([team.bots[4], ...team.bots.slice(1, 4)]);
 const twoChanges = (team: FixtureTeam) => pick([team.bots[4], team.bots[5], ...team.bots.slice(2, 4)]);
 
-describe("política del torneo", () => {
-  const create = async () => {
-    const r = await f.call("post", "/tournaments", f.tokens.organizer, {
-      name: `p-${randomUUID().slice(0, 6)}`,
-      format: "teams",
-      mode: "team_deathmatch",
-      rulesetId: "team-deathmatch-mvp",
-      rules: { preset: "team_deathmatch", teamSize: 4 },
-    });
-    return r.body.id as string;
-  };
+/** Torneo por equipos sin inscritos ni reglas de alineación. */
+async function emptyTournament(): Promise<string> {
+  const r = await f.call("post", "/tournaments", f.tokens.organizer, {
+    name: `p-${randomUUID().slice(0, 6)}`,
+    format: "teams",
+    mode: "team_deathmatch",
+    rulesetId: "team-deathmatch-mvp",
+    rules: { preset: "team_deathmatch", teamSize: 4 },
+  });
+  return r.body.id;
+}
 
+describe("política del torneo", () => {
   it("la fija quien organiza ese torneo, con la versión que leyó; cualquiera puede leerla", async () => {
-    const t = await create();
+    const t = await emptyTournament();
     const path = `/tournaments/${t}/roster-policy`;
     expect((await f.call("get", path)).body).toMatchObject({ policy: null, version: 0, teamSize: 4, editable: true });
     const body = { policy: policyOf(), version: 0 };
@@ -201,6 +208,76 @@ describe("límites y plazos", () => {
     expect(again.participants.map((p) => p.bot_id)).toEqual(first.participants.map((p) => p.bot_id));
   });
 
+  it("el trabajo de cada batalla se encola para la hora de su enfrentamiento", async () => {
+    const t = await f.openTournament(policyOf(), { games: 2 });
+    const { matchId, battleIds } = await f.close(t);
+    const w = await f.h.db("match_lineup_windows").where({ match_id: matchId }).first("starts_at");
+    expect(new Date(w.starts_at).getTime()).toBeGreaterThan(Date.now() + 100 * 60_000);
+    const jobs = await f.h.db("jobs").whereRaw("payload->>'battleId' = ANY(?)", [battleIds]).pluck("run_after");
+    expect(jobs).toEqual([w.starts_at, w.starts_at]);
+  });
+
+  it("cerrar tarde: ninguna jornada nace bloqueada y el capitán aún puede elegir", async () => {
+    const { red } = f;
+    for (const firstMatchAt of [null, "2020-01-01T00:00:00Z"]) {
+      const t = await f.openTournament(policyOf({ firstMatchAt }));
+      const { matchId } = await f.close(t);
+      const r = await f.call("put", url(t, red, `/${matchId}`), red.captain, { starters: oneChange(red), version: 0 });
+      expect([r.status, r.body.error]).toEqual([200, undefined]);
+    }
+  });
+
+  it("un reloj adelantado no gasta intentos: el trabajo espera a la hora de la base", async () => {
+    const t = await f.openTournament(policyOf());
+    const { battleIds } = await f.close(t);
+    const db = await f.h.as("s9_worker");
+    let played = 0;
+    const handler = makeRunBattleHandler({
+      executor: async () => {
+        played++;
+        return {
+          winner: "A",
+          ticks: 1,
+          score: { A: 1, B: 0 },
+          finalStateHash: "h",
+          disqualified: [],
+          versions: { engine: "test" },
+        };
+      },
+    });
+    const worker = new TournamentWorker({ db, workerId: "adelantado", handlers: { run_battle: handler } });
+    const job = () =>
+      f.h.db("jobs").where({ kind: "run_battle" }).whereRaw("payload->>'battleId' = ?", [battleIds[0]]).first();
+    const others = f.h.db("jobs").whereRaw("payload->>'battleId' IS DISTINCT FROM ?", [battleIds[0]]);
+    await others.update({ status: "done" });
+    for (let i = 0; i < 6; i++) {
+      // Un minuto después de la hora según SU reloj; en la base faltan dos horas.
+      const ahead = new Date(new Date((await job()).run_after).getTime() + 60_000);
+      await worker.runOnce(ahead);
+      expect(await job()).toMatchObject({ status: "queued", attempts: 0 });
+    }
+    expect(played).toBe(0);
+    await f.advance(t, 130);
+    await f.h
+      .db("jobs")
+      .where({ id: (await job()).id })
+      .update({ run_after: f.h.db.fn.now() });
+    await worker.runOnce();
+    expect([played, (await job()).last_error, (await job()).status]).toEqual([1, null, "done"]);
+  });
+
+  it("una batalla de torneo sin participantes es un fallo técnico, nunca un empate", async () => {
+    const db = f.h.db;
+    const t = await f.openTournament(policyOf(), { reserves: false });
+    const { matchId, battleIds } = await f.close(t);
+    // Lo que queda si se quita lo de la 042 con la batalla por jugar.
+    await db("match_lineup_windows").where({ match_id: matchId }).delete();
+    await db("tournament_roster_policies").where({ tournament_id: t }).delete();
+    await expect(f.play(battleIds[0])).rejects.toThrow(/engine_start_failure.*no tiene participantes/);
+    const b = await db("battles").where({ id: battleIds[0] }).first("status", "result");
+    expect(b).toEqual({ status: "scheduled", result: null });
+  });
+
   it("antes de su hora no se juega, y la batalla sigue pendiente", async () => {
     const t = await f.openTournament(policyOf());
     const { battleIds } = await f.close(t);
@@ -215,7 +292,7 @@ describe("límites y plazos", () => {
     const { matchId, battleIds } = await f.close(t);
     await expect(lockedLineup(f.h.db, matchId, f.red.id)).rejects.toThrow(/lineup_pending/);
     await f.h.db("match_lineup_windows").where({ match_id: matchId }).delete();
-    await expect(f.play(battleIds[0])).rejects.toThrow(/aún no ha llegado a su hora/);
+    await expect(f.play(battleIds[0])).rejects.toThrow(/le falta su plazo/);
     expect((await f.h.db("battles").where({ id: battleIds[0] }).first("status")).status).toBe("scheduled");
   });
 });
@@ -264,7 +341,197 @@ describe("actualizar un bot inscrito", () => {
   });
 });
 
+describe("sustitución al empezar", () => {
+  /** Bloquea con los inscritos, estropea al titular 1 y juega: entra el primer suplente y consta el motivo. */
+  async function played(breakStarter: (t: string, bot: string) => Promise<Partial<BattleRunnerDeps> | void>) {
+    const { red } = f;
+    const db = f.h.db;
+    const t = await f.openTournament(policyOf());
+    const { matchId, battleIds } = await f.close(t);
+    await f.advance(t, 115); // bloqueada (110), sin empezar (120)
+    expect((await f.call("get", url(t, red), red.captain)).body.matches[0].lineup.state).toBe("locked");
+    const deps = (await breakStarter(t, red.bots[0])) ?? {};
+    await f.advance(t, 15);
+    const ctx = await f.play(battleIds[0], deps);
+    expect(ctx.adminDisqualified).toEqual([]);
+    const bots = ctx.participants.map((p) => p.bot_id);
+    expect(bots).toContain(red.bots[4]);
+    expect(bots).not.toContain(red.bots[0]);
+    const row = await db("lineup_history").where({ team_id: red.id, match_id: matchId, action: "played" }).first();
+    return row.detail.substitutions.map((s: { reason: string }) => s.reason);
+  }
+
+  it("suspensión", async () => {
+    const bad = f.red.bots[0];
+    expect(await played(async () => ({ suspensions: { isSuspended: (id) => id === bad } }))).toEqual(["disqualified"]);
+  });
+
+  it("firma del artefacto", async () => {
+    const check = async (botId: string, version: number) =>
+      botId === f.red.bots[0]
+        ? { ok: false as const, reason: "firma", botId, version }
+        : { ok: true as const, botId, version };
+    expect(await played(async () => ({ artifactGuard: { check } as BattleRunnerDeps["artifactGuard"] }))).toEqual([
+      "disqualified",
+    ]);
+  });
+
+  it("presupuesto del torneo", async () => {
+    const db = f.h.db;
+    const all = await db("bot_loadouts").select("id", "bot_id", "modules");
+    const cheap = JSON.stringify(EXAMPLE_LOADOUT.modules.filter((m: { slot: string }) => m.slot !== "armor_front"));
+    try {
+      expect(
+        await played(async (t, bot) => {
+          await db("bot_loadouts").whereNot({ bot_id: bot }).update({ modules: cheap });
+          const ref = { botId: f.red.bots[1], version: 1 };
+          const verdict = await evaluateTournamentBudget(db, [ref], 1);
+          const [{ costCredits }] = [...verdict.values()];
+          await db("tournaments").where({ id: t }).update({ budget_credits: costCredits });
+        }),
+      ).toEqual(["over_budget"]);
+    } finally {
+      for (const l of all)
+        await db("bot_loadouts")
+          .where({ id: l.id })
+          .update({ modules: JSON.stringify(l.modules) });
+    }
+  });
+
+  it("equipamiento que ya no vale", async () => {
+    const db = f.h.db;
+    const row = await db("bot_loadouts").where({ bot_id: f.red.bots[0] }).first();
+    const noAmmo = (row.modules as { ammo?: string }[]).map((m) => (m.ammo ? { ...m, ammo: "ammo.no-existe@1" } : m));
+    try {
+      expect(
+        await played(async () => {
+          await db("bot_loadouts")
+            .where({ id: row.id })
+            .update({ modules: JSON.stringify(noAmmo) });
+        }),
+      ).toEqual(["loadout_not_eligible"]);
+    } finally {
+      await db("bot_loadouts")
+        .where({ id: row.id })
+        .update({ modules: JSON.stringify(row.modules) });
+    }
+  });
+});
+
+describe("por jornadas", () => {
+  it("sólo se prepara la próxima; la siguiente se abre cuando la anterior se bloquea", async () => {
+    const { red } = f;
+    const db = f.h.db;
+    const t = await f.openTournament(policyOf({ policy: "per_round" }));
+    const { matchId: first } = await f.close(t);
+    const { pairing } = await db("matches").where({ id: first }).first("pairing");
+    const [{ id: second }] = await db("matches")
+      .insert({ tournament_id: t, round: 2, slot: "R2M1", pairing: JSON.stringify(pairing) })
+      .returning("id");
+    await openLineupWindow(db, t, second, 2);
+    const at = async (id: string) =>
+      new Date((await db("match_lineup_windows").where({ match_id: id }).first("starts_at")).starts_at).getTime();
+    expect((await at(second)) - (await at(first))).toBe(60 * 60_000);
+
+    const save = (id: string) =>
+      f.call("put", url(t, red, `/${id}`), red.captain, { starters: oneChange(red), version: 0 });
+    const early = await save(second);
+    expect([early.body.error, early.body.message]).toEqual([
+      "lineup_locked",
+      "Todavía no: antes se juega otra jornada",
+    ]);
+    expect((await save(first)).status).toBe(200);
+    await f.advance(t, 115);
+    expect((await save(second)).status).toBe(200);
+  });
+});
+
+describe("administrador que compite", () => {
+  it("lo ve todo, pero lo que lee o cambia de un rival queda en la auditoría; si no compite, no", async () => {
+    const { red, blue, tokens } = f;
+    const db = f.h.db;
+    const t = await f.openTournament(policyOf());
+    const { matchId } = await f.close(t);
+    const log = () =>
+      db("audit_log")
+        .where({ action: "lineup.rival_access", target: `tournament:${t}` })
+        .orderBy("id")
+        .pluck("detail");
+    expect((await f.call("get", url(t, red), tokens.admin)).status).toBe(200);
+    expect(await log()).toEqual([]);
+
+    const admin = await db("users").where({ email: DEV_USERS.admin }).first("id");
+    await db("team_members").insert({ team_id: blue.id, user_id: admin.id, role: "member" });
+    try {
+      expect((await f.call("get", url(t, blue), tokens.admin)).status).toBe(200);
+      expect(await log()).toEqual([]);
+      expect((await f.call("get", url(t, red), tokens.admin)).status).toBe(200);
+      const body = { starters: oneChange(red), version: 0 };
+      expect((await f.call("put", url(t, red, `/${matchId}`), tokens.admin, body)).status).toBe(200);
+      // Un intento rechazado también cuenta.
+      expect((await f.call("put", url(t, red, `/${matchId}`), tokens.admin, body)).status).toBe(409);
+      expect((await f.call("get", `/teams/${red.id}/lineup-presets`, tokens.admin)).status).toBe(200);
+      const access = (a: string) => ({ teamId: red.id, access: a });
+      expect(await log()).toEqual([access("read"), access("write"), access("write"), access("read")]);
+    } finally {
+      await db("team_members").where({ team_id: blue.id, user_id: admin.id }).delete();
+    }
+  });
+});
+
 describe("concurrencia", () => {
+  it("registrar suplentes no sujeta el torneo mientras espera el cerrojo, y cerrado se rechaza sin esperar", async () => {
+    const { red } = f;
+    const t = await f.openTournament(policyOf(), { reserves: false });
+    const save = () =>
+      f
+        .call("put", `/tournaments/${t}/teams/${red.id}/roster`, red.captain, { reserves: [], version: 0 })
+        .then((r) => r);
+    // Lo que hace un bloqueo: primero el cerrojo y después, por clave ajena, la fila del torneo.
+    const holding = (during: (trx: Knex.Transaction) => Promise<void>) =>
+      f.h.db.transaction(async (trx) => {
+        await trx.raw("SELECT pg_advisory_xact_lock(hashtextextended(?, 42))", [`lineups:${t}`]);
+        await during(trx);
+      });
+    let pending: ReturnType<typeof save> | undefined;
+    await holding(async (trx) => {
+      pending = save();
+      await vi.waitFor(
+        async () => {
+          const { rows } = await f.h.db.raw("SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
+          expect(rows.length).toBeGreaterThan(0);
+        },
+        { timeout: 10_000 },
+      );
+      await trx.raw("SELECT 1 FROM tournaments WHERE id = ? FOR KEY SHARE NOWAIT", [t]);
+    });
+    expect((await pending!).status).toBe(200);
+    await f.close(t);
+    await holding(async () => {
+      expect((await save()).body.error).toBe("entries_closed");
+    });
+  });
+
+  it("tras quitar una alineación y volver a guardar, la versión antigua ya no vale", async () => {
+    const { red, tokens } = f;
+    const t = await f.openTournament(policyOf());
+    const { matchId } = await f.close(t);
+    const path = url(t, red, `/${matchId}`);
+    const save = (version: number) => f.call("put", path, red.captain, { starters: oneChange(red), version });
+    expect((await save(0)).status).toBe(200);
+    expect((await f.call("delete", `${path}?version=1`, red.captain)).status).toBe(200);
+    expect((await save(0)).status).toBe(200);
+    expect((await save(1)).body.error).toBe("version_conflict");
+
+    // Lo mismo con las reglas del torneo, mientras nadie se ha inscrito.
+    const rules = `/tournaments/${await emptyTournament()}/roster-policy`;
+    const set = (policy: object | null, version: number) => f.call("put", rules, tokens.organizer, { policy, version });
+    expect((await set(policyOf(), 0)).body.version).toBe(1);
+    expect((await set(null, 1)).body.version).toBe(0);
+    expect((await set(policyOf(), 0)).status).toBe(200);
+    expect((await set(policyOf(), 1)).body.error).toBe("version_conflict");
+  });
+
   it("dos capitanes a la vez con la misma versión: uno guarda, el otro se entera", async () => {
     const { red } = f;
     const t = await f.openTournament(policyOf());
