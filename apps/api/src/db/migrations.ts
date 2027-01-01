@@ -14,6 +14,7 @@ import type { Knex } from "knex";
 // v1x:B · reglamento · import de la migración 040
 // v1x:C · Elo · import de la migración 041
 // v1x:D · alineaciones · import de la migración 042
+import { m042_lineups } from "./migration-042.js";
 // v1x:E · mapas y despliegue · import de la migración 043
 // v1x:F · memoria · import de la migración 044
 
@@ -2096,6 +2097,7 @@ export const MIGRATIONS: Migration[] = [
   // v1x:B · reglamento · migración 040
   // v1x:C · Elo · migración 041
   // v1x:D · alineaciones · migración 042
+  m042_lineups,
   // v1x:E · mapas y despliegue · migración 043
   // v1x:F · memoria · migración 044
 ];
@@ -2224,6 +2226,7 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   // v1x:B · reglamento · migración 040, si se puede revertir por nombre
   // v1x:C · Elo · migración 041, si se puede revertir por nombre
   // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
+  "042_lineups",
   // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
   // v1x:F · memoria · migración 044, si se puede revertir por nombre
 ]);

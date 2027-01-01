@@ -1,0 +1,46 @@
+# Plantilla inscrita y alineaciones
+
+Un torneo por equipos puede llevar una **política de plantilla**. Con ella, cada equipo inscribe a sus titulares como en V1 y, además, suplentes; el capitán prepara quién juega y el servidor lo fija al llegar el plazo, aunque nadie esté conectado. **Sin política, el torneo funciona como en V1**: juega quien está en `entries`.
+
+- Reglas puras (sin BD, red ni reloj): `packages/competition/lineup.ts`.
+- Tablas: migración `042_lineups` (`apps/api/src/db/migration-042.ts`).
+- Tipos comunes: [competition-contracts.md](competition-contracts.md).
+
+## Políticas
+
+| Tipo | Qué prepara el capitán | Actualizaciones de los bots |
+|---|---|---|
+| `closed` | sólo la alineación por defecto | ninguna |
+| `strategic` | cualquier enfrentamiento sin bloquear | ninguna |
+| `per_round` | el próximo enfrentamiento de su equipo | las que se permitan |
+| `evolving` | cualquier enfrentamiento sin bloquear | al menos una |
+| `custom` | lo que se elija (`scope`) | las que se permitan |
+
+El número de titulares lo fijan las reglas del torneo. Además se configuran: máximo de suplentes, minutos de bloqueo antes del inicio, cambios por enfrentamiento, cuándo ve el rival la alineación (`at_lock` o `at_start`), fecha del primer enfrentamiento y minutos entre jornadas. Código, chasis, armas y equipamiento se permiten por separado, cada uno con su periodo.
+
+`maxChanges` cuenta los titulares (bot y versión) que no están en la alineación por defecto. Cambiar de puesto no cuenta, y las sustituciones automáticas tampoco. Con límite de cambios, o si sólo se prepara la alineación por defecto, ésta se congela al cerrar inscripciones: si no, serviría para saltarse el límite.
+
+## Quién juega
+
+`resolveLineup` recorre las alineaciones en orden: la elegida para ese enfrentamiento, la de por defecto y la de la inscripción.
+
+1. Un titular que no puede jugar lo sustituye, en su mismo puesto, el primer suplente disponible de **esa** alineación. Queda el motivo.
+2. Si no hay suplentes bastantes, se prueba la siguiente alineación.
+3. Si ninguna da un equipo completo, se usa la que más bots disponibles reúne, con el ausente en su puesto: decide la regla de V1 (descalificación del ausente; incomparecencia si no queda nadie).
+
+No hay azar ni reloj: las mismas entradas dan siempre el mismo resultado.
+
+## Datos
+
+| Tabla | Contenido |
+|---|---|
+| `tournament_roster_policies` | política del torneo, con versión |
+| `tournament_reserves` | suplentes, en orden. Los titulares siguen en `entries` |
+| `tournament_bot_versions` | versiones que el dueño de un bot añadió después de inscribirlo |
+| `match_lineup_windows` | inicio y bloqueo de cada enfrentamiento: una fila para los dos bandos, así que se bloquean a la vez |
+| `team_lineups` | alineación por defecto (`match_id` nulo) y por enfrentamiento. Una fila bloqueada no se puede modificar: lo impide la base |
+| `battle_lineups` | quién jugó cada batalla y en qué puesto |
+| `team_lineup_presets` | configuraciones reutilizables del equipo |
+| `lineup_history` | historial privado del equipo. No se copia a `audit_log` |
+
+Un suplente necesita la autorización de su dueño (`team_entry_consents`), igual que un titular. Si la retira, o si el bot sale del equipo con las inscripciones abiertas, deja la plantilla: lo hacen dos disparadores de la base, porque las rutas de V1 no conocen estas tablas. Tras el cierre la plantilla es fija, como en V1.
