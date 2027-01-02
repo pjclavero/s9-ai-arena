@@ -64,7 +64,7 @@ El catálogo de ensayo no entra en torneos ni da Elo, esté el interruptor como 
 
 - crear un torneo, o importar un catálogo, con `trial` o con un nombre `trial.…` responde 422 `trial_catalog_forbidden`;
 - lo que se inscribe es el montaje de siempre, que sólo admite catálogos importados;
-- un trigger de la base de datos impide guardar la copia de ensayo en una batalla oficial o de torneo.
+- un trigger de la base de datos impide guardar la copia de ensayo en una batalla oficial o de torneo, y otro (migración 047) que una práctica que ya la tiene pase a serlo.
 
 ## El chasis es la identidad del bot
 

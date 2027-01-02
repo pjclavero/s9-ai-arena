@@ -2,12 +2,14 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { DEFAULT_RULESET_ID, seedDev } from "./seeds/dev.js";
+import { createBots, insertScheduledBattle, type TestBot } from "../../../tournament-worker/src/testing/fixtures.js";
 import { migrateNamed, rollbackNamed, rollbackOne } from "./migrations.js";
 
 const NAME = "047_tournament_limits";
 const REJECTED = { code: "23514" };
 const NONE = { botCredits: null, teamCredits: null, botMassKg: null, teamMassKg: null };
 let h: TestDbHandle;
+let bots: TestBot[];
 let n = 0;
 
 const insert = async (composition: object | undefined, format = "teams"): Promise<string> => {
@@ -27,6 +29,7 @@ const insert = async (composition: object | undefined, format = "teams"): Promis
 beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
+  bots = await createBots(h.db, 2, "m47");
 }, 120_000);
 afterAll(async () => {
   await h?.stop();
@@ -72,6 +75,22 @@ it("[MIG047_FIJOS] no cambian después de crear el torneo; lo demás de la copia
     await expect(set(rules), JSON.stringify(rules)).rejects.toMatchObject(REJECTED);
   await set({ name: "otra", composition: { teamMassKg: 9000 } });
   await h.db("tournaments").where({ id }).update({ state: "open" });
+});
+
+it("[MIG047_ENSAYO] una práctica de ensayo no pasa a oficial ni a un torneo; una normal, sí", async () => {
+  const tournamentId = await insert(undefined);
+  const battle = async (trial: boolean): Promise<string> => {
+    const id = await insertScheduledBattle(h.db, bots[0], bots[1]);
+    if (trial) await h.db("battle_systems").insert({ battle_id: id, input: "{}", hash: "0".repeat(64) });
+    return id;
+  };
+  const [trial, normal] = [await battle(true), await battle(false)];
+  const set = (id: string, row: object) => h.db("battles").where({ id }).update(row);
+  for (const row of [{ official: true }, { tournament_id: tournamentId }]) {
+    await expect(set(trial, row), JSON.stringify(row)).rejects.toMatchObject(REJECTED);
+    await set(normal, row);
+  }
+  await set(trial, { official: false, tournament_id: null, status: "finished" });
 });
 
 it("[MIG047_VUELTA] con un torneo sin terminar que los lleva se niega: el código anterior no los mira", async () => {

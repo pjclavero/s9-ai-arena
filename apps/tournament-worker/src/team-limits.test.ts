@@ -241,7 +241,21 @@ describe("después de inscribir", () => {
       await ready(
         (light) => 3 * light + one.kg,
         async (t) => {
-          const results = await Promise.all(pair().map((b) => swap(t, b)));
+          // Con el torneo cogido, los dos llegan a la vez al mismo punto; al soltarlo siguen.
+          const hold = await f.h.db.transaction();
+          await hold("tournaments").where({ id: t }).forUpdate().first("id");
+          const both = Promise.all(pair().map((b) => swap(t, b)));
+          const waiting = async () =>
+            (
+              await hold.raw(`SELECT count(*)::int AS n FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+            ).rows[0].n;
+          try {
+            await expect.poll(waiting, { timeout: 10_000 }).toBe(2);
+          } finally {
+            await hold.commit();
+          }
+          const results = await both;
           expect(results.map((r) => r[0]).sort()).toEqual(["bien", "team_over_limits"]);
         },
       );
