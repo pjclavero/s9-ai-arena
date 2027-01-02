@@ -174,5 +174,10 @@ def test_sentinel_does_not_repeat_a_repair_still_on_its_way() -> None:
         return len([o for o in orders if o["action"] == "repair"])
 
     assert [repairs_at(t) for t in (0, 3, 6, 9, 12)] == [1, 0, 1, 0, 1]
+    # Sin repuestos para un punto: deja de pedirla y vuelve a moverse.
+    results = [{"orderId": "o1", "tick": 15, "status": "rejected", "code": "no_supplies"}]
+    told = bot.on_observation({**first, "tick": 18, "systems": {**first["systems"], "results": results}})
+    assert told["move"]["throttle"] > 0
+    assert repairs_at(24) == 0
     bot.on_welcome(messages[0]["payload"])
     assert repairs_at(0) == 1

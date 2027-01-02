@@ -468,6 +468,11 @@ it("el centinela no repite la reparación mientras la orden aún no se ve en mar
   const repairsAt = (tick: number) =>
     (bot.onObservation({ ...first, tick }) as any).orders.filter((o: any) => o.action === "repair").length;
   expect([0, 3, 6, 9, 12].map(repairsAt)).toEqual([1, 0, 1, 0, 1]);
+  // Sin repuestos para un punto: deja de pedirla y vuelve a moverse.
+  const results = [{ orderId: "o1", tick: 15, status: "rejected", code: "no_supplies" }];
+  const told = bot.onObservation({ ...first, tick: 18, systems: { ...first.systems, results } }) as any;
+  expect(told.move.throttle).toBeGreaterThan(0);
+  expect(repairsAt(24)).toBe(0);
   // Batalla nueva: el reloj vuelve a cero y la primera reparación no espera.
   bot.onWelcome(messages[0].payload);
   expect(repairsAt(0)).toBe(1);

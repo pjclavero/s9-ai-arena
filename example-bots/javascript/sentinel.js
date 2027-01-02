@@ -23,11 +23,13 @@ export class SentinelBot extends ArenaBot {
   mapCenter = { x: 60, y: 40 };
   weaponSlots = [];
   repairAskedAt = -Infinity;
+  noSupplies = false;
 
   onWelcome(welcome) {
     this.mapCenter = { x: welcome.map.widthM / 2, y: welcome.map.heightM / 2 };
     this.weaponSlots = welcome.vehicle.modules.filter((m) => m.category === "weapon").map((m) => m.slot);
     this.repairAskedAt = -Infinity;
+    this.noSupplies = false;
   }
 
   onObservation(observation) {
@@ -48,9 +50,11 @@ export class SentinelBot extends ArenaBot {
       return target ? { move, turret: { targetPoint: target.position }, fire: this.weaponSlots } : { move };
     }
 
+    // Puede quedar algún repuesto y no llegar para un punto de salud: sin esto se quedaría parado pidiéndolo.
+    if (observation.systems.results.some((r) => r.code === "no_supplies")) this.noSupplies = true;
     const orders = [];
     const fire = [];
-    const fix = target ? null : this.repairPlan(observation);
+    const fix = target || this.noSupplies ? null : this.repairPlan(observation);
     if (fix) {
       move = { throttle: 0, steer: 0 };
       const visible = observation.tick - this.repairAskedAt >= ORDER_VISIBLE_TICKS;

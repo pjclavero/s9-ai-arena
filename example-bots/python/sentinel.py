@@ -29,11 +29,13 @@ class SentinelBot(ArenaBot):
         self.map_center = {"x": 60, "y": 40}
         self.weapon_slots: list[str] = []
         self.repair_asked_at = float("-inf")
+        self.no_supplies = False
 
     def on_welcome(self, welcome):
         self.map_center = {"x": welcome["map"]["widthM"] / 2, "y": welcome["map"]["heightM"] / 2}
         self.weapon_slots = [m["slot"] for m in welcome["vehicle"]["modules"] if m["category"] == "weapon"]
         self.repair_asked_at = float("-inf")
+        self.no_supplies = False
 
     def on_observation(self, observation):
         me = observation["self"]
@@ -52,9 +54,12 @@ class SentinelBot(ArenaBot):
                 return {"move": move}
             return {"move": move, "turret": {"targetPoint": target["position"]}, "fire": self.weapon_slots}
 
+        # Puede quedar algún repuesto y no llegar para un punto de salud: sin esto se quedaría parado pidiéndolo.
+        if any(r.get("code") == "no_supplies" for r in observation["systems"]["results"]):
+            self.no_supplies = True
         orders = []
         fire = []
-        fix = None if target else self.repair_plan(observation)
+        fix = None if target or self.no_supplies else self.repair_plan(observation)
         if fix:
             move = {"throttle": 0, "steer": 0}
             visible = observation["tick"] - self.repair_asked_at >= ORDER_VISIBLE_TICKS
