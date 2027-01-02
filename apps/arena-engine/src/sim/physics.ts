@@ -127,6 +127,19 @@ export class PhysicsWorld {
     return handle;
   }
 
+  /**
+   * Cambia la masa de un vehículo en marcha, con la inercia del mismo disco y el centro de masas en el centro. Cuenta ya
+   * en el siguiente `step()`. `setMass()` solo no basta: en esta versión de Rapier el cuerpo conserva la masa anterior
+   * hasta que se recalcula a mano (`variable-mass-physics.test.ts`).
+   */
+  setVehicleMass(id: string, massKg: number): void {
+    const h = this.bodies.get(id);
+    if (!h || this.kinds.get(id) !== "vehicle") throw new Error(`setVehicleMass: vehículo desconocido ${id}`);
+    if (!Number.isFinite(massKg) || massKg <= 0) throw new Error(`setVehicleMass: masa no válida ${massKg}`);
+    h.collider.setMass(massKg);
+    h.rb.recomputeMassPropertiesFromColliders();
+  }
+
   addWall(id: string, position: Vec2, halfWidth: number, halfHeight: number, rotation = 0): BodyHandle {
     const rb = this.world.createRigidBody(
       RAPIER.RigidBodyDesc.fixed().setTranslation(position.x, position.y).setRotation(rotation),
