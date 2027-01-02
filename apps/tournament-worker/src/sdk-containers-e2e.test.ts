@@ -8,6 +8,8 @@
  * mismo SandboxHost. La validación y la publicación de un bot las cubre container-battle-e2e.test.ts con la misma lista.
  */
 import { execFile, execFileSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
+import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -164,19 +166,22 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
 
   it("la red de los bots no llega a Internet, y al motor sí", async () => {
     const engine = createServer((s) => s.end()).listen(0, "0.0.0.0");
-    await new Promise((r) => engine.once("listening", r));
-    const connects = (host: string, port: number) =>
+    await once(engine, "listening");
+    const connects = (network: string, host: string, port: number) =>
       run("docker", [
-        ...["run", "--rm", "--network", NETWORK, fresh.python, "-c"],
+        ...["run", "--rm", "--network", network, fresh.python, "-c"],
         `import socket; socket.create_connection(("${host}", ${port}), 4).close()`,
       ]).then(
         () => true,
         (e) => (expect(String(e.stderr)).toMatch(/OSError|TimeoutError|unreachable/), false),
       );
     try {
-      // La primera demuestra que la prueba distingue: sin ella, «no conecta» podría ser cualquier otra cosa.
-      expect(await connects(env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
-      expect(await connects("1.1.1.1", 443)).toBe(false);
+      // La dirección se busca aquí: así se prueba la red, y no si el contenedor sabe resolver nombres.
+      const { address } = await lookup("github.com", { family: 4 });
+      expect(await connects(NETWORK, address, 443)).toBe(false);
+      // «No llega» es cosa de esta red: el mismo contenedor, en una normal, sí llega. Y en ésta alcanza el motor.
+      expect(await connects("bridge", address, 443)).toBe(true);
+      expect(await connects(NETWORK, env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
     } finally {
       engine.close();
     }
