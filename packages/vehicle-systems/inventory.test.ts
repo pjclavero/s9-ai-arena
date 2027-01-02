@@ -1,0 +1,572 @@
+import { describe, expect, it } from "vitest";
+import { CATALOG_VERSION, loadCatalog } from "../module-catalog/loadCatalog.js";
+import { ARCHETYPES } from "../module-catalog/resolve/archetypes.js";
+import { resolveVehicle } from "../module-catalog/resolve/index.js";
+import { fromLoadout } from "./catalog.js";
+import {
+  FUEL_REF,
+  PARTS_REF,
+  REJECTED_HOLDERS,
+  exampleHolder,
+  exampleInventory,
+  exampleInventoryRules as rules,
+  exampleStation,
+} from "./examples/inventory.js";
+import { EXAMPLE_CATALOG, EXAMPLE_TOTALS, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
+import {
+  INVENTORY_ERRORS,
+  applyInventoryOp,
+  applyInventoryTick,
+  auditInventory,
+  availableUnits,
+  createInventory,
+  disputeTurn,
+  errorForBot,
+  externallyLoadedZones,
+  massByZone,
+  settleInventory,
+  vehicleHolder,
+  type HolderState,
+  type InventoryOp,
+  type InventoryState,
+} from "./inventory.js";
+import { kgToMg, mgToKg } from "./units.js";
+import { catalogFromModules, vehicleLedger } from "./validate.js";
+
+const at = (holder: string, container: string) => ({ holder, container });
+const holder = (s: InventoryState, id: string) => s.holders.find((h) => h.id === id)!;
+const units = (s: InventoryState, id: string, container: string) =>
+  holder(s, id)?.containers.find((c) => c.id === container)?.units;
+const kg = (s: InventoryState, id: string) => mgToKg(massByZone(rules, holder(s, id)).totalMg);
+const ledger = (s: InventoryState, r: string) => s.ledger.find((l) => l.resource === r)!;
+
+const TANK_A = at("alfa", "tank");
+const TANK_B = at("bravo", "tank");
+let n = 0;
+const id = (actor: string) => ({ actor, seq: ++n });
+const give = (qty = 20_000): InventoryOp => ({
+  id: id("alfa"),
+  op: "transfer",
+  from: TANK_A,
+  to: TANK_B,
+  resource: FUEL_REF,
+  units: qty,
+  acceptedBy: "bravo",
+});
+
+/** Aplica y exige que salga bien y que todo siga cuadrando. */
+function ok(s: InventoryState, tick: number, op: InventoryOp): InventoryState {
+  const r = applyInventoryOp(rules, s, tick, op);
+  expect(r.ok === true ? "ok" : (r as { code: string }).code).toBe("ok");
+  expect(auditInventory(rules, r.state)).toEqual([]);
+  return r.state;
+}
+/** Exige ese fallo y que el estado sea EL MISMO, sin tocar. */
+function fails(s: InventoryState, tick: number, op: InventoryOp, code: string): void {
+  const before = JSON.stringify(s);
+  const r = applyInventoryOp(rules, s, tick, op);
+  expect(r).toMatchObject({ ok: false, code });
+  expect(r.state).toBe(s);
+  expect(JSON.stringify(s)).toBe(before);
+}
+
+describe("inventario · transferencia en el tiempo", () => {
+  it("20 litros entre bots a 0,2 s/litro: 10 litros a los 4 s y 20 a los 8 s", () => {
+    const s = ok(exampleInventory(), 0, give());
+    const half = settleInventory(s, 120);
+    expect([units(half, "alfa", "tank"), units(half, "bravo", "tank")]).toEqual([90_000, 110_000]);
+    expect(units(settleInventory(s, 239), "bravo", "tank")).toBeLessThan(120_000);
+    const end = settleInventory(s, 240);
+    expect([units(end, "alfa", "tank"), units(end, "bravo", "tank")]).toEqual([80_000, 120_000]);
+    expect(end.reservations).toEqual([]);
+    expect(auditInventory(rules, end)).toEqual([]);
+  });
+
+  it("recoger de una estación es UNA operación: la mitad de tiempo", () => {
+    const s = ok(exampleInventory(), 0, {
+      id: id("bravo"),
+      op: "transfer",
+      from: at("posta", "tanque"),
+      to: TANK_B,
+      resource: FUEL_REF,
+      units: 20_000,
+    });
+    expect(units(settleInventory(s, 119), "bravo", "tank")).toBeLessThan(120_000);
+    expect(units(settleInventory(s, 120), "bravo", "tank")).toBe(120_000);
+  });
+
+  it("da igual avanzar tick a tick, a saltos o tras guardar y restaurar a mitad", () => {
+    const start = ok(exampleInventory(), 0, give(19_999));
+    let step = start;
+    for (let t = 1; t <= 77; t++) step = settleInventory(step, t);
+    const restored = JSON.parse(JSON.stringify(step)) as InventoryState;
+    expect(settleInventory(start, 77)).toEqual(step);
+    for (let t = 78; t <= 240; t++) step = settleInventory(step, t);
+    expect(settleInventory(restored, 240)).toEqual(step);
+    expect(units(step, "bravo", "tank")).toBe(119_999);
+    expect(() => settleInventory(step, 239)).toThrow("tick_in_past");
+  });
+
+  it("carga interrumpida a los 4 s: 10 litros pasados, el resto en origen y nada apartado", () => {
+    const s = ok(exampleInventory(), 0, give());
+    const cut = ok(s, 120, { id: id("engine"), op: "cancel", reservation: s.reservations[0].id });
+    expect([units(cut, "alfa", "tank"), units(cut, "bravo", "tank")]).toEqual([90_000, 110_000]);
+    expect(availableUnits(cut, TANK_A)).toBe(90_000);
+    expect(settleInventory(cut, 500).holders).toEqual(cut.holders);
+  });
+
+  it("los dos cancelan a la vez: sólo una surte efecto y el final no depende del orden", () => {
+    const s = ok(exampleInventory(), 0, give());
+    const reservation = s.reservations[0].id;
+    const a: InventoryOp = { id: id("alfa"), op: "cancel", reservation };
+    const b: InventoryOp = { id: id("bravo"), op: "cancel", reservation };
+    const one = applyInventoryTick(rules, s, 60, [a, b]);
+    const two = applyInventoryTick(rules, s, 60, [b, a]);
+    expect(one.state).toEqual(two.state);
+    expect(one.results.filter((r) => r.ok)).toHaveLength(1);
+    expect(one.results.find((r) => !r.ok)).toMatchObject({ code: "reservation_not_active" });
+    expect(units(one.state, "bravo", "tank")).toBe(105_000);
+    expect(auditInventory(rules, one.state)).toEqual([]);
+  });
+
+  it("una pieza indivisible sigue en origen hasta completarse", () => {
+    const s = ok(exampleInventory(), 0, {
+      id: id("alfa"),
+      op: "transfer",
+      from: at("alfa", "repair_kit"),
+      to: at("bravo", "repair_kit"),
+      resource: PARTS_REF,
+      units: 2,
+      acceptedBy: "bravo",
+    });
+    const seen = [11, 12, 23, 24].map((t) => units(settleInventory(s, t), "bravo", "repair_kit"));
+    expect(seen).toEqual([20, 21, 21, 22]);
+    const cut = ok(s, 23, { id: id("bravo"), op: "cancel", reservation: s.reservations[0].id });
+    expect([units(cut, "alfa", "repair_kit"), units(cut, "bravo", "repair_kit")]).toEqual([19, 21]);
+  });
+});
+
+describe("inventario · reservas y duplicados", () => {
+  it("lo reservado no se gasta ni se reserva otra vez, y el hueco del destino tampoco", () => {
+    const s = ok(exampleInventory(), 0, give(15_000));
+    fails(s, 0, { id: id("alfa"), op: "consume", from: TANK_A, units: 85_001 }, "insufficient_units");
+    ok(s, 0, { id: id("alfa"), op: "consume", from: TANK_A, units: 85_000 });
+    fails(s, 0, give(85_001), "insufficient_units");
+    fails(s, 0, give(5_001), "container_full");
+    ok(s, 0, give(5_000));
+    const supply = (qty: number, resource = FUEL_REF): InventoryOp => ({
+      id: id("engine"),
+      op: "supply",
+      to: TANK_B,
+      resource,
+      units: qty,
+    });
+    fails(s, 0, supply(5_001), "container_full");
+    fails(s, 0, supply(1, PARTS_REF), "mixed_resources");
+    ok(s, 0, supply(5_000));
+  });
+
+  it("repetir una operación no la aplica dos veces, ni en el mismo tick ni después", () => {
+    const op: InventoryOp = { id: id("alfa"), op: "consume", from: TANK_A, units: 1_000 };
+    const s = ok(exampleInventory(), 5, op);
+    const again = applyInventoryOp(rules, s, 5, { ...op });
+    expect(again).toMatchObject({ ok: true, replayed: true });
+    expect(again.state).toBe(s);
+    fails(s, 5, { ...op, units: 2_000 }, "op_conflict");
+    fails(s, 6, op, "stale_op");
+    expect(units(s, "alfa", "tank")).toBe(99_000);
+  });
+
+  it("una operación fallida no gasta su número", () => {
+    const op: InventoryOp = { id: id("alfa"), op: "consume", from: TANK_A, units: 100_001 };
+    const s = exampleInventory();
+    fails(s, 1, op, "insufficient_units");
+    ok(s, 1, { ...op, units: 100_000 });
+  });
+
+  it("la memoria de operaciones no crece con los ticks", () => {
+    let s = exampleInventory();
+    for (let t = 1; t <= 200; t++) s = ok(s, t, { id: id("alfa"), op: "consume", from: TANK_A, units: 1 });
+    expect(s.applied).toHaveLength(1);
+    expect(s.applied[0].recent).toHaveLength(1);
+  });
+
+  it("un kit gasta según avanza y lo gastado hasta la interrupción no vuelve", () => {
+    const from = at("alfa", "repair_kit");
+    const s = ok(exampleInventory(), 0, { id: id("alfa"), op: "use", from, units: 2, ticks: 300 });
+    const cut = ok(s, 200, { id: id("engine"), op: "cancel", reservation: s.reservations[0].id });
+    expect(units(cut, "alfa", "repair_kit")).toBe(19);
+    expect(ledger(cut, PARTS_REF)).toMatchObject({ initialUnits: 41, consumedUnits: 1 });
+  });
+});
+
+describe("inventario · último objeto disputado", () => {
+  const SHELF = at("posta", "estante");
+  const ask = (actor: string): InventoryOp => ({
+    id: id(actor),
+    op: "transfer",
+    from: SHELF,
+    to: at(actor, "repair_kit"),
+    resource: PARTS_REF,
+    units: 1,
+  });
+
+  it("gana uno solo, el mismo sea cual sea el orden de llegada", () => {
+    const winners = new Set<number>();
+    for (let tick = 0; tick < 20; tick++) {
+      const a = ask("alfa");
+      const b = ask("bravo");
+      const one = applyInventoryTick(rules, exampleInventory(), tick, [a, b]);
+      const two = applyInventoryTick(rules, exampleInventory(), tick, [b, a]);
+      expect(one.state).toEqual(two.state);
+      expect(one.results.filter((r) => r.ok)).toHaveLength(1);
+      expect(auditInventory(rules, settleInventory(one.state, 100))).toEqual([]);
+      winners.add(one.results.findIndex((r) => r.ok));
+    }
+    expect(winners.size).toBe(2);
+  });
+
+  it("el sorteo no favorece a un identificador", () => {
+    let wins = 0;
+    for (let t = 0; t < 2000; t++) if (disputeTurn("s", t, SHELF, "a") < disputeTurn("s", t, SHELF, "b")) wins++;
+    expect(Math.abs(wins - 1000)).toBeLessThan(120);
+  });
+
+  it("quien reservó en un tick anterior conserva lo suyo", () => {
+    fails(ok(exampleInventory(), 3, ask("bravo")), 4, ask("alfa"), "insufficient_units");
+  });
+});
+
+describe("inventario · destrucción y restos", () => {
+  const boom = (who: string, storagePermille = 1000, wreckId = `resto_${who}`): InventoryOp => ({
+    id: id("engine"),
+    op: "destroy",
+    holder: who,
+    wreckId,
+    storagePermille,
+  });
+
+  it("destruido el donante a los 4 s: lo entregado, entregado; de lo que quedaba, sólo la fracción", () => {
+    const s = ok(ok(exampleInventory(), 0, give()), 120, boom("alfa"));
+    expect(s.reservations).toEqual([]);
+    expect(units(s, "bravo", "tank")).toBe(110_000);
+    // 90 L del depósito y 50 L del bidón, juntos en un solo montón.
+    expect(holder(s, "resto_alfa").containers.map((c) => [c.resource, c.units])).toEqual([
+      [FUEL_REF, 70_000],
+      [PARTS_REF, 10],
+      ["shells.trial_ap@1", 20],
+    ]);
+    expect(ledger(s, FUEL_REF).lostUnits).toBe(70_000);
+  });
+
+  it("destruido el receptor, el donante conserva lo no entregado; destruidos los dos, da igual el orden", () => {
+    const s = ok(exampleInventory(), 0, give());
+    expect(units(ok(s, 120, boom("bravo")), "alfa", "tank")).toBe(90_000);
+    const a = boom("alfa");
+    const b = boom("bravo");
+    const one = applyInventoryTick(rules, s, 120, [a, b]).state;
+    expect(one).toEqual(applyInventoryTick(rules, s, 120, [b, a]).state);
+    expect(auditInventory(rules, one)).toEqual([]);
+  });
+
+  it("los restos se sacan una sola vez, aunque se pida destruir o recoger dos veces", () => {
+    const s = ok(exampleInventory(), 0, boom("alfa", 200));
+    fails(s, 0, boom("alfa", 1000, "otro"), "holder_destroyed");
+    const pick = (qty: number): InventoryOp => ({
+      id: id("bravo"),
+      op: "transfer",
+      from: at("resto_alfa", "r1"),
+      to: TANK_B,
+      resource: FUEL_REF,
+      units: qty,
+    });
+    const taking = ok(s, 1, pick(15_000));
+    fails(taking, 2, pick(1), "insufficient_units");
+    const done = settleInventory(taking, 400);
+    expect(units(done, "bravo", "tank")).toBe(115_000);
+    fails(done, 401, pick(1), "insufficient_units");
+    const gone = ok(done, 402, boom("resto_alfa"));
+    expect(holder(gone, "resto_alfa")).toBeUndefined();
+    expect(ledger(gone, PARTS_REF).lostUnits).toBe(20);
+  });
+
+  it("destrucción completa: no queda resto", () => {
+    const s = ok(exampleInventory(), 0, boom("alfa", 0));
+    expect(holder(s, "resto_alfa")).toBeUndefined();
+    expect(ledger(s, FUEL_REF).lostUnits).toBe(150_000);
+  });
+
+  it("una fuga quita masa y, si alcanza lo reservado, interrumpe la cesión", () => {
+    const s = ok(exampleInventory(), 0, give(15_000));
+    const leak = (qty: number): InventoryOp => ({ id: id("engine"), op: "lose", from: TANK_A, units: qty });
+    const small = ok(s, 0, leak(85_000));
+    expect(small.reservations).toHaveLength(1);
+    expect(kg(small, "alfa")).toBe(EXAMPLE_TOTALS.massKg - 68);
+    expect(ok(s, 0, leak(85_001)).reservations).toHaveLength(0);
+  });
+
+  it("al reaparecer, sus existencias cuentan como entrada y no se puede entrar dos veces", () => {
+    const s = ok(exampleInventory(), 0, boom("alfa"));
+    const back = (): InventoryOp => ({ id: id("engine"), op: "deploy", holder: exampleHolder("alfa") });
+    const again = ok(s, 90, back());
+    expect(ledger(again, FUEL_REF).suppliedUnits).toBe(150_000);
+    fails(again, 91, back(), "id_taken");
+  });
+});
+
+describe("inventario · masa y carga", () => {
+  it.each([VEHICLE_HOLD, VEHICLE_RACK])("$name: pesa lo mismo que en la inscripción, zona a zona", (config) => {
+    const { zones, totalMg } = massByZone(rules, vehicleHolder(EXAMPLE_CATALOG, config, "v"));
+    const entry = vehicleLedger(config, EXAMPLE_CATALOG);
+    expect(mgToKg(totalMg)).toBe(EXAMPLE_TOTALS.massKg);
+    expect(Object.fromEntries(zones.map((z) => [z.zone, z.massMg]))).toEqual(entry.massByZoneMg);
+  });
+
+  it.each(Object.entries(ARCHETYPES))("%s: la munición clásica ya pesa en su pieza y no crea recipientes", (_, old) => {
+    const defs = loadCatalog();
+    const h = vehicleHolder(catalogFromModules(CATALOG_VERSION, defs), fromLoadout(old), "v");
+    expect(h.containers).toEqual([]);
+    expect(mgToKg(massByZone(rules, h).totalMg)).toBe(resolveVehicle(old, defs).massKg);
+  });
+
+  it("gastar combustible o munición quita su masa de su zona y de ninguna otra", () => {
+    const s0 = exampleInventory();
+    const s1 = ok(s0, 1, { id: id("alfa"), op: "consume", from: TANK_A, units: 10_000 });
+    const s2 = ok(s1, 1, { id: id("alfa"), op: "consume", from: at("alfa", "magazine"), units: 1 });
+    expect([s0, s1, s2].map((s) => kg(s, "alfa"))).toEqual([3370, 3362, 3360]);
+    const zones = (s: InventoryState) => massByZone(rules, holder(s, "alfa")).zones;
+    const changed = zones(s2).flatMap((z, i) => {
+      const lost = mgToKg(zones(s0)[i].massMg - z.massMg);
+      return lost ? [[z.zone, lost]] : [];
+    });
+    expect(changed).toEqual([
+      ["left", 8],
+      ["center", 2],
+    ]);
+  });
+
+  const haul = (from: { holder: string; container: string }, carrier: string, as = "nuevo"): InventoryOp => ({
+    id: id("bravo"),
+    op: "haul",
+    from,
+    to: { holder: "bravo", carrier, as },
+    ticks: 90,
+  });
+  const CAN = at("posta", "bidon");
+
+  it("el mismo bidón pesa igual en bodega que fuera, y sólo fuera estorba", () => {
+    // Bravo empieza sin su bidón.
+    const bare = vehicleHolder(
+      EXAMPLE_CATALOG,
+      { ...VEHICLE_RACK, carried: [], stock: VEHICLE_RACK.stock.filter((x) => x.container !== "jerry_1") },
+      "bravo",
+    );
+    const start = createInventory(rules, [bare, exampleStation()]);
+    const load = (carrier: string) => {
+      const s = ok(start, 0, haul(CAN, carrier));
+      expect([units(settleInventory(s, 89), "posta", "bidon"), kg(settleInventory(s, 89), "bravo")]).toEqual([
+        50_000, 3325,
+      ]);
+      return settleInventory(s, 90);
+    };
+    const inside = load("hold");
+    const outside = load("rack");
+    expect([kg(inside, "bravo"), kg(outside, "bravo")]).toEqual([3370, 3370]);
+    expect(externallyLoadedZones(holder(inside, "bravo"))).toEqual([]);
+    expect(externallyLoadedZones(holder(outside, "bravo"))).toEqual(["rear"]);
+    expect(units(outside, "posta", "bidon")).toBeUndefined();
+    expect(auditInventory(rules, outside)).toEqual([]);
+
+    // Atado fuera no alimenta: hay que pasarlo antes al depósito. Guardarlo dentro quita el estorbo, no la masa.
+    fails(outside, 91, { id: id("bravo"), op: "consume", from: at("bravo", "nuevo"), units: 1 }, "not_feeding");
+    const stowed = settleInventory(ok(outside, 91, haul(at("bravo", "nuevo"), "hold")), 181);
+    expect(externallyLoadedZones(holder(stowed, "bravo"))).toEqual([]);
+    expect(kg(stowed, "bravo")).toBe(3370);
+  });
+
+  it("sin soporte, sin hueco o por encima del máximo no se carga nada; en el límite justo, sí", () => {
+    const s = exampleInventory();
+    fails(s, 0, haul(CAN, "nada"), "unknown_carrier");
+    fails(s, 0, haul(CAN, "rack", "tank"), "id_taken");
+    fails(s, 0, haul(at("posta", "tanque"), "rack"), "not_portable");
+    const limited = (f: (h: HolderState) => void) => {
+      const h = exampleHolder("bravo");
+      f(h);
+      return createInventory(rules, [h, exampleStation()]);
+    };
+    const rack = (h: HolderState) => h.carriers.find((k) => k.id === "rack")!;
+    fails(
+      limited((h) => (h.maxMassMg = kgToMg(3415) - 1)),
+      0,
+      haul(CAN, "rack"),
+      "mass_limit",
+    );
+    ok(
+      limited((h) => (h.maxMassMg = kgToMg(3415))),
+      0,
+      haul(CAN, "rack"),
+    );
+    fails(
+      limited((h) => (h.externalLimits[0].maxMassMg = kgToMg(90) - 1)),
+      0,
+      haul(CAN, "rack"),
+      "zone_limit",
+    );
+    ok(
+      limited((h) => (h.externalLimits[0].maxMassMg = kgToMg(90))),
+      0,
+      haul(CAN, "rack"),
+    );
+    fails(
+      limited((h) => (rack(h).capacityMl = 119_999)),
+      0,
+      haul(CAN, "rack"),
+      "carrier_limit",
+    );
+  });
+
+  it("recolocar dentro del propio bot no cuenta la carga dos veces", () => {
+    const h = exampleHolder("bravo");
+    h.maxMassMg = kgToMg(3370);
+    const s = createInventory(rules, [h]);
+    ok(s, 0, haul(at("bravo", "jerry_1"), "hold"));
+    ok(s, 0, {
+      id: id("bravo"),
+      op: "transfer",
+      from: at("bravo", "jerry_1"),
+      to: TANK_B,
+      resource: FUEL_REF,
+      units: 20_000,
+    });
+  });
+
+  it.each(REJECTED_HOLDERS)("no despliega: $why", ({ code, holder: bad }) => {
+    expect(() => createInventory(rules, [bad])).toThrow(code);
+  });
+});
+
+describe("inventario · permisos y secreto", () => {
+  it("nadie toca lo de otro vehículo sin que acepte", () => {
+    const s = exampleInventory();
+    const steal: InventoryOp = {
+      id: id("bravo"),
+      op: "transfer",
+      from: TANK_A,
+      to: TANK_B,
+      resource: FUEL_REF,
+      units: 1,
+    };
+    fails(s, 0, steal, "not_accepted");
+    fails(s, 0, { ...steal, id: id("zulu") }, "not_allowed");
+    fails(s, 0, { id: id("bravo"), op: "consume", from: TANK_A, units: 1 }, "not_allowed");
+    fails(s, 0, { id: id("bravo"), op: "supply", to: TANK_B, resource: FUEL_REF, units: 1 }, "not_allowed");
+    fails(s, 0, { id: id("bravo"), op: "lose", from: TANK_A, units: 1 }, "not_allowed");
+  });
+
+  it("el error que ve el bot no dice si lo ajeno existe, qué es ni cuánto queda", () => {
+    const seen = (container: string, qty: number) => {
+      const r = applyInventoryOp(rules, exampleInventory(), 0, {
+        id: id("bravo"),
+        op: "transfer",
+        from: at("posta", container),
+        to: at("bravo", "jerry_1"),
+        resource: FUEL_REF,
+        units: qty,
+      });
+      return errorForBot(r as { code: "invalid_op" }, "bravo");
+    };
+    // No le cabe a él: el mismo error haya mucho, poco, otra cosa o nada.
+    expect(["tanque", "estante", "inventado"].map((c) => seen(c, 1))).toEqual(Array(3).fill("container_full"));
+    const empty = vehicleHolder(
+      EXAMPLE_CATALOG,
+      { ...VEHICLE_RACK, stock: VEHICLE_RACK.stock.filter((x) => x.container !== "tank") },
+      "bravo",
+    );
+    const s = createInventory(rules, [empty, exampleStation()]);
+    const why = ["tanque", "estante", "inventado"].map((container) => {
+      const from = at("posta", container);
+      const op: InventoryOp = { id: id("bravo"), op: "transfer", from, to: TANK_B, resource: FUEL_REF, units: 30_001 };
+      return errorForBot(applyInventoryOp(rules, s, 0, op) as { code: "invalid_op"; holder?: string }, "bravo");
+    });
+    expect(why).toEqual(Array(3).fill("unavailable"));
+  });
+
+  it("cancelar una reserva ajena y una inexistente se responden igual", () => {
+    const s = ok(exampleInventory(), 0, give());
+    fails(s, 1, { id: id("zulu"), op: "cancel", reservation: s.reservations[0].id }, "reservation_not_active");
+    fails(s, 1, { id: id("zulu"), op: "cancel", reservation: "alfa#999999" }, "reservation_not_active");
+  });
+});
+
+describe("inventario · conservación en secuencias generadas", () => {
+  /** Generador determinista: la misma semilla da siempre la misma secuencia. */
+  const generator = (seed: number) => {
+    let x = seed;
+    return (max: number) => {
+      x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+      return Math.floor((x / 2 ** 32) * max);
+    };
+  };
+
+  it("inicial + entradas = final + consumos + pérdidas, tras cada tick y en cualquier orden de llegada", () => {
+    const reached = new Set<string>();
+    for (let seed = 1; seed <= 60; seed++) {
+      const next = generator(seed);
+      const pick = <T>(xs: readonly T[]): T => xs[next(xs.length)];
+      let s = exampleInventory();
+      let seq = 0;
+      const sent: InventoryOp[] = [];
+      for (let tick = 0; tick < 400; tick += 1 + next(20)) {
+        const ops: InventoryOp[] = [];
+        for (let k = next(5); k > 0; k--) {
+          const places = s.holders.flatMap((h) =>
+            h.containers.map((c) => ({ ...at(h.id, c.id), resource: c.resource })),
+          );
+          if (places.length === 0) break;
+          const source = pick(places);
+          const from = at(source.holder, source.container);
+          const resource = source.resource ?? FUEL_REF;
+          const match = places.filter((p) => p.resource === null || p.resource === resource);
+          const { holder: toHolder, container: toContainer } = pick(next(4) ? match : places) ?? source;
+          const to = at(toHolder, toContainer);
+          const actor = pick(["engine", from.holder, to.holder]);
+          const opId = { actor, seq: ++seq };
+          const qty = 1 + next(resource === FUEL_REF ? 15_000 : 4);
+          const agreed = { acceptedBy: actor === from.holder ? to.holder : from.holder };
+          const who = pick(["alfa", "bravo", pick(s.holders).id]);
+          ops.push(
+            pick<InventoryOp>([
+              { id: opId, op: "transfer", from, to, resource, units: qty, ...agreed },
+              { id: opId, op: "transfer", from, to, resource, units: qty, ...agreed },
+              { id: opId, op: "consume", from, units: qty },
+              { id: opId, op: "use", from, units: qty, ticks: 1 + next(90) },
+              { id: opId, op: "lose", from, units: qty },
+              { id: opId, op: "supply", to, resource, units: qty },
+              { id: opId, op: "cancel", reservation: pick(s.reservations)?.id ?? "nada" },
+              { id: opId, op: "haul", from, to: { holder: who, carrier: "hold", as: `b${seq}` }, ticks: 30, ...agreed },
+              next(4) === 0
+                ? { id: opId, op: "destroy", holder: who, wreckId: `resto_${seq}`, storagePermille: next(1001) }
+                : { id: opId, op: "deploy", holder: exampleHolder(who === "alfa" ? "alfa" : "bravo") },
+              // Reenvío de algo ya mandado: no puede contar otra vez.
+              sent.length ? pick(sent) : { id: opId, op: "consume", from, units: qty },
+            ]),
+          );
+        }
+        sent.push(...ops);
+        if (ops.length && next(3) === 0) ops.push(pick(ops));
+        const forward = applyInventoryTick(rules, s, tick, ops);
+        expect(applyInventoryTick(rules, s, tick, [...ops].reverse()).state).toEqual(forward.state);
+        forward.results.forEach((r, i) => {
+          reached.add(r.ok === false ? r.code : r.replayed ? "repetida" : ops[i].op);
+        });
+        s = forward.state;
+        expect(auditInventory(rules, s), `semilla ${seed}, tick ${tick}`).toEqual([]);
+      }
+    }
+    // La secuencia llega de verdad a los casos que importan: si no, no probaría nada.
+    const must = ["transfer", "consume", "use", "lose", "supply", "haul", "cancel", "destroy", "deploy", "repetida"];
+    expect([...reached]).toEqual(expect.arrayContaining([...must, "stale_op", "insufficient_units", "container_full"]));
+    const errors = [...reached].filter((c) => c.includes("_"));
+    expect(INVENTORY_ERRORS).toEqual(expect.arrayContaining(errors));
+  });
+});
