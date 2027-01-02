@@ -191,6 +191,12 @@ export const REJECTED_ORDERS: RejectedOrder[] = [
   { name: "arma recargando", given: { cannon: { readyInTicks: 4 } }, order: fire("cannon"), code: "cooldown" },
   { name: "arma sin munición", given: { cannon: { supplyUnits: 0 } }, order: fire("cannon"), code: "no_ammo" },
   {
+    name: "un kit que se repara a sí mismo",
+    given: { repair_kit: { integrity: 0.5, state: "damaged" } },
+    order: { orderId: "r1", action: "repair", component: "repair_kit", target: "repair_kit" },
+    code: "invalid_target",
+  },
+  {
     name: "reparar lo que está sano",
     order: { orderId: "r1", action: "repair", component: "repair_kit", target: "radio" },
     code: "nothing_to_repair",
