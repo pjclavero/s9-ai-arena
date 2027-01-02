@@ -54,6 +54,7 @@ export function settingSection(key: string): string {
 
 const CTF_KEY = "battles.ctf_enabled";
 const TWO_FACTOR_KEY = "accounts.two_factor_enabled";
+const TRIAL_CATALOG_ENABLED = "battles.trial_catalog_enabled";
 const REGISTRATION_KEY = "accounts.registration_open";
 const ACTIVATION_HOURS_KEY = "accounts.activation_link_hours";
 /** W-20 · límites de uso, en palabras. Los márgenes y los valores los da la API. */
@@ -371,8 +372,8 @@ export function SettingsPage(props: { me: Me; onTwoFactorChange?: () => void }) 
       setPassword("");
       setTotp("");
       setSettings(r.settings);
-      // Las demás pantallas piden o no el código según `me`: hay que releerlo.
-      if (s.key === TWO_FACTOR_KEY) props.onTwoFactorChange?.();
+      // Lo que enseñan las demás pantallas (código 2FA, «Ensayo») sale de `me`: hay que releerlo.
+      if (s.key === TWO_FACTOR_KEY || s.key === TRIAL_CATALOG_ENABLED) props.onTwoFactorChange?.();
       // El aviso de reinicio se ACUMULA hasta que el admin recarga la página: no se pierde con otro cambio.
       setPendingRestart((prev) => [...new Set([...prev, ...r.pendingRestart])]);
     } catch (e) {
