@@ -6,7 +6,14 @@
  */
 import { describe, expect, it } from "vitest";
 import { type VehicleConfig } from "./catalog.js";
-import { filterObservation, impactEffect, ownComponents, withImpact, type InternalWorld } from "./control.js";
+import {
+  evaluateOrders,
+  filterObservation,
+  impactEffect,
+  ownComponents,
+  withImpact,
+  type InternalWorld,
+} from "./control.js";
 import { exampleInventoryRules } from "./examples/inventory.js";
 import { trialSystemsOf } from "./examples/tick.js";
 import { EXAMPLE_CATALOG, EXAMPLE_TOTALS, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
@@ -15,8 +22,10 @@ import {
   auditInventory,
   createInventory,
   ENGINE_ACTOR,
+  errorForBot,
   massByZone,
   vehicleHolder,
+  type InventoryOp,
   type InventoryState,
 } from "./inventory.js";
 import {
@@ -89,8 +98,16 @@ function observe(tick: number, observer: string, parts: ReturnType<typeof ownCom
 
 /** Un tick: daño → inventario → energía. Devuelve el estado con el que se observa el siguiente. */
 function impact(b: ReturnType<typeof battle>, slot: string, damage: number, lostUnits: number) {
+  const hpMax = b.parts.find((c) => c.slot === slot)!.hpMax;
   const effect = impactEffect(
-    { tick: 1, moduleSlot: slot, moduleDamage: damage, killed: false, target: HIT },
+    {
+      tick: 1,
+      moduleSlot: slot,
+      moduleDamage: damage,
+      moduleDestroyed: damage >= hpMax,
+      killed: false,
+      target: HIT,
+    },
     0,
     b.parts,
   );
@@ -168,5 +185,87 @@ describe("los cuatro contratos juntos", () => {
     const restored = restoreSystems(save(after)).domains.inventory as unknown as InventoryState;
     expect(restored).toEqual(after.inventory);
     expect(kgOf(restored, HIT)).toEqual(kgOf(after.inventory, HIT));
+  });
+});
+
+/** Lo que puede mandar un bot averiado o malintencionado, tal como sale de `JSON.parse` o de un SDK propio. */
+const JUNK: unknown[] = [
+  null,
+  undefined,
+  true,
+  0,
+  -1,
+  NaN,
+  1e400,
+  "",
+  "texto",
+  [],
+  [[]],
+  {},
+  { id: null },
+  { id: {}, orderId: {}, op: {}, action: {} },
+  { id: "__proto__", orderId: "__proto__", op: "__proto__", action: "__proto__", component: "__proto__" },
+  { id: "constructor", op: "constructor", action: "constructor", priority: "constructor" },
+  { id: "radar_front", priority: NaN },
+  { id: "radar_front", priority: "0" },
+  { id: "radar_front", priority: -1 },
+  { orderId: "a", action: "aim", component: "ring", mode: "angle", angleRad: 1e400, frame: "hull" },
+  { orderId: "a", action: "repair", component: "repair_kit", target: null },
+  { op: "zzz" },
+  { op: "consume" },
+  { op: "consume", from: null, units: 1 },
+  { op: "consume", from: { holder: HIT, container: "tank" }, units: NaN },
+  { op: "consume", from: { holder: HIT, container: "tank" }, units: "1" },
+  { op: "consume", from: { holder: HIT, container: "tank" }, units: 0.5 },
+  { op: "transfer", from: { holder: HIT, container: "tank" }, to: null, resource: "fuel.trial_diesel@1", units: 1 },
+  { op: "transfer", from: { holder: HIT, container: "tank" }, to: { holder: HIT, container: "jerry_1" }, units: 1 },
+  { op: "use", from: { holder: HIT, container: "repair_kit" }, units: 1, ticks: null },
+  { op: "haul", from: { holder: HIT, container: "jerry_1" }, to: {}, ticks: 1 },
+  { op: "haul", from: { holder: HIT, container: "jerry_1" }, to: { holder: HIT, carrier: "hold" }, ticks: 1 },
+  { op: "cancel", reservation: {} },
+  { op: "supply", to: { holder: HIT, container: "tank" }, resource: "fuel.trial_diesel@1", units: 1 },
+  { op: "destroy", holder: RIVAL, wreckId: "w", storagePermille: 1000 },
+  { op: "deploy", holder: null },
+];
+
+describe("ninguna entrada de un bot lanza ni cambia nada", () => {
+  const b = battle(VEHICLE_RACK);
+  const { self } = observe(1, HIT, b.parts, 150);
+  /** El motor pone el actor y el número; el resto lo escribió el bot. */
+  const signed = (j: unknown, seq: number) =>
+    ({ ...(j && typeof j === "object" ? j : { op: j }), id: { actor: HIT, seq } }) as unknown as InventoryOp;
+  const inventory = (ops: unknown) => applyInventoryTick(exampleInventoryRules, b.inventory, 1, ops as InventoryOp[]);
+  const contents = (s: InventoryState) => s.holders;
+
+  it.each(JUNK.map((j, i) => [i, j] as const))("basura %i: órdenes, inventario y prioridades", (_, junk) => {
+    for (const raw of [junk, [junk]]) {
+      const orders = evaluateOrders(raw, self, 1);
+      expect(orders.accepted).toEqual([]);
+
+      const systems = stepSystems(b.systems, b.params, { priorities: raw as never });
+      expect(systems.state.components).toEqual(stepSystems(b.systems, b.params).state.components);
+    }
+    for (const op of [junk, signed(junk, 1)]) {
+      const { state, results } = inventory([op]);
+      expect(results.map((r) => r.ok)).toEqual([false]);
+      expect(contents(state)).toEqual(contents(b.inventory));
+      expect(state.reservations).toEqual([]);
+      for (const r of results) if (!r.ok) expect(typeof errorForBot(r, HIT)).toBe("string");
+    }
+  });
+
+  it("toda la basura junta, en cualquier orden, no estorba a la orden buena del rival", () => {
+    const good: InventoryOp = {
+      id: { actor: RIVAL, seq: 1 },
+      op: "consume",
+      from: { holder: RIVAL, container: "tank" },
+      units: 1000,
+    };
+    const ops = [...JUNK.map((j, i) => signed(j, i + 1)), good];
+    const [a, z] = [inventory(ops), inventory([...ops].reverse())];
+    expect(z.state).toEqual(a.state);
+    expect(a.results.at(-1)!.ok).toBe(true);
+    expect(unitsIn(a.state, RIVAL, "tank")).toBe(99_000);
+    expect(contents(a.state).find((h) => h.id === HIT)).toEqual(holder(b.inventory, HIT));
   });
 });
