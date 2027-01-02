@@ -152,6 +152,25 @@ export interface ConverterDef {
   euPerUnit: number;
 }
 
+/**
+ * Papel de una pieza de movimiento cuando el tren va por partes. Sin papel, la pieza lo hace todo. Con papeles hacen falta
+ * los cinco, uno de cada; los números de marcha y el consumo van sólo en `engine`.
+ */
+export const DRIVE_ROLES = ["left", "right", "engine", "steering", "transmission"] as const;
+export type DriveRole = (typeof DRIVE_ROLES)[number];
+
+/** Terreno, en milésimas del suelo normal (1000, 0, 1000, 1000). Dónde está lo dice la batalla, no el catálogo. */
+export interface TerrainDef {
+  id: string;
+  version: number;
+  name: string;
+  gripPermille: number;
+  /** Resistencia añadida. */
+  dragPermille: number;
+  fuelPermille: number;
+  noisePermille: number;
+}
+
 /** Ficha de un componente. Los bloques nuevos son opcionales: una ficha `mvp@1` ya es válida. */
 export interface ComponentDef extends Omit<ModuleDefinition, "category" | "slots" | "sensorType" | "power"> {
   category: Exclude<SystemCategory, "chassis">;
@@ -168,6 +187,10 @@ export interface ComponentDef extends Omit<ModuleDefinition, "category" | "slots
   heat?: HeatParams;
   /** Consumo a pleno rendimiento, en unidades enteras. Ausente = no gasta recurso (como hoy). */
   fuelUse?: { resource: string; unitsPerSecond: number };
+  /** Sólo `movement`. */
+  driveRole?: DriveRole;
+  /** Sólo `ammo`, de 0 a 1: lo que se resta a la reducción del blindaje. */
+  penetration?: number;
 }
 
 export interface ChassisDef extends Omit<ModuleDefinition, "category" | "slots"> {
@@ -179,6 +202,8 @@ export interface ChassisDef extends Omit<ModuleDefinition, "category" | "slots">
    * todo menos el chasis.
    */
   structuralMaxMassKg: number;
+  /** Lo que se nota del vehículo vacío; se suma a lo de sus piezas y su carga exterior. */
+  signature?: SignalSignature;
 }
 
 /** `trial` = números de ensayo; nunca vale para competir. */
@@ -198,6 +223,8 @@ export interface VehicleCatalog {
   components: ComponentDef[];
   resources: ResourceDef[];
   containers: PortableContainerDef[];
+  /** Ausente = sólo suelo normal. */
+  terrains?: TerrainDef[];
 }
 
 // ─────────────────────────────────────── Configuración del vehículo ─────────────────────────────

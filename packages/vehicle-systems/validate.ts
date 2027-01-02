@@ -16,6 +16,7 @@ import { validateAmmo, validateLoadout, type Violation } from "../module-catalog
 import {
   contentMassMg,
   contentVolumeMl,
+  DRIVE_ROLES,
   VEHICLE_ZONES,
   type ChassisDef,
   type ComponentDef,
@@ -54,6 +55,7 @@ export const VEHICLE_ISSUE_CODES = [
   "ammo_counted_twice",
   "ammo_not_applicable",
   "weapon_underpowered",
+  "drive_incomplete",
 ] as const;
 export type VehicleIssueCode = (typeof VEHICLE_ISSUE_CODES)[number] | Violation["code"];
 
@@ -309,6 +311,23 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
         `${def.name} no podría disparar: pide ${needEUs} EU/s al hacerlo y el vehículo da ${supplyEUs} como mucho`,
         { instanceId, slot: slot.id },
       );
+    }
+  }
+
+  // ── tren por partes: o una pieza que lo hace todo, o las cinco
+  const drives = [...mounted.values()].filter((m) => m.def.category === "movement");
+  if (drives.some((m) => m.def.driveRole !== undefined)) {
+    for (const role of DRIVE_ROLES) {
+      const n = drives.filter((m) => m.def.driveRole === role).length;
+      if (n !== 1) add("drive_incomplete", `El tren por partes lleva exactamente una pieza «${role}»: hay ${n}`);
+    }
+    for (const { def, slot } of drives) {
+      if (def.driveRole === undefined) {
+        add("drive_incomplete", `${def.name} ya lo hace todo: no va con un tren por partes`, { slot: slot.id });
+      } else if ((def.driveRole === "left" || def.driveRole === "right") && slot.zone !== def.driveRole) {
+        // El daño llega por zonas: la pieza de un lado tiene que estar en ese lado.
+        add("drive_incomplete", `${def.name} no está en su lado del vehículo`, { slot: slot.id });
+      }
     }
   }
 

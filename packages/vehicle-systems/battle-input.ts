@@ -9,15 +9,38 @@
 import type { VehicleSpec } from "../../apps/arena-engine/src/sim/vehicle.js";
 import { resolveVehicle } from "../module-catalog/resolve/index.js";
 import type { VehicleCatalog, VehicleConfig } from "./catalog.js";
+import { terrainShapeIssues } from "./shape.js";
+import type { VersionedRef } from "./units.js";
 import { findComponent, moduleDefinitionsOf, validateVehicle } from "./validate.js";
 
 export const BATTLE_SYSTEMS_SCHEMA = 1;
+
+/** Rectángulo de un terreno, en metros del mapa. Si dos se solapan, manda el último de la lista. */
+export interface TerrainArea {
+  terrain: VersionedRef;
+  min: { x: number; y: number };
+  max: { x: number; y: number };
+}
 
 export interface BattleSystemsInput {
   schema: typeof BATTLE_SYSTEMS_SCHEMA;
   catalog: VehicleCatalog;
   /** Exactamente una entrada por participante, en orden de `botId`. */
   vehicles: { botId: string; config: VehicleConfig }[];
+  /** Ausente = todo el mapa es suelo normal. */
+  terrain?: TerrainArea[];
+}
+
+/** Por qué no valen esas zonas de terreno; `null` si valen. Nunca lanza. */
+export function terrainProblem(areas: unknown, catalog: VehicleCatalog): string | null {
+  const [shape] = terrainShapeIssues(areas);
+  if (shape) return `terreno · ${shape.path || "lista"}: ${shape.message}`;
+  const known = new Set((catalog.terrains ?? []).map((t) => `${t.id}@${t.version}`));
+  for (const a of areas as TerrainArea[]) {
+    if (!known.has(a.terrain)) return `terreno desconocido: ${a.terrain}`;
+    if (!(a.min.x < a.max.x && a.min.y < a.max.y)) return `${a.terrain}: la zona está vacía`;
+  }
+  return null;
 }
 
 const hasOnly = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
@@ -32,7 +55,10 @@ export function battleSystemsProblem(input: unknown, botIds: readonly string[]):
   if (typeof s !== "object" || s === null || s.schema !== BATTLE_SYSTEMS_SCHEMA) return "esquema no admitido";
   if (!Array.isArray(s.vehicles) || s.vehicles.some((v) => typeof v?.botId !== "string")) return "faltan los vehículos";
   // Ni un campo de más: lo que pase de aquí se guarda en la cabecera del replay.
-  if (!hasOnly(s, ["schema", "catalog", "vehicles"]) || s.vehicles.some((v) => !hasOnly(v, ["botId", "config"]))) {
+  if (
+    !hasOnly(s, ["schema", "catalog", "vehicles", "terrain"]) ||
+    s.vehicles.some((v) => !hasOnly(v, ["botId", "config"]))
+  ) {
     return "campo desconocido";
   }
   const expected = [...botIds].sort(byText);
@@ -44,18 +70,21 @@ export function battleSystemsProblem(input: unknown, botIds: readonly string[]):
     const [issue] = validateVehicle(config, s.catalog, { budgetCredits: null });
     if (issue) return `${issue.code}: ${issue.message}`;
   }
-  return s.catalog.model === "systems" ? null : "el catálogo no es del modelo de sistemas";
+  if (s.catalog.model !== "systems") return "el catálogo no es del modelo de sistemas";
+  return s.terrain === undefined ? null : terrainProblem(s.terrain, s.catalog);
 }
 
 /** Une catálogo y configuraciones en el orden fijo. Falla si no se podría jugar. */
 export function battleSystemsInput(
   catalog: VehicleCatalog,
   vehicles: readonly { botId: string; config: VehicleConfig }[],
+  terrain?: TerrainArea[],
 ): BattleSystemsInput {
   const input: BattleSystemsInput = {
     schema: BATTLE_SYSTEMS_SCHEMA,
     catalog,
     vehicles: [...vehicles].sort((a, b) => byText(a.botId, b.botId)),
+    ...(terrain === undefined ? {} : { terrain }),
   };
   const problem = battleSystemsProblem(
     input,
