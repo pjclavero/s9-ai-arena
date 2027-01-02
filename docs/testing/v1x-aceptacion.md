@@ -4,7 +4,7 @@
 
 Qué tiene que demostrar cada equipo (A a F) para dar por buena su parte, qué pruebas vigilan que la V1 no cambia y el guion del escenario integral de cierre.
 
-**Estado:** las pruebas de la V1 existen y se ejecutan. El escenario de cierre es una prueba automática: en una rama sin todos los equipos, los pasos que no se pueden probar salen **saltados** y con el motivo, y un paso saltado no cuenta como probado. Las filas de la matriz están **pendientes** salvo que digan otra cosa.
+**Estado:** las pruebas de la V1 existen y se ejecutan. El escenario de cierre es una prueba automática: en una rama sin todos los equipos, los pasos que no se pueden probar salen **saltados** y con el motivo, y un paso saltado no cuenta como probado. Cada fila de la matriz dice qué fichero la prueba.
 
 ## Índice
 
@@ -104,6 +104,8 @@ Una fila pasa a «probada» cuando se cumple todo:
 3. La ha comprobado alguien distinto de quien la escribió.
 4. Las pruebas de la V1 siguen verdes sin tocar sus valores.
 
+En la matriz, **«con prueba»** quiere decir que se cumple el punto 1. Los equipos comprobaron el punto 2 en sus reglas más importantes, no fila por fila.
+
 ## Comprobaciones comunes
 
 Valen para los seis equipos.
@@ -128,89 +130,89 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| A1 | F | Temporada de prueba y oficial, campeonato con dos torneos y un torneo suelto, creados desde la web | Pendiente |
-| A2 | F | Cerrar una temporada conserva su clasificación y su historial consultables | Pendiente |
-| A3 | N | No se cierra con torneos pendientes; la respuesta dice cuáles y por qué | Pendiente |
-| A4 | N | Un torneo con una batalla jugada no cambia de temporada | Pendiente |
-| A5 | N | Un torneo de prueba o amistoso no mueve ninguna fila oficial | Pendiente |
-| A6 | P | Quien organiza gestiona sus torneos, pero no abre ni cierra temporadas | Pendiente |
-| A7 | C | Dos activaciones a la vez dejan una sola temporada oficial activa | Pendiente |
-| A8 | C | Cerrar la temporada mientras se crea un torneo en ella: uno de los dos falla limpio | Pendiente |
-| A9 | C | Un resultado que llega tarde a una temporada cerrada tiene un destino definido y probado | Pendiente |
-| A10 | V | Sin elegir temporada, la clasificación y los tres torneos abiertos siguen como estaban | Pendiente |
-| A11 | V | Cambiar de temporada en la web no enseña datos guardados de la anterior | Pendiente |
+| A1 | F | Temporada de prueba y oficial, campeonato con dos torneos y un torneo suelto, creados desde la web | Con prueba: `v1x-seasons-page.test.tsx`, `v1x-competition-pages.test.tsx`, `v1x-escenario.spec.ts` |
+| A2 | F | Cerrar una temporada conserva su clasificación y su historial consultables | Con prueba: `v1x-seasons.test.ts`, `v1x-integration.test.ts` |
+| A3 | N | No se cierra con torneos pendientes; la respuesta dice cuáles y por qué | Con prueba: `v1x-seasons.test.ts` |
+| A4 | N | Un torneo con una batalla jugada no cambia de temporada | Con prueba: `v1x-seasons.test.ts` |
+| A5 | N | Un torneo de prueba o amistoso no mueve ninguna fila oficial | Con prueba: `v1x-seasons.test.ts` |
+| A6 | P | Quien organiza gestiona sus torneos, pero no abre ni cierra temporadas | Con prueba: `v1x-seasons.test.ts`, `v1x-championships.test.ts` |
+| A7 | C | Dos activaciones a la vez dejan una sola temporada oficial activa | Con prueba: `v1x-seasons.test.ts` |
+| A8 | C | Cerrar la temporada mientras se crea un torneo en ella: uno de los dos falla limpio | Con prueba: `v1x-seasons.test.ts` |
+| A9 | C | Un resultado que llega tarde a una temporada cerrada tiene un destino definido y probado | Con prueba: `v1x-seasons.test.ts`, `v1x-integration.test.ts` |
+| A10 | V | Sin elegir temporada, la clasificación y los tres torneos abiertos siguen como estaban | Con prueba: `v1x-seasons.test.ts`, `v1-compat.test.ts` |
+| A11 | V | Cambiar de temporada en la web no enseña datos guardados de la anterior | Con prueba: `v1x-competition-pages.test.tsx` |
 
 ### B · Plantillas y puntos deportivos
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| B1 | F | Liga clásica, campeonato de ocho torneos con los seis mejores y final doble, y amistoso: puntos calculados a mano en la prueba | Pendiente |
-| B2 | F | El multiplicador se aplica antes de elegir los mejores, y una sola vez | Pendiente |
-| B3 | F | La web explica cada posición: qué suma, qué se descarta y qué desempata | Pendiente |
-| B4 | N | Se rechazan la plantilla incoherente y el dato que el motor no entrega | Pendiente |
-| B5 | N | Quien organiza no supera los límites del administrador, tampoco importando un fichero | Pendiente |
-| B6 | N | Anulada, fallida, límite técnico y descanso puntúan según su regla, nunca por omisión | Pendiente |
-| B7 | C | Editar la plantilla durante un torneo no cambia sus reglas ni su huella | Pendiente |
-| B8 | C | Recalcular dos veces, o en otro orden, da la misma tabla | Pendiente |
-| B9 | V | Un torneo sin plantilla mantiene 3, 1 y 0 y los desempates de la V1 | Pendiente |
+| B1 | F | Liga clásica, campeonato de ocho torneos con los seis mejores y final doble, y amistoso: puntos calculados a mano en la prueba | Con prueba: `scoring.test.ts`, `v1x-rule-templates.test.ts` |
+| B2 | F | El multiplicador se aplica antes de elegir los mejores, y una sola vez | Con prueba: `scoring.test.ts`, `v1x-integration.test.ts` |
+| B3 | F | La web explica cada posición: qué suma, qué se descarta y qué desempata | Con prueba: `v1x-competition-pages.test.tsx`, `v1x-rule-templates.test.tsx` |
+| B4 | N | Se rechazan la plantilla incoherente y el dato que el motor no entrega | Con prueba: `v1x-rule-templates.test.ts`, `scoring.test.ts` |
+| B5 | N | Quien organiza no supera los límites del administrador, tampoco importando un fichero | Con prueba: `v1x-rule-templates.test.ts`, `scoring.test.ts` |
+| B6 | N | Anulada, fallida, límite técnico y descanso puntúan según su regla, nunca por omisión | Con prueba: `scoring.test.ts`, `match-outcomes.test.ts` |
+| B7 | C | Editar la plantilla durante un torneo no cambia sus reglas ni su huella | Con prueba: `v1x-rule-templates.test.ts`, `v1x-integration.test.ts` |
+| B8 | C | Recalcular dos veces, o en otro orden, da la misma tabla | Con prueba: `match-outcomes.test.ts`, `v1x-escenario.e2e.test.ts` |
+| B9 | V | Un torneo sin plantilla mantiene 3, 1 y 0 y los desempates de la V1 | Con prueba: `v1x-rule-templates.test.ts`, `match-outcomes.test.ts` |
 
 ### C · Tres Elo
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| C1 | F | Una versión nueva conserva el Elo del bot y abre el suyo | Pendiente |
-| C2 | F | Un equipo conserva su Elo al cambiar de integrantes, y queda quién jugó | Pendiente |
-| C3 | N | Con cuatro integrantes, el equipo suma un solo resultado | Pendiente |
-| C4 | N | Práctica, prueba, descanso, fallo técnico y resultado importado: cero apuntes | Pendiente |
-| C5 | N | Ganar un campeonato no da Elo, y los puntos no dependen del Elo | Pendiente |
-| C6 | C | El mismo trabajo repetido y dos resultados a la vez: un apunte por sujeto y batalla | Pendiente |
-| C7 | C | Anular en laboratorio deshace los tres Elo y no se puede deshacer dos veces | Pendiente |
-| C8 | F | Con herencia parcial, el historial reconstruye el valor desde la base guardada | Pendiente |
-| C9 | V | El Elo de bot de `season-1` no se mueve ni una milésima; una serie a tres sigue dando un apunte por batalla | Base probada con `V1_ELO`; falta con el código de C |
+| C1 | F | Una versión nueva conserva el Elo del bot y abre el suyo | Con prueba: `scoped-ratings.test.ts` |
+| C2 | F | Un equipo conserva su Elo al cambiar de integrantes, y queda quién jugó | Con prueba: `scoped-ratings.test.ts` |
+| C3 | N | Con cuatro integrantes, el equipo suma un solo resultado | Con prueba: `rating-scopes.test.ts`, `scoped-ratings.test.ts` |
+| C4 | N | Práctica, prueba, descanso, fallo técnico y resultado importado: cero apuntes | Con prueba: `scoped-ratings.test.ts`, `v1x-seasons.test.ts` |
+| C5 | N | Ganar un campeonato no da Elo, y los puntos no dependen del Elo | Con prueba: `v1x-integration.test.ts` |
+| C6 | C | El mismo trabajo repetido y dos resultados a la vez: un apunte por sujeto y batalla | Con prueba: `scoped-ratings.test.ts` |
+| C7 | C | Anular en laboratorio deshace los tres Elo y no se puede deshacer dos veces | Con prueba: `scoped-ratings.test.ts`, `v1x-champion.test.ts` |
+| C8 | F | Con herencia parcial, el historial reconstruye el valor desde la base guardada | No aplica todavía: la herencia parcial se guarda, pero ninguna temporada puede usarla (`scoped-ratings.test.ts`) |
+| C9 | V | El Elo de bot de `season-1` no se mueve ni una milésima; una serie a tres sigue dando un apunte por batalla | Con prueba: `v1-compat.test.ts`, `scoped-ratings.test.ts` |
 
 ### D · Plantilla y alineaciones
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| D1 | F | 4 contra 4 automático, con reservas y los dos capitanes desconectados | Pendiente |
-| D2 | F | Un titular no disponible se sustituye según el orden guardado, con el motivo registrado | Pendiente |
-| D3 | N | Cambio fuera de plazo, bot repetido, ajeno, no elegible o fuera de presupuesto: rechazado | Pendiente |
-| D4 | N | Sin alineación válida se aplica la política aprobada, sin esperar para siempre | Pendiente, depende de ADR-037 |
-| D5 | P | Antes del plazo, el rival y el público reciben lo mismo con alineación y sin ella: estado, cuerpo y código de error | Pendiente |
-| D6 | P | Lo mismo en listados de batallas, auditoría, estadísticas, exportaciones, eventos, visor y emisión | Pendiente |
-| D7 | C | El plazo cierra a la vez para los dos bandos, con el reloj del servidor | Pendiente |
-| D8 | C | Cambiar en el instante del cierre: entra entero o no entra | Pendiente |
-| D9 | V | Un torneo sin política de plantilla juega con lo inscrito | Pendiente |
+| D1 | F | 4 contra 4 automático, con reservas y los dos capitanes desconectados | Con prueba: `v1x-integration.e2e.test.ts`, `v1x-escenario.e2e.test.ts` |
+| D2 | F | Un titular no disponible se sustituye según el orden guardado, con el motivo registrado | Con prueba: `lineup.test.ts`, `lineups-e2e.test.ts` |
+| D3 | N | Cambio fuera de plazo, bot repetido, ajeno, no elegible o fuera de presupuesto: rechazado | Con prueba: `lineups-api.test.ts`, `lineup.test.ts` |
+| D4 | N | Sin alineación válida se aplica la política aprobada, sin esperar para siempre | Con prueba: `lineups-api.test.ts`, `lineup.test.ts`. La política se puede elegir; la definitiva depende de ADR-037 |
+| D5 | P | Antes del plazo, el rival y el público reciben lo mismo con alineación y sin ella: estado, cuerpo y código de error | Con prueba: `lineups-secrecy.test.ts` |
+| D6 | P | Lo mismo en listados de batallas, auditoría, estadísticas, exportaciones, eventos, visor y emisión | Con prueba: `lineups-secrecy.test.ts` |
+| D7 | C | El plazo cierra a la vez para los dos bandos, con el reloj del servidor | Con prueba: `lineups-api.test.ts`, `lineups-secrecy.test.ts` |
+| D8 | C | Cambiar en el instante del cierre: entra entero o no entra | Con prueba: `lineups-api.test.ts` |
+| D9 | V | Un torneo sin política de plantilla juega con lo inscrito | Con prueba: `lineups-api.test.ts`, `v1x-integration.e2e.test.ts` |
 
 ### E · Mapas, bandos y despliegue
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| E1 | F | Mejor de tres con siete mapas y vetos: la misma semilla da la misma decisión | Pendiente |
-| E2 | F | El cambio de bando ocurre una sola vez por partida y no altera quién gana la serie | Pendiente |
-| E3 | F | Formación en un mapa asimétrico, para los dos bandos, sin salirse ni chocar | Pendiente |
-| E4 | N | Formación imposible: se usa la alternativa, igual cada vez, y queda anotado | Pendiente |
-| E5 | N | No se aceptan rutas, órdenes ni movimiento posterior al inicio | Pendiente |
-| E6 | P | El mapa secreto no aparece en ninguna respuesta ni se deduce de una validación | Pendiente |
-| E7 | P | Un bot no recibe la formación rival al empezar | Base probada con `V1_MENSAJES`; falta con despliegue real |
-| E8 | F | El replay con despliegue se verifica y enseña la salida real | Pendiente |
-| E9 | F | El editor se maneja sólo con teclado | Pendiente |
-| E10 | V | Sin despliegue, el hash y la cabecera son los de la V1 | Base probada con `V1_HASH`; falta con el código de E |
+| E1 | F | Mejor de tres con siete mapas y vetos: la misma semilla da la misma decisión | Con prueba: `map-selection.test.ts`, `v1x-e-deployment.e2e.test.ts` |
+| E2 | F | El cambio de bando ocurre una sola vez por partida y no altera quién gana la serie | Con prueba: `v1x-e-deployment.e2e.test.ts` |
+| E3 | F | Formación en un mapa asimétrico, para los dos bandos, sin salirse ni chocar | Con prueba: `deployment.test.ts`, `v1x-e-deployment.e2e.test.ts` |
+| E4 | N | Formación imposible: se usa la alternativa, igual cada vez, y queda anotado | Con prueba: `deployment.test.ts`, `v1x-e-deployment.e2e.test.ts` |
+| E5 | N | No se aceptan rutas, órdenes ni movimiento posterior al inicio | Con prueba: `formation.test.ts` |
+| E6 | P | El mapa secreto no aparece en ninguna respuesta ni se deduce de una validación | Con prueba: `v1x-e-deployment.e2e.test.ts` |
+| E7 | P | Un bot no recibe la formación rival al empezar | Con prueba: `deployment-bots.test.ts` |
+| E8 | F | El replay con despliegue se verifica y enseña la salida real | Con prueba: `deployment.test.ts`, `v1x-e-deployment.e2e.test.ts` |
+| E9 | F | El editor se maneja sólo con teclado | Con prueba: `v1x-e-formations.test.tsx` |
+| E10 | V | Sin despliegue, el hash y la cabecera son los de la V1 | Con prueba: `v1-compat-battle.test.ts`, `deployment.test.ts` |
 
 ### F · Memoria e intercambio
 
 | Código | Tipo | Qué se comprueba | Estado |
 |---|---|---|---|
-| F1 | F | Guardar M, descargarla, importarla y usar dos copias; M queda intacta | Pendiente |
-| F2 | F | Python y JavaScript leen y escriben lo mismo, con acentos, decimales y claves desordenadas | Pendiente |
-| F3 | N | Fichero dañado, demasiado grande, muy anidado o comprimido con trampa: rechazado sin agotar memoria | Pendiente |
-| F4 | N | Disco lleno o corte a mitad: queda la memoria anterior completa | Pendiente |
-| F5 | P | Nadie lee la memoria de otra cuenta, equipo, versión o competición | Pendiente |
-| F6 | P | El replay público no contiene memoria | Pendiente |
-| F7 | C | Dos batallas a la vez y un trabajo repetido: cada aportación cuenta una vez | Pendiente |
-| F8 | C | El orden en que terminan los bots no cambia la memoria resultante | Pendiente |
-| F9 | N | Una batalla cancelada o con fallo técnico no escribe en la memoria oficial | Pendiente |
-| F10 | V | Con la memoria apagada, el bot recibe exactamente los mensajes de la V1 | Base probada con `V1_MENSAJES`; falta con el código de F |
+| F1 | F | Guardar M, descargarla, importarla y usar dos copias; M queda intacta | Con prueba: `memory-acceptance.test.ts` |
+| F2 | F | Python y JavaScript leen y escriben lo mismo, con acentos, decimales y claves desordenadas | Con prueba: `sdks/javascript/tests/memory.test.ts`, `sdks/python/tests/test_memory.py`, `test_memory_hash.py` |
+| F3 | N | Fichero dañado, demasiado grande, muy anidado o comprimido con trampa: rechazado sin agotar memoria | Con prueba: `memory-acceptance.test.ts`, `memory.test.ts` |
+| F4 | N | Disco lleno o corte a mitad: queda la memoria anterior completa | Con prueba: `memory-battles.test.ts` |
+| F5 | P | Nadie lee la memoria de otra cuenta, equipo, versión o competición | Con prueba: `memory-acceptance.test.ts`, `memory-battles.test.ts` |
+| F6 | P | El replay público no contiene memoria | Con prueba: `memory-acceptance.test.ts`, `v1x-escenario.e2e.test.ts` |
+| F7 | C | Dos batallas a la vez y un trabajo repetido: cada aportación cuenta una vez | Con prueba: `memory-battles.test.ts` |
+| F8 | C | El orden en que terminan los bots no cambia la memoria resultante | Con prueba: `memory-battles.test.ts`, `memory.test.ts` |
+| F9 | N | Una batalla cancelada o con fallo técnico no escribe en la memoria oficial | Con prueba: `memory-runner.test.ts`, `memory-battles.test.ts` |
+| F10 | V | Con la memoria apagada, el bot recibe exactamente los mensajes de la V1 | Con prueba: `protocol-server-memory.test.ts` |
 
 ## Escenario integral de cierre
 
