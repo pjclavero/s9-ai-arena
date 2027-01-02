@@ -80,8 +80,8 @@ describe("T7.5 conformidad con el contrato de E1", () => {
   // + 12 de alineaciones (v1x:D).
   // + 10 de mapas y despliegue (v1x:E): formaciones, política de mapas, preparación, decisiones y salida.
   // + 16 de memoria de los bots (v1x:F, MB-201).
-  it("el contrato tiene 266 operaciones (12 de alineaciones + 10 de mapas y despliegue + 16 de memoria + 5 de anular resultado y revisar al campeón + 2 de reglas y tabla de campeonato + 8 de Elo + 11 de plantillas y reglas + 9 de temporadas + 6 de campeonatos + 65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 1 ADM-8 + 5 MOD-WEB + 4 ADM-7 + 1 W-17 + 6 W-13 + 1 W-08 + 3 W-19 + 7 TD-041)", () => {
-    expect(loadContract().operations.length).toBe(266);
+  it("el contrato tiene 270 operaciones (4 de grabaciones + 12 de alineaciones + 10 de mapas y despliegue + 16 de memoria + 5 de anular resultado y revisar al campeón + 2 de reglas y tabla de campeonato + 8 de Elo + 11 de plantillas y reglas + 9 de temporadas + 6 de campeonatos + 65 de R11 + 5 de versionado A9 + 7 de contenido FC-C + 3 de replays TD-004 + 2 ELIG + 1 R-RULES + 14 streaming + 1 VISIBILIDAD + 1 #255 + 2 MG + 1 #289 + 4 #290 + 7 ADM-1 + 4 ADM-3 + 5 INVITACIÓN + 5 ADM-SETUP + 3 ACC-2FA + 3 PR-6 + 8 ADM-4 + 2 ADM-4b + 8 PR-7/8 + 8 ADM-6 + 1 ADM-8 + 5 MOD-WEB + 4 ADM-7 + 1 W-17 + 6 W-13 + 1 W-08 + 3 W-19 + 7 TD-041)", () => {
+    expect(loadContract().operations.length).toBe(270);
   });
 
   it("toda operación del contrato está implementada o declarada pendiente con motivo", () => {

@@ -24,6 +24,8 @@ import { m043_deployment } from "./migration-043.js";
 import { m044_bot_memory } from "./migration-044.js";
 // v1x:A · campeón provisional · import de la migración 045
 import { m045_champion_review } from "./migration-045.js";
+// Equipo L · grabaciones
+import { m048_streaming_recordings } from "./migration-048.js";
 
 export interface Migration {
   name: string;
@@ -2116,6 +2118,7 @@ export const MIGRATIONS: Migration[] = [
   m044_bot_memory,
   // v1x:A · campeón provisional · migración 045
   m045_champion_review,
+  m048_streaming_recordings,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2269,6 +2272,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "044_bot_memory",
   // v1x:A · tabla y columna propias (migration-045.test.ts). Se niega si ya hay historial.
   "045_champion_review",
+  // MB-045 · tabla propia (migration-048.test.ts). Se niega si hay grabaciones protegidas.
+  "048_streaming_recordings",
 ]);
 
 /**

@@ -56,6 +56,7 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   streaming_credentials: { s9_api: RW },
   streaming_ingests: { s9_api: RIU },
   streaming_sessions: { s9_api: RW },
+  streaming_recordings: { s9_api: RIU },
   // ── Equipos, mapas y catálogo ──
   // v1x:F · el worker sólo lee quién es el capitán: a su cuenta le cuenta la memoria del equipo.
   teams: { s9_api: RW, s9_worker: "SELECT (id, captain_id)" },

@@ -77,6 +77,8 @@ import type { BotManagerClient } from "./services/bot-manager.js";
 import { QueueBotManager } from "./services/bot-manager.js";
 import { keyRoutes } from "./routes/keys.js";
 import { streamingRoutes } from "./routes/streaming.js";
+import { recordingRoutes } from "./routes/recordings.js";
+import { recordingsDirFromEnv } from "./services/recordings.js";
 import { streamerClientFromEnv, type StreamerClient } from "./services/streamer-client.js";
 import type { BotBuildLimiters } from "./routes/bots.js";
 
@@ -175,6 +177,8 @@ export interface AppConfig {
   overview?: Omit<AdminOverviewDeps, "streamer">;
   /** W-17 · Versiones y comprobaciones: reloj, entorno y lectura de versiones (sólo tests los sustituyen). */
   platformChecks?: PlatformCheckDeps;
+  /** MB-045 · Carpeta de los MP4 (por defecto, `video` dentro de REPLAYS_DIR, montado en sólo lectura). */
+  recordingsDir?: string;
   streamingPublicKey?: () => { pem: string; kid: string } | null;
   broadcastBaseUrl?: string;
   /**
@@ -380,6 +384,7 @@ export function createApp(cfg: AppConfig): express.Express {
       setGauge: (n, v) => metricsRegistry.setGauge(n, v),
     }),
   );
+  app.use(recordingRoutes(cfg.db, { streamer, dir: cfg.recordingsDir ?? recordingsDirFromEnv() }));
   const realBattleRuns = cfg.realBattleRuns ?? battleRunConfigFromEnv();
   // R-RULES · antes que battleRoutes: POST /battles/rules-check es una ruta fija.
   app.use(battleRulesRoutes(cfg.db));

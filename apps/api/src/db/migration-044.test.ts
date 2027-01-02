@@ -11,7 +11,7 @@ import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed, rollbackOne } from
 
 let h: TestDbHandle;
 const NAME = "044_bot_memory";
-const NEXT = "045_champion_review";
+const NEXT = ["048_streaming_recordings", "045_champion_review"]; // las posteriores, de la última a la primera
 const ids: Record<"user" | "bot" | "team" | "tournament" | "battle", string> = {} as never;
 
 const result = (q: Promise<unknown>) =>
@@ -179,7 +179,7 @@ describe("migración 044_bot_memory", () => {
   });
 
   it("[MIG044_ROLLBACK_1] `rollback:1` también se niega con algo aprendido, y sin nada la deshace", async () => {
-    await rollbackNamed(h.db, NEXT); // pasa a ser la última aplicada
+    for (const name of NEXT) await rollbackNamed(h.db, name); // pasa a ser la última aplicada
     const [{ id }] = await h.db("memory_spaces").insert(space()).returning("id");
     await h.db("memory_snapshots").insert(snapshot(id));
     await expect(rollbackOne(h.db)).rejects.toThrow(/044_bot_memory ya no se puede revertir.*memorias guardadas/);
@@ -187,6 +187,6 @@ describe("migración 044_bot_memory", () => {
     await h.db("memory_snapshots").delete();
     await rollbackOne(h.db);
     expect(await h.db.schema.hasTable("memory_spaces")).toBe(false);
-    for (const name of [NAME, NEXT]) await migrateNamed(h.db, name);
+    for (const name of [NAME, ...[...NEXT].reverse()]) await migrateNamed(h.db, name);
   });
 });

@@ -37,6 +37,7 @@ const ISSUER = "s9-ai-arena";
 /** Audiencias por tipo de token: separan el dominio de cada credencial. */
 const AUD_SESSION = "s9-arena/session";
 const AUD_SPECTATE = "s9-arena/spectate";
+const AUD_RECORDING = "s9-arena/recording";
 
 /**
  * Lee un secreto del archivo apuntado por `fileVar` (patrón Docker secrets), con
@@ -119,6 +120,38 @@ export function verifyAccessToken(token: string): AccessClaims | null {
       audience: AUD_SESSION,
     }) as jwt.JwtPayload;
     if (typeof p.sub !== "string" || typeof p.sid !== "string") return null;
+    return { sub: p.sub, sid: p.sid };
+  } catch {
+    return null;
+  }
+}
+
+/** MB-045 · Lo que dura el pase para ver o descargar UNA grabación: cubre un vídeo largo con pausas. */
+export const RECORDING_TICKET_TTL_S = 6 * 3600;
+
+/**
+ * MB-045 · Pase para pedir el vídeo de una grabación desde `<video>` o un enlace, que no pueden mandar `Authorization`.
+ * Viaja en una cookie httpOnly, nunca en la URL. Sólo dice QUIÉN es y QUÉ grabación: la sesión y el rol se comprueban
+ * en la base en cada petición, como con el token de acceso.
+ */
+export function signRecordingTicket(claims: AccessClaims, recordingId: string): string {
+  return jwt.sign({ sid: claims.sid, rec: recordingId }, sessionSecret(), {
+    algorithm: TOKEN_ALG,
+    subject: claims.sub,
+    expiresIn: RECORDING_TICKET_TTL_S,
+    issuer: ISSUER,
+    audience: AUD_RECORDING,
+  });
+}
+
+export function verifyRecordingTicket(token: string, recordingId: string): AccessClaims | null {
+  try {
+    const p = jwt.verify(token, sessionSecret(), {
+      algorithms: [TOKEN_ALG],
+      issuer: ISSUER,
+      audience: AUD_RECORDING,
+    }) as jwt.JwtPayload;
+    if (typeof p.sub !== "string" || typeof p.sid !== "string" || p.rec !== recordingId) return null;
     return { sub: p.sub, sid: p.sid };
   } catch {
     return null;

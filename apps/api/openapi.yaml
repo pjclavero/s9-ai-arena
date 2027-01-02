@@ -268,7 +268,10 @@ info:
   # 0.50.0 · 2FA desactivable para toda la plataforma (aditivo, sin operaciones nuevas): updateSystemSettings admite
   # `accounts.two_factor_enabled`. Apagada, no se pide segundo factor en ninguna operación; start2faEnrollment,
   # confirm2faEnrollment, regenerateRecoveryCodes y disable2fa responden 409 `two_factor_off`, y getMe da `twoFactorAvailable: false`.
-  version: 0.50.0
+  # 0.53.0 · MB-045 y MB-046, gestión de grabaciones (aditivo): deleteStreamingRecordings, protectStreamingRecording,
+  # openStreamingRecording y getStreamingRecordingMedia. listStreamingRecordings pagina, filtra y responde también con el
+  # streamer parado (antes, 503). 0.51.0 y 0.52.0 están reservadas para otra rama.
+  version: 0.53.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -3061,17 +3064,153 @@ paths:
     get:
       tags: [streaming]
       operationId: listStreamingRecordings
-      summary: 'Grabaciones MP4 del modo record: ruta lógica, número, tamaño y espacio libre.'
+      summary: >-
+        Grabaciones MP4 del modo «Sólo grabar», de la más reciente a la más antigua, con su estado, su sesión y lo que
+        contienen, y el espacio ocupado y libre. Responde también con el streamer parado. Lo que no se sabe va en null.
       x-min-role: admin
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { name: q, in: query, description: 'Fichero, torneo, bot o identificador de batalla o de sesión', schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: '#/components/schemas/RecordingStatus' } }
+        - { name: protected, in: query, schema: { type: string, enum: ['true', 'false'] } }
+        - { name: content, in: query, description: Qué se eligió grabar, schema: { type: string, enum: [battle, tournament, unknown] } }
+        - { name: from, in: query, description: Empezadas desde este instante, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Empezadas hasta este instante, schema: { type: string, format: date-time } }
       responses:
-        '200': { description: Grabaciones, content: { application/json: { schema: { type: object } } } }
+        '200': { description: Página de grabaciones, content: { application/json: { schema: { $ref: '#/components/schemas/RecordingPage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /admin/streaming/recordings/delete:
+    post:
+      tags: [streaming]
+      operationId: deleteStreamingRecordings
+      summary: >-
+        Borra para siempre las grabaciones elegidas (de 1 a 100) y dice, una por una, cuáles no y por qué. Nunca borra una
+        protegida ni una en curso: lo decide el servidor al borrar. Necesita el streamer en marcha. Cada borrado se audita.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, confirm]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 100, items: { type: string, format: uuid } }
+                confirm: { type: boolean, const: true }
+      responses:
+        '200':
+          description: Qué se ha borrado y qué no
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted, skipped]
+                properties:
+                  deleted:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, fileName, sizeBytes]
+                      properties:
+                        id: { type: string, format: uuid }
+                        fileName: { type: string }
+                        sizeBytes: { type: integer }
+                  skipped:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, fileName, reason]
+                      properties:
+                        id: { type: string, format: uuid }
+                        fileName: { type: [string, 'null'] }
+                        reason: { type: string, enum: [not_found, protected, in_progress, error] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: El streamer instalado no sabe borrar, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '502': { description: El streamer ha rechazado la orden, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '503': { description: Streamer no disponible, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/streaming/recordings/{recordingId}/protection:
+    parameters: [{ name: recordingId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      tags: [streaming]
+      operationId: protectStreamingRecording
+      summary: Protege una grabación del borrado, a mano y automático, o le quita la protección. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [protected], properties: { protected: { type: boolean } } }
+      responses:
+        '200':
+          description: Cómo queda
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, protected]
+                properties: { id: { type: string, format: uuid }, protected: { type: boolean } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/streaming/recordings/{recordingId}/access:
+    parameters: [{ name: recordingId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      tags: [streaming]
+      operationId: openStreamingRecording
+      summary: >-
+        Abre una grabación para verla o descargarla desde el navegador: deja una cookie httpOnly que sólo sirve para el
+        vídeo de ESTA grabación, caduca a las 6 horas y deja de valer al cerrar la sesión. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [purpose], properties: { purpose: { type: string, enum: [play, download] } } }
+      responses:
+        '200':
+          description: Lista para pedir el vídeo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, fileName, sizeBytes, expiresAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  fileName: { type: string }
+                  sizeBytes: { type: integer }
+                  expiresAt: { type: string, format: date-time }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Se está grabando todavía, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '503': { description: La API no puede leer la carpeta de grabaciones, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/streaming/recordings/{recordingId}/media:
+    parameters: [{ name: recordingId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      tags: [streaming]
+      operationId: getStreamingRecordingMedia
+      summary: >-
+        El vídeo MP4, entero o por partes (`Range`, `If-Range`; también HEAD). Admite el token de siempre o la cookie de
+        openStreamingRecording; en los dos casos se comprueban la sesión y el rol en cada petición.
+      x-min-role: admin
+      parameters:
+        - { name: download, in: query, description: '1 = como fichero adjunto', schema: { type: string, enum: ['1'] } }
+      responses:
+        '200': { description: El vídeo entero, content: { video/mp4: { schema: { type: string, format: binary } } } }
+        '206': { description: El tramo pedido, content: { video/mp4: { schema: { type: string, format: binary } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Se está grabando todavía, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '416': { description: El tramo pedido está fuera del fichero }
+        '503': { description: La API no puede leer la carpeta de grabaciones, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/streaming/retention:
     post:
       tags: [streaming]
       operationId: applyStreamingRetention
-      summary: 'Aplica la política de retención de MP4 ahora (o la simula con dryRun). Nunca borra replays, otros ficheros ni la grabación en curso; cada borrado se audita.'
+      summary: 'Aplica la política de retención de MP4 ahora (o la simula con dryRun). Nunca borra replays, otros ficheros ni grabaciones en curso o protegidas; cada borrado se audita.'
       x-min-role: admin
       requestBody:
         content:
@@ -3083,6 +3222,7 @@ paths:
       responses:
         '200': { description: Resultado, content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { description: Hay grabaciones protegidas y el streamer instalado no las respetaría, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '503': { description: Streamer no disponible, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/streaming/audit:
@@ -5901,6 +6041,69 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   schemas:
+    RecordingStatus:
+      type: string
+      description: 'recording = grabándose; incomplete = el MP4 no se cerró bien; unknown = no se ha podido comprobar'
+      enum: [recording, complete, incomplete, unknown]
+    StreamingRecording:
+      type: object
+      required: [id, fileName, startedAt, modifiedAt, sizeBytes, status, durationMs, width, height, protected, protectedAt, session, target, tournament, battles]
+      properties:
+        id: { type: string, format: uuid }
+        fileName: { type: string }
+        startedAt: { type: string, format: date-time }
+        modifiedAt: { type: string, format: date-time }
+        sizeBytes: { type: integer }
+        status: { $ref: '#/components/schemas/RecordingStatus' }
+        durationMs: { type: [integer, 'null'] }
+        width: { type: [integer, 'null'] }
+        height: { type: [integer, 'null'] }
+        protected: { type: boolean }
+        protectedAt: { type: [string, 'null'], format: date-time }
+        session:
+          type: [object, 'null']
+          description: Sesión de emisión que la grabó; null = no se sabe
+          properties:
+            id: { type: string, format: uuid }
+            mode: { type: string }
+            startedAt: { type: string, format: date-time }
+            stoppedAt: { type: [string, 'null'], format: date-time }
+        target:
+          type: [object, 'null']
+          description: Qué se eligió grabar
+          properties:
+            kind: { type: string, enum: [battle, tournament] }
+            id: { type: string, format: uuid }
+        tournament:
+          type: [object, 'null']
+          properties: { id: { type: string, format: uuid }, name: { type: string } }
+        battles:
+          type: array
+          description: Batallas jugadas mientras se grababa
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              label: { type: string }
+              status: { type: string }
+              startedAt: { type: [string, 'null'], format: date-time }
+    RecordingPage:
+      type: object
+      required: [items, nextCursor, total, count, totalBytes, protectedCount, protectedBytes, dir, streamerReachable, folderReadable, disk]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/StreamingRecording' } }
+        nextCursor: { type: [string, 'null'] }
+        total: { type: integer, description: Cuántas cumplen los filtros }
+        count: { type: integer, description: Cuántas hay en total }
+        totalBytes: { type: integer }
+        protectedCount: { type: integer }
+        protectedBytes: { type: integer }
+        dir: { type: string }
+        streamerReachable: { type: boolean }
+        folderReadable: { type: boolean, description: 'false = la API no lee la carpeta: la lista es la última conocida' }
+        disk:
+          type: [object, 'null']
+          properties: { totalBytes: { type: integer }, freeBytes: { type: integer } }
     # v1x:A · temporadas
     Season:
       type: object

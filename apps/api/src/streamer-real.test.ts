@@ -458,6 +458,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "044_bot_memory",
       // v1x:A · historial del campeón y su estado: tabla y columna propias (migration-045.test.ts).
       "045_champion_review",
+      // MB-045 · streaming_recordings: tabla propia (migration-048.test.ts).
+      "048_streaming_recordings",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

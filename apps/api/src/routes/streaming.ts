@@ -50,6 +50,7 @@ import { effectiveValue, SYSTEM_SETTINGS_REGISTRY } from "../../../../packages/s
 import { STREAM_RATE_CONTROL } from "../../../../packages/system-settings/operation-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 import { isMaintenanceActive } from "../services/admin-backups.js";
+import { markDeleted, orderDeadline, protectedNamesFor, withRecordingsLock } from "../services/recordings.js";
 import type { BattleVisibility } from "../battle-access.js";
 import {
   appliedConfig,
@@ -1128,13 +1129,7 @@ export function streamingRoutes(db: Db, deps: StreamingDeps): Router {
   });
 
   // ── grabaciones y retención ───────────────────────────────────────────────
-  defineOperation(router, "listStreamingRecordings", async (_req, res) => {
-    const r = await callStreamer("GET", "/recordings");
-    if (!r.ok) throw new ApiError(502, "streamer_error", "el streamer no devolvió las grabaciones");
-    res.setHeader("Cache-Control", "no-store");
-    res.json(r.body);
-  });
-
+  // El listado, la descarga, la protección y el borrado a mano están en routes/recordings.ts.
   defineOperation(router, "applyStreamingRetention", async (req, res) => {
     const dryRun = (req.body ?? {}).dryRun === true;
     const s = await loadSettings(db);
@@ -1299,6 +1294,10 @@ export function startOrphanReconciler(db: Db, streamer: StreamerClient, everyMs 
  * Retención de MP4 (manual o programada): la decide el STREAMER sobre su
  * directorio (nunca replays, ni ficheros ajenos, ni la grabación en curso) y la
  * API audita CADA borrado.
+ *
+ * MB-045 · Las protegidas las sabe la API y se las manda en cada orden, también al simular: la previsualización y la
+ * limpieza son la misma función del streamer con los mismos datos. Todo va en el turno de `withRecordingsLock`, para que
+ * nadie proteja una grabación a mitad de una limpieza que aún no lo sabe.
  */
 export async function runRetention(
   db: Db,
@@ -1316,17 +1315,29 @@ export async function runRetention(
   if (policy.maxAgeDays === null && policy.maxTotalBytes === null) {
     throw badRequest("La política de retención no tiene edad ni tamaño máximo");
   }
-  let r;
-  try {
-    r = await streamer.call<Record<string, unknown>>("POST", "/recordings/retention", { policy, dryRun: o.dryRun });
-  } catch (e) {
-    throw unavailable((e as Error).message);
-  }
-  if (!r.ok) throw new ApiError(502, "streamer_error", String(r.body.error ?? "retención rechazada"));
-  const deleted = (r.body.deleted ?? []) as { name: string; sizeBytes: number; modifiedAt: string; reason: string }[];
-  if (!o.dryRun) {
+  return withRecordingsLock(db, async (trx) => {
+    let r;
+    try {
+      r = await streamer.call<Record<string, unknown>>("POST", "/recordings/retention", {
+        policy,
+        dryRun: o.dryRun,
+        protected: await protectedNamesFor(trx, streamer),
+        notAfter: orderDeadline(),
+      });
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      throw unavailable((e as Error).message);
+    }
+    if (!r.ok) throw new ApiError(502, "streamer_error", String(r.body.error ?? "retención rechazada"));
+    if (o.dryRun) return r.body;
+    const deleted = (r.body.deleted ?? []) as {
+      name: string;
+      sizeBytes: number;
+      modifiedAt: string;
+      reason: "age" | "size";
+    }[];
     for (const d of deleted) {
-      await audit(db, {
+      await audit(trx, {
         actorId: o.actorId,
         action: "streaming.recording.deleted",
         target: `recording:${d.name}`,
@@ -1334,7 +1345,7 @@ export async function runRetention(
         correlationId: o.correlationId,
       });
     }
-    await audit(db, {
+    await audit(trx, {
       actorId: o.actorId,
       action: "streaming.retention.run",
       target: "streaming:recordings",
@@ -1346,8 +1357,9 @@ export async function runRetention(
       },
       correlationId: o.correlationId,
     });
-  }
-  return r.body;
+    await markDeleted(trx, deleted);
+    return r.body;
+  });
 }
 
 /** Retención programada (cada hora) si está activa. Sólo la arranca server.ts. */
