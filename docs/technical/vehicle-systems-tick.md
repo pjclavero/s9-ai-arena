@@ -81,7 +81,7 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 - **No se admite** un reglamento que rearme a todos cuando uno reaparece (`all_alive_participants`).
 - **Límite conocido.** Un generador dañado produce lo mismo que uno sano mientras no se rompa.
 
-El coste lo mide el trabajo `engine-cost` (`apps/arena-engine/scripts/engine-cost.ts`), con base y candidato alternados en la misma máquina.
+Cómo se mide el coste y las cifras de referencia: [rendimiento del motor](../testing/engine-performance.md).
 
 ## Dónde entra cada fase nueva
 
