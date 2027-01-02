@@ -30,15 +30,22 @@ export const TRIAL_SYSTEMS: VehicleSystemsParams = {
     },
   ],
   converters: [
-    { id: "generator", maxOutputQ: eusToQuantaPerTick(70), efficiencyPermille: 350, sourceUnitQ: euToQuanta(3) },
+    {
+      id: "generator",
+      maxOutputQ: eusToQuantaPerTick(70),
+      efficiencyPermille: 350,
+      source: "fuel",
+      sourceUnitQ: euToQuanta(3),
+    },
   ],
+  burners: [],
 };
 
-/** Parte del inventario a mitad de una cesión: 20 unidades a 6 ticks por unidad. Forma orientativa, la fija J. */
+/** Operación larga cualquiera a mitad: 20 unidades a 6 ticks por unidad. */
 export const TRIAL_TRANSFER = { startTick: 10, ticksPerUnit: 6, totalUnits: 20, movedUnits: 0 } as const;
 
 /**
- * Ficha de energía de uno de los dos vehículos comunes. Consumo, capacidad y generación salen de su catálogo; lo que
+ * Ficha de energía y combustible de uno de los dos vehículos comunes. Consumo, capacidad y generación salen de su catálogo; lo que
  * el catálogo aún no declara (prioridad, descarga, calor y de dónde saca la energía el generador) es de ENSAYO.
  */
 export function trialSystemsOf(config: VehicleConfig, catalog: VehicleCatalog): VehicleSystemsParams {
@@ -67,7 +74,11 @@ export function trialSystemsOf(config: VehicleConfig, catalog: VehicleCatalog): 
       id,
       maxOutputQ: eusToQuantaPerTick(def.generationEUs!),
       efficiencyPermille: 350,
+      source: "fuel.trial_diesel",
       sourceUnitQ: euToQuanta(1),
     })),
+    burners: parts.flatMap(({ id, def }) =>
+      def.fuelUse ? [{ id, source: def.fuelUse.resource, unitsPerSecond: def.fuelUse.unitsPerSecond }] : [],
+    ),
   };
 }
