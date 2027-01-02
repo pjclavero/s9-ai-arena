@@ -33,7 +33,9 @@ class SentinelBot(ArenaBot):
 
     def on_observation(self, observation):
         me = observation["self"]
-        contacts = [c for r in observation.get("sensors", {}).get("radar", []) for c in r["contacts"]]
+        # El radar también ve a los compañeros: son los únicos contactos que llevan `team`.
+        radar = observation.get("sensors", {}).get("radar", [])
+        contacts = [c for r in radar for c in r["contacts"] if not c.get("team")]
         target = min(contacts, key=lambda c: distance(me["position"], c["position"]), default=None)
 
         goal = target["position"] if target else self.map_center

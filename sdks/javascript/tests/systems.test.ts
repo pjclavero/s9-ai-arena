@@ -447,3 +447,15 @@ describe("batalla clásica de verdad", () => {
     expect(Object.keys((seen[0] as any).payload)).toEqual(["botId", "botVersion", "sdk", "battleToken"]);
   });
 });
+
+it("el centinela no apunta a un compañero aunque esté más cerca", () => {
+  const rival = { position: { x: 50, y: 20 }, confidence: 0.4 };
+  const ally = { position: { x: 20, y: 30 }, confidence: 0.9, team: "red" };
+  const see = (...contacts: object[]) =>
+    new SentinelBot("bot_guion1").onObservation({
+      self: { position: { x: 20, y: 20 }, heading: 0 },
+      sensors: { radar: [{ slot: "s", contacts }] },
+    } as any) as any;
+  expect(see(ally, rival).turret).toEqual({ targetPoint: rival.position });
+  expect(see(ally)).not.toHaveProperty("fire");
+});
