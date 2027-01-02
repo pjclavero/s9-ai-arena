@@ -210,7 +210,7 @@ function NumbersEditor({ variant, onSaved }: { variant: Variant; onSaved: (versi
           label={`${f.label} (${f.unit})`}
           value={f.value}
           step="any"
-          onChange={(n) => setDraft(withField(draft, group, ref, f, n))}
+          onChange={(n) => setDraft(withField(draft, group, ref, f, n, variant.content))}
         />
       ))}
       {changes.length > 0 && (

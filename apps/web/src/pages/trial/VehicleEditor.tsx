@@ -27,7 +27,10 @@ interface OwnBot {
 const num = (n: number) => n.toLocaleString("es-ES", { maximumFractionDigits: 2 });
 
 export function VehicleEditor({ variant, me }: { variant: Variant; me: Me }) {
-  const [bots, reload] = useResource(() => api<{ items: OwnBot[] }>("GET", "/bots?limit=100"), []);
+  const [bots, reload] = useResource(
+    () => api<{ items: OwnBot[] }>("GET", `/bots?limit=100&ownerId=${me.id}`),
+    [me.id],
+  );
   const [botId, setBotId] = useState("");
   return (
     <Panel data-testid="trial-vehicle">
@@ -278,7 +281,8 @@ function Cargo(props: {
       {boxes.map((b) => {
         const resources = catalog.resources.filter((r) => b.spec.acceptsResources.includes(r.id));
         const held = parts.stock.find((s) => s.container === b.id);
-        const res = (held && findResource(catalog, held.resourceRef)) ?? resources[0];
+        const known = held && findResource(catalog, held.resourceRef);
+        const res = known ?? resources[0];
         if (!res) return null;
         const fits = b.spec.capacityMl / res.volumeMlPerUnit / res.unitsPerDisplay;
         return (
@@ -303,12 +307,13 @@ function Cargo(props: {
             <NumberField
               label={`${b.name}: ${res.name} (${res.displayUnit})`}
               hint={[
+                held && !known ? `Llevaba ${held.resourceRef}, que aquí no existe: escribe cuánto quieres.` : "",
                 Number.isFinite(fits) ? `Caben ${num(fits)}.` : "",
                 b.spec.feeds ? "" : "Pesa, pero hay que trasvasarlo para usarlo.",
               ]
                 .join(" ")
                 .trim()}
-              value={held ? held.units / res.unitsPerDisplay : 0}
+              value={known ? held.units / res.unitsPerDisplay : 0}
               step="any"
               onChange={(n) => onChange(model.setStock(parts, b.id, refOf(res), Math.round(n * res.unitsPerDisplay)))}
             />

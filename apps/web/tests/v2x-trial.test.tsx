@@ -38,7 +38,7 @@ beforeEach(() => {
     "GET /trial/catalogs": { items: [variant(1)] },
     [`GET /trial/catalogs/${ID}`]: variant(1),
     "GET /trial/base-catalog": EXAMPLE_CATALOG,
-    "GET /bots?limit=100": {
+    "GET /bots?limit=100&ownerId=u1": {
       items: [
         { id: "b1", name: "Zorro", ownerId: "u1" },
         { id: "b2", name: "Ajeno", ownerId: "u2" },
@@ -131,6 +131,10 @@ describe("[WEB_ENS_NUMEROS] los números van y vuelven", () => {
           const again = fieldsOf(same[group].find((x) => x.id === d.id && x.version === d.version)!);
           expect(again.find((x) => x.path === f.path)!.value, `${d.id} ${f.path}`).toBe(f.value);
           expect(validateCatalog(same), `${d.id} ${f.path}`).toEqual([]);
+          expect(same, `${d.id} ${f.path}`).toEqual(EXAMPLE_CATALOG);
+          const away = withField(EXAMPLE_CATALOG, group, `${d.id}@${d.version}`, f, f.value + 1);
+          const back = withField(away, group, `${d.id}@${d.version}`, f, f.value, EXAMPLE_CATALOG);
+          expect(back, `${d.id} ${f.path}, ida y vuelta`).toEqual(EXAMPLE_CATALOG);
         }
       }
     }
@@ -219,6 +223,29 @@ describe("[WEB_ENS_VEHICULO] montar el vehículo", () => {
       stock: [{ container: "tank", resourceRef: "fuel.trial_diesel@1", units: 100_000 }],
     });
   });
+
+  it.each(["fuel.trial_diesel", "shells.trial_ap", "parts.trial_universal", "can.trial_jerry"])(
+    "partir de un vehículo con %s, que esta variante tiene en otra versión: lo dice y no se rompe",
+    async (id) => {
+      const other = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+      [...other.resources, ...other.containers].find((d) => d.id === id)!.version = 2;
+      expect(validateCatalog(other)).toEqual([]);
+      routes[`GET /trial/catalogs/${ID}`] = variant(1, other);
+      const saved = { id: "v1", revision: 1, catalogId: "otra", catalogVersion: 1, totals: EXAMPLE_TOTALS };
+      routes["GET /bots/b1/vehicles"] = { items: [{ ...saved, config: VEHICLE_HOLD }] };
+      show();
+      pick(await screen.findByLabelText("Bot"), "b1");
+      fireEvent.click(await screen.findByRole("button", { name: "Partir del vehículo 1" }));
+      expect(items("vehicle-problems").join()).toContain(`${id}@1`);
+      const save = screen.getByRole("button", { name: "Guardar el vehículo" }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      if (id !== "fuel.trial_diesel") return;
+      // Y se arregla escribiendo la cantidad del recurso que sí existe.
+      for (const tank of screen.getAllByLabelText(/Combustible de ensayo \(L\)/)) pick(tank, "10");
+      expect(screen.queryByTestId("vehicle-problems")).toBeNull();
+      expect(save.disabled).toBe(false);
+    },
+  );
 
   it("un bidón se añade a la bodega, pesa, ocupa y se puede quitar", async () => {
     show();

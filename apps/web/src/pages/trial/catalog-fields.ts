@@ -120,13 +120,17 @@ export function fieldsOf(d: Def): FieldValue[] {
   });
 }
 
-/** Copia del catálogo con un número cambiado. Un campo vacío es NaN: viaja como `null` y el servidor dice cuál falta. */
+/**
+ * Copia del catálogo con un número cambiado. Volver a escribir el que enseñaba `original` deja el guardado tal cual: los
+ * ángulos se enseñan redondeados. Un campo vacío es NaN: viaja como `null` y el servidor dice cuál falta.
+ */
 export function withField(
   catalog: VehicleCatalog,
   group: Group,
   ref: string,
   field: FieldSpec,
   value: number,
+  original: VehicleCatalog = catalog,
 ): VehicleCatalog {
   const next = structuredClone(catalog);
   const def = (next[group] as Def[]).find((d) => refOf(d) === ref)!;
@@ -134,7 +138,12 @@ export function withField(
   const last = keys.pop()!;
   const raw = value * (field.scale ?? 1);
   const target = keys.reduce<any>((v, k) => v[k], def);
-  target[last] = field.int ? Math.round(raw) : clean(raw);
+  const kept = read(
+    (original[group] as Def[]).find((d) => refOf(d) === ref)!,
+    field.path,
+  );
+  if (typeof kept === "number" && shown(kept, field) === value) target[last] = kept;
+  else target[last] = field.int ? Math.round(raw) : clean(raw);
   return next;
 }
 
