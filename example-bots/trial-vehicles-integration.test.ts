@@ -2,7 +2,7 @@
  * Bloques 26 y 27 · salida de la tanda 1 con bots DE VERDAD: sentinel.py (subproceso) contra sentinel.js, por WebSocket y con
  * el catálogo de ensayo. Lo que reciben cumple el protocolo, gastan combustible y munición, y el replay se vuelve a simular.
  *
- * Necesita Python con `websocket-client`: sólo con RUN_SLOW=1 (trabajo `trial-match` de .github/workflows/engine-cost.yml).
+ * Necesita Python con `websocket-client`: sólo con RUN_SLOW=1 (trabajo `trial-match` de .github/workflows/trial-match.yml).
  */
 import { describe, expect, it } from "vitest";
 import { spawn } from "node:child_process";
