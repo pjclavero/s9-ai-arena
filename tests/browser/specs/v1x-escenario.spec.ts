@@ -264,6 +264,14 @@ test.describe("@escenario competición completa en pantalla", () => {
       const reserves = [{ botId: t.bots[2], version: 1 }];
       await put(t.p, `/tournaments/${tid}/teams/${t.id}/roster`, { version: 0, reserves });
     }
+    // El worker tiene un solo hueco: hasta que no acabe lo que dejó la fase anterior no puede hacer el calendario.
+    for (const status of ["running", "queued"])
+      await expect
+        .poll(async () => (await admin.api.ok<{ items: unknown[] }>("GET", `/battles?status=${status}`)).items.length, {
+          timeout: 600_000,
+          intervals: [3000],
+        })
+        .toBe(0);
     await admin.api.ok("POST", `/tournaments/${tid}/actions/close-entries`, {});
     type Match = { matchId: string };
     const own = `/tournaments/${tid}/teams/${teams[0].id}/lineups`;
