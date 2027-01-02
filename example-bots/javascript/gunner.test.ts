@@ -143,3 +143,64 @@ describe("T5.4 · GunnerBot: disparo predictivo contra un blanco en movimiento",
     expect(hits / shotsFired).toBeGreaterThanOrEqual(0.6);
   }, 60000);
 });
+
+describe("GunnerBot en 2v2", () => {
+  it("con un compañero más cerca que el rival, apunta y acierta sólo al rival; sin rivales a la vista no dispara", async () => {
+    await initPhysics();
+    const catalog = loadCatalog();
+    const spec = () => resolveVehicle(ARCHETYPES.gunner, catalog);
+    const battle = await Battle.create({
+      battleId: "gunner_2v2",
+      seed: "gunner-2v2",
+      // Con fuego amigo: apuntar al compañero se notaría en su casco.
+      ruleset: loadRuleset("tdm_mvp@1", { timeLimitTicks: 600, friendlyFire: true }),
+      map: emptyArena(),
+      participants: ["red", "red", "blue", "blue"].map((team, i) => ({
+        id: `veh_${i + 1}`,
+        botId: `bot_${i + 1}`,
+        team,
+        spec: spec(),
+      })),
+    });
+    const at = { veh_1: { x: 40, y: 40 }, veh_2: { x: 50, y: 52 }, veh_3: { x: 72, y: 40 }, veh_4: { x: 110, y: 70 } };
+    const place = (id: keyof typeof at, p = at[id]) => battle.getPhysics().get(id)!.rb.setTranslation(p, true);
+    for (const id of Object.keys(at) as (keyof typeof at)[]) place(id);
+
+    const gunner = new GunnerBot("bot_1");
+    const modules = battle
+      .getVehicle("veh_1")!
+      .spec.modules.map((m) => ({ slot: m.slot, moduleId: m.moduleId, category: m.category, specs: m }));
+    gunner.onWelcome({ map: { widthM: 120, heightM: 80 }, vehicle: { modules } } as any);
+    const sent: { contacts: any[]; command: any }[] = [];
+    battle.attachBot("veh_1", {
+      botId: "bot_1",
+      decide(observation: any) {
+        const command = gunner.onObservation(observation) as any;
+        sent.push({ contacts: observation.sensors.radar.flatMap((r: any) => r.contacts), command });
+        return { ...command, forTick: observation.tick + 3 };
+      },
+    });
+    for (const id of ["veh_2", "veh_3", "veh_4"]) {
+      battle.attachBot(id, { botId: id.replace("veh", "bot"), decide: (o: any) => ({ forTick: o.tick + 3 }) });
+    }
+
+    for (let i = 0; i < 150; i++) battle.step();
+    const near = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+    const both = sent.filter((s) => s.contacts.length === 2);
+    expect(both.length, "ciclos en los que ve a los dos").toBeGreaterThan(10);
+    for (const { command } of both) expect(near(command.turret.targetPoint, at.veh_3)).toBeLessThan(8);
+    const hull = (id: string) => battle.getVehicle(id)!.hullHp / battle.getVehicle(id)!.spec.hullHp;
+    expect(hull("veh_3"), "casco del rival").toBeLessThan(1);
+    expect(hull("veh_2"), "casco del compañero").toBe(1);
+
+    // El rival se va lejos: sólo queda el compañero.
+    place("veh_3", { x: 110, y: 10 });
+    sent.length = 0;
+    battle.step();
+    battle.step();
+    battle.step();
+    expect(sent.at(-1)!.contacts).toMatchObject([{ team: "red" }]);
+    expect(sent.at(-1)!.command).not.toHaveProperty("fire");
+    battle.free();
+  });
+});

@@ -37,7 +37,8 @@ export class GunnerBot extends ArenaBot {
 
   onObservation(observation) {
     const me = observation.self;
-    const contacts = (observation.sensors?.radar ?? []).flatMap((r) => r.contacts);
+    // El radar también ve a los compañeros: son los únicos contactos que llevan `team`.
+    const contacts = (observation.sensors?.radar ?? []).flatMap((r) => r.contacts).filter((c) => !c.team);
 
     if (contacts.length === 0) {
       // Sin blanco: AVANZA hacia el centro del mapa a buscar (el radar solo alcanza
