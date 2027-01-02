@@ -204,6 +204,7 @@ export function stationIssues(catalog: VehicleCatalog, teams: readonly string[],
     if (!keysAre(d, fields, ["yard"])) return add("", "faltan o sobran campos");
     const before = out.length;
     if (!isId(d.id)) add("id", "minúsculas, números y guiones bajos, hasta 32");
+    else if (d.id.startsWith("wreck_")) add("id", "«wreck_» es de los restos");
     else if (seen.has(d.id)) add("id", "repetido");
     seen.add(d.id);
     const { position: p } = d;

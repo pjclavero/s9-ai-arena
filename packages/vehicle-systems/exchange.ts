@@ -63,7 +63,7 @@ export type SupplyOrder = { orderId: string } &
     /** `proposal`: el número con que llegó. Oferta: `target` y, si es un bidón, `as`. Petición: `component`, de dónde sale. */
     | { action: "accept"; from: string; proposal: number; target: InstanceId; as?: InstanceId }
     | { action: "accept"; from: string; proposal: number; component: InstanceId }
-    /** Una propuesta o una operación en la que participa. */
+    /** Una propuesta o una operación en la que participa. Si no hay ninguna así, aquí no se responde: lo hace `checkOrder`. */
     | { action: "cancel"; cancelOrderId: string }
   );
 
@@ -127,7 +127,7 @@ export interface SupplyInput {
   state: SupplyState;
   /** Todos los vivos, en TODOS los ticks. */
   vehicles: ReadonlyMap<string, SupplyVehicle>;
-  /** Dónde está cada resto ahora; uno puede empujarse. */
+  /** Dónde está cada resto ahora; uno puede empujarse. Su nombre, `wreck_…`, lleva el tick: un bot puede caer dos veces. */
   wrecks: ReadonlyMap<string, Point>;
 }
 
@@ -242,8 +242,7 @@ function pairProblem(input: SupplyInput, s: InventoryState, me: string, other: s
   const a = input.vehicles.get(me)!;
   const b = alive(s, other) ? input.vehicles.get(other) : undefined;
   if (!a.stopped) return "not_stopped";
-  if (!b?.stopped) return "partner_unavailable";
-  return within(a.position, b.position, input.rules.reachM) ? null : "out_of_reach";
+  return b?.stopped && within(a.position, b.position, input.rules.reachM) ? null : "partner_unavailable";
 }
 
 /** Por qué una operación abierta en un lugar no puede seguir. Dejar de detectarlo no la para: ya está enganchado. */
@@ -529,7 +528,11 @@ export function stepSupply(
   const closed = new Set<Proposal>();
   wanted.forEach(({ vehicle, orderId, place, proposal }, i) => {
     const r = applied.results[i];
-    if (r.ok === false) return reply(vehicle, orderId, "rejected", errorForBot(r, vehicle));
+    if (r.ok === false) {
+      const code = errorForBot(r, vehicle);
+      // Del compañero, siempre lo mismo: ni si está lejos, ni si no tiene sitio o existencias.
+      return reply(vehicle, orderId, "rejected", proposal && code === "unavailable" ? "partner_unavailable" : code);
+    }
     reply(vehicle, orderId, "accepted");
     const parties = [{ vehicle, orderId }];
     if (proposal) {

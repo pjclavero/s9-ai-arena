@@ -169,6 +169,7 @@ describe("estaciones · mapa", () => {
   });
   it.each<[string, string, (d: any) => unknown]>([
     ["nombre repetido", "id", (d) => (d[1].id = "posta")],
+    ["nombre de un resto", "id", (d) => (d[0].id = "wreck_a")],
     ["nombre mal escrito", "id", (d) => (d[0].id = "La Posta")],
     ["sin radio", "radiusM", (d) => (d[0].radiusM = 0)],
     ["posición que no es un número", "position", (d) => (d[0].position.x = NaN)],
@@ -475,8 +476,42 @@ describe("entre compañeros", () => {
     const no = ["bravo a1 rejected partner_unavailable"];
     expect(reply((r) => (r.cars.alfa.stopped = false))).toEqual(no);
     expect(reply((r) => (r.cars.bravo.talksTo = []))).toEqual(no);
-    expect(reply((r) => (r.cars.alfa.position = { x: 66.1, y: 40 }))).toEqual(["bravo a1 rejected out_of_reach"]);
+    expect(reply((r) => (r.cars.alfa.position = { x: 66.1, y: 40 }))).toEqual(no);
     expect(reply((r) => (r.cars.alfa.position = { x: 66, y: 40 }))).toContain("bravo a1 accepted");
+  });
+  it("si al compañero no le cabe o ya no lo tiene, se responde lo mismo que si se ha ido", () => {
+    const no = ["alfa a1 rejected partner_unavailable"];
+    const ask = (units: number): SupplyOrder => ({
+      orderId: "p1",
+      action: "request",
+      to: "alfa",
+      resource: FUEL_REF,
+      units,
+      target: "tank",
+    });
+    const give: SupplyOrder = { orderId: "a1", action: "accept", from: "bravo", proposal: 1, component: "tank" };
+    const full = new Rig().step({ bravo: [ask(20_001)] });
+    full.said();
+    expect(full.step({ alfa: [give] }).said()).toEqual(no);
+    const room = (h: HolderState) =>
+      Object.assign(
+        h.containers.find((c) => c.id === "tank")!,
+        { units: 20_000 },
+      );
+    const spent = new Rig(undefined, room).step({ bravo: [offer(20_000, "alfa")] });
+    const dump: SupplyOrder = {
+      orderId: "u",
+      action: "unload",
+      place: "posta",
+      component: "tank",
+      store: "tanque",
+      units: 1000,
+    };
+    spent
+      .step({ bravo: [dump] })
+      .run(30)
+      .said();
+    expect(spent.step({ alfa: [accept(1, "bravo")] }).said()).toEqual(no);
   });
   it("a un rival, a uno mismo, a nadie y a quien no llega la radio se les responde igual", () => {
     const r = new Rig({ alfa: "red", bravo: "red", carlos: "blue" });
@@ -543,7 +578,7 @@ describe("entre compañeros", () => {
     r.step({ bravo: [{ ...accept(1), target: "nada" } as SupplyOrder] });
     expect(r.said()).toEqual(["alfa o1 accepted", "bravo a1 rejected unknown_container"]);
     r.step({ alfa: [load(1000)] }).step({ bravo: [accept(1)] });
-    expect(r.said()).toEqual(["alfa c1 accepted", "bravo a1 rejected unavailable"]);
+    expect(r.said()).toEqual(["alfa c1 accepted", "bravo a1 rejected partner_unavailable"]);
     r.run(30).said();
     expect(r.step({ bravo: [accept(1)] }).said()).toContain("bravo a1 accepted");
   });
@@ -630,6 +665,16 @@ describe("restos", () => {
     r.kill("alfa", 0);
     r.step();
     expect([r.supply.wrecks, r.emptied]).toEqual([[], []]);
+  });
+  it("el mismo bot cae dos veces: dos restos, cada uno con lo suyo", () => {
+    const r = new Rig().step();
+    const first = r.kill("alfa");
+    const again = { ...structuredClone(exampleHolder("alfa")), id: "alfa" };
+    r.step({}, [{ op: "deploy", holder: again }]).step();
+    const second = r.kill("alfa");
+    r.step();
+    expect(r.supply.wrecks.map((w) => w.id)).toEqual([first, second].sort());
+    expect(r.holder(first).containers).toEqual(r.holder(second).containers);
   });
   it("caduca en su tick aunque alguien esté sacando, y lo que queda se pierde", () => {
     const { r, wreck } = scene();
