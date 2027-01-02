@@ -40,6 +40,7 @@ guidance, replay y protocolo, y qué equipo es dueño de cada fichero crítico. 
 declarativo: todavía no hay implementación que lo use.
 
 → [engine-v2-contracts.md](engine-v2-contracts.md)
+→ Sistemas del vehículo (carga, recursos, montajes), contrato en desarrollo: [vehicle-systems.md](vehicle-systems.md)
 
 ### Servicios
 
