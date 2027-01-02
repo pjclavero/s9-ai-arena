@@ -985,11 +985,16 @@ describe("inventario · restaurar un estado roto", () => {
     ["reserva de quien no operó", (s) => (s.reservations[0].id = "alfa#9")],
     ["reserva adelantada", (s) => (s.reservations[1].doneUnits += 1)],
     ["reserva más rápida", (s) => (s.reservations[1].rateTicks -= 1)],
+    [
+      "reserva al mismo ritmo, escrito de otra forma",
+      (s) => Object.assign(s.reservations[1], twice(s.reservations[1])),
+    ],
     ["reserva que empieza en el futuro", (s) => (s.reservations[0].startTick = 99)],
     ["reserva de un recipiente que no existe", (s) => (s.reservations[1].from.container = "nada")],
     ["reserva de otro tipo", (s) => (s.reservations[0].kind = "__proto__")],
     ["reserva repetida", (s) => s.reservations.push(structuredClone(s.reservations[0]))],
   ];
+  const twice = (r: any) => ({ rateUnits: 2 * r.rateUnits, rateTicks: 2 * r.rateTicks });
   const fuelLedger = (s: any) => s.ledger.find((l: any) => l.resource === FUEL_REF);
 
   it.each(broken)("se rechaza: %s", (_why, edit) => {
