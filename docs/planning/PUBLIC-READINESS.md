@@ -98,7 +98,7 @@ El aislamiento de los bots es sólido y está probado. Lo que falta está alrede
 
 | ID | Requisito | Situación | Qué falta | Cómo se comprueba | Prioridad | Bloquea |
 |---|---|---|---|---|---|---|
-| R7.1 | La imagen se puede volver a publicar | **No cumplido.** El SDK cambió y su hash fijado no, así que la publicación falla ([TD-089](../roadmap/technical-debt.md#td-089)). Sin arreglarlo no se puede aplicar un parche de seguridad | Regenerar el hash y que la CI avise si se desfasa | Publicación en verde; cambiar el SDK sin regenerar pone la CI en rojo | P1 | Sí |
+| R7.1 | La imagen se puede volver a publicar | **No cumplido.** El hash del SDK ya es el actual y la imagen se construye en la CI, pero no se ha publicado ([TD-089](../roadmap/technical-debt.md#td-089)) | Publicar y fijar el digest nuevo | Publicación en verde; cambiar el SDK sin regenerar pone la CI en rojo | P1 | Sí |
 | R7.2 | El mismo código produce el mismo contenido | **Parcial.** La librería se comprueba por hash; los paquetes del sistema se actualizan al construir, sin fijar | Registrar la lista de paquetes de cada publicación | Dos construcciones seguidas dan la misma lista | P2 | No |
 | R7.3 | Versión con soporte | **Cumplido hasta el 31-oct-2027** (Python 3.11) | Planificar el salto | Fecha en el calendario de R6.2 | P3 | No |
 

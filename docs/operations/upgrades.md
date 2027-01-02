@@ -1068,7 +1068,14 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
   - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Catálogo de ensayo (migración 046, `046_trial_catalog`):** ver [trial-catalog.md](../technical/trial-catalog.md). Nace apagado: sin encenderlo en Ajustes, todo sigue como antes.
-  - **Orden:** después de la 045. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos. Probada en `apps/api/src/db/migration-046.test.ts`.
+  - **⚠ Sin la 046 o sin sus permisos, el `tournament-worker` nuevo no juega ninguna batalla, tampoco las de siempre.** Antes de cada una mira si es de ensayo. Si falta la tabla, arranca, pero cada batalla falla con `engine_start_failure` (`42P01`). Si falta el permiso, termina al arrancar con «faltan permisos de PostgreSQL en battle_systems»; si se retira con el worker en marcha, falla cada batalla (`42501`). Compruébalo **antes** de cambiar los servicios; tiene que salir `t`:
+
+    ```sql
+    SELECT to_regclass('public.battle_systems') IS NOT NULL
+       AND has_table_privilege('s9_worker', to_regclass('public.battle_systems'), 'SELECT');
+    ```
+
+  - **Orden:** después de la 045. Lleva permisos nuevos: aplica los roles. Después de la comprobación, `api`, `tournament-worker`, `bot-manager`, `bot-build-worker` (los dos usan la misma imagen) y `web`, juntos. Probada en `apps/api/src/db/migration-046.test.ts`.
   - **Vuelta atrás:** apaga el ajuste y espera a que no queden prácticas de ensayo en la cola; el código anterior funciona con ella aplicada, y una práctica de ensayo que quedara en la cola falla por falta de catálogo, no se juega con otro. `rollback:name 046_trial_catalog` se niega si hay variantes, vehículos o batallas de ensayo, porque los borraría. El reset previo a V1 del código anterior se niega mientras siga aplicada.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.

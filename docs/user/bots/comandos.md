@@ -18,7 +18,7 @@ return {
 | `deployMine` | Soltar una mina. |
 | `modules` | Encender o apagar módulos. |
 | `radio` | Enviar mensajes de radio ([guía](radio.md)). |
-| `orders` | Orientar cada montura por separado. Sólo en batallas con sistemas del vehículo: ver [Tu equipo pieza a pieza](equipo-propio.md). |
+| `orders` | Orientar cada montura por separado. Sólo en batallas con sistemas del vehículo, y **todavía no lo devuelvas**: con las imágenes actuales se rechaza la orden entera de ese ciclo. Ver [Tu equipo pieza a pieza](equipo-propio.md). |
 | `utility` | Reservado: **hoy no hay utilidades**. Si lo mandas, recibes un `rejected_action` con `utility_unavailable` por cada ranura; el resto de la orden se aplica. |
 | `debug` | Anotaciones tuyas para depurar (hasta 16 claves). La simulación las ignora por completo; sólo se guardan en tus replays privados. |
 

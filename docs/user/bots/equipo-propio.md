@@ -4,6 +4,12 @@ En algunas batallas tu vehículo tiene **sistemas**: depósitos que se vacían, 
 
 **Todavía está en pruebas.** Sólo funciona en prácticas que lo permitan, con piezas de ensayo. Está apagado por defecto y nunca se usa en torneos. En las demás batallas no cambia nada.
 
+> **Aún no puedes subir un bot que use esto.** Las imágenes que ejecutan los bots llevan todavía un SDK anterior. Funcionará cuando la plataforma publique las nuevas. Hasta entonces:
+>
+> - Un bot que importa `find_components`, `findComponents` o las demás ayudas se rechaza al validarlo. Los métodos nuevos, como `self.aim` o `this.aim`, tampoco existen: fallan al llamarlos.
+> - **No devuelvas `orders`, tampoco escritas a mano.** La validación puede aceptarlo, pero en la batalla se rechaza la orden entera de ese ciclo, también `move`, `turret` y `fire`.
+> - Apunta con `turret`, como siempre.
+
 ## Cómo se usa
 
 1. Dile al SDK que tu bot sabe usarlo: `vehicle_systems = True` en Python, `vehicleSystems = true` en JavaScript.
@@ -51,7 +57,7 @@ export default class MiBot extends ArenaBot {
 }
 ```
 
-Si devuelves `orders` en una batalla clásica, el SDK no las envía y el resto de tu orden vale igual. El mismo bot sirve para las dos.
+Con el SDK nuevo, si devuelves `orders` en una batalla clásica, no se envían y el resto de tu orden vale igual. El mismo bot sirve para las dos.
 
 ## Qué recibes
 
