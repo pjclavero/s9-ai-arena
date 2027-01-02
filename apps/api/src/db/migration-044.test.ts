@@ -7,10 +7,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestDb, type TestDbHandle } from "../testing/test-db.js";
 import { parsePolicy } from "../../../../packages/competition/memory.js";
-import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed } from "./migrations.js";
+import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed, rollbackOne } from "./migrations.js";
 
 let h: TestDbHandle;
 const NAME = "044_bot_memory";
+const NEXT = "045_champion_review";
 const ids: Record<"user" | "bot" | "team" | "tournament" | "battle", string> = {} as never;
 
 const result = (q: Promise<unknown>) =>
@@ -175,5 +176,17 @@ describe("migración 044_bot_memory", () => {
     await migrateNamed(h.db, NAME);
     expect(await h.db("memory_snapshots").select()).toEqual([]);
     expect((await h.db("memory_settings").first()).practice.enabled).toBe(false);
+  });
+
+  it("[MIG044_ROLLBACK_1] `rollback:1` también se niega con algo aprendido, y sin nada la deshace", async () => {
+    await rollbackNamed(h.db, NEXT); // pasa a ser la última aplicada
+    const [{ id }] = await h.db("memory_spaces").insert(space()).returning("id");
+    await h.db("memory_snapshots").insert(snapshot(id));
+    await expect(rollbackOne(h.db)).rejects.toThrow(/044_bot_memory ya no se puede revertir.*memorias guardadas/);
+    expect(await h.db("memory_snapshots").pluck("space_id")).toEqual([id]);
+    await h.db("memory_snapshots").delete();
+    await rollbackOne(h.db);
+    expect(await h.db.schema.hasTable("memory_spaces")).toBe(false);
+    for (const name of [NAME, NEXT]) await migrateNamed(h.db, name);
   });
 });

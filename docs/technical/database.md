@@ -156,7 +156,9 @@ temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conec
 workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
 `pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
 sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. Al anular un resultado, la API
-sólo marca la batalla y el worker devuelve su Elo: ni ella escribe en el Elo ni él puede anular. `bot-manager`,
+sólo marca la batalla y el worker devuelve su Elo: ni ella escribe en el Elo ni él puede anular. En
+`tournament_champion_events` ningún servicio puede cambiar ni borrar: el reset previo a V1 lo vacía al borrar sus torneos
+(`cascadeFrom` en `competitive-reset.ts`). `bot-manager`,
 `arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
 comando con `-U postgres` falla.
 

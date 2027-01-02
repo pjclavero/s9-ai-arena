@@ -61,6 +61,8 @@ export function resetActionMessage(err: unknown): string {
   if (code === "reset_preconditions") {
     return `No se cumplen las condiciones del reset: ${(e.body?.failures ?? []).map((f) => f.message).join(". ")}`;
   }
+  // El motivo real lo da la API: datos cambiados, una comprobación, un permiso que falta…
+  if (code === "reset_rejected" && typeof e.body?.message === "string") return e.body.message;
   if (code === "fingerprint_mismatch" || code === "reset_rejected") {
     return "Los datos cambiaron desde el dry-run o el reset no pasó sus comprobaciones: NO se ha borrado nada. Repite el dry-run.";
   }

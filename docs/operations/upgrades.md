@@ -1066,7 +1066,7 @@ No hay datos que recuperar: el servicio no guardaba nada.
     | `039_seasons` | Hay otra temporada, campeonatos, o torneos amistosos o de prueba |
 
   - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
-  - **Lo que no se niega y se pierde:** en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
+  - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

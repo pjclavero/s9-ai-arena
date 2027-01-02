@@ -158,4 +158,14 @@ describe("ADM-7 · pantalla Mantenimiento", () => {
     fireEvent.click(screen.getByTestId("confirm-submit"));
     expect((await screen.findByTestId("maintenance-error")).textContent).toContain("NO se ha borrado nada");
   });
+
+  it("WEB7_RECHAZO_MOTIVO: si la API dice por qué se rechazó, se enseña ese motivo", async () => {
+    const message = "El reset no se ha hecho y no se ha borrado nada: 1 emisión(es) activa(s)";
+    route(status(), () => {
+      throw Object.assign(new Error("x"), { status: 409, body: { error: "reset_rejected", message } });
+    });
+    render(<MaintenancePage me={ME} />);
+    fireEvent.click(await screen.findByTestId("reset-dry-run"));
+    expect((await screen.findByTestId("maintenance-error")).textContent).toContain(message);
+  });
 });

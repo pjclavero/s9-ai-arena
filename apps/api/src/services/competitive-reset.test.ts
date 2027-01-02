@@ -483,6 +483,10 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "standings",
     ]);
     for (const step of RESET_STEPS) expect(["RESET", "PARTIAL"]).toContain(INVENTORY[step.table].klass);
+    // Toda tabla RESET se borra con su paso o declara con qué tabla cae.
+    const own = new Set(RESET_STEPS.map((x) => x.table));
+    expect(RESET_TABLES.filter((t) => own.has(t) === (INVENTORY[t].cascadeFrom !== undefined))).toEqual([]);
+    for (const t of RESET_TABLES) if (INVENTORY[t].cascadeFrom) expect(own).toContain(INVENTORY[t].cascadeFrom);
     // Las tablas derivadas del historial competitivo están TODAS en RESET.
     for (const t of ["battles", "participants", "battle_stats", "rating_events", "ratings", "standings", "matches"]) {
       expect(INVENTORY[t].klass).toBe("RESET");
@@ -641,6 +645,62 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     expect(await h.db("jobs").where({ kind: "bot_build" }).count({ n: "*" })).toEqual([{ n: "2" }]);
   });
 
+  it("[RESET_PERMISOS] con el rol de la API: puede bloquear lo que bloquea, y el historial del campeón espera a su torneo", async () => {
+    const api = await h.as("s9_api");
+    const locked = Object.entries(INVENTORY)
+      .filter(([, s]) => s.klass !== "PRESERVE" && !s.cascadeFrom)
+      .map(([t]) => t);
+    const { rows } = await api.raw(
+      "SELECT t FROM unnest(?::text[]) AS t WHERE NOT has_table_privilege(quote_ident(t), 'UPDATE, DELETE')",
+      [locked],
+    );
+    expect(rows).toEqual([]);
+
+    let inserted: string | undefined;
+    const before = await dbHash();
+    const r = await runReset(api, {
+      mode: "dry-run",
+      testHooks: {
+        afterLock: async () => {
+          const event = { status: "ratified", previous_id: B1, champion_id: B1, reason: "a la vez" };
+          inserted = await api
+            .transaction(async (t) => {
+              await t.raw("SET LOCAL lock_timeout = '300ms'");
+              await t("tournament_champion_events").insert({ tournament_id: T2, ...event });
+            })
+            .then(
+              () => "admitido",
+              (e: { code?: string }) => e.code,
+            );
+        },
+      },
+    });
+    expect(r.status, r.error).toBe("DRY_RUN_OK");
+    expect(inserted).toBe("55P03");
+    expect([r.before!.tournament_champion_events.count, r.after!.tournament_champion_events.count]).toEqual([1, 0]);
+    expect(await dbHash()).toEqual(before);
+  });
+
+  it("[RESET_MOTIVO] sin permiso o con las tablas ocupadas, el motivo se dice en llano y sin SQL", async () => {
+    const api = await h.as("s9_api");
+    const reason = async () => {
+      const r = await runReset(api, { mode: "dry-run" });
+      expect(r.status).toBe("ERROR");
+      expect(r.errorReason).not.toMatch(/LOCK|SELECT|DELETE/);
+      return r.errorReason;
+    };
+    await h.db.raw("REVOKE DELETE ON battle_stats FROM s9_api");
+    try {
+      expect(await reason()).toMatch(/falta permiso en la base de datos sobre «battle_stats»/);
+    } finally {
+      await h.db.raw("GRANT DELETE ON battle_stats TO s9_api");
+    }
+    await h.db.transaction(async (t) => {
+      await t.raw("LOCK TABLE battles IN ROW EXCLUSIVE MODE");
+      expect(await reason()).toMatch(/otra operación tiene ocupados/);
+    });
+  }, 60_000);
+
   it("[RESET_CONFIRMACION] apply sin confirmación, o con la huella del esquema o del PLAN distinta, se rechaza sin tocar nada", async () => {
     const before = await dbHash();
     for (const confirm of [undefined, "", "s9fp-00000000000000000000000000000000"]) {
@@ -753,6 +813,14 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
       on: `ALTER TABLE security_findings ADD COLUMN battle_id uuid REFERENCES battles(id) ON DELETE CASCADE`,
       off: `ALTER TABLE security_findings DROP COLUMN battle_id`,
       expect: /security_findings.*→ battles/,
+    },
+    {
+      name: "el historial del campeón deja de caer con su torneo",
+      on: `ALTER TABLE tournament_champion_events DROP CONSTRAINT tournament_champion_events_tournament_id_fkey,
+             ADD CONSTRAINT tournament_champion_events_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES tournaments(id)`,
+      off: `ALTER TABLE tournament_champion_events DROP CONSTRAINT tournament_champion_events_tournament_id_fkey,
+             ADD CONSTRAINT tournament_champion_events_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE`,
+      expect: /tournament_champion_events no cae con tournaments/,
     },
     {
       name: "tipo de job desconocido",
@@ -902,7 +970,8 @@ describe("pre-0.5 competitive reset · apply y repetición", () => {
       .where({ state: "frozen" })
       .orderBy(["bot_id", "version"])
       .select("bot_id", "version");
-    applied = await runReset(h.db, { mode: "apply", confirm: await fingerprint() });
+    // Con el rol con el que corre de verdad: el historial del campeón cae en cascada sin permiso para borrarlo.
+    applied = await runReset(await h.as("s9_api"), { mode: "apply", confirm: await fingerprint() });
     expect(applied.status, JSON.stringify(applied.verifyFailures.concat(applied.postCommit?.failures ?? []))).toBe(
       "APPLIED",
     );

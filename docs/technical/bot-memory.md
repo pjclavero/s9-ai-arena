@@ -39,7 +39,7 @@ Sin memoria, los juegos de una serie pueden correr a la vez, como en la V1. En u
 
 - La condición (`WAITS_FOR_SERIES_SQL`) está dentro de la reserva de la batalla, así que vale con cualquier número de workers.
 - El juego que espera vuelve a la cola y se mira otra vez a los 5 segundos. No gasta intentos ni ocupa el worker.
-- Un juego que ya había empezado cuando murió su worker se recupera sin esperar a nadie: parte de la memoria que se le fijó.
+- Si muere el worker de un juego ya empezado y otro retoma su trabajo, sigue sin esperar a nadie. Si lo rescata el barrido de huérfanas, vuelve a `scheduled` y espera su turno como los demás. En los dos casos parte de la memoria que se le fijó.
 - Un juego que falla por un problema técnico se espera mientras se reintenta. Agotados los intentos, queda `failed` y la serie sigue sin lo que habría enseñado.
 - Tampoco se espera a uno que ya nadie va a jugar: pendiente, sin trabajo vivo en la cola y sin nadie que lo ejecute.
 - Si un administrador repite un juego fallido, lo esperan los que aún no hayan empezado. Los ya jugados no cambian, y el repetido parte de la memoria que haya entonces.

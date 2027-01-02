@@ -67,6 +67,12 @@ export interface TableSpec {
   preserveWhere?: string;
   /** Tabla que cambia con el tráfico normal (sesiones, cuotas…): tras el COMMIT sólo avisa. */
   volatile?: boolean;
+  /**
+   * RESET sin borrado ni bloqueo propios, porque ningún servicio tiene permiso para borrar en ella: cae con esta tabla
+   * padre (ON DELETE CASCADE, lo comprueba `guards`). Bloquear al padre basta: insertar aquí comprueba la clave ajena
+   * con un FOR KEY SHARE sobre él, que espera al EXCLUSIVE. Las filas que ya hay no se pueden cambiar.
+   */
+  cascadeFrom?: string;
 }
 
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
@@ -109,8 +115,12 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   championships: { klass: "PRESERVE", reason: "campeonatos (039): configuración; se quedan sin los torneos borrados" },
   // v1x:B · reglamento
   tournament_rules: { klass: "RESET", reason: "reglas de puntos de torneos borrados (040, FK CASCADE)" },
-  // v1x:A · sin paso propio: ningún servicio tiene permiso para borrar en él.
-  tournament_champion_events: { klass: "RESET", reason: "historial del campeón de torneos borrados (045, FK CASCADE)" },
+  // v1x:A · historial que sólo crece: ni siquiera el reset recibe permiso para borrar en él.
+  tournament_champion_events: {
+    klass: "RESET",
+    reason: "historial del campeón de torneos borrados (045, FK CASCADE)",
+    cascadeFrom: "tournaments",
+  },
   // v1x:D · alineaciones (042)
   tournament_roster_policies: { klass: "RESET", reason: "política de plantilla de torneos borrados (FK CASCADE)" },
   tournament_reserves: { klass: "RESET", reason: "suplentes inscritos en torneos borrados (FK CASCADE)" },
@@ -377,6 +387,8 @@ export interface ResetReport {
   battles?: { total: number; withReplayRef: number; idsSha256: string };
   postCommit?: { failures: string[]; changedVolatile: string[] };
   error?: string;
+  /** El motivo de `error` en llano, sin SQL: lo que puede ver quien lo ha pedido. */
+  errorReason?: string;
 }
 
 export interface ResetOptions {
@@ -710,7 +722,14 @@ async function guards(
       .filter(([, s]) => s.klass === "REVIEW_EMPTY")
       .map(([t]) => t),
   );
-  for (const fk of await foreignKeys(trx)) {
+  const fks = await foreignKeys(trx);
+  for (const [table, { cascadeFrom }] of Object.entries(INVENTORY)) {
+    if (!cascadeFrom || !tables.includes(table)) continue;
+    if (!fks.some((fk) => fk.child === table && fk.parent === cascadeFrom && fk.onDelete === "c")) {
+      fails.push(`${table} no cae con ${cascadeFrom} (se esperaba una FK ON DELETE CASCADE)`);
+    }
+  }
+  for (const fk of fks) {
     if (resetSet.has(fk.parent) && !resetSet.has(fk.child) && !reviewSet.has(fk.child)) {
       fails.push(`FK ${fk.child}.${fk.conname} → ${fk.parent} (on delete '${fk.onDelete}') sale de una tabla NO-RESET`);
     }
@@ -819,6 +838,20 @@ export function planFingerprintOf(
   );
 }
 
+/** Por qué falló, en llano. El mensaje original lleva el SQL y queda en `error`. */
+function plainReason(err: unknown): string {
+  const { code, message } = err as { code?: string; message: string };
+  if (code === "42501") {
+    const table = /permission denied for \w+ (\w+)/.exec(message)?.[1];
+    return (
+      `al servicio le falta permiso en la base de datos${table ? ` sobre «${table}»` : ""}: ` +
+      "quien mantiene la plataforma tiene que volver a aplicar los permisos"
+    );
+  }
+  if (code === "55P03") return "otra operación tiene ocupados esos datos: espera a que termine y repite";
+  return `fallo interno${code ? ` de la base de datos (código ${code})` : ""}: quien mantiene la plataforma tiene el detalle en el registro de la API`;
+}
+
 /** Ejecuta el reset (dry-run = todo dentro de la transacción y ROLLBACK). */
 export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetReport> {
   const log = opts.log ?? (() => {});
@@ -842,7 +875,7 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
   ).rows.map((r: { t: string }) => r.t);
   const lockable = [
     ...Object.entries(INVENTORY)
-      .filter(([t, s]) => s.klass !== "PRESERVE" && existing.includes(t))
+      .filter(([t, s]) => s.klass !== "PRESERVE" && !s.cascadeFrom && existing.includes(t))
       .map(([t]) => t),
     ...(opts.lockTables ?? []).filter((t) => existing.includes(t) && t in INVENTORY),
   ];
@@ -1017,6 +1050,7 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     report.status = "ERROR";
     report.exitCode = 1;
     report.error = (err as Error).message;
+    report.errorReason = plainReason(err);
     return report;
   }
 

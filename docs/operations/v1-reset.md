@@ -79,7 +79,7 @@ Respuestas:
 | 404 | sin dry-run (no hay orden) |
 | 409 `reset_preconditions` | falta mantenimiento, copia verificada, o hay batallas o trabajos en curso |
 | 409 `fingerprint_mismatch` | huella distinta de la del dry-run |
-| 409 `reset_rejected` | los datos cambiaron, o una guarda o verificación falló dentro de la transacción |
+| 409 `reset_rejected` | los datos cambiaron, una guarda o verificación falló dentro de la transacción, o la base de datos lo impidió (falta un permiso, tablas ocupadas). El mensaje dice cuál |
 | 409 `dedicated_operation` | se intenta confirmar por el marco genérico |
 
 ## Último recurso: la consola
