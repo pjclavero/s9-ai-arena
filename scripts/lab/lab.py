@@ -36,12 +36,12 @@ CADA = float(E.get("LAB_GUARD_CADA", "20"))
 
 # puntos: lo que ocupa del aforo · mem: lo que se reserva (MB) · workers: hilos internos de las herramientas
 CLASES = {
-    "ligera": dict(puntos=1, mem=500, workers=1, cpu=150, tope=1500),
+    "ligera": dict(puntos=1, mem=500, workers=1, cpu=150, tope=2000),
     "media": dict(puntos=2, mem=1000, workers=1, cpu=300, tope=2500),
     "pesada": dict(puntos=3, mem=1600, workers=2, cpu=300, tope=2500),
     "exclusiva": dict(puntos=0, mem=1600, workers=2, cpu=300, tope=2500),
 }
-AFORO = {0: 0, 1: 3, 2: 4, 3: 6}  # puntos admitidos en cada nivel
+AFORO = {0: 0, 1: 3, 2: 5, 3: 6}  # puntos admitidos en cada nivel (medido: una pesada y una media van bien a la vez)
 NIVEL_MAX = int(E.get("LAB_NIVEL_MAX", "3"))
 MAX_TRABAJOS = 3  # sin contar las ligeras
 MARGEN_MB = 1200  # memoria que no se toca: es de los demás procesos de la máquina
@@ -204,6 +204,15 @@ def cabe(t, activos, nivel):
     if memoria() - pendiente < CLASES[t["clase"]]["mem"] + MARGEN_MB:
         return f"poca memoria libre ({memoria()} MB)"
     return None
+
+
+def esperan_con_el_antiguo():
+    """¿Hay alguien bloqueado en el cerrojo del turno único? Va delante: llegó antes y no puede ver esta cola."""
+    try:
+        nodo = f":{os.stat(VIEJO).st_ino}"
+    except OSError:
+        return False
+    return any("->" in x and any(c.endswith(nodo) for c in x.split()) for x in leer("/proc/locks").splitlines())
 
 
 # ── vigilancia ──────────────────────────────────────────────────────────────
@@ -400,6 +409,8 @@ def turno(t, argv, guardar, señal, maximo, viejo):
                 if motivo is None or time.time() - x["llega"] > 90:
                     motivo = f"va detrás de {x['equipo']}"
                     break
+            if motivo is None and viejo and esperan_con_el_antiguo():
+                motivo = "pasan antes los que ya esperaban con el turno antiguo"
             if motivo is None and viejo and not coger(viejo, fcntl.LOCK_SH | fcntl.LOCK_NB):
                 motivo = "hay un trabajo con el turno antiguo"
             if motivo is None:
@@ -418,7 +429,7 @@ def turno(t, argv, guardar, señal, maximo, viejo):
     c = CLASES[t["clase"]]
     cuentas = os.path.join(t["tmp"], ".cuentas")
     entorno = {**E, "TMPDIR": t["tmp"], "LAB_ID": t["id"], "GOMAXPROCS": str(c["cpu"] // 100)}
-    entorno.setdefault("NODE_OPTIONS", "--max-old-space-size=1800")
+    entorno.setdefault("NODE_OPTIONS", f"--max-old-space-size={c['tope'] - 700}")
     entorno.setdefault("VITEST_MAX_WORKERS", str(c["workers"]))
     orden = argv
     if SYSTEMD:

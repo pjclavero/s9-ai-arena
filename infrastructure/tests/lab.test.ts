@@ -179,3 +179,17 @@ describe("presión", () => {
     expect((await lab(["true"], { LAB_CIERRE: "0000-2400" }).fin).rc).toBe(75);
   });
 });
+
+it("quien ya esperaba con el turno antiguo pasa antes que la cola nueva", async () => {
+  const cerrojo = join(dir, "viejo.lock");
+  const env = { LAB_CERROJO_VIEJO: cerrojo };
+  const viejo = (nombre: string, s: number) =>
+    hijos.push(spawn("flock", [cerrojo, ...marca(nombre, s)], { stdio: "ignore" }));
+  viejo("v1", 1.5);
+  await new Promise((ok) => setTimeout(ok, 300));
+  viejo("v2", 0.5);
+  await new Promise((ok) => setTimeout(ok, 300));
+  const r = await lab(["--clase", "ligera", ...marca("nuevo", 0.1)], env).fin;
+  expect(r.rc).toBe(0);
+  expect(traza()).toEqual(["+v1", "-v1", "+v2", "-v2", "+nuevo", "-nuevo"]);
+}, 30_000);

@@ -122,6 +122,7 @@
   "infrastructure/tests/docker-proxy-env.test.ts": 5,
   "infrastructure/tests/docker-proxy-privilege.test.ts": 55,
   "infrastructure/tests/init-secrets-nofollow.test.ts": 60,
+  "infrastructure/tests/lab.test.ts": 100,
   "infrastructure/tests/lock-check-userland.test.ts": 9,
   "infrastructure/tests/service-env-contract.test.ts": 5,
   "packages/module-catalog/catalog-contract.test.ts": 31,

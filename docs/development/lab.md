@@ -27,7 +27,7 @@ no dice nada del código: se repite más tarde.
 
 | Clase | Qué va aquí | Puntos | Hilos internos | Tope de memoria |
 |---|---|---|---|---|
-| `ligera` | hasta tres ficheros de prueba puros | 1 | 1 | 1,5 GB |
+| `ligera` | hasta tres ficheros de prueba puros | 1 | 1 | 2 GB |
 | `media` | tipos, ficheros con PostgreSQL embebido, guiones de mutación | 2 | 1 | 2,5 GB |
 | `pesada` | carpetas enteras, compilaciones, navegador | 3 | 2 | 2,5 GB |
 | `exclusiva` | mediciones de rendimiento | sola | 2 | 2,5 GB |
