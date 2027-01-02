@@ -1,0 +1,42 @@
+# Coste del motor: la base y la PR se miden en el MISMO trabajo, alternadas A-B-B-A. Informa; no es un contexto obligatorio.
+# Sólo falla si no se puede medir o si la batalla clásica cambia de hash.
+name: engine-cost
+
+on:
+  pull_request:
+    paths:
+      - "apps/arena-engine/src/**"
+      - "apps/arena-engine/scripts/engine-cost.ts"
+      - "packages/vehicle-systems/**"
+      - ".github/workflows/engine-cost.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-cost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .engine-cost-base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci
+      # La base usa sus propias dependencias: si la PR cambiara una, también se mediría.
+      - run: npm ci
+        working-directory: .engine-cost-base
+      - name: Medir A-B-B-A
+        run: npx tsx apps/arena-engine/scripts/engine-cost.ts --base .engine-cost-base --rounds 3 --out "$RUNNER_TEMP/engine-cost.md"
+      - name: Resumen
+        if: always()
+        run: cat "$RUNNER_TEMP/engine-cost.md" >> "$GITHUB_STEP_SUMMARY" || true

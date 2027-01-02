@@ -91,7 +91,8 @@ interface Car {
 interface Turn {
   before: VehicleSystemsState;
   input: SystemsTickInput;
-  /** Acciones con su energía ya concedida. */
+  /** Lo que se intenta, por ranura, y lo que de eso tiene ya su energía. */
+  wanted: ReadonlyMap<string, Action>;
   actions: Map<string, Action>;
   unspentQ: Map<string, number>;
 }
@@ -237,10 +238,6 @@ export class BattleSystems {
 
   /** Reparte la energía de cada vehículo y aplica el inventario UNA vez para toda la batalla. Actualiza masas. */
   supply(tick: number, commands: ReadonlyMap<string, any>, physics: PhysicsWorld): void {
-    this.turns.clear();
-    this.shots = [];
-    this.impacts = [];
-    this.engineOps = [];
     const wanted = new Map(
       [...this.cars.values()].map((car) => [car.v.id, this.wanted(car, commands.get(car.v.id), tick)]),
     );
@@ -312,7 +309,8 @@ export class BattleSystems {
         actions = fed;
         continue;
       }
-      this.turns.set(v.id, { before, input, actions: new Map(actions.map((a) => [a.slot, a])), unspentQ: new Map() });
+      const bySlot = (list: readonly Action[]) => new Map(list.map((a) => [a.slot, a]));
+      this.turns.set(v.id, { before, input, wanted: bySlot(wanted), actions: bySlot(actions), unspentQ: new Map() });
       const off = new Set<string>();
       for (const c of params.components) {
         const asked = input.demandQ.get(c.id) ?? c.demandQ;
@@ -380,7 +378,8 @@ export class BattleSystems {
    */
   actingView(v: Vehicle, slot: string, pose: any, tick: number): Vehicle {
     const car = this.cars.get(v.id)!;
-    const action = this.turns.get(v.id)?.actions.get(slot);
+    const turn = this.turns.get(v.id)!;
+    const action = turn.wanted.get(slot);
     const ammo = action?.ammo
       ? [
           {
@@ -395,7 +394,7 @@ export class BattleSystems {
         ]
       : [];
     const view = Object.create(v) as Vehicle;
-    view.energyEU = action ? Number.POSITIVE_INFINITY : 0;
+    view.energyEU = turn.actions.has(slot) ? Number.POSITIVE_INFINITY : 0;
     view.turretHeading = this.headingOf(car, slot, this.mounts(car, pose, tick));
     view.modulesOf = (category) => (category === "ammo" ? ammo : v.modulesOf(category));
     // El arco ya lo impone el giro de la montura.
@@ -441,6 +440,10 @@ export class BattleSystems {
     }
     const { shots, impacts, engineOps: engine } = this;
     this.battle = queueDamage(this.rules, this.battle, tick, { shots, impacts, engine });
+    this.turns.clear();
+    this.shots = [];
+    this.impacts = [];
+    this.engineOps = [];
   }
 
   /** Vehículo que reaparece: sistemas nuevos ya; existencias, en el inventario del tick siguiente. */
