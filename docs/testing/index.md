@@ -28,6 +28,7 @@ procedimientos que ya no existen. Cómo se prueba hoy: [../development/testing.m
 | [streamer-cbr.md](streamer-cbr.md) | CBR real con x264 (2026-12): diagnóstico del aviso de bitrate bajo de YouTube, mediciones y pruebas | rama `fix/streamer-cbr` | [../operations/streaming.md](../operations/streaming.md) |
 | [p1-cola-recuperacion.md](p1-cola-recuperacion.md) | P1-COLA (2026-12): causa raíz y pruebas de Reencolar/Descartar/Desatascar en Administración → Batallas y cola | PR #371 | [../user/administration.md](../user/administration.md) |
 | [v1x-aceptacion.md](v1x-aceptacion.md) | **Vigente, no histórico**: matriz de aceptación de competición y escenario de cierre | `v1x/g-aceptacion` | el propio documento |
+| [concurrencia-de-pruebas.md](concurrencia-de-pruebas.md) | **Vigente**: cuántas pruebas caben a la vez y tiempos de la CI antes y después | equipo M, 2027-01 | [../development/lab.md](../development/lab.md) |
 
 Otras evidencias que **no** se movieron porque el código las genera en su ruta:
 [../aceptacion/ultimo-informe.md](../aceptacion/ultimo-informe.md) (lo escribe
