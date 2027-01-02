@@ -165,35 +165,76 @@ function supplyOf(
     .reduce((sum, s) => sum + s.units, 0);
 }
 
+/** Pieza montada tal como sale de la ficha: nada de esto cambia durante la batalla. */
+export interface MountedPart {
+  entry: VehicleModuleEntry;
+  def: ComponentDef;
+  slot: VehicleSlotDef;
+  /** Sin existencias y con el arco entero. */
+  view: OwnComponent;
+  /** Ranuras cuyo estorbo limita su arco: la suya y las de las armas que lleva. */
+  arcSlots: readonly string[];
+}
+
+const healthy = (hp: number) => ({
+  enabled: true,
+  state: "operational" as const,
+  hpMax: hp,
+  integrity: 1,
+  readyInTicks: 0,
+});
+
+/** La parte fija de `ownComponents`. Quien pregunta en cada ciclo la calcula una vez por vehículo y la guarda. */
+export function mountedParts(config: VehicleConfig, catalog: VehicleCatalog): MountedPart[] {
+  const chassis = must(findChassis(catalog, config.chassis), config.chassis);
+  return config.modules.map((entry): MountedPart => {
+    const { instanceId, moduleId, linkedTo } = entry;
+    const def = must(findComponent(catalog, moduleId), moduleId);
+    const slot = must(
+      chassis.slots.find((s) => s.id === entry.slot),
+      entry.slot,
+    );
+    const capabilities = capabilitiesOf(def, slot, entry);
+    const view: OwnComponent = {
+      instanceId,
+      moduleId,
+      slot: entry.slot,
+      zone: slot.zone,
+      capabilities,
+      ...healthy(must(def.hp, `${moduleId}.hp`)),
+    };
+    const turn = def.mount ?? slot.mount;
+    if (turn && capabilities.includes("aim")) {
+      const { turretArcRad, turretRateRads } = turn;
+      view.mount = { facingRad: slot.facingRad, turretArcRad, turretRateRads, offsetRad: 0 };
+    }
+    if (def.power?.perActionEU !== undefined) view.actionCostEU = def.power.perActionEU;
+    if (linkedTo !== undefined) view.linkedTo = linkedTo;
+    if (def.sensorType !== undefined) view.channel = def.sensorType;
+    if (def.driveRole !== undefined) view.driveRole = def.driveRole;
+    // Lo que estorba a un arma vinculada estorba a la montura que la lleva.
+    const arcSlots = [entry.slot, ...config.modules.filter((x) => x.linkedTo === instanceId).map((x) => x.slot)];
+    return { entry, def, slot, view, arcSlots };
+  });
+}
+
 /**
  * Inventario de piezas de un vehículo YA VALIDADO (`validateVehicle`), sanas y encendidas: lo que el bot encuentra al
  * empezar. `stock` son las existencias del momento. La carga exterior reduce aquí el arco de las monturas que estorba.
+ * `parts` ha de ser `mountedParts` de esa misma configuración; `carried` y `stock` sí pueden haber cambiado.
  */
 export function ownComponents(
   config: VehicleConfig,
   catalog: VehicleCatalog,
   stock: readonly InitialStockEntry[] = config.stock,
+  parts: readonly MountedPart[] = mountedParts(config, catalog),
 ): OwnComponent[] {
   const chassis = must(findChassis(catalog, config.chassis), config.chassis);
-  const slotOf = (m: VehicleModuleEntry): VehicleSlotDef =>
-    must(
-      chassis.slots.find((s) => s.id === m.slot),
-      m.slot,
-    );
   const carrierSlot = (id: InstanceId): VehicleSlotDef =>
-    slotOf(
-      must(
-        config.modules.find((m) => m.instanceId === id),
-        id,
-      ),
-    );
-  const healthy = (hp: number) => ({
-    enabled: true,
-    state: "operational" as const,
-    hpMax: hp,
-    integrity: 1,
-    readyInTicks: 0,
-  });
+    must(
+      parts.find((p) => p.entry.instanceId === id),
+      id,
+    ).slot;
 
   const loaded = config.carried.map((c) => carrierSlot(c.carrier)).filter((slot) => slot.exposure === "external");
   const arcLimits = chassis.zones
@@ -201,35 +242,13 @@ export function ownComponents(
     .flatMap((z) => z.externalLoad?.obstructions ?? [])
     .flatMap((o) => (o.kind === "limits_arc" ? [o] : []));
 
-  const mounted = config.modules.map((m): OwnComponent => {
-    const def = must(findComponent(catalog, m.moduleId), m.moduleId);
-    const slot = slotOf(m);
-    const capabilities = capabilitiesOf(def, slot, m);
-    const part: OwnComponent = {
-      instanceId: m.instanceId,
-      moduleId: m.moduleId,
-      slot: m.slot,
-      zone: slot.zone,
-      capabilities,
-      ...healthy(must(def.hp, `${m.moduleId}.hp`)),
-    };
-    const turn = def.mount ?? slot.mount;
-    if (turn && capabilities.includes("aim")) {
-      // Lo que estorba a un arma vinculada estorba a la montura que la lleva.
-      const slots = [m.slot, ...config.modules.filter((x) => x.linkedTo === m.instanceId).map((x) => x.slot)];
-      const limits = arcLimits.filter((o) => slots.includes(o.slot)).map((o) => o.arcRad);
-      part.mount = {
-        facingRad: slot.facingRad,
-        turretArcRad: Math.min(turn.turretArcRad, ...limits),
-        turretRateRads: turn.turretRateRads,
-        offsetRad: 0,
-      };
+  const mounted = parts.map(({ entry, def, view, arcSlots }): OwnComponent => {
+    const part: OwnComponent = { ...view, capabilities: [...view.capabilities] };
+    if (view.mount) {
+      const limits = arcLimits.filter((o) => arcSlots.includes(o.slot)).map((o) => o.arcRad);
+      part.mount = { ...view.mount, turretArcRad: Math.min(view.mount.turretArcRad, ...limits) };
     }
-    if (def.power?.perActionEU !== undefined) part.actionCostEU = def.power.perActionEU;
-    if (m.linkedTo !== undefined) part.linkedTo = m.linkedTo;
-    if (def.sensorType !== undefined) part.channel = def.sensorType;
-    if (def.driveRole !== undefined) part.driveRole = def.driveRole;
-    const supply = supplyOf(def, m, config, catalog, stock);
+    const supply = supplyOf(def, entry, config, catalog, stock);
     if (supply !== undefined) part.supplyUnits = supply;
     return part;
   });

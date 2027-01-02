@@ -9,11 +9,13 @@ import { contentVolumeMl, type VehicleCatalog, type VehicleConfig } from "./cata
 import {
   evaluateOrders,
   filterObservation,
+  mountedParts,
   ownComponents,
   type ActiveOrder,
   type AimTarget,
   type HandlingOrder,
   type InternalReading,
+  type MountedPart,
   type MotionReading,
   type Order,
   type OrderAction,
@@ -84,7 +86,8 @@ function storesOf(catalog: VehicleCatalog, inventory: InventoryState, holder: Ho
 
 /**
  * El vehículo propio, ahora. Las piezas montadas salen de la configuración; los bidones, las existencias y la masa, del
- * inventario vivo. `vehicleId` es el interno y no aparece en el resultado.
+ * inventario vivo. `vehicleId` es el interno y no aparece en el resultado. `fixed` evita volver a leer las fichas en cada
+ * ciclo: ver `mountedParts`.
  */
 export function botSelf(
   config: VehicleConfig,
@@ -92,6 +95,7 @@ export function botSelf(
   inventory: InventoryState,
   vehicleId: string,
   runtime: VehicleRuntime,
+  fixed: readonly MountedPart[] = mountedParts(config, catalog),
 ): BotSelf {
   const holder = inventory.holders.find((h) => h.id === vehicleId);
   if (!holder) throw new Error("botSelf: el vehículo no está en el inventario");
@@ -109,7 +113,7 @@ export function botSelf(
   return {
     ...rest,
     massKg: massByZone(rulesOf(catalog), holder).totalMg / 1e6,
-    components: ownComponents(live, catalog, stock).map((c): OwnComponent => {
+    components: ownComponents(live, catalog, stock, fixed).map((c): OwnComponent => {
       const store = stores.get(c.instanceId);
       const withStore = store ? { ...c, store } : c;
       if (!Object.hasOwn(parts, c.instanceId)) return withStore;
