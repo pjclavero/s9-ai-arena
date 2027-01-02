@@ -259,9 +259,9 @@ export function MapEditorPage() {
   // Borrador local: cada cambio sin guardar se escribe (en diferido) en este navegador. Al recargar,
   // cerrar o cambiar de pantalla se escribe lo que estuviera esperando: el último cambio no se pierde.
   // Este efecto va ANTES que el del temporizador: al desmontar, React los limpia en orden.
-  const pendingDraft = useRef<(() => void) | null>(null);
+  const pendingDraft = useRef<{ write: () => void; cancel: () => void } | null>(null);
   useEffect(() => {
-    const flush = () => pendingDraft.current?.();
+    const flush = () => pendingDraft.current?.write();
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
@@ -275,12 +275,13 @@ export function MapEditorPage() {
       const s = savedRef.current;
       writeDraft({ origin: s ? { mapId: s.mapId, version: s.version } : null, map, savedAt: Date.now() });
     };
-    pendingDraft.current = write;
     const t = setTimeout(write, 250);
-    return () => {
+    const cancel = () => {
       clearTimeout(t);
       pendingDraft.current = null;
     };
+    pendingDraft.current = { write, cancel };
+    return cancel;
   }, [map, dirty]);
 
   // Una selección que ya no existe (deshacer, borrar) se suelta.
@@ -501,9 +502,13 @@ export function MapEditorPage() {
             onClick={() => {
               clearDraft();
               setRestored(false);
-              setDirty(false); // ya: si espera a la red, el borrador pendiente reaparece
+              // `dirty` no cambia hasta que el servidor responda: si falla, se siguen viendo estos cambios.
+              pendingDraft.current?.cancel();
               if (saved) void open(saved.mapId, saved.version);
-              else resetTo(newMap());
+              else {
+                resetTo(newMap());
+                setDirty(false);
+              }
             }}
           >
             Descartar cambios locales

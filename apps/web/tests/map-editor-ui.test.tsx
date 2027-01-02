@@ -236,24 +236,32 @@ describe("editor visual", () => {
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 
-  it("borrador local: descartar mientras el servidor no responde no resucita los cambios", async () => {
+  it.each([
+    ["no responde", () => new Promise(() => {})],
+    ["falla", () => Promise.reject(new Error("sin red"))],
+  ])("borrador local: descartar cuando el servidor %s no resucita los cambios ni dice «guardado»", async (_c, red) => {
     await placeWallAtCenter();
     cleanup(); // queda el borrador del muro, sobre el mapa guardado «ma v1»
     const draft = JSON.parse(window.localStorage.getItem(DRAFT_KEY)!);
     window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, origin: { mapId: "ma", version: 1 } }));
-    let respondeElServidor = true;
+    let conRed = true;
     apiMock.mockImplementation((_method: string, path: string) => {
       if (path.startsWith("/maps?mine=true")) return Promise.resolve({ items: [] });
-      if (!respondeElServidor) return new Promise(() => {});
+      if (!conRed) return red();
       return Promise.resolve(path.endsWith("/content") ? draft.map : { mapId: "ma", version: 1, state: "draft" });
     });
     render(<MapEditorPage />);
     await screen.findByTestId("editor-restored");
     drag(px(60, 40), px(80, 30));
-    respondeElServidor = false;
+    conRed = false;
     fireEvent.click(btn("Descartar cambios locales"));
+    await act(() => new Promise((r) => setTimeout(r, 400))); // más que la espera del borrador
     window.dispatchEvent(new Event("pagehide"));
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
+    // El lienzo sigue enseñando los cambios: ni «guardado» ni Publicar.
+    expect(num("Posición X")).toBe(80);
+    expect(document.body.textContent).toContain("cambios sin guardar");
+    expect((btn("Publicar") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("REVIEW P2: «Nuevo» con cambios sin guardar pide confirmación accesible y no borra nada hasta confirmar", async () => {
