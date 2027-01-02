@@ -210,6 +210,7 @@ describe("salida de la tanda 1", () => {
     expect(inside).toBeGreaterThan(outside);
     jerry.portable.carrier = "rack";
     expect(arc()).toBe(outside);
+    b.free();
   });
 
   it("[MANDO_CLASICO] `turret` apunta la montura del arma; un aim del mismo ciclo gana", async () => {

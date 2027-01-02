@@ -6,9 +6,12 @@
  *
  *   npx tsx apps/tournament-worker/scripts/containers-bench.ts [--ticks 9000] [--out carpeta]
  *
+ * Cada batalla va en un proceso nuevo: clásica, sistemas, sistemas, clásica y, al final, una de cada con bots pesados, que gastan
+ * casi todo su límite de CPU.
+ *
  * Mide, no decide. Sólo falla si la batalla no llega al final, si un bot no juega o si no se pudo leer algún contenedor.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
@@ -23,6 +26,7 @@ import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "../../../packages/v
 import { emptyArena } from "../../arena-engine/src/fixtures.js";
 import { Battle } from "../../arena-engine/src/sim/battle.js";
 import { packArtifact } from "../../bot-manager/src/artifact.js";
+import type { ContainerHandle, ContainerRunner } from "../../bot-manager/src/container-runner.js";
 import { launchSpecForBot, loadRuntimeImages } from "../../bot-manager/src/bot-launch.js";
 import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { SandboxHost } from "../../bot-manager/src/sandbox-host.js";
@@ -44,13 +48,35 @@ type Runtime = "python" | "node";
 /** La mitad de cada equipo en cada lenguaje. */
 const runtimeOf = (botId: string): Runtime => (Math.floor(bots.indexOf(botId) / 2) % 2 ? "node" : "python");
 const read = (file: string) => readFileSync(join(ROOT, "example-bots", file), "utf8");
-const ARTIFACTS = {
-  python: packArtifact([{ path: "bot.py", content: read("python/sentinel.py") }]),
-  node: packArtifact([
-    { path: "bot.js", content: read("javascript/sentinel.js") },
-    { path: "package.json", content: JSON.stringify({ type: "module", main: "bot.js" }) },
-  ]),
-};
+/** CPU que gasta un bot pesado en cada turno de 100 ms. Su límite, 0,5 CPU, son 50 ms. */
+const HEAVY_MS = 45;
+function put(source: string, after: string, line: string): string {
+  if (source.split(after).length !== 2) throw new Error(`el bot de ejemplo ya no tiene «${after}»`);
+  return source.replace(after, after + line);
+}
+function artifactsOf(heavy: boolean) {
+  let [py, js] = [read("python/sentinel.py"), read("javascript/sentinel.js")];
+  if (heavy) {
+    const burn = HEAVY_MS / 1000;
+    py = put(
+      py,
+      "    def on_observation(self, observation):\n",
+      `        import time\n        until = time.process_time() + ${burn}\n        while time.process_time() < until:\n            pass\n`,
+    );
+    js = put(
+      js,
+      "  onObservation(observation) {\n",
+      `    const from = process.cpuUsage();\n    for (let u = from; u.user + u.system - from.user - from.system < ${HEAVY_MS * 1000}; ) u = process.cpuUsage();\n`,
+    );
+  }
+  return {
+    python: packArtifact([{ path: "bot.py", content: py }]),
+    node: packArtifact([
+      { path: "bot.js", content: js },
+      { path: "package.json", content: JSON.stringify({ type: "module", main: "bot.js" }) },
+    ]),
+  };
+}
 
 const quantile = (xs: readonly number[], q: number): number =>
   [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * q))] ?? NaN;
@@ -164,8 +190,9 @@ function activity(battle: Battle, ticks: number) {
   return { parts, timer: setInterval(look, 100) };
 }
 
-async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: string) {
+async function play(kind: Kind, heavy: boolean, ticks: number, proxyUrl: string, advertiseHost: string) {
   const images = loadRuntimeImages();
+  const artifacts = artifactsOf(heavy);
   const before = available();
   const battle = await createBattle(kind, ticks);
   const wire = new Wire();
@@ -178,7 +205,7 @@ async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: 
         port: host.port,
         async plan(bot) {
           const runtime = runtimeOf(bot.botId);
-          const artifact = ARTIFACTS[runtime];
+          const artifact = artifacts[runtime];
           const offer = host.offerArtifact(artifact.bytes, artifact.hash);
           const spec = launchSpecForBot({
             runtime,
@@ -202,23 +229,48 @@ async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: 
 
   const shots: Snapshot[] = [];
   let sampling = true;
-  let sampleError: unknown;
+  // Al cerrar, `docker stats` falla si un contenedor ya no está. Una lectura perdida no importa; demasiadas, sí (abajo).
+  let lostSamples = 0;
   const sampler = (async () => {
     while (sampling) {
-      if (battle.tick > 0) shots.push(await snapshot());
+      if (battle.tick > 0) {
+        await snapshot().then(
+          (s) => shots.push(s),
+          () => lostSamples++,
+        );
+      }
       await new Promise((r) => setTimeout(r, SAMPLE_MS));
     }
-  })().catch((e) => (sampleError = e));
+  })();
   const moved = activity(battle, ticks);
   const loop = monitorEventLoopDelay({ resolution: 5 });
-  let start: { cpu: NodeJS.CpuUsage; at: number } | undefined;
-  const firstTick = setInterval(() => {
-    if (start || battle.tick === 0) return;
-    start = { cpu: process.cpuUsage(), at: performance.now() };
-    loop.enable();
+  const mark = () => ({ cpu: process.cpuUsage(), at: performance.now() });
+  let start: ReturnType<typeof mark> | undefined;
+  let end: ReturnType<typeof mark> | undefined;
+  // El contador de un contenedor incluye su arranque: se lee al empezar la batalla y se resta.
+  const handles = new Map<string, ContainerHandle>();
+  let startupMs: Promise<(readonly [string, number | null])[]> | undefined;
+  const edges = setInterval(() => {
+    if (!start && battle.tick > 0) {
+      start = mark();
+      loop.enable();
+      startupMs = Promise.all([...handles].map(async ([id, h]) => [id, (await h.cpuMs?.()) ?? null] as const));
+      startupMs.catch(() => undefined);
+    }
+    if (!end && battle.isFinished()) {
+      end = mark();
+      loop.disable();
+    }
   }, 5);
   try {
-    const runner = new ProxyContainerRunner(proxyUrl);
+    const inner = new ProxyContainerRunner(proxyUrl);
+    const runner: ContainerRunner = {
+      async launch(spec) {
+        const handle = await inner.launch(spec);
+        handles.set(spec.botId, handle);
+        return handle;
+      },
+    };
     const out = await containerAgents({ runner, provider, network: NETWORK, engineHost: advertiseHost }).run({
       battleId: battle.config.battleId,
       engine: battle,
@@ -226,25 +278,36 @@ async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: 
       ruleset: battle.config.ruleset,
       catalogVersion: kind === "systems" ? EXAMPLE_CATALOG.version : CATALOG_VERSION,
     });
-    const seconds = (performance.now() - start!.at) / 1000;
-    const used = process.cpuUsage(start!.cpu);
-    loop.disable();
+    end ??= mark();
+    const seconds = (end.at - start!.at) / 1000;
+    const processMs = (end.cpu.user + end.cpu.system - start!.cpu.user - start!.cpu.system) / 1000;
     sampling = false;
     await sampler;
-    if (sampleError) throw sampleError;
 
     if (out.result.ticks < ticks) throw new Error(`${kind}: acabó en el tick ${out.result.ticks}`);
-    if (out.result.disqualified.length > 0) throw new Error(`${kind}: descalificados ${out.result.disqualified}`);
+    // Con bots pesados, un descalificado es un resultado; con los normales, una medida que no vale.
+    if (!heavy && out.result.disqualified.length > 0)
+      throw new Error(`${kind}: descalificados ${out.result.disqualified}`);
     const full = shots.filter((s) => s.memMiB.length === bots.length);
-    if (full.length < (ticks / TICK_HZ / (SAMPLE_MS / 1000)) * 0.3) throw new Error(`${kind}: faltan lecturas`);
-    const cpuMs = bots.map((id) => out.cpuMsByBot![id] ?? NaN);
+    if (full.length < (ticks / TICK_HZ / (SAMPLE_MS / 1000)) * 0.3)
+      throw new Error(`${kind}: ${lostSamples} lecturas perdidas`);
+    const startup = new Map(await startupMs!);
+    const cpuMs = bots.map((id) => (out.cpuMsByBot![id] ?? NaN) - (startup.get(id) ?? NaN));
     if (cpuMs.some((x) => !(x > 0))) throw new Error(`${kind}: contenedor sin CPU medida: ${cpuMs}`);
     const protocol = bots.map((id) => out.diagnosticsByBot![id].protocol!);
-    if (protocol.some((p) => p.invalidCommands + p.invalidJson + p.reconnects > 0 || p.commandsReceived < ticks / 10)) {
+    if (
+      protocol.some(
+        (p) => p.invalidCommands + p.invalidJson + p.reconnects > 0 || (!heavy && p.commandsReceived < ticks / 10),
+      )
+    ) {
       throw new Error(`${kind}: un bot no jugó bien: ${JSON.stringify(protocol)}`);
     }
     return {
       kind,
+      heavy,
+      disqualified: out.result.disqualified.length,
+      lostSamples,
+      startupCpuMs: bots.map((id) => startup.get(id)!),
       ticks: out.result.ticks,
       seconds,
       idealSeconds: ticks / TICK_HZ,
@@ -252,7 +315,7 @@ async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: 
       botCpuMax: Math.max(...cpuMs) / 1000 / seconds,
       botsMemMiB: Math.max(...full.map((s) => sum(s.memMiB))),
       botMemMaxMiB: Math.max(...full.flatMap((s) => s.memMiB)),
-      processCpu: (used.user + used.system) / 1e6 / seconds,
+      processCpu: processMs / 1000 / seconds,
       processRssMiB: Math.max(...shots.map((s) => s.rssMiB)),
       machineMemMiB: before - Math.min(...shots.map((s) => s.availableMiB)),
       observations: wire.bytes.length,
@@ -273,7 +336,7 @@ async function play(kind: Kind, ticks: number, proxyUrl: string, advertiseHost: 
     };
   } finally {
     sampling = false;
-    clearInterval(firstTick);
+    clearInterval(edges);
     clearInterval(moved.timer);
     loop.disable();
     battle.free();
@@ -284,33 +347,64 @@ const argv = process.argv.slice(2);
 const option = (name: string) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : undefined);
 const ticks = Number(option("--ticks") ?? 9000);
 if (!Number.isInteger(ticks) || ticks < 900) throw new Error("--ticks debe ser un entero de 900 o más");
-const env = await startDockerSandboxEnv();
-try {
-  const a = await play("classic", ticks, env.proxyUrl, env.advertiseHost);
-  const b = await play("systems", ticks, env.proxyUrl, env.advertiseHost);
+const MARK = "CONTAINERS_BENCH ";
+type Sample = Awaited<ReturnType<typeof play>>;
+/** Orden de las batallas: las cuatro primeras se compensan entre sí si la máquina cambia de ritmo. */
+const RUNS = ["classic", "systems", "systems", "classic", "classic-heavy", "systems-heavy"] as const;
+
+const only = option("--only");
+if (only) {
+  const env = await startDockerSandboxEnv();
+  try {
+    const kind = only.startsWith("systems") ? "systems" : "classic";
+    console.log(
+      MARK + JSON.stringify(await play(kind, only.endsWith("heavy"), ticks, env.proxyUrl, env.advertiseHost)),
+    );
+  } finally {
+    await env.stop();
+  }
+} else {
+  const alone = (name: string): Sample => {
+    const args = [...process.execArgv, import.meta.filename, "--only", name, "--ticks", String(ticks)];
+    const r = spawnSync(process.execPath, args, { encoding: "utf8", timeout: 1_200_000, maxBuffer: 64 * MiB });
+    const line = r.stdout?.split("\n").find((l) => l.startsWith(MARK));
+    if (r.status !== 0 || !line) throw new Error(`no se pudo medir ${name}: ${r.stderr?.slice(-3000)}`);
+    console.error(`${name}: medida`);
+    return JSON.parse(line.slice(MARK.length));
+  };
+  const out = option("--out");
+  if (out) mkdirSync(out, { recursive: true });
+  const all: Sample[] = [];
+  for (const name of RUNS) {
+    all.push(alone(name));
+    // Tras cada batalla: si otra falla, lo medido no se pierde.
+    if (out) writeFileSync(join(out, "containers.json"), JSON.stringify(all, null, 1));
+  }
+  const columns = [all[0], all[3], all[1], all[2], all[4], all[5]];
   const f = (x: number, digits = 2) => x.toFixed(digits);
   const ms = (x: object) =>
     Object.values(x)
       .map((v) => f(v, 1))
       .join(" / ");
-  const row = (name: string, of: (x: typeof a) => string) => `| ${name} | ${of(a)} | ${of(b)} |`;
+  const row = (name: string, of: (x: Sample) => string) => `| ${name} | ${columns.map(of).join(" | ")} |`;
   const text = [
     `### 4v4 a ritmo real con 8 bots en contenedores, ${ticks} ticks, máquina de ${cpus().length} núcleos`,
     "",
-    "| Medida | Clásica | Con sistemas |",
-    "|---|---|---|",
-    row(`Duración (s); ideal, ${f(a.idealSeconds, 0)}`, (x) => f(x.seconds, 1)),
-    row("CPU de los 8 contenedores (núcleos)", (x) => f(x.botsCpu)),
+    "| Medida | Clásica 1 | Clásica 2 | Sistemas 1 | Sistemas 2 | Clásica, bots pesados | Sistemas, bots pesados |",
+    "|---|---|---|---|---|---|---|",
+    row(`Duración (s); ideal, ${f(all[0].idealSeconds, 0)}`, (x) => f(x.seconds, 1)),
+    row("CPU de los 8 contenedores (núcleos)", (x) => f(x.botsCpu, 3)),
     row("CPU del contenedor que más gasta", (x) => f(x.botCpuMax, 3)),
     row("RAM de los 8 contenedores, máxima (MiB)", (x) => f(x.botsMemMiB, 0)),
     row("RAM del contenedor que más gasta (MiB)", (x) => f(x.botMemMaxMiB, 0)),
-    row("CPU de worker, motor y proxy (núcleos)", (x) => f(x.processCpu)),
+    row("CPU de worker, motor y proxy (núcleos)", (x) => f(x.processCpu, 3)),
     row("RAM de worker, motor y proxy, máxima (MiB)", (x) => f(x.processRssMiB, 0)),
     row("RAM disponible que perdió la máquina, máxima (MiB)", (x) => f(x.machineMemMiB, 0)),
     row("Observación, bytes p50 / p95 / máx.", (x) => Object.values(x.observationBytes).join(" / ")),
     row("Respuesta del bot, ms p50 / p95 / p99", (x) => ms(x.answerMs)),
     row("Observaciones enviadas", (x) => String(x.observations)),
     row("Turnos sin responder", (x) => String(x.unanswered)),
+    row("Bots descalificados", (x) => String(x.disqualified)),
     row("Órdenes tarde", (x) => String(x.lateCommands)),
     row("Retraso del bucle, ms p50 / p99 / máx.", (x) => ms(x.loopDelayMs)),
     row("Metros por décima de batalla", (x) => x.activity.map((p) => f(p.distanceM, 0)).join(" · ")),
@@ -318,12 +412,5 @@ try {
     "",
   ].join("\n");
   console.log(text);
-  const out = option("--out");
-  if (out) {
-    mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, "containers.json"), JSON.stringify([a, b], null, 1));
-    writeFileSync(join(out, "containers.md"), text);
-  }
-} finally {
-  await env.stop();
+  if (out) writeFileSync(join(out, "containers.md"), text);
 }

@@ -224,6 +224,17 @@ describe("reparación", () => {
     expect(audit(b)).toEqual([]);
   });
 
+  it("[REPARAR] una pieza sin consumo, como el depósito, también queda fuera de servicio", async () => {
+    const { b } = await play(VEHICLE_HOLD, { 1: order("repair", { component: "repair_kit", target: "tank" }) });
+    wound(b, "tank", 5);
+    steps(b, 3);
+    expect(handling(b).open).toMatchObject({ action: "repair", target: "tank" });
+    expect(car(b).stateOf("tank")).toBe("offline");
+    steps(b, 40);
+    expect(handling(b).open).toBeNull();
+    expect(car(b).stateOf("tank")).not.toBe("offline");
+  });
+
   it("[SALIDA] un impacto la interrumpe y conserva lo gastado y lo reparado", async () => {
     const { b, me } = await play(VEHICLE_HOLD, { 1: repair });
     wound(b, "turret_main", 15);
