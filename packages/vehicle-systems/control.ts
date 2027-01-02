@@ -15,8 +15,19 @@
 import { normalizeAngle } from "../game-rules/damage-contract.js";
 import { stateFromHealth, TICK_DT, type ModuleState } from "../game-rules/index.js";
 import type { DamageRecord, InterferenceChannel, TurretMountDef, Vec2 } from "../module-catalog/contracts/engine-v2.js";
-import type { ComponentDef, SystemCategory, VehicleModuleEntry, VehicleSlotDef, VehicleZone } from "./catalog.js";
+import { splitVersioned } from "../module-catalog/types.js";
+import type {
+  ComponentDef,
+  InitialStockEntry,
+  SystemCategory,
+  VehicleCatalog,
+  VehicleConfig,
+  VehicleModuleEntry,
+  VehicleSlotDef,
+  VehicleZone,
+} from "./catalog.js";
 import { INSTANCE_ID_PATTERN, type InstanceId, type VersionedRef } from "./units.js";
+import { findChassis, findComponent, findContainer, findResource } from "./validate.js";
 
 // ─────────────────────────────────────────── Piezas propias ───────────────────────────────────────────
 
@@ -76,7 +87,9 @@ export interface MountState extends TurretMountDef {
 export interface OwnComponent {
   instanceId: InstanceId;
   moduleId: VersionedRef;
-  slot: string;
+  /** Ranura del chasis. Un recipiente transportado no ocupa ranura: va en `carrier`. */
+  slot?: string;
+  carrier?: InstanceId;
   zone: VehicleZone;
   capabilities: Capability[];
   /** Lo que el bot ha pedido: encendida o apagada. Independiente del daño. */
@@ -98,6 +111,118 @@ export interface OwnComponent {
   supplyUnits?: number;
   /** Salud (0 a 1) que aún puede recuperar en esta batalla. Ausente = sin tope. */
   repairLeft?: number;
+}
+
+/** La configuración llega validada: si falta una ficha es un error de quien llama, no del bot. */
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`${what}: no existe; valida antes la configuración`);
+  return value;
+}
+
+/** Unidades que alimentan a esta pieza: disparos compatibles para un arma, repuestos para un kit. */
+function supplyOf(
+  def: ComponentDef,
+  entry: VehicleModuleEntry,
+  config: VehicleConfig,
+  catalog: VehicleCatalog,
+  stock: readonly InitialStockEntry[],
+): number | undefined {
+  const wanted = def.repairKit?.resource;
+  if (def.category !== "weapon" && wanted === undefined) return undefined;
+  // Forma clásica: los disparos van con el arma.
+  if (entry.ammo !== undefined) return must(findComponent(catalog, entry.ammo), entry.ammo).rounds ?? 0;
+  const feeding = new Set(
+    config.modules
+      .filter((m) => must(findComponent(catalog, m.moduleId), m.moduleId).container?.feeds)
+      .map((m) => m.instanceId),
+  );
+  return stock
+    .filter((s) => feeding.has(s.container))
+    .filter((s) => {
+      const resource = must(findResource(catalog, s.resourceRef), s.resourceRef);
+      if (wanted !== undefined) return resource.id === wanted;
+      return resource.ammoRef !== undefined && def.acceptsAmmo?.includes(splitVersioned(resource.ammoRef).base);
+    })
+    .reduce((sum, s) => sum + s.units, 0);
+}
+
+/**
+ * Inventario de piezas de un vehículo YA VALIDADO (`validateVehicle`), sanas y encendidas: lo que el bot encuentra al
+ * empezar. `stock` son las existencias del momento. La carga exterior reduce aquí el arco de las monturas que estorba.
+ */
+export function ownComponents(
+  config: VehicleConfig,
+  catalog: VehicleCatalog,
+  stock: readonly InitialStockEntry[] = config.stock,
+): OwnComponent[] {
+  const chassis = must(findChassis(catalog, config.chassis), config.chassis);
+  const slotOf = (m: VehicleModuleEntry): VehicleSlotDef =>
+    must(
+      chassis.slots.find((s) => s.id === m.slot),
+      m.slot,
+    );
+  const carrierSlot = (id: InstanceId): VehicleSlotDef =>
+    slotOf(
+      must(
+        config.modules.find((m) => m.instanceId === id),
+        id,
+      ),
+    );
+  const healthy = (hp: number) => ({
+    enabled: true,
+    state: "operational" as const,
+    hpMax: hp,
+    integrity: 1,
+    readyInTicks: 0,
+  });
+
+  const loaded = config.carried.map((c) => carrierSlot(c.carrier)).filter((slot) => slot.exposure === "external");
+  const arcLimits = chassis.zones
+    .filter((z) => loaded.some((slot) => slot.zone === z.zone))
+    .flatMap((z) => z.externalLoad?.obstructions ?? [])
+    .flatMap((o) => (o.kind === "limits_arc" ? [o] : []));
+
+  const mounted = config.modules.map((m): OwnComponent => {
+    const def = must(findComponent(catalog, m.moduleId), m.moduleId);
+    const slot = slotOf(m);
+    const capabilities = capabilitiesOf(def, slot, m);
+    const part: OwnComponent = {
+      instanceId: m.instanceId,
+      moduleId: m.moduleId,
+      slot: m.slot,
+      zone: slot.zone,
+      capabilities,
+      ...healthy(must(def.hp, `${m.moduleId}.hp`)),
+    };
+    const turn = def.mount ?? slot.mount;
+    if (turn && capabilities.includes("aim")) {
+      // Lo que estorba a un arma vinculada estorba a la montura que la lleva.
+      const slots = [m.slot, ...config.modules.filter((x) => x.linkedTo === m.instanceId).map((x) => x.slot)];
+      const limits = arcLimits.filter((o) => slots.includes(o.slot)).map((o) => o.arcRad);
+      part.mount = {
+        facingRad: slot.facingRad,
+        turretArcRad: Math.min(turn.turretArcRad, ...limits),
+        turretRateRads: turn.turretRateRads,
+        offsetRad: 0,
+      };
+    }
+    if (def.power?.perActionEU !== undefined) part.actionCostEU = def.power.perActionEU;
+    if (m.linkedTo !== undefined) part.linkedTo = m.linkedTo;
+    if (def.sensorType !== undefined) part.channel = def.sensorType;
+    const supply = supplyOf(def, m, config, catalog, stock);
+    if (supply !== undefined) part.supplyUnits = supply;
+    return part;
+  });
+
+  const carried = config.carried.map((c): OwnComponent => ({
+    instanceId: c.instanceId,
+    moduleId: c.containerRef,
+    carrier: c.carrier,
+    zone: carrierSlot(c.carrier).zone,
+    capabilities: ["store"],
+    ...healthy(must(findContainer(catalog, c.containerRef), c.containerRef).hp),
+  }));
+  return [...mounted, ...carried];
 }
 
 /** Estado resumido por función. Se combinan: un vehículo inmóvil puede seguir disparando, viendo y hablando. */
@@ -533,7 +658,6 @@ function componentView(c: OwnComponent): OwnComponent {
   const view: OwnComponent = {
     instanceId: c.instanceId,
     moduleId: c.moduleId,
-    slot: c.slot,
     zone: c.zone,
     capabilities: [...c.capabilities],
     enabled: c.enabled,
@@ -542,6 +666,8 @@ function componentView(c: OwnComponent): OwnComponent {
     integrity: r6(c.integrity),
     readyInTicks: c.readyInTicks,
   };
+  if (c.slot !== undefined) view.slot = c.slot;
+  if (c.carrier !== undefined) view.carrier = c.carrier;
   if (c.actionCostEU !== undefined) view.actionCostEU = r6(c.actionCostEU);
   if (c.mount) {
     view.mount = {

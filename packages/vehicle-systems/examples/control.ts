@@ -1,116 +1,42 @@
-/** Ejemplos del contrato de control: datos ficticios de ENSAYO, para pruebas y para avanzar sin esperar al motor. */
-import type { InternalWorld, Order, OrderCode, OwnComponent, SelfView } from "../control.js";
+/**
+ * Ejemplos del contrato de control, sobre los dos vehículos comunes de `vehicles.ts`. Situaciones ficticias de ENSAYO,
+ * para pruebas y para avanzar sin esperar al motor.
+ */
+import {
+  ownComponents,
+  type InternalWorld,
+  type Order,
+  type OrderCode,
+  type OwnComponent,
+  type SelfView,
+} from "../control.js";
+import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "./vehicles.js";
 
-const part = (
-  p: Pick<OwnComponent, "instanceId" | "moduleId" | "zone" | "capabilities"> & Partial<OwnComponent>,
-): OwnComponent => ({
-  slot: p.instanceId,
+export type PartChanges = Record<string, Partial<OwnComponent>>;
+export const withParts = (components: readonly OwnComponent[], changes: PartChanges): OwnComponent[] =>
+  components.map((c) => ({ ...c, ...changes[c.instanceId] }));
+
+/** Receptor de emisiones: el catálogo de ejemplo aún no tiene sensores de los canales nuevos. */
+const RECEIVER: OwnComponent = {
+  instanceId: "receiver",
+  moduleId: "sensor.trial_emissions@1",
+  zone: "center",
+  capabilities: ["sense", "toggle"],
   enabled: true,
   state: "operational",
-  hpMax: 100,
+  hpMax: 20,
   integrity: 1,
   readyInTicks: 0,
-  ...p,
-});
+  channel: "emissions",
+};
 
-/** Torreta con dos armas vinculadas, montura trasera de arco limitado, kit, depósito y una pieza en cada estado. */
-export const OWN_COMPONENTS: OwnComponent[] = [
-  part({ instanceId: "drive", moduleId: "movement.trial@1", zone: "center", capabilities: ["move", "toggle"] }),
-  part({ instanceId: "battery", moduleId: "power.trial@1", zone: "center", capabilities: ["power", "toggle"] }),
-  part({
-    instanceId: "turret",
-    moduleId: "mount.trial@1",
-    zone: "front",
-    capabilities: ["aim", "toggle"],
-    mount: { facingRad: 0, turretArcRad: Math.PI * 2, turretRateRads: 1, offsetRad: 0 },
-  }),
-  part({
-    instanceId: "gun_a",
-    moduleId: "weapon.trial@1",
-    zone: "front",
-    capabilities: ["fire", "toggle"],
-    linkedTo: "turret",
-    supplyUnits: 12,
-    actionCostEU: 5,
-  }),
-  part({
-    instanceId: "gun_b",
-    moduleId: "weapon.trial@1",
-    zone: "front",
-    capabilities: ["fire", "toggle"],
-    linkedTo: "turret",
-    supplyUnits: 0,
-    actionCostEU: 5,
-  }),
-  part({
-    instanceId: "rear_gun",
-    moduleId: "weapon.trial@1",
-    zone: "rear",
-    capabilities: ["aim", "fire", "toggle"],
-    mount: { facingRad: Math.PI, turretArcRad: Math.PI / 2, turretRateRads: 1, offsetRad: 0 },
-    supplyUnits: 30,
-    actionCostEU: 2,
-    readyInTicks: 4,
-  }),
-  part({
-    instanceId: "radar",
-    moduleId: "sensor.radar_trial@1",
-    zone: "center",
-    capabilities: ["sense", "toggle"],
-    channel: "radar",
-  }),
-  part({
-    instanceId: "receiver",
-    moduleId: "sensor.emissions_trial@1",
-    zone: "center",
-    capabilities: ["sense", "toggle"],
-    channel: "emissions",
-  }),
-  part({
-    instanceId: "camera",
-    moduleId: "sensor.optical_trial@1",
-    zone: "front",
-    capabilities: ["sense", "toggle"],
-    channel: "optical",
-    enabled: false,
-    state: "offline",
-    readyInTicks: 6,
-  }),
-  part({ instanceId: "radio", moduleId: "radio.trial@1", zone: "center", capabilities: ["transmit", "toggle"] }),
-  part({
-    instanceId: "kit",
-    moduleId: "repair.trial@1",
-    zone: "center",
-    capabilities: ["repair", "toggle"],
-    supplyUnits: 40,
-  }),
-  part({
-    instanceId: "kit_spare",
-    moduleId: "repair.trial@1",
-    zone: "center",
-    capabilities: ["repair", "toggle"],
-    enabled: false,
-    state: "offline",
-    supplyUnits: 40,
-  }),
-  part({
-    instanceId: "tank_left",
-    moduleId: "storage.trial@1",
-    zone: "left",
-    capabilities: ["store"],
-    integrity: 0.5,
-    state: "damaged",
-    repairLeft: 0.25,
-  }),
-  part({
-    instanceId: "old_launcher",
-    moduleId: "weapon.trial@1",
-    zone: "rear",
-    capabilities: ["fire", "toggle"],
-    integrity: 0,
-    state: "destroyed",
-  }),
-];
+/** El vehículo con el bidón fuera, a media batalla: radar trasero apagado y depósito tocado. */
+export const OWN_COMPONENTS: OwnComponent[] = withParts([...ownComponents(VEHICLE_RACK, EXAMPLE_CATALOG), RECEIVER], {
+  radar_rear: { enabled: false, state: "offline", readyInTicks: 6 },
+  tank: { integrity: 0.9, repairLeft: 0.5 },
+});
+/** El mismo vehículo con el bidón en la bodega, recién salido. */
+export const HOLD_COMPONENTS: OwnComponent[] = ownComponents(VEHICLE_HOLD, EXAMPLE_CATALOG);
 
 const SELF: Omit<SelfView, "status"> = {
   alive: true,
@@ -120,7 +46,7 @@ const SELF: Omit<SelfView, "status"> = {
   hullIntegrity: 0.8,
   energy: { storedEU: 50, capacityEU: 100 },
   components: OWN_COMPONENTS,
-  activeOrders: [{ orderId: "aim_1", action: "aim", component: "turret", progress: 0.4 }],
+  activeOrders: [{ orderId: "aim_1", action: "aim", component: "ring", progress: 0.4 }],
 };
 
 /** Un dato secreto reconocible: si aparece en una observación ajena, hay una fuga. */
@@ -158,7 +84,7 @@ export const WORLD: InternalWorld = {
           sourceVelocity: { x: 0, y: 0 },
         },
         {
-          sensor: "radar",
+          sensor: "radar_front",
           channel: "radar",
           kind: "echo",
           bearingRad: 1.2,
@@ -171,10 +97,10 @@ export const WORLD: InternalWorld = {
           sourceVelocity: { x: 3.125, y: -4.375 },
         },
         {
-          // La cámara está apagada: esta lectura no llega.
-          sensor: "camera",
-          channel: "optical",
-          kind: "shape",
+          // Este radar está apagado: la lectura no llega.
+          sensor: "radar_rear",
+          channel: "radar",
+          kind: "echo",
           bearingRad: 1.21,
           intensity: 0.9,
           sourceId: "veh_9",
@@ -196,13 +122,13 @@ export const WORLD: InternalWorld = {
         ...SELF,
         position: { x: 24.125, y: 57.25 },
         components: [
-          part({
+          {
+            ...RECEIVER,
             instanceId: RIVAL_COMPONENT,
             moduleId: "weapon.plasma_secreto@1",
-            zone: "front",
             capabilities: ["fire", "toggle"],
             supplyUnits: 7,
-          }),
+          },
         ],
         activeOrders: [],
       },
@@ -216,61 +142,57 @@ export const WORLD: InternalWorld = {
 };
 
 export const VALID_ORDERS: Order[] = [
-  { orderId: "o1", action: "aim", component: "turret", mode: "angle", angleRad: 1.2, frame: "world" },
-  { orderId: "o2", action: "aim", component: "rear_gun", mode: "rate", rateRads: -0.5 },
-  { orderId: "o3", action: "fire", component: "gun_a" },
-  { orderId: "o4", action: "set_enabled", component: "radar", enabled: false },
-  { orderId: "o5", action: "repair", component: "kit", target: "tank_left" },
-  { orderId: "o6", action: "cancel", cancelOrderId: "aim_1" },
+  { orderId: "o1", action: "aim", component: "ring", mode: "angle", angleRad: 1.2, frame: "world" },
+  { orderId: "o2", action: "fire", component: "cannon" },
+  { orderId: "o3", action: "set_enabled", component: "radar_front", enabled: false },
+  { orderId: "o4", action: "repair", component: "repair_kit", target: "tank" },
+  { orderId: "o5", action: "cancel", cancelOrderId: "aim_1" },
 ];
 
-/** Cada caso se juzga por separado con el vehículo de `WORLD`. */
-export const REJECTED_ORDERS: { name: string; order: unknown; code: OrderCode }[] = [
+export interface RejectedOrder {
+  name: string;
+  order: unknown;
+  code: OrderCode;
+  /** Cambio previo en las piezas de `OWN_COMPONENTS`. */
+  given?: PartChanges;
+}
+
+const fire = (component: string, orderId = "r1") => ({ orderId, action: "fire", component });
+const aim = (order: object) => ({ orderId: "r1", action: "aim", component: "ring", ...order });
+
+/** Cada caso se juzga por separado con el primer vehículo de `WORLD`. */
+export const REJECTED_ORDERS: RejectedOrder[] = [
+  { name: "pieza de otro vehículo", order: fire(RIVAL_COMPONENT), code: "unknown_component" },
+  { name: "pieza que no existe", order: fire("no_existe"), code: "unknown_component" },
   {
-    name: "pieza de otro vehículo",
-    order: { orderId: "r1", action: "fire", component: RIVAL_COMPONENT },
-    code: "unknown_component",
-  },
-  {
-    name: "pieza que no existe",
-    order: { orderId: "r1", action: "fire", component: "no_existe" },
-    code: "unknown_component",
-  },
-  {
-    name: "sensor apagado que no se puede encender aún",
-    order: { orderId: "r1", action: "set_enabled", component: "camera", enabled: true },
-    code: "reactivating",
-  },
-  {
-    name: "pieza apagada",
-    order: { orderId: "r1", action: "repair", component: "kit_spare", target: "tank_left" },
+    name: "arma apagada",
+    given: { cannon: { enabled: false, state: "offline" } },
+    order: fire("cannon"),
     code: "component_inactive",
   },
   {
-    name: "pieza rota",
-    order: { orderId: "r1", action: "fire", component: "old_launcher" },
+    name: "sensor apagado que no se puede encender aún",
+    order: { orderId: "r1", action: "set_enabled", component: "radar_rear", enabled: true },
+    code: "reactivating",
+  },
+  {
+    name: "arma rota",
+    given: { cannon: { integrity: 0, state: "destroyed" } },
+    order: fire("cannon"),
     code: "module_destroyed",
   },
   {
-    name: "hacia delante con una montura que mira atrás",
-    order: { orderId: "r1", action: "aim", component: "rear_gun", mode: "angle", angleRad: 0, frame: "hull" },
+    name: "hacia atrás con el bidón estorbando",
+    order: aim({ mode: "angle", angleRad: Math.PI, frame: "hull" }),
     code: "out_of_arc",
   },
-  {
-    name: "más deprisa de lo que gira",
-    order: { orderId: "r1", action: "aim", component: "turret", mode: "rate", rateRads: 1.5 },
-    code: "rate_exceeded",
-  },
-  {
-    name: "disparar con el radar",
-    order: { orderId: "r1", action: "fire", component: "radar" },
-    code: "missing_capability",
-  },
-  { name: "arma recargando", order: { orderId: "r1", action: "fire", component: "rear_gun" }, code: "cooldown" },
-  { name: "arma sin munición", order: { orderId: "r1", action: "fire", component: "gun_b" }, code: "no_ammo" },
+  { name: "más deprisa de lo que gira", order: aim({ mode: "rate", rateRads: 1.5 }), code: "rate_exceeded" },
+  { name: "disparar con el radar", order: fire("radar_front"), code: "missing_capability" },
+  { name: "arma recargando", given: { cannon: { readyInTicks: 4 } }, order: fire("cannon"), code: "cooldown" },
+  { name: "arma sin munición", given: { cannon: { supplyUnits: 0 } }, order: fire("cannon"), code: "no_ammo" },
   {
     name: "reparar lo que está sano",
-    order: { orderId: "r1", action: "repair", component: "kit", target: "radio" },
+    order: { orderId: "r1", action: "repair", component: "repair_kit", target: "radio" },
     code: "nothing_to_repair",
   },
   {
@@ -278,19 +200,11 @@ export const REJECTED_ORDERS: { name: string; order: unknown; code: OrderCode }[
     order: { orderId: "r1", action: "cancel", cancelOrderId: "otra" },
     code: "order_not_found",
   },
-  {
-    name: "identificador ya en uso",
-    order: { orderId: "aim_1", action: "fire", component: "gun_a" },
-    code: "duplicate_order_id",
-  },
+  { name: "identificador ya en uso", order: fire("cannon", "aim_1"), code: "duplicate_order_id" },
   {
     name: "ángulo que no es un número",
-    order: { orderId: "r1", action: "aim", component: "turret", mode: "angle", angleRad: null, frame: "hull" },
+    order: aim({ mode: "angle", angleRad: null, frame: "hull" }),
     code: "invalid_order",
   },
-  {
-    name: "campo desconocido",
-    order: { orderId: "r1", action: "fire", component: "gun_a", vehicle: "veh_9" },
-    code: "invalid_order",
-  },
+  { name: "campo desconocido", order: { ...fire("cannon"), vehicle: "veh_9" }, code: "invalid_order" },
 ];

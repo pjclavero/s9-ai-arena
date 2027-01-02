@@ -14,28 +14,33 @@ import {
   MAX_ORDERS_PER_CYCLE,
   mountHeading,
   ORDER_CODES,
+  ownComponents,
   statusOf,
   stepMount,
   withImpact,
   type InternalWorld,
   type MountState,
+  type OwnComponent,
   type SelfView,
 } from "./control.js";
 import {
+  HOLD_COMPONENTS,
   OWN_COMPONENTS,
   REJECTED_ORDERS,
   RIVAL_COMPONENT,
   RIVAL_SECRETS,
   VALID_ORDERS,
+  withParts,
   WORLD,
 } from "./examples/control.js";
+import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
+import { validateVehicle } from "./validate.js";
 
 const copy = <T>(x: T): T => structuredClone(x);
 const me = (w: InternalWorld) => w.vehicles[0];
 const observe = (w: InternalWorld = WORLD) => filterObservation(w, "veh_1");
 const self = (patch: Partial<SelfView> = {}): SelfView => ({ ...observe().self, ...patch });
-const withPart = (id: string, patch: object) =>
-  OWN_COMPONENTS.map((c) => (c.instanceId === id ? { ...c, ...patch } : c));
+const withPart = (id: string, patch: Partial<OwnComponent>) => withParts(OWN_COMPONENTS, { [id]: patch });
 const code = (order: unknown, s: SelfView = self()) => evaluateOrders([order], s, 300).results[0].code;
 
 describe("observación filtrada", () => {
@@ -65,7 +70,15 @@ describe("observación filtrada", () => {
 
   it("una detección sólo dice canal, clase, dirección, intensidad y, si el canal la mide, distancia", () => {
     expect(observe().signals).toEqual([
-      { sensor: "radar", channel: "radar", kind: "echo", bearingRad: 1.2, distanceM: 40, errorM: 2, intensity: 0.6 },
+      {
+        sensor: "radar_front",
+        channel: "radar",
+        kind: "echo",
+        bearingRad: 1.2,
+        distanceM: 40,
+        errorM: 2,
+        intensity: 0.6,
+      },
       { sensor: "receiver", channel: "emissions", kind: "beacon", bearingRad: 0.7, intensity: 0.3 },
     ]);
   });
@@ -76,7 +89,7 @@ describe("observación filtrada", () => {
     expect(observe(off).signals.map((s) => s.kind)).toEqual(["echo"]);
 
     const wrong = copy(WORLD);
-    me(wrong).readings[0].sensor = "radar";
+    me(wrong).readings[0].sensor = "radar_front";
     me(wrong).readings[1].sensor = "ajeno";
     expect(observe(wrong).signals).toEqual([]);
 
@@ -87,9 +100,9 @@ describe("observación filtrada", () => {
 
   it("perder el movimiento no quita armas, percepción ni mensajes", () => {
     const w = copy(WORLD);
-    me(w).self.components = withPart("drive", { integrity: 0, state: "destroyed" });
+    me(w).self.components = withPart("tracks", { integrity: 0, state: "destroyed" });
     const o = observe(w);
-    expect(o.self.status).toMatchObject({ mobility: "lost", weapons: "degraded", power: "ok" });
+    expect(o.self.status).toMatchObject({ mobility: "lost", weapons: "ok", perception: "degraded", power: "ok" });
     expect(o.radio).toEqual([{ from: "veh_2", data: "aG9sYQ==", sentTick: 297 }]);
     expect(o.signals).toHaveLength(2);
     expect(statusOf([])).toEqual({ mobility: "lost", weapons: "lost", perception: "lost", power: "lost" });
@@ -108,17 +121,33 @@ describe("observación filtrada", () => {
 
 describe("piezas por capacidad", () => {
   it("encuentra las piezas iguales por separado y en orden estable", () => {
-    expect(findByCapability(OWN_COMPONENTS, "fire").map((c) => c.instanceId)).toEqual([
-      "gun_a",
-      "gun_b",
-      "old_launcher",
-      "rear_gun",
-    ]);
-    expect(findByCapability([...OWN_COMPONENTS].reverse(), "fire", true).map((c) => c.instanceId)).toEqual([
-      "gun_a",
-      "gun_b",
-      "rear_gun",
-    ]);
+    const ids = (list: OwnComponent[]) => list.map((c) => c.instanceId);
+    expect(ids(findByCapability(OWN_COMPONENTS, "sense"))).toEqual(["radar_front", "radar_rear", "receiver"]);
+    expect(ids(findByCapability([...OWN_COMPONENTS].reverse(), "sense", true))).toEqual(["radar_front", "receiver"]);
+  });
+
+  it("el inventario sale de los dos vehículos comunes: piezas, recipiente, suministros y montura", () => {
+    for (const config of [VEHICLE_HOLD, VEHICLE_RACK]) {
+      expect(validateVehicle(config, EXAMPLE_CATALOG, { budgetCredits: null })).toEqual([]);
+      const ids = ownComponents(config, EXAMPLE_CATALOG).map((c) => c.instanceId);
+      expect(ids).toEqual([...config.modules, ...config.carried].map((x) => x.instanceId));
+    }
+    const part = (id: string) => HOLD_COMPONENTS.find((c) => c.instanceId === id);
+    expect(part("cannon")).toMatchObject({ linkedTo: "ring", supplyUnits: 40, actionCostEU: 12, zone: "center" });
+    expect(part("cannon")?.mount).toBeUndefined();
+    expect(part("repair_kit")?.supplyUnits).toBe(20);
+    expect(part("radar_rear")).toMatchObject({ channel: "radar", zone: "rear" });
+    expect(part("jerry_1")).toMatchObject({ carrier: "hold", zone: "center", capabilities: ["store"] });
+    const empty = ownComponents(VEHICLE_HOLD, EXAMPLE_CATALOG, []);
+    expect(empty.find((c) => c.instanceId === "cannon")?.supplyUnits).toBe(0);
+  });
+
+  it("la misma carga fuera limita el giro; en la bodega, no", () => {
+    const back = { orderId: "x", action: "aim", component: "ring", mode: "angle", angleRad: Math.PI, frame: "hull" };
+    expect(code(back, self({ components: HOLD_COMPONENTS }))).toBeUndefined();
+    expect(code(back)).toBe("out_of_arc");
+    const unloaded = ownComponents({ ...VEHICLE_RACK, carried: [] }, EXAMPLE_CATALOG, []);
+    expect(code(back, self({ components: unloaded }))).toBeUndefined();
   });
 
   it("un arma gira por sí misma sólo si su ranura tiene montura y no va en otra", () => {
@@ -138,8 +167,9 @@ describe("órdenes", () => {
     }
   });
 
-  it.each(REJECTED_ORDERS)("rechaza: $name ($code)", ({ order, code: expected }) => {
-    expect(evaluateOrders([order], self(), 300)).toEqual({
+  it.each(REJECTED_ORDERS)("rechaza: $name ($code)", ({ order, code: expected, given = {} }) => {
+    const components = withParts(OWN_COMPONENTS, given);
+    expect(evaluateOrders([order], self({ components }), 300)).toEqual({
       accepted: [],
       results: [{ orderId: (order as { orderId: string }).orderId, tick: 300, status: "rejected", code: expected }],
     });
@@ -148,38 +178,34 @@ describe("órdenes", () => {
   it("una pieza ajena y una inexistente dan la misma respuesta, también como destino de la reparación", () => {
     const ask = (id: string) => [
       evaluateOrders([{ orderId: "x", action: "fire", component: id }], self(), 1),
-      evaluateOrders([{ orderId: "x", action: "repair", component: "kit", target: id }], self(), 1),
+      evaluateOrders([{ orderId: "x", action: "repair", component: "repair_kit", target: id }], self(), 1),
     ];
     expect(ask(RIVAL_COMPONENT)).toEqual(ask("no_existe"));
   });
 
-  it("una pieza apagada no actúa; una rota no se enciende", () => {
-    const fire = { orderId: "x", action: "fire", component: "gun_a" };
-    expect(code(fire, self({ components: withPart("gun_a", { enabled: false, state: "offline" }) }))).toBe(
-      "component_inactive",
-    );
-    expect(code({ orderId: "x", action: "set_enabled", component: "old_launcher", enabled: true })).toBe(
-      "module_destroyed",
-    );
+  it("una pieza rota no se enciende", () => {
+    const components = withPart("cannon", { enabled: false, integrity: 0, state: "destroyed" });
+    const on = { orderId: "x", action: "set_enabled", component: "cannon", enabled: true };
+    expect(code(on, self({ components }))).toBe("module_destroyed");
   });
 
   it("reparar exige estar parado, suministros, margen y que no haya otra reparación", () => {
-    const repair = { orderId: "x", action: "repair", component: "kit", target: "tank_left" };
+    const repair = { orderId: "x", action: "repair", component: "repair_kit", target: "tank" };
     expect(code(repair)).toBeUndefined();
     expect(code(repair, self({ stopped: false }))).toBe("not_stopped");
-    expect(code(repair, self({ components: withPart("kit", { supplyUnits: 0 }) }))).toBe("no_supplies");
-    expect(code(repair, self({ components: withPart("tank_left", { repairLeft: 0 }) }))).toBe("repair_limit_reached");
-    const activeOrders = [{ orderId: "r", action: "repair" as const, component: "kit", progress: 0.5 }];
+    expect(code(repair, self({ components: withPart("repair_kit", { supplyUnits: 0 }) }))).toBe("no_supplies");
+    expect(code(repair, self({ components: withPart("tank", { repairLeft: 0 }) }))).toBe("repair_limit_reached");
+    const activeOrders = [{ orderId: "r", action: "repair" as const, component: "repair_kit", progress: 0.5 }];
     expect(code(repair, self({ activeOrders }))).toBe("repair_in_progress");
     expect(code(repair, self({ alive: false }))).toBe("vehicle_destroyed");
   });
 
   it("dispara sin energía: no; y mira el arco de la torreta que lleva el arma", () => {
-    const fire = { orderId: "x", action: "fire", component: "gun_a" };
+    const fire = { orderId: "x", action: "fire", component: "cannon" };
     expect(code(fire, self({ energy: { storedEU: 4, capacityEU: 100 } }))).toBe("no_energy");
     const mount = { facingRad: 0, turretArcRad: 1, turretRateRads: 1, offsetRad: 0.5 };
-    expect(code(fire, self({ components: withPart("turret", { mount }) }))).toBeUndefined();
-    expect(code(fire, self({ components: withPart("turret", { mount: { ...mount, offsetRad: 0.6 } }) }))).toBe(
+    expect(code(fire, self({ components: withPart("ring", { mount }) }))).toBeUndefined();
+    expect(code(fire, self({ components: withPart("ring", { mount: { ...mount, offsetRad: 0.6 } }) }))).toBe(
       "out_of_arc",
     );
   });
@@ -188,7 +214,7 @@ describe("órdenes", () => {
     const aim = (orderId: string, rateRads: number) => ({
       orderId,
       action: "aim",
-      component: "turret",
+      component: "ring",
       mode: "rate",
       rateRads,
     });
@@ -281,7 +307,7 @@ describe("daño por zona", () => {
         sector: "front",
         reduction: 0.5,
       },
-      { slot: "tank_left", moduleId: "storage.trial@1", category: "utility", massKg: 1, hp: 100 },
+      { slot: "tank", moduleId: "storage.trial@1", category: "utility", massKg: 1, hp: 100 },
     ],
   };
   const hit = (v: Vehicle, from: { x: number; y: number }, penetration = 0, heading = 0) =>
@@ -324,30 +350,32 @@ describe("daño por zona", () => {
 
   it("el impacto en el depósito llega a la pieza, a los demás equipos y a la siguiente observación", () => {
     const record = hit(new Vehicle("veh_1", "rojo", "bot", spec), { x: 0, y: 9 });
-    expect(record.moduleSlot).toBe("tank_left");
+    expect(record.moduleSlot).toBe("tank");
     const effect = impactEffect(record, 1, OWN_COMPONENTS);
     expect(effect).toEqual({
       tick: 300,
       seq: 1,
       vehicleId: "veh_1",
-      component: "tank_left",
+      component: "tank",
       zone: "left",
-      integrityBefore: 0.5,
-      integrityAfter: 0.2,
+      integrityBefore: 0.9,
+      integrityAfter: 0.3,
       componentDestroyed: false,
       vehicleDestroyed: false,
     });
     const w = copy(WORLD);
     me(w).self.components = withImpact(me(w).self.components, effect);
     const seen = observe(w).self.components;
-    expect(seen.find((c) => c.instanceId === "tank_left")).toMatchObject({ integrity: 0.2, state: "critical" });
-    expect(seen.filter((c) => c.instanceId !== "tank_left")).toEqual(
-      observe().self.components.filter((c) => c.instanceId !== "tank_left"),
+    expect(seen.find((c) => c.instanceId === "tank")).toMatchObject({ integrity: 0.3, state: "critical" });
+    expect(seen.filter((c) => c.instanceId !== "tank")).toEqual(
+      observe().self.components.filter((c) => c.instanceId !== "tank"),
     );
   });
 
   it("sólo son dañables las piezas no rotas de esa zona; un impacto sin pieza no cambia ninguna", () => {
-    expect(damageableInZone(OWN_COMPONENTS, "rear").map((c) => c.instanceId)).toEqual(["rear_gun"]);
+    expect(damageableInZone(OWN_COMPONENTS, "rear").map((c) => c.instanceId)).toEqual(
+      ["radar_rear", "rack", "jerry_1"].sort(),
+    );
     const none = impactEffect(
       { tick: 1, target: "veh_1", moduleSlot: null, moduleDamage: 0, killed: false },
       1,
