@@ -2,12 +2,14 @@
  * Bloques 26 y 27 · partidas al azar sobre el MOTOR COMPLETO: física, disparos, daño, destrucción y reaparición reales, con
  * cesiones, traslados, gastos en el tiempo y cancelaciones metidos en la única puerta del inventario (`stepCargo`).
  * Buscan lo que apareció en la tanda 1 con la carga aislada: ceder, recibir daño y gastar en el mismo tick.
+ * La segunda tanda no mete nada por ahí: son los bots quienes reparan, mueven carga y cancelan con sus órdenes.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { battleSystemsInput, vehicleSpecOf } from "../../../packages/vehicle-systems/battle-input.js";
 import type { CargoInput, CargoStep } from "../../../packages/vehicle-systems/cargo.js";
 import type { VehicleConfig } from "../../../packages/vehicle-systems/catalog.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "../../../packages/vehicle-systems/examples/vehicles.js";
+import { auditHandling } from "../../../packages/vehicle-systems/handling.js";
 import {
   auditInventory,
   availableUnits,
@@ -127,7 +129,34 @@ function opsFor(next: (max: number) => number) {
   };
 }
 
-async function play(seed: number, seen: Map<string, number>) {
+/** Un bot que a ratos se para, y entonces repara, mueve carga o cancela lo que tenga abierto. */
+function handler(next: (max: number) => number, note: (what: string) => void) {
+  let still = false;
+  let n = 0;
+  return (o: any) => {
+    for (const r of o.systems.results) note(r.status);
+    if (next(still ? 20 : 4) === 0) still = !still;
+    const open = o.systems.activeOrders[0]?.orderId;
+    const component = "jerry_1";
+    const orders: object[] = [];
+    if (next(3) === 0) {
+      const orderId = `o${++n}`;
+      const roll = next(8);
+      if (roll < 4) {
+        const target = ["cannon", "radar_front", "tank"][next(3)];
+        orders.push({ orderId, action: "repair", component: "repair_kit", target });
+      } else if (roll === 4) orders.push({ orderId, action: "stow", component, target: next(2) ? "hold" : "rack" });
+      else if (roll < 7) {
+        const [from, target] = next(2) ? ["tank", component] : [component, "tank"];
+        orders.push({ orderId, action: "transfer", component: from, target, units: 1 + next(20_000) });
+      } else if (open) orders.push({ orderId, action: "cancel", cancelOrderId: open });
+    }
+    const move = still ? { throttle: 0, steer: 0 } : { throttle: next(3) - 1, steer: next(3) - 1 };
+    return { forTick: o.tick, move, fire: next(4) ? [] : ["turret_main"], ...(orders.length ? { orders } : {}) };
+  };
+}
+
+async function play(seed: number, seen: Map<string, number>, byBots = false) {
   const note = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1);
   const next = random(seed);
   const initial = createInventory(rules, [
@@ -136,6 +165,11 @@ async function play(seed: number, seen: Map<string, number>) {
   ]);
   const b = await Battle.create(config());
   for (const id of CARS) {
+    const decide = byBots && handler(next, note);
+    if (decide) {
+      b.attachBot(id, { botId: id, decide } as any);
+      continue;
+    }
     b.attachBot(id, {
       botId: id,
       decide: (o: any) => ({
@@ -145,9 +179,12 @@ async function play(seed: number, seen: Map<string, number>) {
       }),
     } as any);
   }
-  door.ops = opsFor(next);
+  door.ops = byBots ? null : opsFor(next);
   door.after = (r, before, bots) => {
-    r.botResults.forEach((x, i) => x.ok && note(bots[i].op));
+    if (byBots) {
+      const had = new Set(before.inventory.reservations.map((x) => x.id));
+      for (const x of r.battle.inventory.reservations) if (!had.has(x.id)) note(x.kind);
+    } else r.botResults.forEach((x, i) => x.ok && note(bots[i].op));
     const spilt = before.pendingOps.some((op) => op.op === "lose");
     if (spilt) note("lose");
     if (spilt && before.inventory.reservations.some((x) => x.kind === "transfer")) note("ceder+daño");
@@ -163,7 +200,7 @@ async function play(seed: number, seen: Map<string, number>) {
     b.step();
     for (const id of CARS) {
       const v = b.getVehicle(id)!;
-      if (!v.alive || next(10) > 0) continue;
+      if (!v.alive || next(byBots ? 60 : 10) > 0) continue;
       // Daño de verdad, por la puerta del motor; a veces mortal.
       const { position } = b.getPhysics().pose(id)!;
       const other = id === "veh_1" ? "veh_2" : "veh_1";
@@ -179,6 +216,9 @@ async function play(seed: number, seen: Map<string, number>) {
     expect(problems, `semilla ${seed}, tick ${t}`).toEqual([]);
     for (const id of CARS) {
       const v = b.getVehicle(id)!;
+      const own = id === "veh_1" ? HOLD : RACK;
+      const wrong = auditHandling(EXAMPLE_CATALOG, own, id, v.systems!.handling, battle.inventory);
+      expect(wrong, `semilla ${seed}, tick ${t}`).toEqual([]);
       if (!v.alive) continue;
       const mass = b.getPhysics().get(id)!.rb.mass();
       // Rapier guarda la inversa de la masa en float32: a esta escala, menos de un gramo.
@@ -201,6 +241,18 @@ describe("partidas al azar sobre el motor completo", () => {
     }
     // Sin esto la prueba podría pasar porque no ocurrió nada.
     for (const what of ["transfer", "haul", "use", "lose", "daño", "destroy", "ceder+daño", "soltar todo"]) {
+      expect(seen.get(what) ?? 0, `${what} en ${JSON.stringify([...seen])}`).toBeGreaterThanOrEqual(5);
+    }
+  }, 120_000);
+
+  it(`[AZAR-ORDENES] ${BATTLES} partidas en las que sólo los bots reparan, mueven carga y cancelan`, async () => {
+    const seen = new Map<string, number>();
+    for (let seed = 101; seed <= 100 + BATTLES; seed++) {
+      const hash = await play(seed, seen, true);
+      if (seed <= 103) expect(await play(seed, new Map(), true), `semilla ${seed}`).toEqual(hash);
+    }
+    const all = ["accepted", "rejected", "completed", "interrupted", "cancelled", "transfer", "haul", "use", "destroy"];
+    for (const what of all) {
       expect(seen.get(what) ?? 0, `${what} en ${JSON.stringify([...seen])}`).toBeGreaterThanOrEqual(5);
     }
   }, 120_000);

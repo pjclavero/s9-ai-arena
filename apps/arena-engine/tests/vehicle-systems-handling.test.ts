@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { battleSystemsInput, vehicleSpecOf } from "../../../packages/vehicle-systems/battle-input.js";
-import type { VehicleConfig } from "../../../packages/vehicle-systems/catalog.js";
+import type { VehicleCatalog, VehicleConfig } from "../../../packages/vehicle-systems/catalog.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "../../../packages/vehicle-systems/examples/vehicles.js";
 import { auditHandling } from "../../../packages/vehicle-systems/handling.js";
 import { auditInventory } from "../../../packages/vehicle-systems/inventory.js";
@@ -17,15 +17,20 @@ import { initPhysics } from "../src/sim/physics.js";
 const RULES = { resources: EXAMPLE_CATALOG.resources, seed: "handling" };
 
 /** `veh_2` mira al este y tiene a `veh_1` justo detrás, a 30 m. */
-function config(own: VehicleConfig = VEHICLE_HOLD, ticks = 600): BattleConfig {
-  const systems = battleSystemsInput(EXAMPLE_CATALOG, [
+function config(
+  own: VehicleConfig = VEHICLE_HOLD,
+  ticks = 600,
+  catalog: VehicleCatalog = EXAMPLE_CATALOG,
+  heading = 0,
+): BattleConfig {
+  const systems = battleSystemsInput(catalog, [
     { botId: "b1", config: VEHICLE_HOLD },
     { botId: "b2", config: own },
   ]);
   const map = emptyArena();
   map.spawns = [
     { team: "red", position: { x: 30, y: 40 }, heading: 0 },
-    { team: "blue", position: { x: 60, y: 40 }, heading: 0 },
+    { team: "blue", position: { x: 60, y: 40 }, heading },
   ];
   return {
     battleId: "handling",
@@ -36,7 +41,7 @@ function config(own: VehicleConfig = VEHICLE_HOLD, ticks = 600): BattleConfig {
       id: `veh_${i + 1}`,
       botId,
       team: i ? "blue" : "red",
-      spec: vehicleSpecOf(c, EXAMPLE_CATALOG),
+      spec: vehicleSpecOf(c, catalog),
     })),
     hashEveryNTicks: 1,
     systems,
@@ -61,8 +66,8 @@ class Planned implements BotAgent {
 const order = (action: string, rest: object) => ({ orders: [{ orderId: "o1", action, ...rest }] });
 const repair = order("repair", { component: "repair_kit", target: "cannon" });
 
-async function play(own: VehicleConfig, plan: Record<number, object> = {}) {
-  const b = await Battle.create(config(own));
+async function play(own: VehicleConfig, plan: Record<number, object> = {}, catalog?: VehicleCatalog) {
+  const b = await Battle.create(config(own, undefined, catalog));
   const me = new Planned("b2", plan);
   const rival = new Planned("b1");
   b.attachBot("veh_1", rival);
@@ -107,6 +112,23 @@ describe("bodega contra soporte exterior", () => {
       me.seen.flatMap((o) => o.sensors.radar ?? []).filter((r: any) => r.slot === "sensor_b" && r.contacts.length > 0);
     expect(classic(inside).length).toBeGreaterThan(0);
     expect(classic(outside)).toEqual([]);
+  });
+
+  it("[ESTORBO] un arma tapada por la carga no dispara; con la misma carga en la bodega, sí", async () => {
+    const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+    const rear = catalog.chassis[0].zones.find((z) => z.zone === "rear")!;
+    rear.externalLoad!.obstructions = [{ kind: "disables", slot: "turret_main" }];
+    const fired: number[] = [];
+    for (const own of [VEHICLE_HOLD, VEHICLE_RACK]) {
+      const { b } = await play(own, { 2: { fire: ["turret_main"] }, 3: { fire: ["turret_main"] } }, catalog);
+      let shots = 0;
+      for (let i = 0; i < 12; i++) {
+        b.step();
+        shots = Math.max(shots, (b as any).projectiles.length);
+      }
+      fired.push(shots);
+    }
+    expect(fired).toEqual([1, 0]);
   });
 
   it("[TRASLADO] al pasar el bidón a la bodega se recupera el sensor y no cambia la masa total", async () => {
@@ -278,6 +300,22 @@ describe("daño por zona y lo que se capta", () => {
     }
     expect(reached).toContain("tank");
     expect([...reached].filter((slot) => !["left", "center"].includes(zones.get(slot)!))).toEqual([]);
+  });
+
+  it("[PENETRACION] la de la munición disparada llega al daño", async () => {
+    const hull = async (penetration: number) => {
+      const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+      catalog.components.find((c) => c.id === "ammo.ap")!.penetration = penetration;
+      // De frente, que es donde está el blindaje.
+      const b = await Battle.create(config(VEHICLE_HOLD, 600, catalog, Math.PI));
+      b.attachBot("veh_1", new Planned("b1", { 2: { fire: ["turret_main"] } }));
+      b.attachBot("veh_2", new Planned("b2"));
+      steps(b, 60);
+      return car(b).hullHp;
+    };
+    const [none, half] = [await hull(0), await hull(0.5)];
+    expect(none).toBeLessThan((await Battle.create(config())).getVehicle("veh_2")!.hullHp);
+    expect(half).toBeLessThan(none);
   });
 
   it("[SECRETO] nadie capta lo propio ni recibe quién es, su equipo o su posición", async () => {

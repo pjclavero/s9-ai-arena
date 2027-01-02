@@ -1,0 +1,1867 @@
+{
+ "run": "53328927317",
+ "candidate": "dcfc4583e29df2c6ebd860da12eb4aa29a1eccd1",
+ "base": "0b0190894657fc1e54dc90a7336c7342b62cb5ce",
+ "results": [
+  {
+   "title": "1v1, 45000 ticks · clásica: base → candidato",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 87.855,
+     "b": 86.71,
+     "ratio": 0.99,
+     "min": 0.977,
+     "max": 1.013
+    },
+    {
+     "metric": "p50Us",
+     "a": 23.084,
+     "b": 23.605,
+     "ratio": 1.013,
+     "min": 1.006,
+     "max": 1.032
+    },
+    {
+     "metric": "p95Us",
+     "a": 135.451,
+     "b": 135.002,
+     "ratio": 0.996,
+     "min": 0.979,
+     "max": 1.022
+    },
+    {
+     "metric": "p99Us",
+     "a": 261.889,
+     "b": 256.216,
+     "ratio": 0.989,
+     "min": 0.964,
+     "max": 1.011
+    },
+    {
+     "metric": "maxUs",
+     "a": 2451.343,
+     "b": 1227.979,
+     "ratio": 0.593,
+     "min": 0.506,
+     "max": 0.814
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 111.65,
+     "b": 113.967,
+     "ratio": 1.017,
+     "min": 1.012,
+     "max": 1.05
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 203.604,
+     "b": 206.219,
+     "ratio": 1.019,
+     "min": 0.986,
+     "max": 1.028
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 708086,
+     "b": 708086.5,
+     "ratio": 1.0,
+     "min": 1.0,
+     "max": 1.0
+    },
+    {
+     "metric": "viewBytes",
+     "a": 856092,
+     "b": 856092,
+     "ratio": 1,
+     "min": 1,
+     "max": 1
+    }
+   ],
+   "hashes": [
+    [
+     "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+    ],
+    [
+     "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 89.714,
+    "p50Us": 23.776,
+    "p95Us": 137.715,
+    "p99Us": 269.722,
+    "maxUs": 3926.566,
+    "overBudget": 0,
+    "rssStartMb": 112.566,
+    "rssPeakMb": 205.793,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 18.813,
+      "externalMb": 5.209,
+      "rssMb": 177.527,
+      "distanceM": 1374.461,
+      "shots": 68,
+      "deaths": 13
+     },
+     {
+      "tick": 9000,
+      "heapMb": 18.909,
+      "externalMb": 5.211,
+      "rssMb": 186.098,
+      "distanceM": 1528.212,
+      "shots": 65,
+      "deaths": 13
+     },
+     {
+      "tick": 13500,
+      "heapMb": 18.849,
+      "externalMb": 5.102,
+      "rssMb": 188.715,
+      "distanceM": 1577.999,
+      "shots": 82,
+      "deaths": 10
+     },
+     {
+      "tick": 18000,
+      "heapMb": 18.75,
+      "externalMb": 5.102,
+      "rssMb": 191.5,
+      "distanceM": 1421.62,
+      "shots": 71,
+      "deaths": 13
+     },
+     {
+      "tick": 22500,
+      "heapMb": 18.598,
+      "externalMb": 5.102,
+      "rssMb": 192.242,
+      "distanceM": 1504.052,
+      "shots": 85,
+      "deaths": 12
+     },
+     {
+      "tick": 27000,
+      "heapMb": 18.424,
+      "externalMb": 5.102,
+      "rssMb": 192.422,
+      "distanceM": 1441.414,
+      "shots": 74,
+      "deaths": 13
+     },
+     {
+      "tick": 31500,
+      "heapMb": 18.242,
+      "externalMb": 5.102,
+      "rssMb": 195.699,
+      "distanceM": 1453.93,
+      "shots": 65,
+      "deaths": 10
+     },
+     {
+      "tick": 36000,
+      "heapMb": 18.113,
+      "externalMb": 5.102,
+      "rssMb": 200.164,
+      "distanceM": 1525.803,
+      "shots": 70,
+      "deaths": 13
+     },
+     {
+      "tick": 40500,
+      "heapMb": 17.956,
+      "externalMb": 5.102,
+      "rssMb": 200.418,
+      "distanceM": 1349.638,
+      "shots": 83,
+      "deaths": 13
+     },
+     {
+      "tick": 45000,
+      "heapMb": 17.262,
+      "externalMb": 5.206,
+      "rssMb": 201.984,
+      "distanceM": 1516.293,
+      "shots": 83,
+      "deaths": 11
+     }
+    ],
+    "recipeBytes": 708086,
+    "viewBytes": 856092,
+    "released": {
+     "heapMb": 2.361,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 87.722,
+    "p50Us": 23.474,
+    "p95Us": 138.563,
+    "p99Us": 251.355,
+    "maxUs": 1219.886,
+    "overBudget": 0,
+    "rssStartMb": 121.188,
+    "rssPeakMb": 211.391,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 19.71,
+      "externalMb": 5.209,
+      "rssMb": 186.277,
+      "distanceM": 1374.461,
+      "shots": 68,
+      "deaths": 13
+     },
+     {
+      "tick": 9000,
+      "heapMb": 19.808,
+      "externalMb": 5.211,
+      "rssMb": 195.004,
+      "distanceM": 1528.212,
+      "shots": 65,
+      "deaths": 13
+     },
+     {
+      "tick": 13500,
+      "heapMb": 19.731,
+      "externalMb": 5.102,
+      "rssMb": 197.715,
+      "distanceM": 1577.999,
+      "shots": 82,
+      "deaths": 10
+     },
+     {
+      "tick": 18000,
+      "heapMb": 19.647,
+      "externalMb": 5.102,
+      "rssMb": 203.07,
+      "distanceM": 1421.62,
+      "shots": 71,
+      "deaths": 13
+     },
+     {
+      "tick": 22500,
+      "heapMb": 19.51,
+      "externalMb": 5.102,
+      "rssMb": 203.426,
+      "distanceM": 1504.052,
+      "shots": 85,
+      "deaths": 12
+     },
+     {
+      "tick": 27000,
+      "heapMb": 19.352,
+      "externalMb": 5.102,
+      "rssMb": 203.672,
+      "distanceM": 1441.414,
+      "shots": 74,
+      "deaths": 13
+     },
+     {
+      "tick": 31500,
+      "heapMb": 19.134,
+      "externalMb": 5.102,
+      "rssMb": 206.996,
+      "distanceM": 1453.93,
+      "shots": 65,
+      "deaths": 10
+     },
+     {
+      "tick": 36000,
+      "heapMb": 19.019,
+      "externalMb": 5.102,
+      "rssMb": 207.391,
+      "distanceM": 1525.803,
+      "shots": 70,
+      "deaths": 13
+     },
+     {
+      "tick": 40500,
+      "heapMb": 18.866,
+      "externalMb": 5.102,
+      "rssMb": 207.402,
+      "distanceM": 1349.638,
+      "shots": 83,
+      "deaths": 13
+     },
+     {
+      "tick": 45000,
+      "heapMb": 18.269,
+      "externalMb": 5.206,
+      "rssMb": 207.148,
+      "distanceM": 1516.293,
+      "shots": 83,
+      "deaths": 11
+     }
+    ],
+    "recipeBytes": 708087,
+    "viewBytes": 856092,
+    "released": {
+     "heapMb": 2.501,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+   }
+  },
+  {
+   "title": "1v1, 45000 ticks · candidato: clásica → con sistemas",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 87.266,
+     "b": 314.619,
+     "ratio": 3.59,
+     "min": 3.498,
+     "max": 3.659
+    },
+    {
+     "metric": "p50Us",
+     "a": 23.46,
+     "b": 110.72,
+     "ratio": 4.712,
+     "min": 4.526,
+     "max": 4.867
+    },
+    {
+     "metric": "p95Us",
+     "a": 136.488,
+     "b": 524.372,
+     "ratio": 3.886,
+     "min": 3.745,
+     "max": 3.921
+    },
+    {
+     "metric": "p99Us",
+     "a": 258.733,
+     "b": 735.535,
+     "ratio": 2.869,
+     "min": 2.793,
+     "max": 2.895
+    },
+    {
+     "metric": "maxUs",
+     "a": 1204.21,
+     "b": 2796.225,
+     "ratio": 2.39,
+     "min": 1.455,
+     "max": 2.521
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 112.039,
+     "b": 113.508,
+     "ratio": 1.003,
+     "min": 0.997,
+     "max": 1.021
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 204.645,
+     "b": 227.443,
+     "ratio": 1.098,
+     "min": 1.093,
+     "max": 1.119
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 708086,
+     "b": 718405,
+     "ratio": 1.015,
+     "min": 1.015,
+     "max": 1.015
+    },
+    {
+     "metric": "viewBytes",
+     "a": 856092,
+     "b": 920847,
+     "ratio": 1.076,
+     "min": 1.076,
+     "max": 1.076
+    }
+   ],
+   "hashes": [
+    [
+     "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+    ],
+    [
+     "64d7dc2f92271e0610295ca425c074315165876316157cf684966f0e97abf08a"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 88.422,
+    "p50Us": 23.375,
+    "p95Us": 138.235,
+    "p99Us": 255.299,
+    "maxUs": 1190.104,
+    "overBudget": 0,
+    "rssStartMb": 114.84,
+    "rssPeakMb": 203.992,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 19.709,
+      "externalMb": 5.201,
+      "rssMb": 177.922,
+      "distanceM": 1374.461,
+      "shots": 68,
+      "deaths": 13
+     },
+     {
+      "tick": 9000,
+      "heapMb": 19.816,
+      "externalMb": 5.203,
+      "rssMb": 186.785,
+      "distanceM": 1528.212,
+      "shots": 65,
+      "deaths": 13
+     },
+     {
+      "tick": 13500,
+      "heapMb": 19.743,
+      "externalMb": 5.094,
+      "rssMb": 189.148,
+      "distanceM": 1577.999,
+      "shots": 82,
+      "deaths": 10
+     },
+     {
+      "tick": 18000,
+      "heapMb": 19.645,
+      "externalMb": 5.094,
+      "rssMb": 195.188,
+      "distanceM": 1421.62,
+      "shots": 71,
+      "deaths": 13
+     },
+     {
+      "tick": 22500,
+      "heapMb": 19.526,
+      "externalMb": 5.094,
+      "rssMb": 196.066,
+      "distanceM": 1504.052,
+      "shots": 85,
+      "deaths": 12
+     },
+     {
+      "tick": 27000,
+      "heapMb": 19.37,
+      "externalMb": 5.094,
+      "rssMb": 196.219,
+      "distanceM": 1441.414,
+      "shots": 74,
+      "deaths": 13
+     },
+     {
+      "tick": 31500,
+      "heapMb": 19.141,
+      "externalMb": 5.094,
+      "rssMb": 199.203,
+      "distanceM": 1453.93,
+      "shots": 65,
+      "deaths": 10
+     },
+     {
+      "tick": 36000,
+      "heapMb": 19.026,
+      "externalMb": 5.094,
+      "rssMb": 199.707,
+      "distanceM": 1525.803,
+      "shots": 70,
+      "deaths": 13
+     },
+     {
+      "tick": 40500,
+      "heapMb": 18.866,
+      "externalMb": 5.094,
+      "rssMb": 199.742,
+      "distanceM": 1349.638,
+      "shots": 83,
+      "deaths": 13
+     },
+     {
+      "tick": 45000,
+      "heapMb": 18.144,
+      "externalMb": 5.198,
+      "rssMb": 199.883,
+      "distanceM": 1516.293,
+      "shots": 83,
+      "deaths": 11
+     }
+    ],
+    "recipeBytes": 708086,
+    "viewBytes": 856092,
+    "released": {
+     "heapMb": 2.372,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "eaf91208ae0e25542d5e7b63e3d72a5f3422eab0ac19d1065d641b4c1e7ee2ae"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 320.075,
+    "p50Us": 114.409,
+    "p95Us": 531.177,
+    "p99Us": 745.506,
+    "maxUs": 2704.89,
+    "overBudget": 0,
+    "rssStartMb": 113.125,
+    "rssPeakMb": 228.344,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 20.335,
+      "externalMb": 7.299,
+      "rssMb": 204.652,
+      "distanceM": 1323.288,
+      "shots": 68,
+      "deaths": 12
+     },
+     {
+      "tick": 9000,
+      "heapMb": 21.399,
+      "externalMb": 7.252,
+      "rssMb": 213.703,
+      "distanceM": 1438.0,
+      "shots": 73,
+      "deaths": 8
+     },
+     {
+      "tick": 13500,
+      "heapMb": 22.2,
+      "externalMb": 5.102,
+      "rssMb": 216.027,
+      "distanceM": 1328.554,
+      "shots": 70,
+      "deaths": 7
+     },
+     {
+      "tick": 18000,
+      "heapMb": 19.844,
+      "externalMb": 7.177,
+      "rssMb": 223.504,
+      "distanceM": 1339.811,
+      "shots": 91,
+      "deaths": 12
+     },
+     {
+      "tick": 22500,
+      "heapMb": 18.525,
+      "externalMb": 5.097,
+      "rssMb": 221.852,
+      "distanceM": 1342.056,
+      "shots": 73,
+      "deaths": 12
+     },
+     {
+      "tick": 27000,
+      "heapMb": 19.013,
+      "externalMb": 5.097,
+      "rssMb": 222.211,
+      "distanceM": 1352.884,
+      "shots": 81,
+      "deaths": 11
+     },
+     {
+      "tick": 31500,
+      "heapMb": 19.699,
+      "externalMb": 5.097,
+      "rssMb": 222.441,
+      "distanceM": 1302.13,
+      "shots": 68,
+      "deaths": 12
+     },
+     {
+      "tick": 36000,
+      "heapMb": 18.111,
+      "externalMb": 7.242,
+      "rssMb": 224.449,
+      "distanceM": 1393.11,
+      "shots": 56,
+      "deaths": 12
+     },
+     {
+      "tick": 40500,
+      "heapMb": 18.565,
+      "externalMb": 7.2,
+      "rssMb": 217.492,
+      "distanceM": 1342.441,
+      "shots": 63,
+      "deaths": 11
+     },
+     {
+      "tick": 45000,
+      "heapMb": 18.861,
+      "externalMb": 5.197,
+      "rssMb": 217.492,
+      "distanceM": 1352.418,
+      "shots": 65,
+      "deaths": 11
+     }
+    ],
+    "recipeBytes": 718404,
+    "viewBytes": 920847,
+    "released": {
+     "heapMb": 1.32,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "64d7dc2f92271e0610295ca425c074315165876316157cf684966f0e97abf08a"
+   }
+  },
+  {
+   "title": "2v2, 45000 ticks · clásica: base → candidato",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 127.824,
+     "b": 131.71,
+     "ratio": 1.019,
+     "min": 1.017,
+     "max": 1.025
+    },
+    {
+     "metric": "p50Us",
+     "a": 33.605,
+     "b": 34.716,
+     "ratio": 1.04,
+     "min": 0.995,
+     "max": 1.044
+    },
+    {
+     "metric": "p95Us",
+     "a": 232.429,
+     "b": 235.304,
+     "ratio": 1.016,
+     "min": 1.013,
+     "max": 1.017
+    },
+    {
+     "metric": "p99Us",
+     "a": 375.272,
+     "b": 380.124,
+     "ratio": 1.016,
+     "min": 0.992,
+     "max": 1.026
+    },
+    {
+     "metric": "maxUs",
+     "a": 1896.982,
+     "b": 1576.637,
+     "ratio": 0.87,
+     "min": 0.738,
+     "max": 1.335
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 111.703,
+     "b": 112.32,
+     "ratio": 0.992,
+     "min": 0.984,
+     "max": 1.018
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 225.963,
+     "b": 229.062,
+     "ratio": 1.016,
+     "min": 1.001,
+     "max": 1.018
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 1409965,
+     "b": 1409962.5,
+     "ratio": 1.0,
+     "min": 1.0,
+     "max": 1.0
+    },
+    {
+     "metric": "viewBytes",
+     "a": 1716112,
+     "b": 1716112,
+     "ratio": 1,
+     "min": 1,
+     "max": 1
+    }
+   ],
+   "hashes": [
+    [
+     "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+    ],
+    [
+     "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 126.664,
+    "p50Us": 33.32,
+    "p95Us": 227.187,
+    "p99Us": 370.199,
+    "maxUs": 1738.698,
+    "overBudget": 0,
+    "rssStartMb": 110.801,
+    "rssPeakMb": 223.992,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 19.406,
+      "externalMb": 5.328,
+      "rssMb": 183.93,
+      "distanceM": 2754.674,
+      "shots": 146,
+      "deaths": 23
+     },
+     {
+      "tick": 9000,
+      "heapMb": 19.078,
+      "externalMb": 5.343,
+      "rssMb": 192.977,
+      "distanceM": 2915.835,
+      "shots": 185,
+      "deaths": 27
+     },
+     {
+      "tick": 13500,
+      "heapMb": 18.469,
+      "externalMb": 5.102,
+      "rssMb": 195.684,
+      "distanceM": 2794.752,
+      "shots": 153,
+      "deaths": 24
+     },
+     {
+      "tick": 18000,
+      "heapMb": 20.078,
+      "externalMb": 5.102,
+      "rssMb": 200.898,
+      "distanceM": 2990.536,
+      "shots": 188,
+      "deaths": 26
+     },
+     {
+      "tick": 22500,
+      "heapMb": 19.535,
+      "externalMb": 5.102,
+      "rssMb": 204.387,
+      "distanceM": 2699.341,
+      "shots": 157,
+      "deaths": 27
+     },
+     {
+      "tick": 27000,
+      "heapMb": 18.965,
+      "externalMb": 5.102,
+      "rssMb": 210.781,
+      "distanceM": 3032.859,
+      "shots": 180,
+      "deaths": 24
+     },
+     {
+      "tick": 31500,
+      "heapMb": 20.412,
+      "externalMb": 5.102,
+      "rssMb": 218.199,
+      "distanceM": 2772.578,
+      "shots": 154,
+      "deaths": 27
+     },
+     {
+      "tick": 36000,
+      "heapMb": 19.843,
+      "externalMb": 5.102,
+      "rssMb": 219.547,
+      "distanceM": 2823.587,
+      "shots": 152,
+      "deaths": 26
+     },
+     {
+      "tick": 40500,
+      "heapMb": 19.297,
+      "externalMb": 5.102,
+      "rssMb": 219.742,
+      "distanceM": 3027.564,
+      "shots": 149,
+      "deaths": 23
+     },
+     {
+      "tick": 45000,
+      "heapMb": 18.287,
+      "externalMb": 5.302,
+      "rssMb": 220.844,
+      "distanceM": 2994.756,
+      "shots": 149,
+      "deaths": 23
+     }
+    ],
+    "recipeBytes": 1409966,
+    "viewBytes": 1716112,
+    "released": {
+     "heapMb": 2.626,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 130.968,
+    "p50Us": 34.762,
+    "p95Us": 232.405,
+    "p99Us": 377.881,
+    "maxUs": 1617.147,
+    "overBudget": 0,
+    "rssStartMb": 114.07,
+    "rssPeakMb": 227.41,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 20.318,
+      "externalMb": 5.321,
+      "rssMb": 195.121,
+      "distanceM": 2754.674,
+      "shots": 146,
+      "deaths": 23
+     },
+     {
+      "tick": 9000,
+      "heapMb": 19.986,
+      "externalMb": 5.335,
+      "rssMb": 204.027,
+      "distanceM": 2915.835,
+      "shots": 185,
+      "deaths": 27
+     },
+     {
+      "tick": 13500,
+      "heapMb": 19.361,
+      "externalMb": 5.095,
+      "rssMb": 205.98,
+      "distanceM": 2794.752,
+      "shots": 153,
+      "deaths": 24
+     },
+     {
+      "tick": 18000,
+      "heapMb": 20.991,
+      "externalMb": 5.094,
+      "rssMb": 210.445,
+      "distanceM": 2990.536,
+      "shots": 188,
+      "deaths": 26
+     },
+     {
+      "tick": 22500,
+      "heapMb": 20.441,
+      "externalMb": 5.095,
+      "rssMb": 212.137,
+      "distanceM": 2699.341,
+      "shots": 157,
+      "deaths": 27
+     },
+     {
+      "tick": 27000,
+      "heapMb": 19.871,
+      "externalMb": 5.095,
+      "rssMb": 217.887,
+      "distanceM": 3032.859,
+      "shots": 180,
+      "deaths": 24
+     },
+     {
+      "tick": 31500,
+      "heapMb": 21.321,
+      "externalMb": 5.094,
+      "rssMb": 219.945,
+      "distanceM": 2772.578,
+      "shots": 154,
+      "deaths": 27
+     },
+     {
+      "tick": 36000,
+      "heapMb": 20.794,
+      "externalMb": 5.095,
+      "rssMb": 222.859,
+      "distanceM": 2823.587,
+      "shots": 152,
+      "deaths": 26
+     },
+     {
+      "tick": 40500,
+      "heapMb": 20.228,
+      "externalMb": 5.095,
+      "rssMb": 223.137,
+      "distanceM": 3027.564,
+      "shots": 149,
+      "deaths": 23
+     },
+     {
+      "tick": 45000,
+      "heapMb": 19.197,
+      "externalMb": 5.294,
+      "rssMb": 223.613,
+      "distanceM": 2994.756,
+      "shots": 149,
+      "deaths": 23
+     }
+    ],
+    "recipeBytes": 1409963,
+    "viewBytes": 1716112,
+    "released": {
+     "heapMb": 2.665,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+   }
+  },
+  {
+   "title": "2v2, 45000 ticks · candidato: clásica → con sistemas",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 129.097,
+     "b": 487.009,
+     "ratio": 3.8,
+     "min": 3.794,
+     "max": 3.816
+    },
+    {
+     "metric": "p50Us",
+     "a": 33.875,
+     "b": 173.837,
+     "ratio": 5.116,
+     "min": 5.083,
+     "max": 5.195
+    },
+    {
+     "metric": "p95Us",
+     "a": 233.065,
+     "b": 940.094,
+     "ratio": 4.057,
+     "min": 4.057,
+     "max": 4.062
+    },
+    {
+     "metric": "p99Us",
+     "a": 373.098,
+     "b": 1308.305,
+     "ratio": 3.524,
+     "min": 3.457,
+     "max": 3.559
+    },
+    {
+     "metric": "maxUs",
+     "a": 1457.661,
+     "b": 3472.653,
+     "ratio": 2.405,
+     "min": 1.738,
+     "max": 2.625
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 111.365,
+     "b": 114.844,
+     "ratio": 1.018,
+     "min": 1.004,
+     "max": 1.054
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 228.051,
+     "b": 260.219,
+     "ratio": 1.137,
+     "min": 1.083,
+     "max": 1.187
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 1409962,
+     "b": 1425910,
+     "ratio": 1.011,
+     "min": 1.011,
+     "max": 1.011
+    },
+    {
+     "metric": "viewBytes",
+     "a": 1716112,
+     "b": 1830782,
+     "ratio": 1.067,
+     "min": 1.067,
+     "max": 1.067
+    }
+   ],
+   "hashes": [
+    [
+     "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+    ],
+    [
+     "26097b43d488184ded0eab0e3b5b241ca7fd9e9bc8d49164aadc85084b3be0e2"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 127.274,
+    "p50Us": 33.7,
+    "p95Us": 234.197,
+    "p99Us": 371.801,
+    "maxUs": 1465.042,
+    "overBudget": 0,
+    "rssStartMb": 108.602,
+    "rssPeakMb": 233.555,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 20.31,
+      "externalMb": 5.321,
+      "rssMb": 199.383,
+      "distanceM": 2754.674,
+      "shots": 146,
+      "deaths": 23
+     },
+     {
+      "tick": 9000,
+      "heapMb": 19.98,
+      "externalMb": 5.335,
+      "rssMb": 208.168,
+      "distanceM": 2915.835,
+      "shots": 185,
+      "deaths": 27
+     },
+     {
+      "tick": 13500,
+      "heapMb": 19.351,
+      "externalMb": 5.095,
+      "rssMb": 210.688,
+      "distanceM": 2794.752,
+      "shots": 153,
+      "deaths": 24
+     },
+     {
+      "tick": 18000,
+      "heapMb": 20.979,
+      "externalMb": 5.094,
+      "rssMb": 212.922,
+      "distanceM": 2990.536,
+      "shots": 188,
+      "deaths": 26
+     },
+     {
+      "tick": 22500,
+      "heapMb": 20.426,
+      "externalMb": 5.095,
+      "rssMb": 213.324,
+      "distanceM": 2699.341,
+      "shots": 157,
+      "deaths": 27
+     },
+     {
+      "tick": 27000,
+      "heapMb": 19.845,
+      "externalMb": 5.095,
+      "rssMb": 219.168,
+      "distanceM": 3032.859,
+      "shots": 180,
+      "deaths": 24
+     },
+     {
+      "tick": 31500,
+      "heapMb": 21.289,
+      "externalMb": 5.094,
+      "rssMb": 228.484,
+      "distanceM": 2772.578,
+      "shots": 154,
+      "deaths": 27
+     },
+     {
+      "tick": 36000,
+      "heapMb": 20.763,
+      "externalMb": 5.095,
+      "rssMb": 228.883,
+      "distanceM": 2823.587,
+      "shots": 152,
+      "deaths": 26
+     },
+     {
+      "tick": 40500,
+      "heapMb": 20.195,
+      "externalMb": 5.095,
+      "rssMb": 229.012,
+      "distanceM": 3027.564,
+      "shots": 149,
+      "deaths": 23
+     },
+     {
+      "tick": 45000,
+      "heapMb": 19.188,
+      "externalMb": 5.294,
+      "rssMb": 230.469,
+      "distanceM": 2994.756,
+      "shots": 149,
+      "deaths": 23
+     }
+    ],
+    "recipeBytes": 1409962,
+    "viewBytes": 1716112,
+    "released": {
+     "heapMb": 2.657,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "6be328859fecacb22e93aaaa653feb0baafd61423f671db016df1ba6d699763e"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 487.908,
+    "p50Us": 174.338,
+    "p95Us": 940.174,
+    "p99Us": 1325.084,
+    "maxUs": 2893.609,
+    "overBudget": 0,
+    "rssStartMb": 114.934,
+    "rssPeakMb": 250.434,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 22.303,
+      "externalMb": 5.102,
+      "rssMb": 211.184,
+      "distanceM": 2581.716,
+      "shots": 165,
+      "deaths": 20
+     },
+     {
+      "tick": 9000,
+      "heapMb": 23.421,
+      "externalMb": 7.428,
+      "rssMb": 227.004,
+      "distanceM": 2585.472,
+      "shots": 153,
+      "deaths": 22
+     },
+     {
+      "tick": 13500,
+      "heapMb": 19.542,
+      "externalMb": 7.252,
+      "rssMb": 242.785,
+      "distanceM": 2708.942,
+      "shots": 154,
+      "deaths": 17
+     },
+     {
+      "tick": 18000,
+      "heapMb": 20.444,
+      "externalMb": 7.249,
+      "rssMb": 243.031,
+      "distanceM": 2592.429,
+      "shots": 155,
+      "deaths": 24
+     },
+     {
+      "tick": 22500,
+      "heapMb": 21.261,
+      "externalMb": 5.097,
+      "rssMb": 238.062,
+      "distanceM": 2514.571,
+      "shots": 119,
+      "deaths": 25
+     },
+     {
+      "tick": 27000,
+      "heapMb": 20.073,
+      "externalMb": 7.247,
+      "rssMb": 242.34,
+      "distanceM": 2597.059,
+      "shots": 152,
+      "deaths": 19
+     },
+     {
+      "tick": 31500,
+      "heapMb": 20.831,
+      "externalMb": 5.097,
+      "rssMb": 245.254,
+      "distanceM": 2542.917,
+      "shots": 146,
+      "deaths": 21
+     },
+     {
+      "tick": 36000,
+      "heapMb": 19.723,
+      "externalMb": 9.817,
+      "rssMb": 245.879,
+      "distanceM": 2512.731,
+      "shots": 146,
+      "deaths": 24
+     },
+     {
+      "tick": 40500,
+      "heapMb": 20.516,
+      "externalMb": 7.718,
+      "rssMb": 246.266,
+      "distanceM": 2451.306,
+      "shots": 147,
+      "deaths": 22
+     },
+     {
+      "tick": 45000,
+      "heapMb": 20.844,
+      "externalMb": 5.301,
+      "rssMb": 247.051,
+      "distanceM": 2272.05,
+      "shots": 165,
+      "deaths": 23
+     }
+    ],
+    "recipeBytes": 1425909,
+    "viewBytes": 1830782,
+    "released": {
+     "heapMb": 1.404,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "26097b43d488184ded0eab0e3b5b241ca7fd9e9bc8d49164aadc85084b3be0e2"
+   }
+  },
+  {
+   "title": "4v4, 45000 ticks · clásica: base → candidato",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 204.741,
+     "b": 211.166,
+     "ratio": 1.038,
+     "min": 1.013,
+     "max": 1.041
+    },
+    {
+     "metric": "p50Us",
+     "a": 54.956,
+     "b": 56.083,
+     "ratio": 1.027,
+     "min": 1.003,
+     "max": 1.032
+    },
+    {
+     "metric": "p95Us",
+     "a": 424.235,
+     "b": 426.457,
+     "ratio": 1.019,
+     "min": 0.968,
+     "max": 1.03
+    },
+    {
+     "metric": "p99Us",
+     "a": 643.985,
+     "b": 655.197,
+     "ratio": 1.021,
+     "min": 1.008,
+     "max": 1.029
+    },
+    {
+     "metric": "maxUs",
+     "a": 3757.906,
+     "b": 2487.368,
+     "ratio": 0.669,
+     "min": 0.651,
+     "max": 0.921
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 110.268,
+     "b": 111.467,
+     "ratio": 0.998,
+     "min": 0.978,
+     "max": 1.014
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 269.004,
+     "b": 270.082,
+     "ratio": 1.008,
+     "min": 0.995,
+     "max": 1.011
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 2910519,
+     "b": 2910520,
+     "ratio": 1,
+     "min": 1.0,
+     "max": 1.0
+    },
+    {
+     "metric": "viewBytes",
+     "a": 3457535,
+     "b": 3457535,
+     "ratio": 1,
+     "min": 1,
+     "max": 1
+    }
+   ],
+   "hashes": [
+    [
+     "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+    ],
+    [
+     "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 203.114,
+    "p50Us": 54.39,
+    "p95Us": 427.975,
+    "p99Us": 641.571,
+    "maxUs": 2255.725,
+    "overBudget": 0,
+    "rssStartMb": 110.176,
+    "rssPeakMb": 267.281,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 20.477,
+      "externalMb": 9.619,
+      "rssMb": 207.34,
+      "distanceM": 5008.882,
+      "shots": 286,
+      "deaths": 56
+     },
+     {
+      "tick": 9000,
+      "heapMb": 21.295,
+      "externalMb": 5.102,
+      "rssMb": 243.453,
+      "distanceM": 4898.77,
+      "shots": 319,
+      "deaths": 51
+     },
+     {
+      "tick": 13500,
+      "heapMb": 21.942,
+      "externalMb": 12.094,
+      "rssMb": 245.262,
+      "distanceM": 5009.591,
+      "shots": 345,
+      "deaths": 54
+     },
+     {
+      "tick": 18000,
+      "heapMb": 20.689,
+      "externalMb": 9.477,
+      "rssMb": 253.168,
+      "distanceM": 5084.426,
+      "shots": 327,
+      "deaths": 55
+     },
+     {
+      "tick": 22500,
+      "heapMb": 21.387,
+      "externalMb": 9.314,
+      "rssMb": 256.359,
+      "distanceM": 5033.012,
+      "shots": 349,
+      "deaths": 56
+     },
+     {
+      "tick": 27000,
+      "heapMb": 22.044,
+      "externalMb": 11.902,
+      "rssMb": 256.484,
+      "distanceM": 5412.647,
+      "shots": 340,
+      "deaths": 59
+     },
+     {
+      "tick": 31500,
+      "heapMb": 20.705,
+      "externalMb": 12.167,
+      "rssMb": 256.914,
+      "distanceM": 5386.982,
+      "shots": 334,
+      "deaths": 53
+     },
+     {
+      "tick": 36000,
+      "heapMb": 21.367,
+      "externalMb": 5.102,
+      "rssMb": 262.852,
+      "distanceM": 4939.607,
+      "shots": 389,
+      "deaths": 58
+     },
+     {
+      "tick": 40500,
+      "heapMb": 21.949,
+      "externalMb": 11.478,
+      "rssMb": 262.949,
+      "distanceM": 5163.584,
+      "shots": 356,
+      "deaths": 55
+     },
+     {
+      "tick": 45000,
+      "heapMb": 19.691,
+      "externalMb": 7.557,
+      "rssMb": 263.281,
+      "distanceM": 5513.121,
+      "shots": 391,
+      "deaths": 57
+     }
+    ],
+    "recipeBytes": 2910519,
+    "viewBytes": 3457535,
+    "released": {
+     "heapMb": 2.424,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 208.224,
+    "p50Us": 54.942,
+    "p95Us": 417.369,
+    "p99Us": 655.251,
+    "maxUs": 3577.473,
+    "overBudget": 0,
+    "rssStartMb": 108.434,
+    "rssPeakMb": 268.965,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 21.379,
+      "externalMb": 9.409,
+      "rssMb": 212.746,
+      "distanceM": 5008.882,
+      "shots": 286,
+      "deaths": 56
+     },
+     {
+      "tick": 9000,
+      "heapMb": 22.173,
+      "externalMb": 12.222,
+      "rssMb": 250.301,
+      "distanceM": 4898.77,
+      "shots": 319,
+      "deaths": 51
+     },
+     {
+      "tick": 13500,
+      "heapMb": 22.83,
+      "externalMb": 9.476,
+      "rssMb": 250.816,
+      "distanceM": 5009.591,
+      "shots": 345,
+      "deaths": 54
+     },
+     {
+      "tick": 18000,
+      "heapMb": 21.57,
+      "externalMb": 11.478,
+      "rssMb": 258.785,
+      "distanceM": 5084.426,
+      "shots": 327,
+      "deaths": 55
+     },
+     {
+      "tick": 22500,
+      "heapMb": 22.206,
+      "externalMb": 9.687,
+      "rssMb": 261.527,
+      "distanceM": 5033.012,
+      "shots": 349,
+      "deaths": 56
+     },
+     {
+      "tick": 27000,
+      "heapMb": 22.921,
+      "externalMb": 7.483,
+      "rssMb": 261.633,
+      "distanceM": 5412.647,
+      "shots": 340,
+      "deaths": 59
+     },
+     {
+      "tick": 31500,
+      "heapMb": 21.509,
+      "externalMb": 11.794,
+      "rssMb": 262.215,
+      "distanceM": 5386.982,
+      "shots": 334,
+      "deaths": 53
+     },
+     {
+      "tick": 36000,
+      "heapMb": 22.248,
+      "externalMb": 13.899,
+      "rssMb": 262.836,
+      "distanceM": 4939.607,
+      "shots": 389,
+      "deaths": 58
+     },
+     {
+      "tick": 40500,
+      "heapMb": 22.822,
+      "externalMb": 9.693,
+      "rssMb": 263.441,
+      "distanceM": 5163.584,
+      "shots": 356,
+      "deaths": 55
+     },
+     {
+      "tick": 45000,
+      "heapMb": 20.847,
+      "externalMb": 7.557,
+      "rssMb": 266.367,
+      "distanceM": 5513.121,
+      "shots": 391,
+      "deaths": 57
+     }
+    ],
+    "recipeBytes": 2910522,
+    "viewBytes": 3457535,
+    "released": {
+     "heapMb": 2.688,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+   }
+  },
+  {
+   "title": "4v4, 45000 ticks · candidato: clásica → con sistemas",
+   "rounds": 3,
+   "rows": [
+    {
+     "metric": "cpuUsPerTick",
+     "a": 195.605,
+     "b": 818.839,
+     "ratio": 4.138,
+     "min": 4.136,
+     "max": 4.283
+    },
+    {
+     "metric": "p50Us",
+     "a": 52.142,
+     "b": 290.421,
+     "ratio": 5.524,
+     "min": 5.496,
+     "max": 5.717
+    },
+    {
+     "metric": "p95Us",
+     "a": 397.004,
+     "b": 1743.405,
+     "ratio": 4.355,
+     "min": 4.347,
+     "max": 4.449
+    },
+    {
+     "metric": "p99Us",
+     "a": 611.582,
+     "b": 2272.779,
+     "ratio": 3.7,
+     "min": 3.678,
+     "max": 3.834
+    },
+    {
+     "metric": "maxUs",
+     "a": 2329.488,
+     "b": 6842.199,
+     "ratio": 2.874,
+     "min": 1.616,
+     "max": 3.427
+    },
+    {
+     "metric": "rssStartMb",
+     "a": 112.098,
+     "b": 117.711,
+     "ratio": 1.044,
+     "min": 1.034,
+     "max": 1.064
+    },
+    {
+     "metric": "rssPeakMb",
+     "a": 271.457,
+     "b": 279.18,
+     "ratio": 1.023,
+     "min": 1.019,
+     "max": 1.037
+    },
+    {
+     "metric": "recipeBytes",
+     "a": 2910518.5,
+     "b": 2962913.5,
+     "ratio": 1.018,
+     "min": 1.018,
+     "max": 1.018
+    },
+    {
+     "metric": "viewBytes",
+     "a": 3457535,
+     "b": 3726081,
+     "ratio": 1.078,
+     "min": 1.078,
+     "max": 1.078
+    }
+   ],
+   "hashes": [
+    [
+     "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+    ],
+    [
+     "6a2a4cec4b571b43518eefc049b4227d76328a06f9ed00a50bba572592df2f19"
+    ]
+   ],
+   "a": {
+    "ticks": 45000,
+    "cpuUsPerTick": 205.572,
+    "p50Us": 54.971,
+    "p95Us": 404.42,
+    "p99Us": 646.158,
+    "maxUs": 3857.91,
+    "overBudget": 0,
+    "rssStartMb": 110.488,
+    "rssPeakMb": 273.141,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 21.375,
+      "externalMb": 9.402,
+      "rssMb": 210.906,
+      "distanceM": 5008.882,
+      "shots": 286,
+      "deaths": 56
+     },
+     {
+      "tick": 9000,
+      "heapMb": 22.177,
+      "externalMb": 12.214,
+      "rssMb": 247.215,
+      "distanceM": 4898.77,
+      "shots": 319,
+      "deaths": 51
+     },
+     {
+      "tick": 13500,
+      "heapMb": 22.808,
+      "externalMb": 9.469,
+      "rssMb": 253.707,
+      "distanceM": 5009.591,
+      "shots": 345,
+      "deaths": 54
+     },
+     {
+      "tick": 18000,
+      "heapMb": 21.536,
+      "externalMb": 13.99,
+      "rssMb": 263.188,
+      "distanceM": 5084.426,
+      "shots": 327,
+      "deaths": 55
+     },
+     {
+      "tick": 22500,
+      "heapMb": 22.27,
+      "externalMb": 9.679,
+      "rssMb": 266.418,
+      "distanceM": 5033.012,
+      "shots": 349,
+      "deaths": 56
+     },
+     {
+      "tick": 27000,
+      "heapMb": 22.912,
+      "externalMb": 11.686,
+      "rssMb": 266.527,
+      "distanceM": 5412.647,
+      "shots": 340,
+      "deaths": 59
+     },
+     {
+      "tick": 31500,
+      "heapMb": 21.584,
+      "externalMb": 14.161,
+      "rssMb": 267.387,
+      "distanceM": 5386.982,
+      "shots": 334,
+      "deaths": 53
+     },
+     {
+      "tick": 36000,
+      "heapMb": 22.278,
+      "externalMb": 13.891,
+      "rssMb": 267.473,
+      "distanceM": 4939.607,
+      "shots": 389,
+      "deaths": 58
+     },
+     {
+      "tick": 40500,
+      "heapMb": 22.873,
+      "externalMb": 9.685,
+      "rssMb": 267.488,
+      "distanceM": 5163.584,
+      "shots": 356,
+      "deaths": 55
+     },
+     {
+      "tick": 45000,
+      "heapMb": 20.942,
+      "externalMb": 7.549,
+      "rssMb": 270.188,
+      "distanceM": 5513.121,
+      "shots": 391,
+      "deaths": 57
+     }
+    ],
+    "recipeBytes": 2910518,
+    "viewBytes": 3457535,
+    "released": {
+     "heapMb": 2.783,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "1da347c631d81a314716d979b8ca0baa7e16f15af3764487068d1c033b946ca5"
+   },
+   "b": {
+    "ticks": 45000,
+    "cpuUsPerTick": 849.826,
+    "p50Us": 299.574,
+    "p95Us": 1803.784,
+    "p99Us": 2391.735,
+    "maxUs": 5882.792,
+    "overBudget": 0,
+    "rssStartMb": 117.078,
+    "rssPeakMb": 279.844,
+    "curve": [
+     {
+      "tick": 4500,
+      "heapMb": 24.542,
+      "externalMb": 5.098,
+      "rssMb": 231.148,
+      "distanceM": 4491.34,
+      "shots": 314,
+      "deaths": 47
+     },
+     {
+      "tick": 9000,
+      "heapMb": 22.267,
+      "externalMb": 7.815,
+      "rssMb": 245.559,
+      "distanceM": 4385.801,
+      "shots": 337,
+      "deaths": 49
+     },
+     {
+      "tick": 13500,
+      "heapMb": 21.664,
+      "externalMb": 7.131,
+      "rssMb": 242.281,
+      "distanceM": 4675.331,
+      "shots": 306,
+      "deaths": 52
+     },
+     {
+      "tick": 18000,
+      "heapMb": 23.192,
+      "externalMb": 5.097,
+      "rssMb": 249.531,
+      "distanceM": 4860.979,
+      "shots": 276,
+      "deaths": 50
+     },
+     {
+      "tick": 22500,
+      "heapMb": 22.63,
+      "externalMb": 7.25,
+      "rssMb": 254.523,
+      "distanceM": 4169.703,
+      "shots": 358,
+      "deaths": 55
+     },
+     {
+      "tick": 27000,
+      "heapMb": 22.085,
+      "externalMb": 7.177,
+      "rssMb": 262.188,
+      "distanceM": 4245.082,
+      "shots": 387,
+      "deaths": 54
+     },
+     {
+      "tick": 31500,
+      "heapMb": 23.303,
+      "externalMb": 7.745,
+      "rssMb": 271.734,
+      "distanceM": 4514.343,
+      "shots": 301,
+      "deaths": 46
+     },
+     {
+      "tick": 36000,
+      "heapMb": 22.917,
+      "externalMb": 9.977,
+      "rssMb": 271.867,
+      "distanceM": 4396.984,
+      "shots": 343,
+      "deaths": 54
+     },
+     {
+      "tick": 40500,
+      "heapMb": 22.373,
+      "externalMb": 10.074,
+      "rssMb": 272.863,
+      "distanceM": 4496.832,
+      "shots": 335,
+      "deaths": 53
+     },
+     {
+      "tick": 45000,
+      "heapMb": 23.072,
+      "externalMb": 5.486,
+      "rssMb": 275.844,
+      "distanceM": 4885.863,
+      "shots": 347,
+      "deaths": 52
+     }
+    ],
+    "recipeBytes": 2962915,
+    "viewBytes": 3726081,
+    "released": {
+     "heapMb": 1.662,
+     "descriptors": 0,
+     "tempFiles": 0,
+     "physicsFreed": true
+    },
+    "finalHash": "6a2a4cec4b571b43518eefc049b4227d76328a06f9ed00a50bba572592df2f19"
+   }
+  }
+ ]
+}

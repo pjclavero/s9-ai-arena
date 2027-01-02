@@ -4,7 +4,7 @@
 
 Qué hace hoy el motor en cada tick, en qué orden, y dónde entran los sistemas nuevos del vehículo (energía por prioridades, calor, inventario, masa variable, empuje y restos). El contrato está en [`packages/vehicle-systems/tick.ts`](../../packages/vehicle-systems/tick.ts).
 
-**Estado:** el motor usa energía, calor, inventario, masa variable, terreno, movilidad por partes y monturas cuando la batalla trae `BattleConfig.systems`; sin ese campo nada cambia. Empuje, restos, estaciones y reparación siguen siendo sólo contrato. La primera parte describe el motor 0.6.0 antes de conectar esto (`main` en `1679591c`), y sus números de línea son de entonces.
+**Estado:** el motor usa energía, calor, inventario, masa variable, terreno, movilidad por partes, monturas, carga entre lo propio, reparación, estorbos de la carga, señales y daño por zona cuando la batalla trae `BattleConfig.systems`; sin ese campo nada cambia. Empuje, restos, estaciones y lo que pasa de un vehículo a otro siguen siendo sólo contrato. La primera parte describe el motor 0.6.0 antes de conectar esto (`main` en `1679591c`), y sus números de línea son de entonces.
 
 ## Índice
 
@@ -66,24 +66,31 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 
 | Llamada | Cuándo | Qué hace |
 |---|---|---|
-| `observe` y `delivered` | paso 1c | Añade `systems` a la observación y vacía las respuestas entregadas |
+| `sense` | paso 1b, una vez por ronda | Reúne lo que emite cada vehículo y lo que hay en el campo |
+| `observe` y `delivered` | paso 1c | Añade `systems` a la observación, con las señales que capta ese vehículo, y vacía las respuestas entregadas |
+| `sensed` | tras la ronda | Olvida las emisiones ya captadas |
 | `orders` | paso 3b | Juzga las órdenes del bot. El mando clásico `turret` apunta la montura de la primera arma por ranura; un `aim` del mismo ciclo gana |
 | `supply` | entre los pasos 3 y 4 | Reparte energía y calor, aplica el inventario una vez y cambia la masa en Rapier |
 | `drive` | paso 4a | Mando y límites de la marcha, con piezas, masa y terreno |
 | `turnMounts` | paso 4a | Gira cada montura hacia su último objetivo |
 | `actingView` y `acted` | paso 5a | Las reglas de combate de siempre, con la munición, la energía y la dirección del sistema nuevo |
-| `damaged` | cada daño | Anota derrames y destrucciones |
+| `zonesOf` | cada daño | Zona de cada pieza: un impacto sólo elige entre las del lado que da y las del centro |
+| `transmitted` | paso 3b | Anota qué radio ha emitido |
+| `damaged` | cada daño | Anota derrames, destrucciones y el impacto que interrumpe una reparación |
 | `close` | tras el paso 5d | Devuelve lo que no se usó y deja los pendientes del tick siguiente |
 | `respawned` | paso 7 | Sistemas, existencias y masa de salida, en el acto: el bot los ve en su siguiente decisión |
 
 - **Sin servicio.** Una pieza sin energía, sobrecalentada o un motor sin combustible se ve como `offline` en todo el motor (movimiento, sensores, radio y armas). Queda apuntada en `Vehicle.systems.unpowered`, aparte de lo que el bot apaga.
 - **Disparo sin energía.** Se retira sólo el disparo (`no_energy`); el arma sigue encendida. Un arma que admita alimentación parcial se rechaza al crear la batalla.
+- **Carga y reparación.** Van por el mismo inventario que el resto: una operación a medias está en `Vehicle.systems.handling` y entra en el hash. La pieza en reparación se ve `offline` mientras dura.
+- **Qué detiene una reparación.** Un impacto (`interrupted_by_damage`), un empujón (`not_stopped`) o quedarse el kit sin servicio (`component_inactive`) la interrumpen; cancelarla, apagar el kit o dar una orden de moverse la cancelan. Lo gastado y lo reparado se conservan siempre.
+- **Estorbo de la carga exterior.** Tapa los sensores de su lado y recorta el arco de las monturas que lo comparten, según la ficha del chasis. La misma carga en la bodega pesa igual y no estorba.
 - **Destruido.** En esta tanda no deja restos: lo que llevaba se pierde.
 - **Replay.** La cabecera lleva `systems` entero y su huella `catalog.systemsDigest`, con `formatVersion: 4`. Volver a simular no lee ningún otro catálogo. La 2 y la 3 no cambian.
 - **No se admite** un reglamento que rearme a todos cuando uno reaparece (`all_alive_participants`).
 - **Generador dañado.** Entrega menos, con la misma escala que cualquier otra pieza dañada.
 
-El coste lo mide el trabajo `engine-cost` (`apps/arena-engine/scripts/engine-cost.ts`), con base y candidato alternados en la misma máquina.
+Cómo se mide el coste y las cifras de referencia: [rendimiento del motor](../testing/engine-performance.md).
 
 ## Marcha y terreno
 

@@ -1,0 +1,152 @@
+{
+ "run": "53331285194",
+ "candidate": "dd0436ee13afca3e1315ac10de64d37275323090",
+ "results": [
+  {
+   "kind": "classic",
+   "ticks": 9000,
+   "seconds": 306.1881,
+   "idealSeconds": 300,
+   "botsCpu": 0.0455,
+   "botCpuMax": 0.0074,
+   "botsMemMiB": 166.7,
+   "botMemMaxMiB": 30.16,
+   "processCpu": 0.0494,
+   "processRssMiB": 187.082,
+   "machineMemMiB": 225.6758,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 1649,
+    "p95": 1895,
+    "max": 2006
+   },
+   "answerMs": {
+    "p50": 1.1392,
+    "p95": 2.1878,
+    "p99": 2.8915
+   },
+   "unanswered": 0,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.12,
+    "p99": 6.4225,
+    "max": 13.6561
+   },
+   "activity": [
+    {
+     "distanceM": 389.3174,
+     "shots": 178
+    },
+    {
+     "distanceM": 382.3484,
+     "shots": 189
+    },
+    {
+     "distanceM": 332.2801,
+     "shots": 193
+    },
+    {
+     "distanceM": 318.0946,
+     "shots": 187
+    },
+    {
+     "distanceM": 354.8776,
+     "shots": 196
+    },
+    {
+     "distanceM": 326.3161,
+     "shots": 183
+    },
+    {
+     "distanceM": 335.1408,
+     "shots": 192
+    },
+    {
+     "distanceM": 326.3125,
+     "shots": 184
+    },
+    {
+     "distanceM": 330.4726,
+     "shots": 188
+    },
+    {
+     "distanceM": 318.7194,
+     "shots": 189
+    }
+   ]
+  },
+  {
+   "kind": "systems",
+   "ticks": 9000,
+   "seconds": 307.4155,
+   "idealSeconds": 300,
+   "botsCpu": 0.0746,
+   "botCpuMax": 0.015,
+   "botsMemMiB": 171.92,
+   "botMemMaxMiB": 27.54,
+   "processCpu": 0.0954,
+   "processRssMiB": 205.3867,
+   "machineMemMiB": 264.2305,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 6291,
+    "p95": 6787,
+    "max": 6948
+   },
+   "answerMs": {
+    "p50": 2.7894,
+    "p95": 4.5158,
+    "p99": 5.4882
+   },
+   "unanswered": 0,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.1159,
+    "p99": 8.2125,
+    "max": 15.9007
+   },
+   "activity": [
+    {
+     "distanceM": 303.9749,
+     "shots": 120
+    },
+    {
+     "distanceM": 322.7803,
+     "shots": 149
+    },
+    {
+     "distanceM": 311.2549,
+     "shots": 142
+    },
+    {
+     "distanceM": 327.8833,
+     "shots": 147
+    },
+    {
+     "distanceM": 253.5969,
+     "shots": 144
+    },
+    {
+     "distanceM": 284.535,
+     "shots": 147
+    },
+    {
+     "distanceM": 310.7486,
+     "shots": 157
+    },
+    {
+     "distanceM": 307.517,
+     "shots": 150
+    },
+    {
+     "distanceM": 328.0259,
+     "shots": 147
+    },
+    {
+     "distanceM": 270.1115,
+     "shots": 160
+    }
+   ]
+  }
+ ]
+}
