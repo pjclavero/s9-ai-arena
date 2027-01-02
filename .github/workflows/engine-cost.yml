@@ -101,9 +101,13 @@ jobs:
       - name: Medir con los límites del tournament-worker (2 CPU, 1 GiB, heap de 640 MiB)
         run: |
           nproc; free -m
-          sudo -E systemd-run --scope --quiet --uid="$(id -u)" -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
-            env "PATH=$PATH" "HOME=$HOME" NODE_OPTIONS=--max-old-space-size=640 \
-            npx tsx apps/tournament-worker/scripts/containers-bench.ts --out "$RUNNER_TEMP/bench"
+          # setpriv, y no --uid: así el usuario conserva su grupo de Docker.
+          sudo -E systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
+            setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups \
+            env "PATH=$PATH" "HOME=$HOME" NODE_OPTIONS=--max-old-space-size=640 bash -ec '
+              cd "$GITHUB_WORKSPACE"
+              (cd "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)" && grep . cpu.max memory.max)
+              npx tsx apps/tournament-worker/scripts/containers-bench.ts --out "$RUNNER_TEMP/bench"'
       - name: Resumen
         if: always()
         run: cat "$RUNNER_TEMP"/bench/*.md >> "$GITHUB_STEP_SUMMARY" || true
