@@ -239,6 +239,8 @@ export interface ActiveOrder {
   action: OrderAction;
   /** Pieza que trabaja. */
   component: InstanceId;
+  /** Pieza que se repara. Queda fuera de servicio mientras dura. */
+  target?: InstanceId;
   /** Avance de 0 a 1. */
   progress: number;
 }
@@ -345,6 +347,8 @@ export const ORDER_CODES = {
   no_supplies: "No quedan suministros de reparación.",
   not_stopped: "Para reparar, el vehículo tiene que estar parado.",
   repair_in_progress: "Ya hay una reparación en marcha.",
+  invalid_target: "Un kit no puede repararse a sí mismo.",
+  under_repair: "La pieza se está reparando y no se puede usar hasta que termine.",
   nothing_to_repair: "La pieza no necesita reparación.",
   repair_limit_reached: "Esa pieza ya ha recuperado todo lo permitido en esta batalla.",
   order_not_found: "No hay ninguna orden en curso con ese identificador.",
@@ -430,6 +434,7 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
   const c = own(order.component);
   if (!c) return "unknown_component";
   if (!c.capabilities.includes(NEEDS[order.action])) return "missing_capability";
+  if (self.activeOrders.some((a) => a.action === "repair" && a.target === c.instanceId)) return "under_repair";
   if (c.state === "destroyed") return "module_destroyed";
 
   if (order.action === "set_enabled") {
@@ -454,6 +459,7 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
     case "repair": {
       const target = own(order.target);
       if (!target) return "unknown_component";
+      if (target === c) return "invalid_target";
       if (self.activeOrders.some((a) => a.action === "repair")) return "repair_in_progress";
       if (!self.stopped) return "not_stopped";
       if ((c.supplyUnits ?? 0) <= 0) return "no_supplies";
@@ -463,25 +469,41 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
   }
 }
 
-/** Lo que una orden ocupa durante el ciclo. Sólo cabe una reparación a la vez, sea cual sea el kit. */
-function useOf(order: Order): string {
-  if (order.action === "repair") return "repair";
-  return `${order.action}:${order.action === "cancel" ? order.cancelOrderId : order.component}`;
+/**
+ * Lo que una orden ocupa durante el ciclo. Encender, apagar y reparar piden la pieza en exclusiva; girar y disparar la misma
+ * pieza son compatibles. Sólo cabe una reparación, sea cual sea el kit.
+ */
+function claimsOf(order: Order): { exclusive: string[]; shared: string[] } {
+  switch (order.action) {
+    case "cancel":
+      return { exclusive: [`cancel:${order.cancelOrderId}`], shared: [] };
+    case "repair":
+      return { exclusive: ["repair:", `part:${order.component}`, `part:${order.target}`], shared: [] };
+    case "set_enabled":
+      return { exclusive: [`part:${order.component}`], shared: [] };
+    default:
+      return { exclusive: [`${order.action}:${order.component}`], shared: [`part:${order.component}`] };
+  }
 }
 
 /**
  * Juzga las órdenes de un ciclo, en el orden en que el bot las escribió y todas contra el mismo estado inicial. Devuelve
- * una respuesta por orden y las aceptadas. Si dos piden lo mismo a la misma pieza, vale la primera válida.
+ * una respuesta por orden y las aceptadas. Si dos chocan por una pieza, vale la primera válida. `raw` es lo que mandó el
+ * bot, sin comprobar: nada de lo que traiga puede lanzar.
  */
 export function evaluateOrders(
-  raw: readonly unknown[],
+  raw: unknown,
   self: SelfView,
   tick: number,
 ): { results: OrderResult[]; accepted: Order[] } {
+  if (!Array.isArray(raw)) {
+    return { results: [{ orderId: null, tick, status: "rejected", code: "invalid_order" }], accepted: [] };
+  }
   const results: OrderResult[] = [];
   const accepted: Order[] = [];
   const ids = new Set(self.activeOrders.map((a) => a.orderId));
-  const busy = new Set<string>();
+  const taken = new Set<string>();
+  const shared = new Set<string>();
 
   for (const item of raw.slice(0, MAX_ORDERS_PER_CYCLE)) {
     const order = parseOrder(item);
@@ -491,15 +513,19 @@ export function evaluateOrders(
       continue;
     }
     const { orderId } = order;
+    const claims = claimsOf(order);
+    const clash =
+      claims.exclusive.some((k) => taken.has(k) || shared.has(k)) || claims.shared.some((k) => taken.has(k));
     const code = ids.has(orderId)
       ? "duplicate_order_id"
-      : (orderProblem(order, self) ?? (busy.has(useOf(order)) ? "conflicting_order" : null));
+      : (orderProblem(order, self) ?? (clash ? "conflicting_order" : null));
     ids.add(orderId);
     if (code) {
       results.push({ orderId, tick, status: "rejected", code });
       continue;
     }
-    busy.add(useOf(order));
+    claims.exclusive.forEach((k) => taken.add(k));
+    claims.shared.forEach((k) => shared.add(k));
     accepted.push(order);
     results.push({ orderId, tick, status: "accepted" });
   }
@@ -743,6 +769,7 @@ export function filterObservation(world: InternalWorld, observerId: string): Obs
         orderId: a.orderId,
         action: a.action,
         component: a.component,
+        ...(a.target !== undefined ? { target: a.target } : {}),
         progress: r6(a.progress),
       })),
     },
@@ -787,14 +814,20 @@ export function damageableInZone(components: readonly OwnComponent[], zone: Vehi
   return components.filter((c) => c.zone === zone && c.integrity > 0).sort(byInstance);
 }
 
-/** Traduce el registro de daño del motor (por ranura y en puntos) a la pieza concreta. */
+/** Salud mínima de una pieza que sigue viva: no desaparece al redondear a 6 decimales. */
+const MIN_INTEGRITY = 1e-6;
+
+/** Traduce el registro de daño del motor (por ranura y en puntos) a la pieza concreta. La rotura la decide el motor. */
 export function impactEffect(
-  record: Pick<DamageRecord, "tick" | "moduleSlot" | "moduleDamage" | "killed"> & { target: string },
+  record: Pick<DamageRecord, "tick" | "moduleSlot" | "moduleDamage" | "moduleDestroyed" | "killed"> & {
+    target: string;
+  },
   seq: number,
   components: readonly OwnComponent[],
 ): ImpactEffect {
   const c = record.moduleSlot === null ? undefined : components.find((x) => x.slot === record.moduleSlot);
-  const after = c ? r6(Math.max(0, c.integrity - record.moduleDamage / c.hpMax)) : 0;
+  const componentDestroyed = c !== undefined && record.moduleDestroyed;
+  const after = c && !componentDestroyed ? Math.max(MIN_INTEGRITY, c.integrity - record.moduleDamage / c.hpMax) : 0;
   return {
     tick: record.tick,
     seq,
@@ -803,7 +836,7 @@ export function impactEffect(
     zone: c?.zone ?? null,
     integrityBefore: c?.integrity ?? 0,
     integrityAfter: after,
-    componentDestroyed: c !== undefined && after <= 0,
+    componentDestroyed,
     vehicleDestroyed: record.killed,
   };
 }

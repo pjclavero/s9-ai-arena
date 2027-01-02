@@ -195,7 +195,9 @@ describe("órdenes", () => {
     expect(code(repair, self({ stopped: false }))).toBe("not_stopped");
     expect(code(repair, self({ components: withPart("repair_kit", { supplyUnits: 0 }) }))).toBe("no_supplies");
     expect(code(repair, self({ components: withPart("tank", { repairLeft: 0 }) }))).toBe("repair_limit_reached");
-    const activeOrders = [{ orderId: "r", action: "repair" as const, component: "repair_kit", progress: 0.5 }];
+    const activeOrders = [
+      { orderId: "r", action: "repair" as const, component: "repair_kit", target: "tank", progress: 0.5 },
+    ];
     expect(code(repair, self({ activeOrders }))).toBe("repair_in_progress");
     expect(code(repair, self({ alive: false }))).toBe("vehicle_destroyed");
   });
@@ -227,6 +229,77 @@ describe("órdenes", () => {
     );
     expect(many.results).toHaveLength(MAX_ORDERS_PER_CYCLE + 1);
     expect(many.results.at(-1)?.code).toBe("too_many_orders");
+  });
+
+  it("ninguna entrada mal formada lanza: siempre responde invalid_order", () => {
+    const fire = { action: "fire", component: "cannon" };
+    const aim = { orderId: "x", action: "aim", component: "ring", mode: "angle", frame: "hull" };
+    const huge = "a".repeat(1_000_000);
+    const notLists = [{}, null, undefined, 7, NaN, true, "órdenes", { length: 3 }, { 0: { orderId: "x", ...fire } }];
+    for (const raw of notLists) {
+      expect(evaluateOrders(raw, self(), 5)).toEqual({
+        accepted: [],
+        results: [{ orderId: null, tick: 5, status: "rejected", code: "invalid_order" }],
+      });
+    }
+    const items = [
+      null,
+      undefined,
+      7,
+      "x",
+      [],
+      [[]],
+      {},
+      Object.create(null),
+      () => 0,
+      Symbol("x"),
+      10n,
+      { ...fire, orderId: huge },
+      { ...fire, orderId: { toString: 1 } },
+      { orderId: "x", action: "fire", component: huge },
+      { orderId: "x", action: "fire", component: "__proto__" },
+      { orderId: "x", action: "__proto__", component: "cannon" },
+      { orderId: "x", action: "toString", component: "cannon" },
+      { orderId: "x", action: ["fire"], component: "cannon" },
+      JSON.parse('{"orderId":"x","action":"fire","component":"cannon","__proto__":{"a":1}}'),
+      JSON.parse('{"__proto__":{"orderId":"x","action":"fire","component":"cannon"}}'),
+      { ...aim, angleRad: NaN },
+      { ...aim, angleRad: Infinity },
+      { ...aim, angleRad: "1" },
+      { orderId: "x", action: "set_enabled", component: "cannon", enabled: 1 },
+      { orderId: "x", action: "repair", component: "repair_kit", target: null },
+      { orderId: "x", action: "cancel", cancelOrderId: {} },
+    ];
+    const r = evaluateOrders(items, self(), 5);
+    expect(r.accepted).toEqual([]);
+    expect(r.results.map((x) => x.code)).toEqual(items.map(() => "invalid_order"));
+    expect(evaluateOrders(new Array(3), self(), 5).results).toHaveLength(3);
+    // Bien escritas pero raras: se juzgan, no lanzan.
+    expect(code({ orderId: "__proto__", action: "fire", component: "constructor" })).toBe("unknown_component");
+    expect(code({ ...aim, angleRad: 1e300 })).not.toBe("invalid_order");
+  });
+
+  it("una pieza en reparación no se usa, ni en el mismo ciclo ni mientras dura", () => {
+    const components = withPart("cannon", { integrity: 0.5, state: "damaged" });
+    const repair = { orderId: "a", action: "repair", component: "repair_kit", target: "cannon" };
+    const fire = { orderId: "b", action: "fire", component: "cannon" };
+    const off = { orderId: "c", action: "set_enabled", component: "repair_kit", enabled: false };
+    const codes = (...orders: object[]) => evaluateOrders(orders, self({ components }), 1).results.map((r) => r.code);
+    expect(codes(repair, fire)).toEqual([undefined, "conflicting_order"]);
+    expect(codes(fire, repair)).toEqual([undefined, "conflicting_order"]);
+    expect(codes(repair, off)).toEqual([undefined, "conflicting_order"]);
+
+    const w = copy(WORLD);
+    me(w).self.activeOrders = [
+      { orderId: "a", action: "repair", component: "repair_kit", target: "cannon", progress: 0.5 },
+    ];
+    const during = observe(w).self;
+    expect(during.activeOrders[0].target).toBe("cannon");
+    expect(code(fire, during)).toBe("under_repair");
+    expect(code({ orderId: "d", action: "set_enabled", component: "cannon", enabled: false }, during)).toBe(
+      "under_repair",
+    );
+    expect(code({ orderId: "e", action: "cancel", cancelOrderId: "a" }, during)).toBeUndefined();
   });
 
   it("conserva los motivos de disparo que el motor ya usa", () => {
@@ -352,14 +425,14 @@ describe("daño por zona", () => {
     const record = hit(new Vehicle("veh_1", "rojo", "bot", spec), { x: 0, y: 9 });
     expect(record.moduleSlot).toBe("tank");
     const effect = impactEffect(record, 1, OWN_COMPONENTS);
-    expect(effect).toEqual({
+    expect(effect.integrityAfter).toBeCloseTo(0.3, 9);
+    expect(effect).toMatchObject({
       tick: 300,
       seq: 1,
       vehicleId: "veh_1",
       component: "tank",
       zone: "left",
       integrityBefore: 0.9,
-      integrityAfter: 0.3,
       componentDestroyed: false,
       vehicleDestroyed: false,
     });
@@ -372,12 +445,24 @@ describe("daño por zona", () => {
     );
   });
 
+  it("la rotura la decide el motor, no la salud redondeada", () => {
+    const hitBy = (moduleDamage: number, moduleDestroyed: boolean) =>
+      impactEffect({ tick: 1, target: "veh_1", moduleSlot: "tank", moduleDamage, moduleDestroyed, killed: false }, 1, [
+        { ...OWN_COMPONENTS.find((c) => c.instanceId === "tank")!, integrity: 1, hpMax: 50 },
+      ]);
+    const alive = hitBy(50 - 1e-7, false);
+    expect(alive.componentDestroyed).toBe(false);
+    expect(alive.integrityAfter).toBeGreaterThan(0);
+    expect(withImpact(OWN_COMPONENTS, alive).find((c) => c.instanceId === "tank")?.state).toBe("critical");
+    expect(hitBy(50 - 1e-7, true)).toMatchObject({ componentDestroyed: true, integrityAfter: 0 });
+  });
+
   it("sólo son dañables las piezas no rotas de esa zona; un impacto sin pieza no cambia ninguna", () => {
     expect(damageableInZone(OWN_COMPONENTS, "rear").map((c) => c.instanceId)).toEqual(
       ["radar_rear", "rack", "jerry_1"].sort(),
     );
     const none = impactEffect(
-      { tick: 1, target: "veh_1", moduleSlot: null, moduleDamage: 0, killed: false },
+      { tick: 1, target: "veh_1", moduleSlot: null, moduleDamage: 0, moduleDestroyed: false, killed: false },
       1,
       OWN_COMPONENTS,
     );
