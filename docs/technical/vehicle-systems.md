@@ -59,7 +59,16 @@ Una ficha nueva es un `ModuleDefinition` con bloques opcionales. Una configuraci
 - **Bodega y soporte.** Alojan recipientes enteros. El soporte exterior sólo cabe en una zona que el chasis autorice, y esa zona declara qué estorba mientras lleve carga.
 - **Dos topes de masa.** `maxLoadKg` limita la carga de salida. `structuralMaxMassKg` limita la masa total en todo momento.
 
-Calor, refrigeración, potencia disponible y generación con combustible no están en las fichas: se añadirán con la tanda que los use.
+- **Energía.** `battery` separa lo que se guarda de lo que se puede dar por segundo. `converter` es un generador que gasta combustible. `power` admite mínimo de funcionamiento y prioridad. `heat` lleva los cuatro valores del calor.
+
+Refrigeración y alternador no están en las fichas: se añadirán con la tanda que los use.
+
+### Dos modelos de catálogo
+
+- `classic` es el de hoy: genera energía sin gastar combustible y no lleva ningún bloque nuevo.
+- `systems` es el nuevo: toda generación gasta combustible.
+
+`validateCatalog` rechaza la mezcla. Comprueba además referencias, números enteros y positivos, y que ningún recipiente ocupe menos de lo que le cabe. Si el catálogo no pasa, `validateVehicle` responde `catalog_invalid` y no hace más cuentas.
 
 ## Unidades
 
@@ -94,6 +103,8 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 
 | Código | Cuándo |
 |---|---|
+| `catalog_invalid` | el catálogo no pasa `validateCatalog` |
+| `malformed_config` | la configuración no tiene la forma esperada |
 | `catalog_version_mismatch` | la configuración es de otro catálogo |
 | `trial_catalog_forbidden` | se quiere competir con un catálogo de ensayo |
 | `chassis_identity_changed` | el bot nació con otro chasis |
@@ -116,7 +127,7 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 
 | Equipo | Ficheros |
 |---|---|
-| H | `units.ts`, `catalog.ts`, `validate.ts`, `index.ts`, `examples/vehicles.ts` |
+| H | `units.ts`, `catalog.ts`, `validate.ts`, `validate-catalog.ts`, `index.ts`, `examples/vehicles.ts`, `connection.test.ts` |
 | I | `control.ts`: capacidades, órdenes, observaciones y señales |
 | J | `inventory.ts`: reservar, consumir, mover, cancelar y recuperar |
 | K | `tick.ts`: orden del tick, estado mínimo, serialización y hash |
@@ -125,6 +136,7 @@ Sólo el dueño cambia su parte. Un cambio incompatible sube `VEHICLE_SYSTEMS_CO
 
 ## Documentación relacionada
 
+- [Orden del tick, energía y calor](vehicle-systems-tick.md)
 - [Equipamiento actual](equipment.md)
 - [Contratos del motor v2](engine-v2-contracts.md)
 - [Contratos de competición](competition-contracts.md)

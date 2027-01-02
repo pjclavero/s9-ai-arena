@@ -5,7 +5,7 @@
  * configuración nueva es un `LoadoutInput` ampliado. Un loadout clásico se lee con `fromLoadout` y resuelve como hoy.
  * Guía: docs/technical/vehicle-systems.md.
  */
-import type { ModuleDefinitionV2Blocks, TurretMountDef, Vec2 } from "../module-catalog/contracts/engine-v2.js";
+import type { TurretMountDef, Vec2 } from "../module-catalog/contracts/engine-v2.js";
 import type {
   ChassisSlot,
   LoadoutInput,
@@ -14,6 +14,8 @@ import type {
   ModuleDefinition,
   Sector,
 } from "../module-catalog/types.js";
+import type { SignalChannel, SignalSignature } from "./control.js";
+import type { HeatParams } from "./tick.js";
 import { assertUnits, type InstanceId, type VersionedRef } from "./units.js";
 
 // ─────────────────────────────────────── Zonas y ranuras ───────────────────────────────────────
@@ -75,7 +77,8 @@ export interface ResourceDef {
   handling: { units: number; ticks: number };
   /** Fracción máxima recuperable de los restos. 0 = no se recupera. */
   recoverablePermille: number;
-  signature?: ModuleDefinitionV2Blocks["signature"];
+  /** Cuánto se nota por cada canal. */
+  signature?: SignalSignature;
   /** Sólo `ammo`: ficha de munición existente, que pone daño y explosión. Aquí no se repiten. */
   ammoRef?: VersionedRef;
 }
@@ -98,8 +101,11 @@ export interface PortableContainerDef {
   costCredits: number;
   hp: number;
   outerVolumeMl: number;
+  /** Una operación (recogerlo o dejarlo). Entre dos bots son dos, como en `ResourceDef.handling`. */
+  handlingTicks: number;
   container: ContainerSpec;
-  signature?: ModuleDefinitionV2Blocks["signature"];
+  /** Cuánto se nota por cada canal. */
+  signature?: SignalSignature;
 }
 
 /** Bodega (`internal`) o soporte (`external`): aloja recipientes enteros. Sólo se monta en una ranura de su mismo tipo. */
@@ -131,15 +137,36 @@ export interface RotatingMountDef extends TurretMountDef {
   maxLinked: number;
 }
 
+/** Batería o acumulador. Lo que guarda (`capacityEU`, ya existente) no es lo que puede dar por segundo. */
+export interface BatteryDef {
+  maxChargeEUs: number;
+  maxDischargeEUs: number;
+}
+
+/** Generador que gasta un combustible. Entrega como mucho `generationEUs` y nunca más de lo que gasta. */
+export interface ConverterDef {
+  source: "fuel";
+  resource: string;
+  efficiencyPermille: number;
+  /** Energía de una unidad mínima del combustible (1 ml). */
+  euPerUnit: number;
+}
+
 /** Ficha de un componente. Los bloques nuevos son opcionales: una ficha `mvp@1` ya es válida. */
-export interface ComponentDef
-  extends Omit<ModuleDefinition, "category" | "slots">, Pick<ModuleDefinitionV2Blocks, "signature"> {
+export interface ComponentDef extends Omit<ModuleDefinition, "category" | "slots" | "sensorType" | "power"> {
   category: Exclude<SystemCategory, "chassis">;
+  sensorType?: SignalChannel;
+  /** `minEUs`: por debajo no funciona (ausente = `passiveEUs`). `priority`: 0 es lo primero que se alimenta. */
+  power?: ModuleDefinition["power"] & { minEUs?: number; priority?: number };
+  signature?: SignalSignature;
   container?: ContainerSpec;
   carrier?: CarrierSpec;
   mount?: RotatingMountDef;
   repairKit?: RepairKitDef;
-  /** Consumo a pleno rendimiento. Ausente = no gasta recurso (como hoy). */
+  battery?: BatteryDef;
+  converter?: ConverterDef;
+  heat?: HeatParams;
+  /** Consumo a pleno rendimiento, en unidades enteras. Ausente = no gasta recurso (como hoy). */
   fuelUse?: { resource: string; unitsPerSecond: number };
 }
 
@@ -157,8 +184,15 @@ export interface ChassisDef extends Omit<ModuleDefinition, "category" | "slots">
 /** `trial` = números de ensayo; nunca vale para competir. */
 export type CatalogProfile = "trial" | "official";
 
+/**
+ * `classic` = el catálogo de hoy: genera energía sin combustible y no lleva ninguno de los bloques nuevos.
+ * `systems` = el nuevo: toda generación gasta combustible. No se mezclan en un mismo catálogo.
+ */
+export type CatalogModel = "classic" | "systems";
+
 export interface VehicleCatalog {
   version: string;
+  model: CatalogModel;
   profile: CatalogProfile;
   chassis: ChassisDef[];
   components: ComponentDef[];

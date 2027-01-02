@@ -28,9 +28,12 @@ import {
   type VehicleZone,
 } from "./catalog.js";
 import { INSTANCE_ID_PATTERN, isUnits, kgToMg, mgToKg, type InstanceId, type VersionedRef } from "./units.js";
+import { validateCatalog } from "./validate-catalog.js";
 
 /** Códigos ESTABLES propios. Los de `Violation` se reutilizan con el mismo significado. */
 export const VEHICLE_ISSUE_CODES = [
+  "catalog_invalid",
+  "malformed_config",
   "catalog_version_mismatch",
   "trial_catalog_forbidden",
   "chassis_identity_changed",
@@ -82,6 +85,7 @@ export const findContainer = (c: VehicleCatalog, ref: VersionedRef): PortableCon
 export function catalogFromModules(version: string, defs: readonly ModuleDefinition[]): VehicleCatalog {
   return {
     version,
+    model: "classic",
     profile: "official",
     chassis: defs
       .filter((d) => d.category === "chassis")
@@ -108,7 +112,7 @@ export function catalogFromModules(version: string, defs: readonly ModuleDefinit
 
 export interface LedgerLine {
   kind: "chassis" | "component" | "container" | "content";
-  /** Pieza o recipiente; `null` para el chasis. */
+  /** Pieza o recipiente; `null` en el chasis y en la munición que viene con el arma, que va en la zona del arma. */
   instanceId: InstanceId | null;
   ref: VersionedRef;
   zone: VehicleZone;
@@ -135,9 +139,12 @@ export const stockCostCredits = (r: ResourceDef, units: number): number =>
 export function vehicleLedger(config: VehicleConfig, catalog: VehicleCatalog): VehicleLedger {
   const chassis = findChassis(catalog, config.chassis)!;
   const spec = resolveVehicle(config, moduleDefinitionsOf(catalog));
-  const slotZone = new Map(chassis.slots.map((s) => [s.id, s.zone]));
-  const entryBySlot = new Map(config.modules.map((m) => [m.slot, m]));
-  const zoneOf = new Map<InstanceId, VehicleZone>();
+  const slotZone = new Map(chassis.slots.map((x) => [x.id, x.zone]));
+  // Sólo piezas de la configuración: la munición que viene con el arma no tiene identificador propio, y darle el de su
+  // ranura pisaría la pieza que el jugador haya llamado igual.
+  const zoneOf = new Map<InstanceId, VehicleZone>(
+    config.modules.map((m) => [m.instanceId, slotZone.get(m.slot) ?? "center"]),
+  );
 
   const lines: LedgerLine[] = [
     {
@@ -149,15 +156,18 @@ export function vehicleLedger(config: VehicleConfig, catalog: VehicleCatalog): V
       costCredits: chassis.costCredits,
     },
   ];
+  // `resolveVehicle` conserva el orden y pone la munición embebida justo detrás de su arma.
+  let next = 0;
   for (const m of spec.modules) {
-    const instanceId = entryBySlot.get(m.slot)?.instanceId ?? m.slot; // sin entrada: munición del arma
-    const zone = slotZone.get(m.slot) ?? "center";
-    zoneOf.set(instanceId, zone);
+    const entry = config.modules[next];
+    const own = entry !== undefined && entry.slot === m.slot && entry.moduleId === m.moduleId;
+    const host = own ? entry : config.modules[next - 1];
+    if (own) next++;
     lines.push({
       kind: "component",
-      instanceId,
+      instanceId: own ? entry.instanceId : null,
       ref: m.moduleId,
-      zone,
+      zone: zoneOf.get(host.instanceId)!,
       massMg: kgToMg(m.massKg),
       costCredits: m.costCredits,
     });
@@ -214,11 +224,31 @@ const RECOMPUTED: ReadonlySet<Violation["code"]> = new Set(["mass_exceeded", "bu
 const kg = (mg: number) => `${mgToKg(mg)} kg`;
 const baseOf = (ref: VersionedRef) => splitVersioned(ref).base;
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+/** ¿Tiene al menos la forma de una configuración? Lo que llega de fuera puede ser cualquier cosa. */
+function hasConfigShape(c: unknown): boolean {
+  const rows = (v: unknown, texts: string[]) =>
+    Array.isArray(v) && v.every((x) => isObject(x) && texts.every((k) => typeof x[k] === "string"));
+  return (
+    isObject(c) &&
+    typeof c.chassis === "string" &&
+    rows(c.modules, ["instanceId", "slot", "moduleId"]) &&
+    rows(c.carried, ["instanceId", "containerRef", "carrier"]) &&
+    rows(c.stock, ["container", "resourceRef"])
+  );
+}
+
 /** Nunca lanza: una configuración ilegal es un resultado. Lista vacía = legal. Los límites son inclusivos. */
 export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, rules: VehicleRules): VehicleIssue[] {
   const issues: VehicleIssue[] = [];
   const add = (code: VehicleIssueCode, message: string, at: Pick<VehicleIssue, "instanceId" | "slot"> = {}) =>
     issues.push({ code, message, ...at });
+
+  // Sobre un catálogo incoherente ninguna cuenta vale: se para aquí.
+  const broken = validateCatalog(catalog);
+  if (broken.length > 0) add("catalog_invalid", `Catálogo no válido: ${broken[0].message}`);
+  else if (!hasConfigShape(config)) add("malformed_config", "La configuración no tiene la forma esperada");
+  if (issues.length > 0) return issues;
 
   if (config.catalogVersion !== catalog.version) {
     add(

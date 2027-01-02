@@ -8,6 +8,7 @@ import { loadoutCostCredits, validateLoadout } from "../module-catalog/validator
 import { fromLoadout, type VehicleCatalog, type VehicleConfig } from "./catalog.js";
 import { EXAMPLE_CATALOG, EXAMPLE_TOTALS, REJECTED_VEHICLES, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
 import { assertUnits, INSTANCE_ID_PATTERN, isUnits, kgToMg, mgToKg, secondsToTicks } from "./units.js";
+import { validateCatalog } from "./validate-catalog.js";
 import { catalogFromModules, validateVehicle, vehicleLedger } from "./validate.js";
 
 const free = { budgetCredits: null };
@@ -51,6 +52,28 @@ describe("los dos vehículos de ejemplo", () => {
     expect(codes(classic)).toEqual([]);
     const [a, b] = [VEHICLE_HOLD, classic].map((v) => vehicleLedger(v, EXAMPLE_CATALOG));
     expect([b.massMg, b.costCredits]).toEqual([a.massMg, a.costCredits]);
+  });
+});
+
+describe("la munición del arma no suplanta a una pieza (revisión de J)", () => {
+  it("un depósito llamado como la ranura de la munición conserva su zona", () => {
+    const named = (tank: string) =>
+      edit(VEHICLE_HOLD, (c) => {
+        c.modules.find((m) => m.instanceId === "cannon")!.ammo = "ammo.ap@1";
+        c.stock = c.stock.filter((s) => s.container !== "magazine");
+        const entry = c.modules.find((m) => m.instanceId === "tank")!;
+        entry.instanceId = tank;
+        c.stock.find((s) => s.container === "tank")!.container = tank;
+        // Delante del cañón, como en el caso del revisor.
+        c.modules = [entry, ...c.modules.filter((m) => m !== entry)];
+      });
+    const [plain, clash] = ["tank", "turret_main_ammo"].map((id) => named(id));
+    expect(codes(clash)).toEqual([]);
+    const [a, b] = [plain, clash].map((v) => vehicleLedger(v, EXAMPLE_CATALOG));
+    expect(b.massByZoneMg).toEqual(a.massByZoneMg);
+    expect(mgToKg(b.massByZoneMg.left)).toBe(35 + 80);
+    const ids = b.lines.filter((l) => l.kind !== "content" && l.instanceId !== null).map((l) => l.instanceId);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
@@ -130,6 +153,17 @@ describe("rechazos con código estable", () => {
     expect(codes({ ...VEHICLE_HOLD, catalogVersion: "mvp@1" })).toEqual(["catalog_version_mismatch"]);
   });
 
+  it.each([
+    null,
+    [],
+    {},
+    { ...VEHICLE_HOLD, modules: [null] },
+    { ...VEHICLE_HOLD, stock: undefined },
+    { ...VEHICLE_HOLD, chassis: 3 },
+  ])("forma equivocada %#: rechazo sin lanzar", (bad) => {
+    expect(codes(bad as unknown as VehicleConfig)).toEqual(["malformed_config"]);
+  });
+
   it("basura en la configuración es un rechazo, no una excepción", () => {
     const junk = edit(VEHICLE_HOLD, (c) => {
       c.modules[0].moduleId = "__proto__@1";
@@ -140,6 +174,112 @@ describe("rechazos con código estable", () => {
     expect(codes(junk)).toEqual(
       expect.arrayContaining(["invalid_instance", "unknown_slot", "unknown_container", "unknown_resource"]),
     );
+  });
+});
+
+describe("validateCatalog", () => {
+  const part = (c: VehicleCatalog, id: string) => c.components.find((d) => d.id === id)!;
+  const tank = "storage.trial_tank";
+  const generator = "power.trial_generator";
+
+  it("el catálogo de ejemplo y el actual son coherentes", () => {
+    expect(validateCatalog(EXAMPLE_CATALOG)).toEqual([]);
+    expect(validateCatalog(catalogFromModules(CATALOG_VERSION, loadCatalog()))).toEqual([]);
+  });
+
+  it("un catálogo clásico no admite bloques nuevos, así que no sirve para colar energía gratis", () => {
+    const disguised = edit(EXAMPLE_CATALOG, (c) => void (c.model = "classic"));
+    expect(new Set(validateCatalog(disguised).map((i) => i.code))).toEqual(new Set(["inconsistent"]));
+  });
+
+  it.each<[string, (c: VehicleCatalog) => unknown, string]>([
+    ["masa unitaria negativa", (c) => (c.resources[0].massMgPerUnit = -800), "invalid_number massMgPerUnit"],
+    ["masa unitaria con decimales", (c) => (c.resources[0].massMgPerUnit = 0.8), "invalid_number massMgPerUnit"],
+    ["volumen unitario cero", (c) => (c.resources[0].volumeMlPerUnit = 0), "invalid_number volumeMlPerUnit"],
+    [
+      "recuperar más de lo que había",
+      (c) => (c.resources[0].recoverablePermille = 1001),
+      "invalid_number recoverablePermille",
+    ],
+    ["manipulación instantánea", (c) => (c.resources[0].handling.ticks = 0), "invalid_number handling"],
+    ["lote de coste vacío", (c) => (c.resources[0].cost.units = 0), "invalid_number cost"],
+    ["munición sin ficha", (c) => (c.resources[1].ammoRef = "ammo.nada@1"), "unknown_ref ammoRef"],
+    ["combustible con ficha de munición", (c) => (c.resources[0].ammoRef = "ammo.ap@1"), "inconsistent ammoRef"],
+    ["bidón de 50 L que ocupa 1 ml", (c) => (c.containers[0].outerVolumeMl = 1), "inconsistent outerVolumeMl"],
+    ["bidón sin tiempo", (c) => delete c.containers[0].handlingTicks, "invalid_number handlingTicks"],
+    ["masa de pieza negativa", (c) => (part(c, tank).massKg = -1), "invalid_number massKg"],
+    [
+      "depósito de algo inexistente",
+      (c) => part(c, tank).container!.acceptsResources.push("fuel.x"),
+      "unknown_ref container.acceptsResources",
+    ],
+    [
+      "soporte de algo inexistente",
+      (c) => part(c, "storage.trial_rack").carrier!.acceptsContainers.push("can.x"),
+      "unknown_ref carrier.acceptsContainers",
+    ],
+    [
+      "consumo con decimales",
+      (c) => (part(c, "movement.trial_tracks_fuel").fuelUse!.unitsPerSecond = 0.5),
+      "invalid_number fuelUse.unitsPerSecond",
+    ],
+    [
+      "kit que gasta combustible",
+      (c) => (part(c, "repair.trial_kit").repairKit!.resource = "fuel.trial_diesel"),
+      "unknown_ref repairKit.resource",
+    ],
+    [
+      "montura de más de una vuelta",
+      (c) => (part(c, "mount.trial_ring").mount!.turretArcRad = 7),
+      "invalid_number mount.turretArcRad",
+    ],
+    ["generación sin combustible", (c) => delete part(c, generator).converter, "free_energy generationEUs"],
+    [
+      "rendimiento de más del 100 %",
+      (c) => (part(c, generator).converter!.efficiencyPermille = 1001),
+      "invalid_number converter.efficiencyPermille",
+    ],
+    [
+      "generador que gasta repuestos",
+      (c) => (part(c, generator).converter!.resource = "parts.trial_universal"),
+      "unknown_ref converter.resource",
+    ],
+    ["capacidad sin potencia declarada", (c) => delete part(c, generator).battery, "inconsistent battery"],
+    ["mínimo mayor que el consumo", (c) => (part(c, "sensor.radar").power!.minEUs = 6), "invalid_number power.minEUs"],
+    [
+      "prioridad fuera de rango",
+      (c) => (part(c, "sensor.radar").power!.priority = 10),
+      "invalid_number power.priority",
+    ],
+    [
+      "potencia más fina que una milésima",
+      (c) => (part(c, "sensor.radar").power!.passiveEUs = 0.0005),
+      "invalid_number power.passiveEUs",
+    ],
+    [
+      "calor que nunca vuelve al servicio",
+      (c) =>
+        (part(c, "weapon.cannon").heat = { milliPerEU: 1, coolMilliPerTick: 1, shutdownMilli: 50, restartMilli: 50 }),
+      "invalid_number heat",
+    ],
+    ["ficha repetida", (c) => c.components.push(c.components[0]), "duplicate_ref id"],
+    [
+      "estorbo a una ranura inexistente",
+      (c) => (c.chassis[0].slots = c.chassis[0].slots.filter((s) => s.id !== "sensor_b")),
+      "unknown_ref zones.rear.obstructions",
+    ],
+    [
+      "chasis más pesado que su máximo",
+      (c) => (c.chassis[0].structuralMaxMassKg = 1499),
+      "inconsistent structuralMaxMassKg",
+    ],
+    ["sin masa máxima", (c) => delete c.chassis[0].structuralMaxMassKg, "invalid_number structuralMaxMassKg"],
+    ["sin lista de recursos", (c) => delete c.resources, "malformed "],
+  ])("%s", (_, change, expected) => {
+    const catalog = edit(EXAMPLE_CATALOG, (c) => void change(c));
+    expect(validateCatalog(catalog).map((i) => `${i.code} ${i.field}`)).toEqual([expected]);
+    // Y ningún vehículo vale con él, sin lanzar.
+    expect(codes(VEHICLE_HOLD, catalog)).toEqual(["catalog_invalid"]);
   });
 });
 

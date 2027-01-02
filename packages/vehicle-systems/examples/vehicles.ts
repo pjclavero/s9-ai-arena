@@ -197,12 +197,20 @@ const chassis: ChassisDef = {
 };
 
 const components: ComponentDef[] = [
-  ...[ammoAp, steelFront, steelRear, tracks, generator, radio, radar, cannon].map(existing),
+  ...[ammoAp, steelFront, steelRear, tracks, radio, radar, cannon].map(existing),
   {
     ...existing(tracks),
     id: "movement.trial_tracks_fuel",
     name: "Orugas de ensayo con consumo",
     fuelUse: { resource: "fuel.trial_diesel", unitsPerSecond: 30 },
+  },
+  {
+    // El generador real da energía sin gastar nada; en el catálogo nuevo todo generador exige combustible.
+    ...existing(generator),
+    id: "power.trial_generator",
+    name: "Generador de ensayo con consumo",
+    battery: { maxChargeEUs: 10, maxDischargeEUs: 20 },
+    converter: { source: "fuel", resource: "fuel.trial_diesel", efficiencyPermille: 350, euPerUnit: 3 },
   },
   {
     id: "mount.trial_ring",
@@ -339,12 +347,14 @@ const containers: PortableContainerDef[] = [
     costCredits: 5,
     hp: 20,
     outerVolumeMl: 60_000,
+    handlingTicks: 90,
     container: { acceptsResources: ["fuel.trial_diesel"], capacityMl: 50_000, feeds: false },
   },
 ];
 
 export const EXAMPLE_CATALOG: VehicleCatalog = deepFreeze({
   version: "trial_vehicle_systems@1",
+  model: "systems",
   profile: "trial",
   chassis: [chassis],
   components,
@@ -363,7 +373,7 @@ const inHold: VehicleConfig = {
   chassis: "chassis.trial_hauler@1",
   modules: [
     { instanceId: "tracks", slot: "drive", moduleId: "movement.trial_tracks_fuel@1" },
-    { instanceId: "generator", slot: "power", moduleId: "power.generator@1" },
+    { instanceId: "generator", slot: "power", moduleId: "power.trial_generator@1" },
     { instanceId: "radar_front", slot: "sensor_a", moduleId: "sensor.radar@1" },
     // Componente redundante: misma ficha, otra instancia.
     { instanceId: "radar_rear", slot: "sensor_b", moduleId: "sensor.radar@1" },
