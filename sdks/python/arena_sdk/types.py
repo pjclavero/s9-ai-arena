@@ -121,6 +121,7 @@ class OwnComponent(TypedDict):
     readyInTicks: int
     actionCostEU: NotRequired[float]
     mount: NotRequired[MountState]
+    driveRole: NotRequired[Literal["left", "right", "engine", "steering", "transmission"]]
     linkedTo: NotRequired[str]
     channel: NotRequired[str]
     supplyUnits: NotRequired[int]
@@ -135,11 +136,39 @@ class OrderResult(TypedDict):
     code: NotRequired[str]
 
 
+class Signal(TypedDict):
+    """Algo que captó un sensor tuyo. Nunca dice de quién es ni a qué velocidad va."""
+    sensor: str
+    channel: Literal["lidar", "radar", "proximity", "acoustic", "optical", "thermal", "emissions"]
+    kind: str
+    bearingRad: float
+    distanceM: NotRequired[float]
+    errorM: NotRequired[float]
+    intensity: float
+
+
+class ActiveOrder(TypedDict):
+    orderId: str
+    action: Literal["repair", "transfer", "stow"]
+    component: str
+    target: NotRequired[str]
+    progress: float
+
+
+class Motion(TypedDict):
+    speedMs: float
+    slip: float
+    fuelUnits: int
+
+
 class Systems(TypedDict):
     massKg: float
     status: dict[str, Literal["ok", "degraded", "lost"]]
     components: list[OwnComponent]
+    signals: list[Signal]
+    activeOrders: list[ActiveOrder]
     results: list[OrderResult]
+    motion: NotRequired[Motion]
 
 
 class Observation(TypedDict):
@@ -163,11 +192,14 @@ class TurretIntent(TypedDict, total=False):
 
 
 class Order(TypedDict):
-    """Lo crean ArenaBot.aim y ArenaBot.spin."""
+    """La crean ArenaBot.aim, spin, repair, transfer, stow y cancel. Cada acción lleva sólo sus campos."""
     orderId: str
-    action: Literal["aim"]
-    component: str
-    mode: Literal["angle", "rate"]
+    action: Literal["aim", "repair", "transfer", "stow", "cancel"]
+    component: NotRequired[str]
+    target: NotRequired[str]
+    units: NotRequired[int | None]
+    cancelOrderId: NotRequired[str]
+    mode: NotRequired[Literal["angle", "rate"]]
     angleRad: NotRequired[float | None]
     frame: NotRequired[Literal["hull", "world"]]
     rateRads: NotRequired[float | None]

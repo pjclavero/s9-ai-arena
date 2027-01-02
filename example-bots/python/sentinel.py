@@ -1,6 +1,8 @@
 """Centinela — enumera su propio vehículo y mueve cada montura por separado: barre a
 velocidad constante mientras no ve a nadie y apunta por ángulo en cuanto su radar capta
-algo. Ahorra combustible cuando queda poco.
+algo. Si sólo tiene una señal (calor, una forma, una radio), mira hacia ella sin disparar:
+no sabe de quién es. Sin nadie a la vista se para a reparar. Ahorra combustible cuando
+queda poco.
 
 Es el mismo bot que example-bots/javascript/sentinel.js: con las mismas observaciones
 envían los mismos mensajes. En una batalla clásica, sin sistemas del vehículo, usa la
@@ -12,6 +14,7 @@ from arena_sdk import ArenaBot, angle_diff, angle_to, distance, find_components
 
 AIM_TOLERANCE_RAD = 0.05
 LOW_FUEL = 0.2
+VEHICLE_SIGNALS = ("echo", "shape", "heat", "transmission")
 
 
 class SentinelBot(ArenaBot):
@@ -45,10 +48,19 @@ class SentinelBot(ArenaBot):
 
         orders = []
         fire = []
+        fix = None if target else self.repair_plan(observation)
+        if fix:
+            move = {"throttle": 0, "steer": 0}
+            if not observation["systems"]["activeOrders"]:
+                orders.append(self.repair(*fix))
+        hint = self.strongest_signal(observation)
         weapons = find_components(observation, "fire", only_working=True)
         for mount in find_components(observation, "aim", only_working=True):
             if not target:
-                orders.append(self.spin(mount["instanceId"], mount["mount"]["turretRateRads"] / 2))
+                if hint:
+                    orders.append(self.aim(mount["instanceId"], hint["bearingRad"]))
+                else:
+                    orders.append(self.spin(mount["instanceId"], mount["mount"]["turretRateRads"] / 2))
                 continue
             bearing = angle_to(me["position"], target["position"])
             orders.append(self.aim(mount["instanceId"], bearing))
@@ -60,6 +72,23 @@ class SentinelBot(ArenaBot):
                 if carried and weapon["readyInTicks"] == 0 and weapon.get("supplyUnits", 0) > 0:
                     fire.append(weapon["slot"])
         return {"move": move, "fire": fire, "orders": orders}
+
+    def repair_plan(self, observation) -> tuple[str, str] | None:
+        """Kit y pieza: la más dañada que aún se pueda arreglar. None si no hay nada que hacer."""
+        kits = find_components(observation, "repair", only_working=True)
+        kit = next((c["instanceId"] for c in kits if c.get("supplyUnits", 0) > 0), None)
+        broken = [
+            c for c in observation["systems"]["components"]
+            if c["instanceId"] != kit and "carrier" not in c and c["integrity"] < 1 and c.get("repairLeft", 1) > 0
+        ]
+        if kit is None or not broken:
+            return None
+        return kit, min(broken, key=lambda c: c["integrity"])["instanceId"]
+
+    def strongest_signal(self, observation):
+        """La señal más fuerte de un vehículo, sea de quien sea."""
+        signals = [s for s in observation["systems"]["signals"] if s["kind"] in VEHICLE_SIGNALS]
+        return max(signals, key=lambda s: s["intensity"], default=None)
 
     def cruise(self, observation) -> float:
         """Más despacio si el depósito de combustible más vacío está casi a cero."""

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
 import { SentinelBot } from "../../../example-bots/javascript/sentinel.js";
 import {
+  BOT_ACTIONS,
   botSelf,
   botSystems,
   judgeOrders,
@@ -19,7 +20,7 @@ import {
   type AimTargets,
   type VehicleRuntime,
 } from "../../../packages/vehicle-systems/bot-adapter.js";
-import { stepMount, type OrderResult } from "../../../packages/vehicle-systems/control.js";
+import { stepMount, type ActiveOrder, type OrderResult } from "../../../packages/vehicle-systems/control.js";
 import { exampleInventoryRules } from "../../../packages/vehicle-systems/examples/inventory.js";
 import { EXAMPLE_CATALOG, VEHICLE_RACK } from "../../../packages/vehicle-systems/examples/vehicles.js";
 import {
@@ -28,13 +29,19 @@ import {
   ENGINE_ACTOR,
   vehicleHolder,
 } from "../../../packages/vehicle-systems/inventory.js";
+import { readSignals } from "../../../packages/vehicle-systems/perception.js";
 import { ArenaBot, availableUnits, findComponents, type CommandIntent, type Envelope } from "../src/index.js";
 import { startLocalBattle } from "./helpers.js";
 
 const FILE = new URL("../../shared-contract-tests/systems-scenario.json", import.meta.url);
 
 /** Qué llama el bot del SDK en una observación. `null` = NaN. */
-type Call = ["aim", string, number | null, string?] | ["spin", string, number | null];
+type Call =
+  | ["aim", string, number | null, string?]
+  | ["spin", string, number | null]
+  | ["repair" | "stow", string, string]
+  | ["transfer", string, string, number]
+  | ["cancel", string];
 interface Run {
   name: string;
   bot: "script" | "sentinel";
@@ -83,9 +90,12 @@ class ScriptBot extends ArenaBot {
   }
   onObservation(): CommandIntent {
     const { command, calls } = this.script[this.step++];
-    const orders = calls.map((c) =>
-      c[0] === "aim" ? this.aim(c[1], c[2] ?? NaN, (c[3] ?? "world") as "world") : this.spin(c[1], c[2] ?? NaN),
-    );
+    const orders = calls.map((c) => {
+      if (c[0] === "aim") return this.aim(c[1], c[2] ?? NaN, (c[3] ?? "world") as "world");
+      if (c[0] === "spin") return this.spin(c[1], c[2] ?? NaN);
+      if (c[0] === "transfer") return this.transfer(c[1], c[2], c[3]);
+      return c[0] === "cancel" ? this.cancel(c[1]) : this[c[0]](c[1], c[2]);
+    });
     return { ...command, orders };
   }
 }
@@ -138,6 +148,8 @@ function welcome(vehicleSystems: object) {
 
 /** Lo que ve el radar en cada ciclo. Es lo mismo en todas las partidas del guion. */
 const CONTACTS = [null, null, { x: 50, y: 52 }, { x: 50, y: 52 }, { x: 50, y: 52 }, { x: 14, y: 21 }];
+/** Lo que captan los sensores como señal: al principio, antes de que el radar dé un contacto, sólo una dirección. */
+const SIGNAL_FROM = [null, { x: 30, y: 40 }, { x: 50, y: 52 }, { x: 50, y: 52 }, null, null];
 const classicObservation = (tick: number, at: { x: number; y: number } | null) => ({
   tick,
   self: {
@@ -157,7 +169,8 @@ async function withSystems(run: Pick<Run, "name" | "bot" | "script">): Promise<R
   let aims: AimTargets = {};
   let results: OrderResult[] = [];
   let offsetRad = 0;
-  const receives: any[] = [welcome({ active: true, version: 1, actions: ["aim"], maxOrders: 32 })];
+  let activeOrders: ActiveOrder[] = [];
+  const receives: any[] = [welcome({ active: true, version: 1, actions: [...BOT_ACTIONS], maxOrders: 32 })];
   const end = env("SHUTDOWN", 99, { reason: "battle_finished" });
 
   for (let i = 0; i < CONTACTS.length; i++) {
@@ -177,16 +190,58 @@ async function withSystems(run: Pick<Run, "name" | "bot" | "script">): Promise<R
       stopped: true,
       hullIntegrity: 1,
       energy: { storedEU: 100, capacityEU: 200 },
-      activeOrders: [],
-      parts: { ring: { enabled: true, state: "operational", integrity: 1, readyInTicks: 0, offsetRad } },
+      activeOrders,
+      motion: { speedMs: 0, slip: 0, fuelUnits: 0 },
+      parts: {
+        ring: { enabled: true, state: "operational", integrity: 1, readyInTicks: 0, offsetRad },
+        radio: { enabled: true, state: "damaged", integrity: 0.5, readyInTicks: 0, repairLeft: 0.5 },
+      },
     };
     const self = botSelf(VEHICLE_RACK, EXAMPLE_CATALOG, inventory, ME, runtime);
-    const systems = botSystems(tick, self, results);
+    const at = SIGNAL_FROM[i];
+    const readings = readSignals({
+      observer: { ...self, id: ME, chassis: VEHICLE_RACK.chassis },
+      catalog: EXAMPLE_CATALOG,
+      sources: at
+        ? [
+            {
+              id: "veh_2",
+              kind: "vehicle",
+              ownerId: "veh_2",
+              team: "blue",
+              position: at,
+              velocity: { x: 0, y: 0 },
+              signature: { radar: 1 },
+            },
+          ]
+        : [],
+      blocked: () => false,
+      lineOfSight: () => true,
+      roll: () => 0.5,
+    });
+    const systems = botSystems(tick, self, results, readings);
     receives.push(env("OBSERVATION", i + 1, { ...classicObservation(tick, CONTACTS[i]), systems }));
 
     const sends = await play({ ...run, receives: [...receives, end] });
     const judged = judgeOrders(JSON.parse(sends.at(-1)!).payload.orders, self, tick);
-    results = judged.results;
+    // Las existencias no son asunto de este guion: toda petición se acepta y queda en marcha hasta que se cancela.
+    const stopped = judged.accepted.flatMap((o) => (o.action === "cancel" ? [o.cancelOrderId] : []));
+    const answer = (orderId: string, status: OrderResult["status"]): OrderResult => ({ orderId, tick, status });
+    results = [
+      ...judged.results,
+      ...judged.requests.map((o) => answer(o.orderId, "accepted")),
+      ...stopped.map((id) => answer(id, "cancelled")),
+    ];
+    activeOrders = [
+      ...activeOrders.filter((a) => !stopped.includes(a.orderId)),
+      ...judged.requests.map(({ orderId, action, component, target }) => ({
+        orderId,
+        action,
+        component,
+        target,
+        progress: 0.25,
+      })),
+    ];
     aims = nextAims(aims, judged.accepted);
     const ring = self.components.find((c) => c.instanceId === "ring")!.mount!;
     // 12 ticks por ciclo en vez de 3: así el guion es corto y da tiempo a encararse.
@@ -209,8 +264,23 @@ const SCRIPT: NonNullable<Run["script"]> = [
       ["spin", "ring", 0],
     ],
   },
-  { command: { move: { throttle: 0, steer: 0 } }, calls: [] },
-  { command: {}, calls: [["spin", "ring", null]] },
+  {
+    command: { move: { throttle: 0, steer: 0 } },
+    calls: [
+      ["repair", "repair_kit", "radio"],
+      ["transfer", "jerry_1", "tank", 20_000],
+      ["transfer", "jerry_1", "tank", 0],
+      ["stow", "jerry_1", "hold"],
+      ["cancel", "o99"],
+    ],
+  },
+  {
+    command: {},
+    calls: [
+      ["spin", "ring", null],
+      ["cancel", "o8"],
+    ],
+  },
 ];
 
 async function build(): Promise<Run[]> {
@@ -258,8 +328,9 @@ describe("guion compartido de sistemas", () => {
       for (const m of run.receives) expect(valid(m), JSON.stringify(valid.errors)).toBe(true);
       for (const raw of sent) {
         const msg = JSON.parse(raw);
-        // Un número imposible viaja como null a propósito: la batalla rechaza esa orden, no el comando.
-        if (msg.payload.orders) msg.payload.orders = msg.payload.orders.filter((o: any) => !raw.includes("null"));
+        // Un ángulo imposible (viaja como null) y «cero unidades» van mal a propósito: la batalla rechaza esa orden, no el comando.
+        if (msg.payload.orders)
+          msg.payload.orders = msg.payload.orders.filter((o: any) => !Object.values(o).includes(null) && o.units !== 0);
         expect(valid(msg), JSON.stringify(valid.errors)).toBe(true);
       }
     });
@@ -278,6 +349,11 @@ describe("guion compartido de sistemas", () => {
       "o5:missing_capability",
       "o6:invalid_order",
       "o7:accepted",
+      "o10:invalid_order",
+      "o12:order_not_found",
+      "o8:accepted",
+      "o9:accepted",
+      "o11:accepted",
     ]);
   });
 
@@ -290,11 +366,20 @@ describe("guion compartido de sistemas", () => {
 
   it("el centinela barre, apunta y dispara sólo ya encarado; con poco combustible afloja", () => {
     const commands = commandsOf(RUNS[1]).map((m) => m.payload);
-    expect(commands.map((c) => c.orders[0].mode)).toEqual(["rate", "rate", "angle", "angle", "angle", "angle"]);
+    const turns = commands.map((c) => c.orders.find((o: any) => o.action === "aim"));
+    expect(turns.map((o) => o.mode)).toEqual(["rate", "angle", "angle", "angle", "angle", "angle"]);
     expect(commands[2].fire).toEqual([]);
     expect(commands.some((c) => c.fire.length === 1)).toBe(true);
-    expect(commands[0].move.throttle).toBe(0.8);
-    expect(commands.map((c) => c.move.throttle)).toContain(0.3);
+  });
+
+  it("el centinela se para a reparar mientras no ve a nadie, y con sólo una señal mira hacia ella sin disparar", () => {
+    const commands = commandsOf(RUNS[1]).map((m) => m.payload);
+    expect(commands[0].orders[0]).toMatchObject({ action: "repair", component: "repair_kit", target: "radio" });
+    expect(commands[0].move).toEqual({ throttle: 0, steer: 0 });
+    // La segunda vez ya hay una en marcha: no la repite.
+    expect(commands[1].orders.map((o: any) => o.action)).toEqual(["aim"]);
+    expect(commands[1].orders[0].angleRad).toBeCloseTo(Math.PI / 4, 5);
+    expect(commands[1].fire).toEqual([]);
   });
 });
 

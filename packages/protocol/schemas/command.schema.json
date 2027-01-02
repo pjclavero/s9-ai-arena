@@ -156,6 +156,54 @@
                 "description": "Velocidad de giro en rad/s: positiva hacia la izquierda, 0 = quieta."
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "target"],
+            "description": "Repara una pieza con un kit. Tarda y gasta repuestos.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "repair" },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Kit." },
+              "target": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Pieza dañada." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "target", "units"],
+            "description": "Pasa existencias de un recipiente propio a otro.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "transfer" },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Recipiente de origen." },
+              "target": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Recipiente de destino." },
+              "units": { "type": "integer", "minimum": 1, "maximum": 9007199254740991, "description": "Cantidad, en la unidad mínima del recurso." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "target"],
+            "description": "Cambia un bidón de bodega o soporte, con lo que lleve dentro.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "stow" },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Bidón." },
+              "target": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Bodega o soporte de destino." }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "cancelOrderId"],
+            "description": "Detiene una orden en marcha. Lo ya gastado y lo ya hecho se conservan.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "cancel" },
+              "cancelOrderId": { "$ref": "common.schema.json#/$defs/orderId", "description": "Orden que se detiene." }
+            }
           }
         ]
       }

@@ -1,6 +1,7 @@
 /**
  * Centinela — enumera su propio vehículo y mueve cada montura por separado: barre a velocidad constante mientras no ve a
- * nadie y apunta por ángulo en cuanto su radar capta algo. Ahorra combustible cuando queda poco.
+ * nadie y apunta por ángulo en cuanto su radar capta algo. Si sólo tiene una señal (calor, una forma, una radio), mira hacia
+ * ella sin disparar: no sabe de quién es. Sin nadie a la vista se para a reparar. Ahorra combustible cuando queda poco.
  *
  * Es el mismo bot que example-bots/python/sentinel.py: con las mismas observaciones envían los mismos mensajes.
  * En una batalla clásica, sin sistemas del vehículo, usa la torreta de siempre.
@@ -9,6 +10,7 @@ import { ArenaBot, angleDiff, angleTo, distance, findComponents } from "@arena/s
 
 const AIM_TOLERANCE_RAD = 0.05;
 const LOW_FUEL = 0.2;
+const VEHICLE_SIGNALS = ["echo", "shape", "heat", "transmission"];
 
 const clampSteer = (v) => Math.max(-1, Math.min(1, v));
 
@@ -35,7 +37,7 @@ export class SentinelBot extends ArenaBot {
     const goal = target ? target.position : this.mapCenter;
     const steer = clampSteer(angleDiff(me.heading, angleTo(me.position, goal)));
     const close = distance(me.position, goal) < (target ? 30 : 10);
-    const move = { throttle: close ? 0 : this.cruise(observation), steer };
+    let move = { throttle: close ? 0 : this.cruise(observation), steer };
 
     if (!this.systemsActive) {
       return target ? { move, turret: { targetPoint: target.position }, fire: this.weaponSlots } : { move };
@@ -43,10 +45,17 @@ export class SentinelBot extends ArenaBot {
 
     const orders = [];
     const fire = [];
+    const fix = target ? null : this.repairPlan(observation);
+    if (fix) {
+      move = { throttle: 0, steer: 0 };
+      if (observation.systems.activeOrders.length === 0) orders.push(this.repair(fix.kit, fix.part));
+    }
+    const hint = this.strongestSignal(observation);
     const weapons = findComponents(observation, "fire", true);
     for (const mount of findComponents(observation, "aim", true)) {
       if (!target) {
-        orders.push(this.spin(mount.instanceId, mount.mount.turretRateRads / 2));
+        if (hint) orders.push(this.aim(mount.instanceId, hint.bearingRad));
+        else orders.push(this.spin(mount.instanceId, mount.mount.turretRateRads / 2));
         continue;
       }
       const bearing = angleTo(me.position, target.position);
@@ -59,6 +68,27 @@ export class SentinelBot extends ArenaBot {
       }
     }
     return { move, fire, orders };
+  }
+
+  /** Con qué kit y qué pieza: la más dañada que aún se pueda arreglar. `null` si no hay nada que hacer. */
+  repairPlan(observation) {
+    const kit = findComponents(observation, "repair", true).find((c) => c.supplyUnits > 0);
+    if (!kit) return null;
+    let worst = null;
+    for (const c of observation.systems.components) {
+      if (c === kit || c.carrier || c.integrity >= 1 || (c.repairLeft ?? 1) <= 0) continue;
+      if (!worst || c.integrity < worst.integrity) worst = c;
+    }
+    return worst && { kit: kit.instanceId, part: worst.instanceId };
+  }
+
+  /** La señal más fuerte de un vehículo, sea de quien sea. */
+  strongestSignal(observation) {
+    let best = null;
+    for (const s of observation.systems.signals) {
+      if (VEHICLE_SIGNALS.includes(s.kind) && (!best || s.intensity > best.intensity)) best = s;
+    }
+    return best;
   }
 
   /** Más despacio si el depósito de combustible más vacío está casi a cero. */

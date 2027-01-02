@@ -287,6 +287,57 @@ const valid = {
     },
     { tick: 303 },
   ),
+  "observation-with-systems": env(
+    "OBSERVATION",
+    {
+      tick: 300,
+      self: {
+        position: { x: 12.5, y: 30 },
+        heading: 0.5,
+        velocity: { x: 0, y: 0 },
+        hullHp: 280,
+        energy: { storedEU: 100, capacityEU: 200 },
+        modules: [{ slot: "turret_main", state: "damaged" }],
+      },
+      systems: {
+        massKg: 3370,
+        status: { mobility: "ok", weapons: "degraded", perception: "ok", power: "ok" },
+        components: [
+          {
+            instanceId: "cannon",
+            moduleId: "weapon.cannon@1",
+            slot: "turret_main",
+            zone: "center",
+            capabilities: ["fire"],
+            enabled: true,
+            state: "damaged",
+            hpMax: 90,
+            integrity: 0.5,
+            readyInTicks: 0,
+            linkedTo: "ring",
+            supplyUnits: 40,
+            repairLeft: 0.35,
+          },
+        ],
+        signals: [
+          {
+            sensor: "radar",
+            channel: "radar",
+            kind: "echo",
+            bearingRad: 1.2,
+            distanceM: 31.5,
+            errorM: 2,
+            intensity: 0.5,
+          },
+          { sensor: "camera", channel: "optical", kind: "shape", bearingRad: 1.21, intensity: 0.4 },
+        ],
+        activeOrders: [{ orderId: "o1", action: "repair", component: "kit", target: "cannon", progress: 0.25 }],
+        results: [{ orderId: "o1", tick: 297, status: "accepted" }],
+        motion: { speedMs: 0, slip: 0, fuelUnits: 0 },
+      },
+    },
+    { tick: 300 },
+  ),
   "command-with-orders": env(
     "COMMAND",
     {
@@ -295,6 +346,10 @@ const valid = {
       orders: [
         { orderId: "o1", action: "aim", component: "ring", mode: "angle", angleRad: 1.2, frame: "world" },
         { orderId: "o2", action: "aim", component: "ring_rear", mode: "rate", rateRads: -0.5 },
+        { orderId: "o3", action: "repair", component: "kit", target: "cannon" },
+        { orderId: "o4", action: "transfer", component: "jerry_1", target: "tank", units: 20000 },
+        { orderId: "o5", action: "stow", component: "jerry_2", target: "rack" },
+        { orderId: "o6", action: "cancel", cancelOrderId: "o0" },
       ],
     },
     { tick: 303 },
@@ -446,6 +501,36 @@ const invalid = {
       },
     },
   },
+  "observation-signal-with-identity": {
+    _why: "una señal no dice de quién es",
+    doc: {
+      proto: "arena/1",
+      type: "OBSERVATION",
+      seq: 1,
+      tick: 300,
+      payload: {
+        tick: 300,
+        self: {
+          position: { x: 1, y: 1 },
+          heading: 0,
+          velocity: { x: 0, y: 0 },
+          hullHp: 1,
+          energy: { storedEU: 1, capacityEU: 1 },
+          modules: [],
+        },
+        systems: {
+          massKg: 3000,
+          status: { mobility: "ok", weapons: "ok", perception: "ok", power: "ok" },
+          components: [],
+          signals: [
+            { sensor: "radar", channel: "radar", kind: "echo", bearingRad: 1, intensity: 0.5, entityId: "v_2" },
+          ],
+          activeOrders: [],
+          results: [],
+        },
+      },
+    },
+  },
   "observation-systems-of-rival": {
     _why: "`systems` sólo lleva el vehículo propio: no hay sitio para otro",
     doc: {
@@ -467,6 +552,8 @@ const invalid = {
           massKg: 3000,
           status: { mobility: "ok", weapons: "ok", perception: "ok", power: "ok" },
           components: [],
+          signals: [],
+          activeOrders: [],
           results: [],
           rivals: [{ id: "v_2", components: [] }],
         },

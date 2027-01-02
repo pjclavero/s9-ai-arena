@@ -14,6 +14,8 @@
  *   hull       = effective·hullShare          → hullHp −= hull
  *   módulo     = effective·moduleShare a UN módulo vivo no-blindaje, un `weighted` del RNG
  *                sobre los candidatos ORDENADOS por slot, peso masa·moduleTargetWeights.
+ *                Con `zoneOf` (sistemas de vehículo), sólo entre las piezas del sector alcanzado y
+ *                las del centro. Sin ninguna, ese daño se pierde.
  *
  * D-B3: ningún importe depende del RNG. El RNG sólo elige el módulo impactado, y sólo si
  * hay presupuesto de módulo (las zonas, con moduleShare 0, no consumen RNG).
@@ -33,6 +35,7 @@ import { safeLookup } from "../../../../packages/game-rules/safe-lookup.js";
 import type { Rng } from "../rng.js";
 import type { Vec2 } from "./physics.js";
 import type { Sector } from "../../../../packages/game-rules/index.js";
+import type { VehicleZone } from "../../../../packages/vehicle-systems/catalog.js";
 import type { Vehicle } from "./vehicle.js";
 
 /** Paquete tal y como lo construye el motor hoy (ids internos como string). */
@@ -62,6 +65,9 @@ const clamp01 = (x: number, max: number) => (x < 0 ? 0 : x > max ? max : x);
 /**
  * Resuelve un paquete contra un vehículo y MUTA su estado interno exacto (casco, blindaje,
  * módulo). Devuelve el registro exacto (INTERNO: nunca sale a terceros tal cual).
+ *
+ * `zoneOf` dice en qué zona va cada ranura. Con ella, todo impacto con reparto a piezas gasta
+ * exactamente un número del generador, haya o no candidatas. Sin ella, como siempre.
  */
 export function resolveDamage(
   packet: EnginePacket,
@@ -70,6 +76,7 @@ export function resolveDamage(
   rng: Rng,
   tick: number,
   profiles: Readonly<Record<DamageTypeId, DamageTypeProfile>> = DAMAGE_TYPE_PROFILES,
+  zoneOf?: (slot: string) => VehicleZone,
 ): EngineDamageRecord {
   const profile = damageProfileOf(packet.type, profiles);
   const amount = Number.isFinite(packet.amount) && packet.amount > 0 ? packet.amount : 0;
@@ -103,10 +110,15 @@ export function resolveDamage(
   let moduleDamage = 0;
   let moduleDestroyed = false;
   if (moduleBudget > 0) {
+    const reached = (slot: string): boolean => {
+      if (!zoneOf || sector === null) return true;
+      const zone = zoneOf(slot);
+      return zone === sector || zone === "center";
+    };
     // Orden EXPLÍCITO por slot (comparación por código, sin locale): no depende del orden
     // de inserción del Map ni del orden del loadout.
     const candidates = [...target.modules.values()]
-      .filter((m) => m.hp > 0 && m.spec.category !== "armor")
+      .filter((m) => m.hp > 0 && m.spec.category !== "armor" && reached(m.spec.slot))
       .sort((a, b) => (a.spec.slot < b.spec.slot ? -1 : a.spec.slot > b.spec.slot ? 1 : 0));
     if (candidates.length > 0) {
       const weights = profile.moduleTargetWeights as Record<string, number | undefined> | undefined;
@@ -118,7 +130,7 @@ export function resolveDamage(
       m.hp = Math.max(0, m.hp - moduleBudget);
       moduleSlot = m.spec.slot;
       moduleDestroyed = m.hp <= 0;
-    }
+    } else if (zoneOf) rng.next();
   }
 
   const killed = target.hullHp <= 0 && target.alive;

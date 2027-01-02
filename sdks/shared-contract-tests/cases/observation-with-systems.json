@@ -1,0 +1,102 @@
+{
+  "name": "observation-with-systems",
+  "kind": "valid",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "OBSERVATION",
+    "seq": 1,
+    "tick": 300,
+    "payload": {
+      "tick": 300,
+      "self": {
+        "position": {
+          "x": 12.5,
+          "y": 30
+        },
+        "heading": 0.5,
+        "velocity": {
+          "x": 0,
+          "y": 0
+        },
+        "hullHp": 280,
+        "energy": {
+          "storedEU": 100,
+          "capacityEU": 200
+        },
+        "modules": [
+          {
+            "slot": "turret_main",
+            "state": "damaged"
+          }
+        ]
+      },
+      "systems": {
+        "massKg": 3370,
+        "status": {
+          "mobility": "ok",
+          "weapons": "degraded",
+          "perception": "ok",
+          "power": "ok"
+        },
+        "components": [
+          {
+            "instanceId": "cannon",
+            "moduleId": "weapon.cannon@1",
+            "slot": "turret_main",
+            "zone": "center",
+            "capabilities": [
+              "fire"
+            ],
+            "enabled": true,
+            "state": "damaged",
+            "hpMax": 90,
+            "integrity": 0.5,
+            "readyInTicks": 0,
+            "linkedTo": "ring",
+            "supplyUnits": 40,
+            "repairLeft": 0.35
+          }
+        ],
+        "signals": [
+          {
+            "sensor": "radar",
+            "channel": "radar",
+            "kind": "echo",
+            "bearingRad": 1.2,
+            "distanceM": 31.5,
+            "errorM": 2,
+            "intensity": 0.5
+          },
+          {
+            "sensor": "camera",
+            "channel": "optical",
+            "kind": "shape",
+            "bearingRad": 1.21,
+            "intensity": 0.4
+          }
+        ],
+        "activeOrders": [
+          {
+            "orderId": "o1",
+            "action": "repair",
+            "component": "kit",
+            "target": "cannon",
+            "progress": 0.25
+          }
+        ],
+        "results": [
+          {
+            "orderId": "o1",
+            "tick": 297,
+            "status": "accepted"
+          }
+        ],
+        "motion": {
+          "speedMs": 0,
+          "slip": 0,
+          "fuelUnits": 0
+        }
+      }
+    }
+  }
+}

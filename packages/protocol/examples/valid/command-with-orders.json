@@ -24,6 +24,30 @@
         "component": "ring_rear",
         "mode": "rate",
         "rateRads": -0.5
+      },
+      {
+        "orderId": "o3",
+        "action": "repair",
+        "component": "kit",
+        "target": "cannon"
+      },
+      {
+        "orderId": "o4",
+        "action": "transfer",
+        "component": "jerry_1",
+        "target": "tank",
+        "units": 20000
+      },
+      {
+        "orderId": "o5",
+        "action": "stow",
+        "component": "jerry_2",
+        "target": "rack"
+      },
+      {
+        "orderId": "o6",
+        "action": "cancel",
+        "cancelOrderId": "o0"
       }
     ]
   }

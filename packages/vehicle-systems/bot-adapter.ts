@@ -10,12 +10,17 @@ import {
   evaluateOrders,
   filterObservation,
   ownComponents,
+  type ActiveOrder,
   type AimTarget,
+  type HandlingOrder,
+  type InternalReading,
+  type MotionReading,
   type Order,
   type OrderAction,
   type OrderResult,
   type OwnComponent,
   type SelfView,
+  type Signal,
   type StoreView,
   type VehicleStatus,
 } from "./control.js";
@@ -25,7 +30,7 @@ import type { InstanceId } from "./units.js";
 /** Versión de estos mensajes. Viaja en `HELLO.vehicleSystems` y `WELCOME.vehicleSystems`. */
 export const BOT_SYSTEMS_VERSION = 1;
 /** Acciones que el motor cumple hoy. Las demás se rechazan con `not_available`. */
-export const BOT_ACTIONS: readonly OrderAction[] = ["aim"];
+export const BOT_ACTIONS: readonly OrderAction[] = ["aim", "repair", "transfer", "stow", "cancel"];
 
 /** Lo que el motor sabe de una pieza en este instante. */
 export interface PartRuntime {
@@ -54,7 +59,12 @@ export interface SystemsBlock {
   massKg: number;
   status: VehicleStatus;
   components: OwnComponent[];
+  /** Lo que captan tus sensores en este ciclo. */
+  signals: Signal[];
+  /** Reparación o carga en marcha. */
+  activeOrders: ActiveOrder[];
   results: OrderResult[];
+  motion?: MotionReading;
 }
 
 /** Aquí sólo hacen falta masas y volúmenes, que no dependen de la semilla. */
@@ -119,19 +129,52 @@ export function botSelf(
 }
 
 /** Bloque `systems` de la observación. Pasa por `filterObservation`: sólo sale lo que está en su lista. */
-export function botSystems(tick: number, self: BotSelf, results: readonly OrderResult[]): SystemsBlock {
-  const me = { id: "self", team: "", self, readings: [], inbox: [], results: [...results] };
+export function botSystems(
+  tick: number,
+  self: BotSelf,
+  results: readonly OrderResult[],
+  readings: readonly InternalReading[] = [],
+): SystemsBlock {
+  const me = { id: "self", team: "", self, readings: [...readings], inbox: [], results: [...results] };
   const seen = filterObservation({ tick, vehicles: [me], places: [], score: {} }, me.id);
-  const { massKg = 0, status, components } = seen.self;
-  return { massKg, status, components, results: seen.results };
+  const { massKg = 0, status, components, activeOrders, motion } = seen.self;
+  return {
+    massKg,
+    status,
+    components,
+    signals: seen.signals,
+    activeOrders,
+    results: seen.results,
+    ...(motion ? { motion } : {}),
+  };
 }
 
 /** El juicio de una orden no mira el resumen por función: no hace falta calcularlo. */
 const ANY_STATUS: VehicleStatus = { mobility: "ok", weapons: "ok", perception: "ok", power: "ok" };
 
-/** Juzga `command.orders`, tal como llegó. Nunca lanza. */
-export function judgeOrders(raw: unknown, self: BotSelf, tick: number): { results: OrderResult[]; accepted: Order[] } {
-  return evaluateOrders(raw, { ...self, status: ANY_STATUS }, tick, BOT_ACTIONS);
+const isHandling = (o: Order): o is HandlingOrder =>
+  o.action === "repair" || o.action === "transfer" || o.action === "stow";
+
+/**
+ * Juzga `command.orders`, tal como llegó. Nunca lanza.
+ *  - `accepted`: se cumplen ya y su respuesta está en `results` (girar y cancelar).
+ *  - `requests`: pasan el primer filtro, pero dependen de las existencias. NO llevan respuesta: la da el inventario. Así el
+ *    bot no recibe «aceptada» y «rechazada» para la misma orden.
+ */
+export function judgeOrders(
+  raw: unknown,
+  self: BotSelf,
+  tick: number,
+): { results: OrderResult[]; accepted: Order[]; requests: HandlingOrder[] } {
+  const all = evaluateOrders(raw, { ...self, status: ANY_STATUS }, tick, BOT_ACTIONS);
+  const requests = all.accepted.filter(isHandling);
+  const waiting = new Set(requests.map((o) => o.orderId));
+  return {
+    // Una orden posterior con el mismo identificador se rechaza, y esa respuesta sí sale.
+    results: all.results.filter((r) => r.status !== "accepted" || r.orderId === null || !waiting.has(r.orderId)),
+    accepted: all.accepted.filter((o) => !isHandling(o)),
+    requests,
+  };
 }
 
 /** Objetivos tras las órdenes aceptadas. Una montura sin orden nueva conserva el suyo, también si el bot no responde. */
