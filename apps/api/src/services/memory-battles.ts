@@ -201,9 +201,11 @@ export async function memoryPolicy(db: Db, tournamentId: string): Promise<Memory
  * un torneo con memoria, donde cada juego parte de lo que enseñaron los anteriores. La memoria se funde en la misma
  * transacción que cierra la batalla: «terminada» quiere decir también «fundida». Uno fallido o cancelado no se espera;
  * tampoco uno que ya nadie va a jugar (ni trabajo vivo ni quien lo esté ejecutando): la serie no se queda atascada.
+ * Una que ya empezó (`running`, también si su worker ha muerto) no espera: tiene su memoria fijada y se recupera.
  */
 export const WAITS_FOR_SERIES_SQL = `(
-  battles.official
+  battles.status = 'scheduled'
+  AND battles.official
   AND EXISTS (
     SELECT 1 FROM memory_tournament_policies mp
     WHERE mp.tournament_id = battles.tournament_id AND (mp.policy->>'enabled')::boolean

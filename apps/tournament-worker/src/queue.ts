@@ -329,6 +329,9 @@ export function fenceOf(job: Pick<JobRow, "locked_by" | "attempts">): JobFence |
   return job.locked_by ? { lockedBy: job.locked_by, attempts: job.attempts } : undefined;
 }
 
+/** Dentro de `ms`, según el reloj de la BASE. */
+const dbClock = (db: Knex, ms: number): Knex.Raw => db.raw("clock_timestamp() + (? * interval '1 millisecond')", [ms]);
+
 function fenced(q: Knex.QueryBuilder, fence: JobFence | undefined): Knex.QueryBuilder {
   if (!fence) return q;
   return q.where({ status: "running", locked_by: fence.lockedBy, attempts: fence.attempts });
@@ -412,7 +415,8 @@ export async function failJobInfrastructure(
     status: parked ? "needs_review" : "queued",
     locked_by: null,
     locked_at: null,
-    run_after: parked ? now : new Date(now.getTime() + backoffMs),
+    // Con la hora de la BASE, que es la que mira `claimJob`: un reloj adelantado no alarga la espera.
+    run_after: dbClock(db, parked ? 0 : backoffMs),
     last_error: `[${code}] ${message}`,
     error_class: "infrastructure",
     payload: JSON.stringify({ ...job.payload, [FAILURE_COUNTS_KEY]: { ...counts, [code]: classFailures } }),
@@ -432,7 +436,7 @@ export async function deferJob(db: Knex, job: JobRow, waitMs: number, now: Date 
     locked_by: null,
     locked_at: null,
     attempts: Math.max(0, job.attempts - 1),
-    run_after: db.raw("clock_timestamp() + (? * interval '1 millisecond')", [waitMs]),
+    run_after: dbClock(db, waitMs),
     updated_at: now,
   });
   return n === 1;
