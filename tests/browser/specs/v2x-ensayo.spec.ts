@@ -130,10 +130,24 @@ test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
         expect(used.end, `${s.botName} ${kind}`).toBeLessThan(used.start);
       }
     }
-    await visit(p, `#/battles/${id}`);
-    await expect(p.getByTestId("battle-supplies")).toContainText("Combustible de ensayo");
-    await expect(p.getByTestId("battle-versions")).toContainText("catálogo de ensayo «Variante escritorio», versión 2");
-    await shot(p, info, "ensayo-batalla");
+    await p.goto(`/#/replay/${id}?t=0`);
+    await expect(p.getByTestId("replay-canvas-host").locator("canvas")).toHaveCount(1);
+    await shot(p, info, "ensayo-repeticion-inicio");
+    await p.waitForTimeout(6_000);
+    await shot(p, info, "ensayo-repeticion-6s");
+    for (const size of SIZES) {
+      await p.setViewportSize({ width: size.width, height: size.height });
+      await visit(p, `#/battles/${id}`);
+      const supplies = p.getByTestId("battle-supplies");
+      // Combustible y munición de cada uno.
+      await expect(supplies.locator("tbody tr").filter({ hasText: "Combustible de ensayo" })).toHaveCount(2);
+      await expect(supplies.locator("tbody tr").filter({ hasText: "Disparos perforantes de ensayo" })).toHaveCount(2);
+      const versions = p.getByTestId("battle-versions");
+      await expect(versions).toContainText("catálogo de ensayo «Variante escritorio», versión 2");
+      const extra = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect.soft(extra, `la batalla a ${size.name} desborda ${extra}px`).toBeLessThanOrEqual(1);
+      await shot(p, info, `ensayo-batalla-${size.name}`);
+    }
     expect(problems).toEqual([]);
     await fresh.close();
   } finally {
@@ -151,9 +165,11 @@ async function flow(p: Page, size: string) {
   await p.getByRole("button", { name: "Guardar como versión 2" }).click();
   await expect(p.getByTestId("trial-saved")).toHaveText("Guardada la versión 2.");
   await p.getByLabel(/^Variante .*, versión 2, con$/).selectOption("base");
-  // La cabecera y el único número cambiado.
-  await expect(p.getByTestId("trial-differences").getByRole("row")).toHaveCount(2);
-  await expect(p.getByTestId("trial-differences")).toContainText("90 L");
+  // El único número cambiado. Sin contar la cabecera: a 360 px no se pinta (`stack-table`).
+  const changed = p.getByTestId("trial-differences").locator("tbody tr");
+  await expect(changed).toHaveCount(1);
+  await expect(changed).toContainText("Depósito de ensayo");
+  await expect(changed).toContainText("90 L");
 
   for (const bot of BOTS) await mountVehicle(p, bot);
 }
