@@ -1154,9 +1154,8 @@ export async function replaceIneligibleEntry(
   const issues = (await entryCompetitionIssues(db, tournament, [entry])).get(String(entry.id)) ?? [];
   if (issues.length === 0) return null;
   // Cambio y rastro de auditoría juntos: o las dos cosas o ninguna.
+  // Quien llama ya tiene el torneo bloqueado: dos cambios a la vez del mismo equipo no se cruzan.
   const updated = await db.transaction(async (trx) => {
-    // De uno en uno: dos cambios a la vez del mismo equipo no verían la versión nueva del otro.
-    if (entry.team_id) await trx("tournaments").where({ id: tournament.id }).forUpdate().first("id");
     const [row] = await trx("entries")
       .where({ id: entry.id, frozen: false })
       .update({ version: n, loadout_revision: version.loadout_revision })
