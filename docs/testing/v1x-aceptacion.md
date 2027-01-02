@@ -69,6 +69,13 @@ La prueba exige la tabla nueva si el esquema tiene temporadas (`seasons`) **y** 
 | `V1X_ANULADA_DOBLE` | Lo mismo en doble eliminación cuando la segunda final no llegó a jugarse | Roja: no avisaba. **Corregido**, verde en la rama conjunta |
 | `V1X_ANULADA_SERIE` | Anulado un juego con la serie abierta, decide el que queda | Verde. Cubre una regla que ninguna prueba vigilaba: se pone roja al quitar `b.reverted_at` de la cuenta de la serie |
 
+`apps/tournament-worker/src/v1x-bando-anulacion.test.ts` comprueba dos reglas que cruzan a varios equipos:
+
+| Etiqueta | Qué se comprueba |
+|---|---|
+| `V1X_BANDO` | El local juega en A o en B, en juego par o impar, con empate y en batallas anteriores a `home_team`. Puntos, bonificaciones, serie, clasificación, los tres Elo, la API y lo que enseña la web dan el mismo resultado. Recalcular no duplica |
+| `V1X_EQUIVALENTE` | Anular una batalla, con el torneo en marcha o terminado, deja los puntos, los desempates, el campeonato y la clasificación de una ejecución en la que esa batalla no tuvo resultado. El Elo devuelve el cambio exacto y sólo coincide con esa ejecución si nadie jugó después. El título no cambia solo |
+
 ## La instalación ficticia de la V1
 
 `apps/api/src/testing/v1-installation.ts` sirve a todos los equipos. Crea una instalación con:
@@ -209,7 +216,7 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 | Parte | Fichero | Estado |
 |---|---|---|
-| Reglas, permisos, cálculos y repeticiones | `apps/tournament-worker/src/v1x-escenario.e2e.test.ts` | Los 19 pasos, en la rama conjunta |
+| Reglas, permisos, cálculos y repeticiones | `apps/tournament-worker/src/v1x-escenario.e2e.test.ts` | Los 20 pasos, en la rama conjunta |
 | Pantallas a 360 px y en escritorio, con capturas | `tests/browser/specs/v1x-escenario.spec.ts` | Fase `@escenario` de `tests/browser/run.sh`, en el check `functional-e2e` |
 
 ### Qué es real y qué no
@@ -221,7 +228,7 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 ### Los pasos
 
-Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migraciones 039 a 045 y, con todas presentes, no se salta ninguno. El 8 se ejecuta antes del 7, el 10 antes del 9 y el 19 antes del 16: la política de memoria se fija con la inscripción abierta, el titular se retira antes de jugar y una temporada cerrada no admite anulaciones.
+Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migraciones 039 a 045 y, con todas presentes, no se salta ninguno. El 8 se ejecuta antes del 7, el 10 antes del 9 y el 19 y el 20 antes del 16: la política de memoria se fija con la inscripción abierta, el titular se retira antes de jugar y una temporada cerrada no admite anulaciones.
 
 | Paso | Qué se hace | Qué se comprueba |
 |---|---|---|
@@ -241,7 +248,8 @@ Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migr
 | 14 | Exportar la memoria, importarla en dos ramas y practicar con una | Sólo aprende esa rama; el original y el Elo no cambian |
 | 15 | Verificar los replays | Son válidos y guardan la salida que enseña la API |
 | 19 | Anular la final y ratificar al campeón provisional | El campeonato y el Elo quedan como anunció la vista previa; la memoria no cambia y ratificar no da puntos |
-| 16 | Editar las plantillas y cerrar la temporada | Tablas, reglas y Elo no cambian, tampoco con un trabajo que llega tarde |
+| 20 | Rectificar al campeón y anular un juego que no lo cambia | Puntos y Elo calculados a mano. Sólo se elige a un participante y con la última versión. El motivo no se publica. Dos anulaciones a la vez cuentan una, el Elo se devuelve una vez y el campeón sigue firme |
+| 16 | Editar las plantillas y cerrar la temporada | Tablas, reglas y Elo no cambian, tampoco con un trabajo que llega tarde, y ya no se puede anular |
 | 17 | Comparar de nuevo con la foto de la V1 | Cada fila de la V1 sigue igual; las añadidas después no cuentan |
 | 18 | Medir memoria, CPU, disco y duración | Queda registrado |
 
@@ -269,6 +277,9 @@ Comprobados uno a uno en la unión de prueba:
 | El mapa secreto se guarda en la batalla al decidirlo | 7 |
 | El multiplicador del torneo no se aplica | 11 |
 | El amistoso mueve el Elo | 11 |
+| Al anular no se devuelve el Elo | 19 |
+| Al anular la final, el campeón sigue firme | 19 |
+| Se decide al campeón sin comprobar la versión leída | 20 |
 
 ## Documentación relacionada
 
