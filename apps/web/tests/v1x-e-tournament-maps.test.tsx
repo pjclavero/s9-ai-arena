@@ -144,6 +144,21 @@ it("avisa a quien organiza, y a quien mira, de que el secreto de la jornada dura
   policy.editable = false;
   render(<TournamentMapsPage id="t1" me={null} />);
   expect((await screen.findByTestId("map-policy")).textContent).toContain("las demás de esa jornada");
+  expect(screen.getByText(/cuando empiece su batalla/)).toBeTruthy();
+});
+
+it("con un solo mapa en el torneo avisa de que no hay secreto", async () => {
+  policy = {
+    config: { schema: 1, policy: "draw", sidePolicy: "swap", secret: true },
+    version: 1,
+    pool: ["uno"],
+    games: 1,
+  };
+  policy.editable = true;
+  render(<TournamentMapsPage id="t1" me={me} />);
+  expect((await screen.findByTestId("secret-warning")).textContent).toMatch(/sólo tiene un mapa.*mapa generado/);
+  fireEvent.change(field("Mapa"), { target: { value: "generated" } });
+  expect(screen.queryByTestId("secret-warning")).toBeNull();
 });
 
 it("un rechazo del servidor se ve y no se pierde lo escrito", async () => {
@@ -191,8 +206,8 @@ it("con mapa secreto no ofrece formaciones por mapa ni avisa de nada sobre los m
   expect(screen.queryByTestId("setup-warnings")).toBeNull();
   expect(optionsOf("Formación para cualquier mapa")).toContain("La de antes (copia guardada)");
   const rows = within(await screen.findByTestId("map-decisions")).getAllByRole("listitem");
-  expect(rows[0].textContent).toBe("Ronda 1, juego 1: mapa secreto · local en rojo");
-  expect(rows[1].textContent).toContain("Mapa Uno · local en azul");
+  expect(rows[0].textContent).toBe("Ronda 1, juego 1: mapa secreto · local en el bando A");
+  expect(rows[1].textContent).toContain("Mapa Uno · local en el bando B");
   expect(screen.getByTestId("map-decisions").textContent).toContain("Ronda 2, juego 1: no llegó a jugarse");
   expect(rows[1].textContent).toContain("uno: sale en el sorteo");
 });

@@ -408,7 +408,13 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
         {b.official !== undefined && (
           <>
             <dt>Tipo</dt>
-            <dd>{b.official ? "oficial (cuenta para el rating)" : "práctica (no cuenta para el rating)"}</dd>
+            <dd>
+              {!b.official
+                ? "práctica (no cuenta para el rating)"
+                : b.annulled
+                  ? "oficial, anulada (no cuenta para el rating)"
+                  : "oficial (cuenta para el rating)"}
+            </dd>
           </>
         )}
         {b.tournamentId && (

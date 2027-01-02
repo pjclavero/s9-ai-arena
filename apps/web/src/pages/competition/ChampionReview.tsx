@@ -175,7 +175,10 @@ export function ChampionReviewPanel(props: { tournamentId: string; me: Me; onDon
                   <div data-testid="champion-championship">
                     <p>
                       Campeonato «{r.championship.name}»: cuenta este torneo por sus resultados, con las reglas que
-                      quedaron fijadas al abrirlo. Tu decisión no cambia estos puntos:
+                      quedaron fijadas al abrirlo.{" "}
+                      {r.championship.rows.some((x) => x.fromTournament !== 0)
+                        ? "Tu decisión no cambia estos puntos:"
+                        : "Ahora no da puntos a nadie, y tu decisión no lo cambia."}
                     </p>
                     <ul>
                       {r.championship.rows

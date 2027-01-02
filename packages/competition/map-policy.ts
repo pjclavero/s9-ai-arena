@@ -50,7 +50,9 @@ export function cleanMapPolicy(c: MapPolicyConfig): MapPolicyConfig {
 }
 
 /** Con qué otras batallas comparte mapa una secreta: al empezar la primera, el de las demás deja de ser un secreto. */
-export function secretWarning(policy: MapPolicy): string | null {
+export function secretWarning(policy: MapPolicy, maps: number): string | null {
+  if (maps === 1 && policy !== "generated")
+    return "El torneo sólo tiene un mapa: aunque sea secreto, todos saben cuál es.";
   if (policy === "fixed")
     return "Como el mapa es siempre el mismo, al empezar la primera batalla del torneo se sabrá el de todas las demás.";
   if (policy === "rotation" || policy === "per_round")

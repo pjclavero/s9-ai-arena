@@ -11,6 +11,7 @@
  * BOT_PUBLIC = sí. CODE_PUBLIC = sin cambios, salvo la casilla explícita «Hacer
  * también público el código de la versión publicada».
  */
+import { plural } from "../format.js";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiRequestError } from "../api.js";
 import { FormError } from "../ui/primitives.js";
@@ -27,8 +28,6 @@ export interface BulkResult {
   }[];
   summary: { changed: number; alreadyPublic: number; notAuthorized: number; retired?: number };
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
  * #255 R1 (P3-3) · el botón dice lo que va a pasar de verdad: si sólo cambia el

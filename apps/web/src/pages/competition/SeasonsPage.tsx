@@ -4,6 +4,7 @@
  */
 import { useState, type FormEvent } from "react";
 import { api, type Me } from "../../api.js";
+import { plural } from "../../format.js";
 import { TOURNAMENT_STATE_NAME, labelOf } from "../../battle-result.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, FormError, Panel, StatusBadge } from "../../ui/primitives.js";
@@ -83,10 +84,10 @@ function Blockers(props: { plan: SeasonPlan }) {
           ) : b.kind === "annulment" ? (
             "falta devolver el Elo de una batalla anulada. Espera unos segundos o reinténtalo en su ficha."
           ) : b.kind === "tournament" ? (
-            `${labelOf(TOURNAMENT_STATE_NAME, b.state).toLowerCase()}, con ${b.battles} batallas. Tiene que terminar, cancelarse o, si no ha jugado, cambiar de temporada.`
+            `${labelOf(TOURNAMENT_STATE_NAME, b.state).toLowerCase()}, con ${plural(b.battles, "batalla", "batallas")}. Tiene que terminar, cancelarse o, si no ha jugado, cambiar de temporada.`
           ) : (
             <>
-              falta aplicar el resultado de {b.battles} batallas. Espera un momento o míralo en{" "}
+              falta aplicar el resultado de {plural(b.battles, "batalla", "batallas")}. Espera un momento o míralo en{" "}
               <a href="#/queue">Batallas y cola</a>.
             </>
           )}
@@ -392,7 +393,7 @@ export function SeasonsPage(props: { me: Me }) {
                       {s.closeReason && <small> · {s.closeReason}</small>}
                     </td>
                     <td>
-                      {s.tournaments} torneos, {s.battles} batallas
+                      {plural(s.tournaments, "torneo", "torneos")}, {plural(s.battles, "batalla", "batallas")}
                     </td>
                     <td>
                       {s.state === "draft" && (

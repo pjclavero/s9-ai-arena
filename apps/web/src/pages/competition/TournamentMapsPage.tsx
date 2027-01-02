@@ -59,13 +59,13 @@ const POLICY: Record<MapPolicy, string> = {
   generated: "Mapa generado para cada juego",
 };
 const SIDES: Record<SidePolicy, string> = {
-  fixed: "El local, siempre en rojo",
+  fixed: "El local, siempre en el bando A",
   draw: "A sorteo",
   swap: "Se cambian en cada juego",
   home_away: "Ida y vuelta",
   opponent_of_map_choice: "Elige el rival de quien eligió el mapa",
 };
-const SIDE: Record<string, string> = { red: "rojo", blue: "azul" };
+const SIDE: Record<string, string> = { red: "el bando A", blue: "el bando B" };
 const WHO = { home: "el local", away: "el visitante", system: "el sistema" } as const;
 
 /** Un paso de la traza, en palabras. */
@@ -170,7 +170,9 @@ export function TournamentMapsPage(props: { id: string; me: Me | null }) {
       <Panel>
         <h3>Qué ha salido</h3>
         <ResourceView resource={decisions} label="los mapas" onRetry={reloadDecisions}>
-          {(d) => <Decisions items={d.items} />}
+          {(d) => (
+            <Decisions items={d.items} secret={policy.status === "ready" && policy.data.config?.secret === true} />
+          )}
         </ResourceView>
       </Panel>
     </div>
@@ -194,7 +196,9 @@ function PolicySummary({ view }: { view: PolicyView }) {
           <p>
             <strong>Bando:</strong> {SIDES[c.sidePolicy]}
           </p>
-          {c.secret && <p>Mapa secreto: se sabrá al empezar cada batalla. {secretWarning(c.policy)}</p>}
+          {c.secret && (
+            <p>Mapa secreto: se publica al empezar cada batalla. {secretWarning(c.policy, view.pool.length)}</p>
+          )}
         </>
       )}
       <p>Mapas del torneo: {view.pool.join(", ")}</p>
@@ -371,9 +375,12 @@ function PolicyEditor(props: { base: string; view: PolicyView; onSaved(): void }
             <input type="checkbox" checked={c.secret} onChange={(e) => setC({ ...c, secret: e.target.checked })} /> Mapa
             secreto hasta que empiece cada batalla
           </label>
-          {c.secret && secretWarning(c.policy) && (
+          {c.secret && secretWarning(c.policy, view.pool.length) && (
             <p className="warn" data-testid="secret-warning">
-              {secretWarning(c.policy)} Si no quieres que pase, elige otra forma: sorteo, vetos o mapa generado.
+              {secretWarning(c.policy, view.pool.length)}{" "}
+              {view.pool.length === 1
+                ? "Para que lo sea de verdad, elige mapa generado."
+                : "Si no quieres que pase, elige otra forma: sorteo, vetos o mapa generado."}
             </p>
           )}
           {problems.length > 0 && (
@@ -534,8 +541,8 @@ function SetupEditor(props: {
                   onChange={(e) => setPrefs({ ...prefs, side: (e.target.value || null) as MapPreferences["side"] })}
                 >
                   <option value="">Me da igual</option>
-                  <option value="red">Rojo</option>
-                  <option value="blue">Azul</option>
+                  <option value="red">Bando A</option>
+                  <option value="blue">Bando B</option>
                 </select>
               </p>
             )}
@@ -597,10 +604,16 @@ function SetupEditor(props: {
   );
 }
 
-function Decisions({ items }: { items: Decision[] }) {
+function Decisions({ items, secret }: { items: Decision[]; secret: boolean }) {
   if (items.length === 0)
     return (
-      <EmptyState message="Aquí saldrá el mapa y el bando de cada juego cuando haya calendario. Un torneo sin política propia enseña el mapa en cada batalla." />
+      <EmptyState
+        message={
+          secret
+            ? "Aquí saldrán el mapa y el bando de cada juego cuando empiece su batalla."
+            : "Aquí saldrá el mapa y el bando de cada juego cuando haya calendario. Un torneo sin política propia enseña el mapa en cada batalla."
+        }
+      />
     );
   return (
     <ul data-testid="map-decisions">
@@ -609,8 +622,7 @@ function Decisions({ items }: { items: Decision[] }) {
           <a href={`#/battles/${d.battleId}`}>
             Ronda {d.round}, juego {d.gameIndex}
           </a>
-          : {d.map ? d.map.name : d.trace ? "no llegó a jugarse" : "mapa secreto"} · local en{" "}
-          {d.homeTeam === "A" ? "rojo" : "azul"}
+          : {d.map ? d.map.name : d.trace ? "no llegó a jugarse" : "mapa secreto"} · local en el bando {d.homeTeam}
           {d.trace && (
             <details>
               <summary>Cómo se decidió</summary>

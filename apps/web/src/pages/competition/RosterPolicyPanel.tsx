@@ -1,6 +1,7 @@
 /** v1x:D · Política de plantilla de un torneo: resumen para todos y formulario para quien lo gestiona. */
 import { useState, type FormEvent } from "react";
 import { api } from "../../api.js";
+import { plural } from "../../format.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, Field, FormError, Panel } from "../../ui/primitives.js";
 import { COMPONENT_LABEL, KIND_LABEL, SCOPE_LABEL, when, type Component, type RosterPolicy } from "./lineup-model.js";
@@ -14,9 +15,25 @@ export interface PolicyState {
 }
 const PARTS = Object.keys(COMPONENT_LABEL) as Component[];
 
+/** Cuándo empieza de verdad la primera jornada, si ya hay calendario: el cierre tardío de inscripciones la retrasa. */
+async function firstStart(tournament: string): Promise<string | null> {
+  try {
+    const { matches } = await api<{ matches: { id: string; round: number | null }[] }>("GET", `${tournament}/matches`);
+    const first = matches.reduce((a, m) => ((m.round ?? 0) < (a.round ?? 0) ? m : a));
+    const path = `${tournament}/matches/${encodeURIComponent(first.id)}/lineups`;
+    return (await api<{ startsAt: string }>("GET", path)).startsAt;
+  } catch {
+    return null; // sin calendario todavía, o no se ha podido leer: queda la hora prevista
+  }
+}
+
 export function RosterPolicyPanel(props: { tournamentId: string; canManage: boolean; onChanged: () => void }) {
-  const path = `/tournaments/${encodeURIComponent(props.tournamentId)}/roster-policy`;
-  const [res, reload] = useResource(() => api<PolicyState>("GET", path), [path]);
+  const tournament = `/tournaments/${encodeURIComponent(props.tournamentId)}`;
+  const path = `${tournament}/roster-policy`;
+  const [res, reload] = useResource(async () => {
+    const state = await api<PolicyState>("GET", path);
+    return { ...state, startsAt: state.policy && (await firstStart(tournament)) };
+  }, [path]);
   return (
     <Panel data-testid="roster-policy">
       <h2>Reglas de alineación</h2>
@@ -24,7 +41,7 @@ export function RosterPolicyPanel(props: { tournamentId: string; canManage: bool
         {(state) => (
           <>
             {state.policy ? (
-              <PolicySummary policy={state.policy} />
+              <PolicySummary policy={state.policy} startsAt={state.startsAt} />
             ) : (
               <p>Este torneo no usa alineaciones: juegan los bots inscritos, sin suplentes.</p>
             )}
@@ -56,7 +73,8 @@ export function RosterPolicyPanel(props: { tournamentId: string; canManage: bool
   );
 }
 
-function PolicySummary({ policy: p }: { policy: RosterPolicy }) {
+function PolicySummary({ policy: p, startsAt }: { policy: RosterPolicy; startsAt: string | null }) {
+  const first = startsAt ?? p.firstMatchAt;
   const allowed = PARTS.filter((c) => p.allow[c]).map((c) => {
     const w = p.windows[c];
     const limits = [w?.from && `desde ${when(w.from)}`, w?.until && `hasta ${when(w.until)}`].filter(Boolean);
@@ -66,15 +84,22 @@ function PolicySummary({ policy: p }: { policy: RosterPolicy }) {
     <ul>
       <li>{KIND_LABEL[p.policy]}</li>
       <li>
-        {p.starters} titulares y hasta {p.maxReserves} suplentes
+        {plural(p.starters, "titular", "titulares")} y{" "}
+        {p.maxReserves === 0 ? "ningún suplente" : `hasta ${plural(p.maxReserves, "suplente", "suplentes")}`}
       </li>
       <li>El capitán prepara: {SCOPE_LABEL[p.scope].toLowerCase()}</li>
-      <li>Las dos alineaciones se bloquean a la vez, {p.lockMinutesBefore} minutos antes del inicio</li>
-      <li>{p.maxChanges === null ? "Sin límite de cambios" : `Hasta ${p.maxChanges} cambios por enfrentamiento`}</li>
+      <li>
+        Las dos alineaciones se bloquean a la vez, {plural(p.lockMinutesBefore, "minuto", "minutos")} antes del inicio
+      </li>
+      <li>
+        {p.maxChanges === null
+          ? "Sin límite de cambios"
+          : `Hasta ${plural(p.maxChanges, "cambio", "cambios")} por enfrentamiento`}
+      </li>
       <li>El rival la ve {p.reveal === "at_lock" ? "cuando se bloquea" : "cuando empieza la batalla"}</li>
       <li>{allowed.length > 0 ? `Se puede actualizar: ${allowed.join("; ")}` : "Los bots no se actualizan"}</li>
-      {p.firstMatchAt && <li>Primer enfrentamiento: {when(p.firstMatchAt)}</li>}
-      {p.roundIntervalMinutes > 0 && <li>Una jornada cada {p.roundIntervalMinutes} minutos</li>}
+      {first && <li>Primer enfrentamiento: {when(first)}</li>}
+      {p.roundIntervalMinutes > 0 && <li>Una jornada cada {plural(p.roundIntervalMinutes, "minuto", "minutos")}</li>}
     </ul>
   );
 }

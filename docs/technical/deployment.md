@@ -57,7 +57,7 @@ Nadie elige en directo: valen las preferencias guardadas (`favourites`, `vetoes`
 
 | Política | Cómo |
 |---|---|
-| `fixed` | El local siempre rojo |
+| `fixed` | El local siempre en el bando A (rojo) |
 | `draw` | Sorteo por juego |
 | `swap` | Rojo en los impares, azul en los pares (la regla de la V1) |
 | `home_away` | En liga, rojo en casa. Sin partido de vuelta, media serie en cada bando |

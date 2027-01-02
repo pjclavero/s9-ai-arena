@@ -139,6 +139,7 @@ describe("v1x:A · anular un resultado", () => {
       await waitFor(() => expect(screen.queryAllByText(/Cargando/)).toEqual([]));
       expect(!!screen.queryByTestId("annul-battle"), JSON.stringify([who?.roles, extra])).toBe(offered);
       expect(!!screen.queryByTestId("battle-annulled")).toBe("annulled" in extra);
+      expect(!!screen.queryByText("oficial, anulada (no cuenta para el rating)")).toBe("annulled" in extra);
       cleanup();
     }
   });

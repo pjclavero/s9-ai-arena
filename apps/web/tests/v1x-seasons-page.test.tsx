@@ -150,7 +150,7 @@ describe("v1x:A · Administración → Temporadas", () => {
     fireEvent.click(await screen.findByTestId("season-close-season-1"));
     const items = [...(await screen.findByTestId("season-blockers")).querySelectorAll("li")].map((l) => l.textContent);
     expect(items[0]).toContain("Copa");
-    expect(items[1]).toContain("falta aplicar el resultado");
+    expect(items[1]).toContain("falta aplicar el resultado de 1 batalla.");
     expect(items[3]).toContain("falta devolver el Elo");
     expect(screen.getByText("Trofeo").getAttribute("href")).toBe("#/battles/b7");
     expect(screen.getByText("Gran Premio").getAttribute("href")).toBe("#/championships");

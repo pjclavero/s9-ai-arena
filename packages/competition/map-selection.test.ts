@@ -196,8 +196,12 @@ describe("validación de la política", () => {
     expect(clean("generated")).toEqual({ generated: { widthM: 100, heightM: 80, wallDensity: 0.5 } });
   });
   it("avisa de las políticas en las que una batalla descubre el mapa de otras", () => {
-    for (const p of ["fixed", "rotation", "per_round"] as const) expect(secretWarning(p), p).toMatch(/primera/);
-    for (const p of ["draw", "home_choice", "veto", "generated"] as const) expect(secretWarning(p), p).toBeNull();
+    for (const p of ["fixed", "rotation", "per_round"] as const) expect(secretWarning(p, 2), p).toMatch(/primera/);
+    for (const p of ["draw", "home_choice", "veto", "generated"] as const) expect(secretWarning(p, 2), p).toBeNull();
+    // Con un solo mapa en el torneo no hay secreto, salvo que se genere.
+    for (const p of ["fixed", "draw", "home_choice"] as const)
+      expect(secretWarning(p, 1), p).toMatch(/sólo tiene un mapa/);
+    expect(secretWarning("generated", 1)).toBeNull();
   });
   it("las preferencias sólo nombran mapas del torneo", () => {
     expect(preferenceProblems(prefs({ favourites: ["a"], vetoes: ["b"] }), ids)).toEqual([]);

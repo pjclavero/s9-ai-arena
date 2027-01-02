@@ -9,7 +9,7 @@ import { api, ApiRequestError } from "../src/api.js";
 import { LineupsPage } from "../src/pages/competition/LineupsPage.js";
 import { emptySidesText } from "../src/battle-result.js";
 import { BattlesBoard } from "../src/pages/TournamentDetailPage.js";
-import { timeLeft } from "../src/pages/competition/lineup-model.js";
+import { timeLeft, when } from "../src/pages/competition/lineup-model.js";
 
 const T = "t-1";
 const TEAM = "team-1";
@@ -255,6 +255,33 @@ describe("pantalla de alineaciones", () => {
     expect(screen.queryByText("batalla sin participantes")).toBeNull();
     expect(emptySidesText("scheduled", false)).toBe("batalla sin participantes");
     expect(emptySidesText("failed", true)).toBe("batalla sin participantes");
+  });
+
+  it("sin nada que ver, un torneo terminado no promete batallas; una anulada lo dice", () => {
+    const { rerender } = render(<BattlesBoard battles={[]} />);
+    expect(screen.getByText(/se generan al cerrar las inscripciones/)).toBeTruthy();
+    rerender(<BattlesBoard battles={[]} ended />);
+    expect(screen.getByText("No hay batallas que puedas ver.")).toBeTruthy();
+    const battle = { id: "x", status: "finished", round: 1, mode: "deathmatch", participants: [], annulled: true };
+    rerender(<BattlesBoard battles={[battle]} ended />);
+    expect(screen.getByTestId("finished-battles").textContent).toContain("(anulada)");
+    expect(screen.getByTestId("battle-feed").textContent).toMatch(/1 terminada$/);
+  });
+
+  it("las reglas dicen cuándo empieza de verdad la primera jornada, y cuentan en singular", async () => {
+    const planned = { ...policy, lockMinutesBefore: 1, firstMatchAt: "2027-01-10T08:00:00Z" };
+    answers[`GET /tournaments/${T}/roster-policy`] = { tournamentId: T, teamSize: 2, policy: planned, version: 1 };
+    show();
+    const rules = async () => (await screen.findByTestId("roster-policy")).textContent;
+    await waitFor(async () => expect(await rules()).toContain(`Primer enfrentamiento: ${when(planned.firstMatchAt)}`));
+    expect(await rules()).toContain("hasta 1 suplente");
+    expect(await rules()).toContain("1 minuto antes");
+    cleanup();
+    answers[`GET /tournaments/${T}/matches/m1/lineups`] = { startsAt: "2027-01-10T08:11:00Z" };
+    show();
+    await waitFor(async () =>
+      expect(await rules()).toContain(`Primer enfrentamiento: ${when("2027-01-10T08:11:00Z")}`),
+    );
   });
 
   it("dice el tiempo que falta en palabras", () => {

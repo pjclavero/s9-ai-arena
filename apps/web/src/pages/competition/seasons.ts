@@ -38,7 +38,7 @@ export async function loadSeasons(): Promise<SeasonList | null> {
   }
 }
 
-export const day = (iso: string) => new Date(iso).toLocaleDateString();
+export const day = (iso: string) => new Date(iso).toLocaleDateString("es-ES", { dateStyle: "medium" });
 
 const TIEBREAKER_NAME: Record<string, string> = {
   head_to_head: "enfrentamiento directo",

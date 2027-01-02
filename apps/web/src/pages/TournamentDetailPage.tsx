@@ -5,6 +5,7 @@
  * refresca en silencio cada 5 s y los cambios se anuncian (aria-live).
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { plural } from "../format.js";
 import { api, type Me } from "../api.js";
 import { BroadcastButton } from "../broadcast/BroadcastButton.js";
 import { useResource, ResourceView, type Resource } from "../resource.js";
@@ -46,6 +47,7 @@ export interface TournamentBattle {
   mode: string;
   participants: ParticipantLike[];
   result?: unknown;
+  annulled?: boolean;
 }
 
 interface OwnBot {
@@ -632,14 +634,16 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
             </button>
           </div>
         )}
-        {battles.status === "ready" && <BattlesBoard battles={battles.data} />}
+        {battles.status === "ready" && (
+          <BattlesBoard battles={battles.data} ended={detail.status === "ready" && detail.data.state === "finished"} />
+        )}
       </div>
     </div>
   );
 }
 
 /** Cola + en curso + cuadro por rondas + historial, todo con enlaces. */
-export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
+export function BattlesBoard({ battles, ended = false }: { battles: TournamentBattle[]; ended?: boolean }) {
   const queued = battles.filter((b) => b.status === "scheduled" || b.status === "queued");
   const running = battles.filter((b) => b.status === "running");
   const finished = battles.filter((b) => b.status === "finished");
@@ -651,7 +655,7 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
       {/* Los cambios de estado (nueva batalla en curso, resultado…) se anuncian. */}
       <div aria-live="polite" data-testid="battle-feed">
         <p>
-          {running.length} en curso · {queued.length} en cola · {finished.length} terminadas
+          {running.length} en curso · {queued.length} en cola · {plural(finished.length, "terminada", "terminadas")}
           {failed.length > 0 ? ` · ${failed.length} con incidencias` : ""}
         </p>
         {running.length > 0 && (
@@ -666,7 +670,9 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
       </div>
 
       {battles.length === 0 ? (
-        <p>Aún no hay batallas: se generan al cerrar las inscripciones.</p>
+        <p>
+          {ended ? "No hay batallas que puedas ver." : "Aún no hay batallas: se generan al cerrar las inscripciones."}
+        </p>
       ) : (
         <>
           <h4>Cuadro</h4>
@@ -682,7 +688,8 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
                         {battleLabel(b)}
                         <br />
                         <small>
-                          {labelOf(BATTLE_STATUS_NAME, b.status)} — <BattleLink battle={b} />
+                          {labelOf(BATTLE_STATUS_NAME, b.status)}
+                          {b.annulled && ", anulada"} — <BattleLink battle={b} />
                         </small>
                       </li>
                     ))}
@@ -697,7 +704,8 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
               <ul data-testid="finished-battles">
                 {finished.map((b) => (
                   <li key={b.id}>
-                    {battleLabel(b)} — <BattleLink battle={b} />
+                    {battleLabel(b)}
+                    {b.annulled && " (anulada)"} — <BattleLink battle={b} />
                   </li>
                 ))}
               </ul>
