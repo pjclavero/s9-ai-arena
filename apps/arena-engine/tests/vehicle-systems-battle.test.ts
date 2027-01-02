@@ -80,7 +80,7 @@ class Script implements BotAgent {
   }
 }
 const drive = { move: { throttle: 1, steer: 0 } };
-const aim = (orderId: string, angleRad: number, frame: "world" | "vehicle" = "world") => ({
+const aim = (orderId: string, angleRad: number, frame: "world" | "hull" = "world") => ({
   orderId,
   action: "aim",
   component: "ring",
@@ -271,6 +271,54 @@ describe("salida de la tanda 1", () => {
     expect(new Set(reasons.map((e: any) => e.reason))).toEqual(new Set(["no_energy"]));
     b.free();
     idle.free();
+  });
+
+  it("[AVERIA] un arma crítica que falla al disparar devuelve su energía y no gasta munición", async () => {
+    // Se busca una semilla en la que falle el primer intento: el sorteo es del motor y se repite siempre igual.
+    for (let i = 0; i < 40; i++) {
+      const cfg = { ...config({}), seed: `averia_${i}` };
+      const bot = new Script("b1", () => ({ fire: ["turret_main"] }));
+      const b = await play(cfg, bot);
+      const idle = await play(cfg, new Script("b1", () => ({})));
+      for (const x of [b, idle]) x.getVehicle("veh_1")!.modules.get("turret_main")!.hp *= 0.1;
+      // Un solo tick: un intento. El aviso le llega al bot en la decisión siguiente, ya medido lo demás.
+      steps(b, 1);
+      steps(idle, 1);
+      const shells = unitsIn(b, "veh_1", "magazine");
+      const energy = [b, idle].map((x) => x.getVehicle("veh_1")!.systems!.energy.batteries);
+      steps(b, 3);
+      const first = bot.events.find((e) => e.kind === "rejected_action");
+      b.free();
+      idle.free();
+      if (first?.reason !== "critical_failure" || shells !== 40) continue;
+      expect(energy[0]).toEqual(energy[1]);
+      return;
+    }
+    throw new Error("ninguna semilla da una avería en el primer disparo");
+  });
+
+  it("[HASH] una unidad de más en un recipiente cambia el hash de la batalla", async () => {
+    const b = await play(config({}), new Script("b1", () => ({})));
+    steps(b, 3);
+    const before = b.stateHash();
+    inventoryOf(b).holders[0].containers[0].units += 1;
+    expect(b.stateHash()).not.toBe(before);
+    b.free();
+  });
+
+  it("[CONSUMO] parado, el motor no gasta combustible; a medio gas gasta la mitad que a fondo", async () => {
+    const spent = async (throttle: number) => {
+      const b = await play(config({}), new Script("b1", () => ({ move: { throttle, steer: 0 } })));
+      steps(b, 120);
+      const left = unitsIn(b, "veh_1", "tank");
+      b.free();
+      return 100_000 - left;
+    };
+    const [idle, half, full] = [await spent(0), await spent(0.5), await spent(1)];
+    // El generador gasta lo mismo en los tres: la diferencia es del motor. 30 unidades/s durante 4 s, a fondo.
+    expect(full - idle).toBeGreaterThan(115);
+    expect(full - idle).toBeLessThanOrEqual(121);
+    expect(Math.abs((full - idle) / 2 - (half - idle))).toBeLessThanOrEqual(1);
   });
 
   it("[SECRETO] cada bot recibe sus sistemas y no los del rival", async () => {

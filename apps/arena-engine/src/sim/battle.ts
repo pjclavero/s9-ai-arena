@@ -422,7 +422,7 @@ export class Battle {
       this.physics.addVehicle(p.id, spawn.position, spawn.heading, p.spec.radiusM, v.massKg());
       v.heading = spawn.heading;
       v.turretHeading = pose ? pose.turretHeading : spawn.heading;
-      this.systems?.placed(v);
+      this.systems?.placed(v, this.physics.pose(v.id));
       this.pendingEvents.set(p.id, []);
     }
   }
