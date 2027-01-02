@@ -218,6 +218,46 @@ describe("UX-D · D1 resultado claro", () => {
   });
 });
 
+describe("[WEB_ENS_BATALLA] práctica con catálogo de ensayo", () => {
+  const CATALOG = "aaaaaaaa-0000-4000-8000-000000000001";
+  const versions = { versions: { engine: "e2@1.4.0", catalog: `trial.${CATALOG}@2` } };
+  const supplies = [{ resource: "fuel.x@1", name: "Combustible de ensayo", unit: "L", start: 90, end: 61.25 }];
+
+  it("la variante sale por su nombre, y las existencias propias, al salir y al final", async () => {
+    mockApi({
+      [`/battles/${ID}`]: () => json(BATTLE),
+      [`/battles/${ID}/stats`]: () =>
+        json({ ...STATS_READY, perBot: { [MINE]: STAT("red", { supplies }), [RIVAL]: STAT("blue") } }),
+      [`/battles/${ID}/audit`]: () => json(versions),
+      [`/trial/catalogs/${CATALOG}?version=2`]: () => json({ name: "Mi variante" }),
+    });
+    render(<BattleDetailPage id={ID} />);
+    await screen.findByText(/catálogo de ensayo «Mi variante», versión 2/);
+    expect(screen.getByTestId("battle-versions").textContent).not.toContain("trial.");
+    const rows = within(await screen.findByTestId("battle-supplies")).getAllByRole("row");
+    expect(rows).toHaveLength(2);
+    expect([...rows[1].children].slice(1).map((c) => c.textContent)).toEqual([
+      "Combustible de ensayo",
+      "90 L",
+      "61,3 L",
+    ]);
+  });
+
+  it("quien no puede leer la variante ve sólo la versión, sin su identificador", async () => {
+    mockApi({
+      [`/battles/${ID}`]: () => json(BATTLE),
+      [`/battles/${ID}/stats`]: () => json(STATS_READY),
+      [`/battles/${ID}/audit`]: () => json(versions),
+    });
+    render(<BattleDetailPage id={ID} />);
+    expect((await screen.findByTestId("battle-versions")).textContent).toBe(
+      "motor e2@1.4.0 · catálogo de ensayo, versión 2",
+    );
+    await screen.findAllByTestId("stats-row");
+    expect(screen.queryByTestId("battle-supplies")).toBeNull();
+  });
+});
+
 describe("UX-D · D3 estadísticas en la web", () => {
   it("disparos, aciertos, precisión, daño, bajas, supervivencia, recorrido, timeouts y uso de módulos con QUÉ mide", async () => {
     mockApi({

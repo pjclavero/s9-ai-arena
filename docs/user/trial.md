@@ -32,7 +32,7 @@ Un bot lleva siempre el mismo chasis. Para usar otro, crea otro bot.
 
 ## Jugar una práctica
 
-Hacen falta dos bots tuyos publicados, cada uno con un vehículo montado con la misma versión de la variante. Elige bots, vehículos y mapa, y pulsa «Lanzar la batalla»: uno contra uno, a una vida. La batalla guarda su copia, así que cambiar después la variante o el vehículo no la altera.
+Hacen falta dos bots tuyos publicados, cada uno con un vehículo montado con la misma versión de la variante. Elige bots, vehículos y mapa, y pulsa «Lanzar la batalla»: uno contra uno, a una vida. Al terminar, el detalle de la batalla enseña cuánto combustible, munición y repuestos llevaba cada uno al salir y cuánto le quedó: sólo lo ves tú y la moderación. La batalla guarda su copia, así que cambiar después la variante o el vehículo no la altera.
 
 ## Documentación relacionada
 

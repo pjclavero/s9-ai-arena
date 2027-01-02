@@ -140,6 +140,24 @@ describe("[WEB_ENS_NUMEROS] los números van y vuelven", () => {
     }
   });
 
+  it("el orden de las claves, que cambia al guardar, no es una diferencia: queda sólo lo cambiado", () => {
+    const flip = (v: unknown): any =>
+      Array.isArray(v)
+        ? v.map(flip)
+        : v && typeof v === "object"
+          ? Object.fromEntries(
+              Object.entries(v)
+                .reverse()
+                .map(([k, x]) => [k, flip(x)]),
+            )
+          : v;
+    expect(differences(EXAMPLE_CATALOG, flip(EXAMPLE_CATALOG))).toEqual([]);
+    const stored = flip(withField(EXAMPLE_CATALOG, "components", "storage.trial_tank@1", capacity(), 90));
+    expect(differences(EXAMPLE_CATALOG, stored).map((d) => [d.name, d.label, d.a, d.b])).toEqual([
+      ["Depósito de ensayo", "Capacidad", 120, 90],
+    ]);
+  });
+
   it("lo que no tiene nombre también se dice, y una ficha de más o de menos", () => {
     const other = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
     other.chassis[0].slots[0].maxSize = "XL";
@@ -165,6 +183,28 @@ describe("[WEB_ENS_VEHICULO] montar el vehículo", () => {
     expect(rack.notices).toEqual([
       "Con carga por fuera (detrás), Radar básico 2 no ve hacia ese lado hasta que la sueltes",
       "Con carga por fuera (detrás), Cañón de 60 mm gira menos: 270° en total hasta que la sueltes",
+    ]);
+  });
+
+  it("los huecos y lo que falta se dicen sin nombres internos", () => {
+    const { slots } = EXAMPLE_CATALOG.chassis[0];
+    const labels = slots.map((s) => model.slotLabel(s, slots));
+    expect(new Set(labels).size).toBe(slots.length);
+    for (const s of slots) expect(labels.join()).not.toContain(`(${s.id})`);
+    expect(labels.filter((l) => l.startsWith("Almacén, centro"))).toEqual([
+      "Almacén, centro, tamaño mediano",
+      "Almacén, centro, tamaño grande",
+    ]);
+    const twins = [slots[8], { ...slots[8], id: "hold_b" }];
+    expect(twins.map((s) => model.slotLabel(s, twins))).toEqual([
+      "Almacén, centro, tamaño grande, n.º 1",
+      "Almacén, centro, tamaño grande, n.º 2",
+    ]);
+    const empty = model.figuresOf(model.emptyVehicle("chassis.trial_hauler@1"), EXAMPLE_CATALOG);
+    expect(empty.notices).toEqual([
+      "No lleva nada que lo mueva: se quedará quieto",
+      "No lleva fuente de energía",
+      "No lleva ningún sensor: no verá a nadie",
     ]);
   });
 
@@ -250,7 +290,7 @@ describe("[WEB_ENS_VEHICULO] montar el vehículo", () => {
   it("un bidón se añade a la bodega, pesa, ocupa y se puede quitar", async () => {
     show();
     pick(await screen.findByLabelText("Bot"), "b1");
-    pick(await screen.findByLabelText("Almacén, centro (hold)"), "storage.trial_hold@1");
+    pick(await screen.findByLabelText("Almacén, centro, tamaño grande"), "storage.trial_hold@1");
     fireEvent.click(screen.getByRole("button", { name: "Añadir Bidón de ensayo en Bodega de ensayo" }));
     pick(screen.getByLabelText("Bidón de ensayo: Combustible de ensayo (L)"), "50");
     expect(items("vehicle-figures")).toContain("Volumen, Bodega de ensayo: 60 de 300 L");

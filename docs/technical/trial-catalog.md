@@ -80,6 +80,7 @@ Lo ya publicado no se toca.
 |---|---|
 | Variante | su dueño; un administrador puede leerla, no cambiarla |
 | Vehículos de un bot | su dueño y moderación, también si el bot es público |
+| Existencias al salir y al final (`supplies` en `GET /battles/{id}/stats`) | el dueño del bot y moderación |
 | Con qué se jugó una práctica (`GET /battles/{id}/vehicles`) | cada cual, sus vehículos; moderación, todos |
 
 Para los demás, 404. Que una práctica es de ensayo (`trial: true`) lo ve quien puede ver la batalla, con el identificador de la variante y su versión en las reglas; no da acceso a ella.

@@ -158,6 +158,17 @@ export interface Difference {
   b: number | string;
 }
 
+/** El mismo texto para el mismo contenido: la base de datos devuelve las claves en otro orden. */
+const sorted = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(sorted)
+    : v !== null && typeof v === "object"
+      ? Object.entries(v)
+          .sort(([a], [b]) => (a < b ? -1 : 1))
+          .map(([k, x]) => [k, sorted(x)])
+      : v;
+const textOf = (v: unknown) => JSON.stringify(sorted(v));
+
 /** Qué cambia de un catálogo a otro, ficha a ficha. Lo que no se puede nombrar también se dice. */
 export function differences(a: VehicleCatalog, b: VehicleCatalog): Difference[] {
   const out: Difference[] = [];
@@ -170,7 +181,7 @@ export function differences(a: VehicleCatalog, b: VehicleCatalog): Difference[] 
         out.push({ ...row, label: "", unit: "", a: x ? "está" : "no está", b: y ? "está" : "no está" });
         continue;
       }
-      if (JSON.stringify(x) === JSON.stringify(y)) continue;
+      if (textOf(x) === textOf(y)) continue;
       const before = new Map(fieldsOf(x).map((f) => [f.path, f]));
       const changed = fieldsOf(y).filter((f) => read(x, f.path) !== read(y, f.path));
       for (const f of changed) {
@@ -184,7 +195,7 @@ export function differences(a: VehicleCatalog, b: VehicleCatalog): Difference[] 
           const target = keys.reduce<any>((v, k) => v?.[k], copy);
           if (target) delete target[last];
         }
-        return JSON.stringify(copy);
+        return textOf(copy);
       };
       if (rest(x) !== rest(y)) out.push({ ...row, label: "Otros datos", unit: "", a: "—", b: "distintos" });
     }

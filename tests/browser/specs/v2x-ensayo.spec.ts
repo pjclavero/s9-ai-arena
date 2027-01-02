@@ -5,9 +5,8 @@
  */
 import { expect, test, type Page } from "@playwright/test";
 import { login, registerNewUser, shot, watchProblems } from "./helpers.js";
-import { BUILD_MS, PublicApi, waitFinished, type Creds } from "./review-lib.js";
+import { BUILD_MS, PublicApi, waitFinished, waitStatsReady, type Creds } from "./review-lib.js";
 import { forbiddenLines, mainText, showsError, visit } from "./ux-e-lib.js";
-import { PY_STILL } from "./uxb-helpers.js";
 
 const KEY = "battles.trial_catalog_enabled";
 const SIZES = [
@@ -22,6 +21,32 @@ async function turn(admin: PublicApi, value: boolean) {
 }
 
 const BOTS = ["Ensayista", "Rival"];
+/**
+ * Va al centro, apunta a lo que ve su radar y dispara siempre. Sólo usa lo que ya lleva la imagen publicada de Python:
+ * `turret` mueve la montura del arma. Las órdenes nuevas (`aim`) las prueba el trabajo `trial-match`, sin contenedores.
+ */
+const PY_DUEL = `import math
+
+from arena_sdk import ArenaBot
+
+
+class Bot(ArenaBot):
+    def on_welcome(self, welcome):
+        self.center = {"x": welcome["map"]["widthM"] / 2, "y": welcome["map"]["heightM"] / 2}
+        self.weapons = [m["slot"] for m in welcome["vehicle"]["modules"] if m["category"] == "weapon"]
+
+    def on_observation(self, observation):
+        me = observation["self"]
+        seen = [c for r in observation.get("sensors", {}).get("radar", []) for c in r["contacts"]]
+        goal = seen[0]["position"] if seen else self.center
+        bearing = math.atan2(goal["y"] - me["position"]["y"], goal["x"] - me["position"]["x"])
+        turn = (bearing - me["heading"] + math.pi) % (2 * math.pi) - math.pi
+        return {
+            "move": {"throttle": 0.6, "steer": max(-1.0, min(1.0, turn))},
+            "turret": {"targetPoint": goal},
+            "fire": self.weapons,
+        }
+`;
 
 /** Un bot con su build real y publicado. */
 async function publishedBot(page: Page, api: PublicApi, who: Creds, name: string) {
@@ -40,7 +65,7 @@ async function publishedBot(page: Page, api: PublicApi, who: Creds, name: string
   const up = await page.request.post(`/api/v1/bots/${bot.id}/versions`, {
     headers: { Authorization: `Bearer ${accessToken}` },
     multipart: {
-      source: { name: "bot.py", mimeType: "text/plain", buffer: Buffer.from(PY_STILL) },
+      source: { name: "bot.py", mimeType: "text/plain", buffer: Buffer.from(PY_DUEL) },
       runtime: "python",
       loadoutRevision: String(revision),
     },
@@ -94,6 +119,20 @@ test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
     expect(battle).toMatchObject({ status: "finished", trial: true });
     const played = await api.ok<{ vehicles: unknown[] }>("GET", `/battles/${id}/vehicles`);
     expect(played.vehicles).toHaveLength(2);
+    // Combate de verdad: los dos se mueven, disparan y gastan. Sale de las estadísticas, que vuelven a simular el replay.
+    const { perBot } = await waitStatsReady(api, id);
+    expect(Object.keys(perBot)).toHaveLength(2);
+    for (const s of Object.values<any>(perBot)) {
+      expect(s.distanceM, s.botName).toBeGreaterThan(0);
+      expect(s.shotsFired, s.botName).toBeGreaterThan(0);
+      for (const kind of ["fuel.", "shells."]) {
+        const used = s.supplies.find((x: { resource: string }) => x.resource.startsWith(kind));
+        expect(used.end, `${s.botName} ${kind}`).toBeLessThan(used.start);
+      }
+    }
+    await visit(p, `#/battles/${id}`);
+    await expect(p.getByTestId("battle-supplies")).toContainText("Combustible de ensayo");
+    await expect(p.getByTestId("battle-versions")).toContainText("catálogo de ensayo «Variante escritorio», versión 2");
     await shot(p, info, "ensayo-batalla");
     expect(problems).toEqual([]);
     await fresh.close();
@@ -112,6 +151,8 @@ async function flow(p: Page, size: string) {
   await p.getByRole("button", { name: "Guardar como versión 2" }).click();
   await expect(p.getByTestId("trial-saved")).toHaveText("Guardada la versión 2.");
   await p.getByLabel(/^Variante .*, versión 2, con$/).selectOption("base");
+  // La cabecera y el único número cambiado.
+  await expect(p.getByTestId("trial-differences").getByRole("row")).toHaveCount(2);
   await expect(p.getByTestId("trial-differences")).toContainText("90 L");
 
   for (const bot of BOTS) await mountVehicle(p, bot);
@@ -126,6 +167,13 @@ async function mountVehicle(p: Page, bot: string) {
   await fuel.fill("100");
   await expect(p.getByTestId("vehicle-problems")).toContainText("no cabe tanto volumen");
   await fuel.fill("90");
+  await p.getByLabel("Sensor, delante").selectOption("sensor.radar@1");
+  await p.getByLabel("Montura giratoria, centro").selectOption("mount.trial_ring@1");
+  await p.getByLabel("Arma, centro").selectOption("weapon.cannon@1");
+  await p.getByLabel("Cañón de 60 mm: va sobre").selectOption({ label: "Anillo giratorio de ensayo" });
+  await p.getByLabel("Almacén, centro, tamaño mediano").selectOption("storage.trial_magazine@1");
+  await p.getByLabel("Santabárbara de ensayo: Disparos perforantes de ensayo (disparo)").fill("40");
+  await expect(p.getByTestId("vehicle-notices")).toHaveCount(0);
   await p.getByRole("button", { name: "Guardar el vehículo" }).click();
   await expect(p.getByTestId("vehicle-saved")).toContainText("Guardado el vehículo");
 }

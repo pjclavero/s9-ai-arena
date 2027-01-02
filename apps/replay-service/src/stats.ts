@@ -157,6 +157,17 @@ export interface BotBattleStats {
   lives?: number;
   respawnsRemaining?: number;
   eliminated?: boolean;
+  /** v2x:H · Sólo con catálogo de ensayo: lo que llevaba de cada recurso al salir y en su última decisión con vida. */
+  supplies?: SupplyUse[];
+}
+
+/** En la unidad que entiende el jugador (litros, disparos…), sumando depósitos y bidones. */
+export interface SupplyUse {
+  resource: string;
+  name: string;
+  unit: string;
+  start: number;
+  end: number;
 }
 
 /**
@@ -450,8 +461,20 @@ export async function computeBattleStatsFrom(
     }
   };
 
+  const aboard = new Map<string, { start: Map<string, number>; end: Map<string, number> }>(); // v2x:H
+  const noteSupplies = (vehicleId: string, obs: any) => {
+    // Un destruido ya no lleva nada: lo que cuenta es lo que le quedaba justo antes.
+    if (!obs?.systems || lifeline.get(vehicleId)?.at(-1)?.alive === false) return;
+    const now = new Map<string, number>();
+    for (const { store } of obs.systems.components) {
+      if (store?.resource) now.set(store.resource, (now.get(store.resource) ?? 0) + store.units);
+    }
+    aboard.set(vehicleId, { start: aboard.get(vehicleId)?.start ?? now, end: now });
+  };
+
   /** Radio OÍDA: lo que el motor entregó en `obs.radio`, partido por bando del emisor. */
   const onObservation = (vehicleId: string, obs: any) => {
+    noteSupplies(vehicleId, obs);
     const s = byVehicle.get(vehicleId);
     if (!s || !Array.isArray(obs?.radio)) return;
     for (const m of obs.radio) {
@@ -639,6 +662,17 @@ export async function computeBattleStatsFrom(
 
   // (4b · la distancia se acumuló en streaming, en `onSnapshot`.)
   for (const s of byVehicle.values()) s.distanceM = Math.round(s.distanceM * 100) / 100;
+
+  // ---- 4c · v2x:H · existencias, sólo con catálogo de ensayo.
+  for (const [vehicleId, { start, end }] of aboard) {
+    const s = byVehicle.get(vehicleId);
+    if (!s) continue;
+    s.supplies = [...new Set([...start.keys(), ...end.keys()])].sort().flatMap((resource) => {
+      const def = header.systems?.catalog.resources.find((r: any) => `${r.id}@${r.version}` === resource);
+      const shown = (m: Map<string, number>) => (m.get(resource) ?? 0) / def.unitsPerDisplay;
+      return def ? [{ resource, name: def.name, unit: def.displayUnit, start: shown(start), end: shown(end) }] : [];
+    });
+  }
 
   // ---- 5 · Por equipo y por mapa.
   // B8 · `emptyDict()`, NO `{}`: `s.team` viene del CONTENIDO DEL REPLAY.

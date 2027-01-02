@@ -1,5 +1,5 @@
 /** v2x:H · La práctica de ensayo que se crea por la API la juega el worker con su copia congelada, y se repite igual. */
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import request from "supertest";
@@ -9,6 +9,7 @@ import { DEV_USERS, seedDev } from "../../api/src/db/seeds/dev.js";
 import { tokenFor } from "../../api/src/testing/helpers.js";
 import { FakeBotManager } from "../../api/src/services/bot-manager.js";
 import { startTestDb, type TestDbHandle } from "../../api/src/testing/test-db.js";
+import { computeBattleStatsFrom, recipeStatsSource } from "../../replay-service/src/stats.js";
 import type { BotAgent } from "../../arena-engine/src/sim/battle.js";
 import { TRIAL_CATALOG_ENABLED } from "../../../packages/system-settings/operation-settings.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "../../../packages/vehicle-systems/examples/vehicles.js";
@@ -50,7 +51,7 @@ afterAll(async () => {
 });
 
 const aim = { orderId: "o1", action: "aim", component: "ring", mode: "angle", angleRad: 1, frame: "world" };
-/** Avanza y, en su primera decisión, gira la montura con una orden nueva. Guarda lo que ve. */
+/** Avanza y dispara y, en su primera decisión, gira la montura con una orden nueva. Guarda lo que ve. */
 class Driver implements BotAgent {
   seen: any[] = [];
   constructor(readonly botId: string) {}
@@ -59,6 +60,7 @@ class Driver implements BotAgent {
     return {
       forTick: obs.tick,
       move: { throttle: 1, steer: 0 },
+      fire: ["turret_main"],
       ...(this.seen.length === 1 ? { orders: [aim] } : {}),
     } as never;
   }
@@ -113,6 +115,22 @@ it("[ENS_JUEGA] juega con su vehículo, gasta su depósito, y editar después la
   expect(seen.at(-1).systems.massKg).toBeLessThan(seen[0].systems.massKg);
   const ring = seen.at(-1).systems.components.find((c: any) => c.instanceId === "ring");
   expect(ring.mount.offsetRad).not.toBe(0);
+
+  // Las estadísticas salen del replay: recorrido, disparos y existencias de cada uno.
+  // Sin el runner, la grabación cerrada sigue con su nombre de parcial.
+  const partial = join(dir, ".partial");
+  const file = readdirSync(partial).find((f) => f.includes(".s9r"))!;
+  const stats = await computeBattleStatsFrom(await recipeStatsSource(join(partial, file)));
+  for (const s of Object.values(stats.perBot)) {
+    expect(s.distanceM).toBeGreaterThan(0);
+    expect(s.shotsFired).toBeGreaterThan(0);
+    const of = (name: string) => s.supplies!.find((x) => x.resource.startsWith(name))!;
+    // 100 L en el depósito y 50 L en el bidón.
+    expect(of("fuel.")).toMatchObject({ name: "Combustible de ensayo", unit: "L", start: 150 });
+    expect(of("fuel.").end).toBeLessThan(150);
+    expect(of("shells.")).toMatchObject({ unit: "disparo", start: 40 });
+    expect(of("shells.").end).toBeLessThan(40);
+  }
 
   const edited = structuredClone(EXAMPLE_CATALOG) as any;
   for (const x of edited.components) x.massKg = 1;

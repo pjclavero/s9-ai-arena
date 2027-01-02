@@ -121,6 +121,8 @@ interface BotStatsView {
   /** UX-F (DEF-R12) · sólo para el dueño y el staff (diagnóstico). */
   decisionTimeouts?: number;
   distanceM?: number;
+  /** v2x:H · sólo en prácticas de ensayo y para el dueño y el staff. */
+  supplies?: { resource: string; name: string; unit: string; start: number; end: number }[];
   disqualified: boolean;
   perModule: Record<string, ModuleStatsView>;
 }
@@ -373,10 +375,29 @@ function SeedInfo({ b, audit }: { b: BattleDetail; audit: AuditView }) {
   );
 }
 
+/** v2x:H · «Mi variante», versión 2; si quien mira no puede leer la variante, sólo la versión. */
+function useTrialCatalogText(catalog: string | undefined): string | null {
+  const [, id, version] = /^trial\.([0-9a-f-]{36})@(\d+)$/.exec(catalog ?? "") ?? [];
+  const [name] = useResource(
+    async () =>
+      id === undefined
+        ? null
+        : api<{ name: string }>("GET", `/trial/catalogs/${id}?version=${version}`).then(
+            (v) => v.name,
+            () => null,
+          ),
+    [id, version],
+  );
+  if (id === undefined) return null;
+  const known = name.status === "ready" ? name.data : null;
+  return known ? `catálogo de ensayo «${known}», versión ${version}` : `catálogo de ensayo, versión ${version}`;
+}
+
 function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null }) {
   const v = summarizeBattle(b);
   const r = (b.result && typeof b.result === "object" ? b.result : {}) as { ticks?: number };
   const ticks = Number(r.ticks);
+  const trialCatalog = useTrialCatalogText(audit?.versions?.catalog);
   return (
     <>
       <dl data-testid="battle-facts">
@@ -430,7 +451,7 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
             <dt>Versiones</dt>
             <dd data-testid="battle-versions">
               {VERSION_KEYS.filter(([k]) => audit.versions![k])
-                .map(([k, label]) => `${label} ${audit.versions![k]}`)
+                .map(([k, label]) => (k === "catalog" && trialCatalog) || `${label} ${audit.versions![k]}`)
                 .join(" · ") || "—"}
             </dd>
           </>
@@ -713,6 +734,7 @@ function StatsSection({ b, s }: { b: BattleDetail; s: StatsResponse }) {
       </table>
       <SidesStats b={b} s={s} rows={rows} profile={s.profile ?? b.rules?.profile ?? "classic"} />
       <RadioStats s={s} rows={rows} />
+      <SuppliesTable s={s} rows={rows} />
       {rows.map((p) => (
         <details key={p.botId} data-testid="module-usage">
           <summary>Uso de módulos de {botVersionLabel(p)}</summary>
@@ -749,6 +771,36 @@ function StatsSection({ b, s }: { b: BattleDetail; s: StatsResponse }) {
         </details>
       ))}
     </>
+  );
+}
+
+/** v2x:H · Lo que gastó cada vehículo de ensayo. La API sólo lo da de los bots propios. */
+function SuppliesTable({ s, rows }: { s: StatsResponse; rows: DetailParticipant[] }) {
+  const lines = rows.flatMap((p) => (s.perBot[p.botId].supplies ?? []).map((x) => ({ ...x, p })));
+  if (lines.length === 0) return null;
+  const show = (n: number, unit: string) => `${n.toLocaleString("es-ES", { maximumFractionDigits: 1 })} ${unit}`;
+  return (
+    <table className="stack-table" data-testid="battle-supplies">
+      <caption>Combustible, munición y repuestos</caption>
+      <thead>
+        <tr>
+          <th>Bot</th>
+          <th>Qué lleva</th>
+          <th>Al salir</th>
+          <th>Al final</th>
+        </tr>
+      </thead>
+      <tbody>
+        {lines.map((x) => (
+          <tr key={`${x.p.botId} ${x.resource}`}>
+            <td>{botVersionLabel(x.p)}</td>
+            <td>{x.name}</td>
+            <td>{show(x.start, x.unit)}</td>
+            <td>{show(x.end, x.unit)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

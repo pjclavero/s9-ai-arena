@@ -7973,6 +7973,17 @@ components:
               survivedTicks: { type: integer, description: 'Ticks vivo en total (suma de tramos entre aparición y muerte).' }
               decisionTimeouts: { type: integer }
               distanceM: { type: number, description: 'Recorrido en metros (entre snapshots públicos).' }
+              supplies:
+                type: array
+                description: 'v2x:H · Sólo en prácticas con catálogo de ensayo, y sólo para el dueño y el staff: lo que llevaba de cada recurso al salir y en su última decisión con vida.'
+                items:
+                  type: object
+                  properties:
+                    resource: { type: string }
+                    name: { type: string }
+                    unit: { type: string, description: 'Unidad de start y end (L, disparo…).' }
+                    start: { type: number }
+                    end: { type: number }
               radio:
                 type: object
                 description: '4v4-STATS · Actividad de radio (juego, pública). La radio también llega al rival (contrato actual del motor); esto sólo lo mide.'

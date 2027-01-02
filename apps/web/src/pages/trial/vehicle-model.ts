@@ -46,12 +46,21 @@ const SLOT_KINDS: Record<VehicleSlotDef["accepts"][number], string> = {
   repair: "Reparación",
 };
 const SIZES = ["S", "M", "L", "XL"];
+const SIZE_TEXT: Record<string, string> = { S: "pequeño", M: "mediano", L: "grande", XL: "muy grande" };
+const MISSING = {
+  movement: "No lleva nada que lo mueva: se quedará quieto",
+  power: "No lleva fuente de energía",
+  sensor: "No lleva ningún sensor: no verá a nadie",
+};
 
 export function slotLabel(slot: VehicleSlotDef, all: readonly VehicleSlotDef[]): string {
   const plain = (s: VehicleSlotDef) =>
     `${s.accepts.map((a) => SLOT_KINDS[a]).join(" o ")}, ${ZONES[s.zone]}${s.exposure === "external" && s.accepts.includes("storage") ? ", por fuera" : ""}`;
-  const label = plain(slot);
-  return all.some((s) => s !== slot && plain(s) === label) ? `${label} (${slot.id})` : label;
+  // Dos huecos que se llaman igual se distinguen por su tamaño y, si también coincide, por un número.
+  const sized = (s: VehicleSlotDef) =>
+    all.some((x) => x !== s && plain(x) === plain(s)) ? `${plain(s)}, tamaño ${SIZE_TEXT[s.maxSize]}` : plain(s);
+  const same = all.filter((s) => sized(s) === sized(slot));
+  return same.length > 1 ? `${sized(slot)}, n.º ${same.indexOf(slot) + 1}` : sized(slot);
 }
 
 /** Las piezas que caben en una ranura, con las mismas reglas que el servidor: él decide. */
@@ -269,7 +278,7 @@ function noticesOf(p: VehicleParts, catalog: VehicleCatalog, chassis: ChassisDef
     if (m.def!.repairKit && !fed(m.def!.repairKit.resource)) out.push(`${m.def!.name}: sale sin repuestos`);
   }
   for (const kind of ["movement", "power", "sensor"] as const) {
-    if (!defs.some((d) => d.def!.category === kind)) out.push(`No lleva nada en «${SLOT_KINDS[kind].toLowerCase()}»`);
+    if (!defs.some((d) => d.def!.category === kind)) out.push(MISSING[kind]);
   }
   for (const c of p.carried) {
     const slot = chassis.slots.find((s) => s.id === defs.find((d) => d.instanceId === c.carrier)?.slot);
