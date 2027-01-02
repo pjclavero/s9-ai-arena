@@ -192,7 +192,16 @@ async function battle(job: Job, dir: string): Promise<Sample> {
     if (b.tick >= part * (curve.length + 1) || b.isFinished()) {
       gc();
       const m = process.memoryUsage();
-      curve.push({ tick: b.tick, heapMb: m.heapUsed / MB, rssMb: m.rss / MB, distanceM, shots, deaths });
+      // La batalla se da por acabada en un paso que ya no avanza el tick: es parte de la última décima, no una más.
+      const closing = curve.length === PARTS ? curve.pop()! : { distanceM: 0, shots: 0, deaths: 0 };
+      curve.push({
+        tick: b.tick,
+        heapMb: m.heapUsed / MB,
+        rssMb: m.rss / MB,
+        distanceM: distanceM + closing.distanceM,
+        shots: shots + closing.shots,
+        deaths: deaths + closing.deaths,
+      });
       [distanceM, shots, deaths] = [0, 0, 0];
     }
     cpu = process.cpuUsage();
@@ -265,6 +274,7 @@ function measure(job: Job, repeat = 1): Sample[] {
   const samples: Sample[] = JSON.parse(line.slice(MARK.length));
   for (const s of samples) {
     if (s.ticks !== job.ticks) throw new Error(`${name}: acabó en el tick ${s.ticks}`);
+    if (s.curve.length !== PARTS) throw new Error(`${name}: ${s.curve.length} partes en vez de ${PARTS}`);
     const idle = s.curve.findIndex((c) => c.distanceM < (job.ticks / PARTS / 30) * job.perSide);
     if (idle >= 0) throw new Error(`${name}: bots parados en la parte ${idle + 1}: ${JSON.stringify(s.curve)}`);
     // En una batalla corta puede haber una décima sin encuentros; en una larga, no.
