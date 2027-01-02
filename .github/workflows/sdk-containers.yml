@@ -14,6 +14,12 @@ on:
       - "tests/sdk-containers/**"
       - ".github/workflows/sdk-containers.yml"
   workflow_dispatch:
+    inputs:
+      images:
+        description: "rama = construir las de esta rama; fijadas = las publicadas que fija runtimes/DIGESTS.lock"
+        type: choice
+        options: [rama, fijadas]
+        default: rama
 
 permissions:
   contents: read
@@ -36,14 +42,16 @@ jobs:
           node-version: "22.15.0"
           cache: npm
       - run: npm ci
-      - name: Construir las dos imágenes y obtener su digest en un registro local
+      - name: Preparar las dos imágenes por digest y la red de los bots
         timeout-minutes: 15
+        env:
+          IMAGES: ${{ inputs.images || 'rama' }}
         run: |
           out="$RUNNER_TEMP/sdk-containers"
-          bash tests/sdk-containers/run.sh prepare "$out"
+          bash tests/sdk-containers/run.sh prepare "$out" "$IMAGES"
           echo "RUNTIME_DIGESTS_LOCK=$out/DIGESTS.lock" >> "$GITHUB_ENV"
           echo "S9_SANDBOX_ADVERTISE_HOST=$(cat "$out/engine-host")" >> "$GITHUB_ENV"
-      - name: Batallas en contenedores (nuevas, publicadas y el fallo por SDK antiguo)
+      - name: Batallas en contenedores (SDK nuevo, bots de antes y el fallo por SDK antiguo)
         timeout-minutes: 15
         env:
           S9_RUN_SDK_CONTAINERS_E2E: "1"

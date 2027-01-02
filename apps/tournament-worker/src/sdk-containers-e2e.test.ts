@@ -1,8 +1,8 @@
 /**
  * v2x:I · Los SDK de ESTA rama, dentro de las imágenes de bots y con el sandbox real (docs/technical/sdk-en-contenedores.md).
  *
- * Opt-in: lo prepara y lo lanza tests/sdk-containers/run.sh, que construye las dos imágenes y deja en RUNTIME_DIGESTS_LOCK
- * sus digests de un registro del propio runner. No publica nada ni toca runtimes/DIGESTS.lock.
+ * Opt-in: lo prepara tests/sdk-containers/run.sh, que construye las dos imágenes y deja en RUNTIME_DIGESTS_LOCK sus digests
+ * de un registro del propio runner. No publica nada ni toca runtimes/DIGESTS.lock.
  *
  * Es el camino del worker de torneos (containerAgents → proxy → Docker), sin base de datos: el artefacto lo sirve aquí el
  * mismo SandboxHost. La validación y la publicación de un bot las cubre container-battle-e2e.test.ts con la misma lista.
@@ -37,7 +37,8 @@ import type { AgentDriverOutput } from "./engine-executor.js";
 
 const ENABLED = process.env.S9_RUN_SDK_CONTAINERS_E2E === "1";
 const ROOT = join(import.meta.dirname, "../../..");
-const PUBLISHED_LOCK = join(ROOT, "runtimes/DIGESTS.lock");
+/** Las últimas imágenes publicadas sin los sistemas del vehículo en su SDK. */
+const OLD_LOCK = join(ROOT, "tests/sdk-containers/SDK-ANTERIOR.lock");
 const NETWORK = "arena";
 const run = promisify(execFile);
 
@@ -65,12 +66,12 @@ function artifactOf({ runtime, file }: BotFile) {
 describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () => {
   let env: DockerSandboxEnv;
   let fresh: RuntimeImages;
-  let published: RuntimeImages;
+  let old: RuntimeImages;
 
   beforeAll(async () => {
     fresh = loadRuntimeImages();
-    published = loadRuntimeImages({ RUNTIME_DIGESTS_LOCK: PUBLISHED_LOCK });
-    env = await startDockerSandboxEnv([process.env.RUNTIME_DIGESTS_LOCK!, PUBLISHED_LOCK]);
+    old = loadRuntimeImages({ RUNTIME_DIGESTS_LOCK: OLD_LOCK });
+    env = await startDockerSandboxEnv([process.env.RUNTIME_DIGESTS_LOCK!, OLD_LOCK]);
   });
   afterAll(() => env?.stop());
 
@@ -250,9 +251,9 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
       );
 
     it.each(["python", "node"] as const)(
-      "%s: lo que ofrecía el SDK publicado sigue ahí, con los mismos argumentos",
+      "%s: lo que ofrecía el SDK anterior sigue ahí, con los mismos argumentos",
       (rt) => {
-        const before = surface(rt, published[rt]);
+        const before = surface(rt, old[rt]);
         const now = surface(rt, fresh[rt]);
         expect(Object.keys(before).length).toBeGreaterThan(10);
         for (const [name, required] of Object.entries(before)) {
@@ -260,14 +261,14 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
           // Un argumento nuevo sólo puede ser opcional: no aparece en esta lista.
           expect(now[name], name).toEqual(required);
         }
-        // La imagen nueva lleva de verdad el SDK nuevo, y la publicada no.
+        // La imagen nueva lleva de verdad el SDK nuevo, y la anterior no.
         const added = rt === "python" ? "find_components" : "findComponents";
         expect([added in now, added in before]).toEqual([true, false]);
       },
     );
 
     for (const [name, images] of [
-      ["publicadas", () => published],
+      ["anteriores", () => old],
       ["nuevas", () => fresh],
     ] as const)
       it.each([
@@ -300,11 +301,11 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
     ["python", py("sentinel.py"), /cannot import name 'find_components' from 'arena_sdk'/],
     ["node", js("sentinel.js"), /'@arena\/sdk' does not provide an export named 'findComponents'/],
   ] as const)(
-    "con la imagen publicada hoy, un bot %s que usa el SDK nuevo falla diciendo qué le falta",
+    "con la imagen anterior, un bot %s que usa el SDK nuevo falla diciendo qué le falta",
     async (_runtime, bot, reason) => {
       const battle = await classicBattle(["gunner", "gunner"]);
       try {
-        const failure: any = await play(battle, [bot, js("gunner.js")], published).then(
+        const failure: any = await play(battle, [bot, js("gunner.js")], old).then(
           () => null,
           (e) => e,
         );
