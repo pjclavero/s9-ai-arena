@@ -190,6 +190,45 @@ describe("salida de la tanda 1", () => {
     b.free();
   });
 
+  it("[MANDO_CLASICO] `turret` apunta la montura del arma; un aim del mismo ciclo gana", async () => {
+    const run = async (orders?: object[]) => {
+      const bot = new Script("b1", (_o, n) => (n === 1 ? { turret: { targetHeading: 1 }, orders } : {}));
+      const b = await play(config({}), bot);
+      steps(b, 60);
+      const { turretHeading } = b.getVehicle("veh_1")!;
+      b.free();
+      return turretHeading;
+    };
+    expect(await run()).toBeCloseTo(1, 6);
+    expect(await run([aim("o1", -1)])).toBeCloseTo(-1, 6);
+  });
+
+  it("[DESPLIEGUE] sale con la torreta ya girada y sin órdenes la mantiene", async () => {
+    const initialPoses = [
+      { botId: "b1", x: 20, y: 40, heading: 0, turretHeading: 0.5 },
+      { botId: "b2", x: 100, y: 40, heading: Math.PI, turretHeading: Math.PI },
+    ];
+    const b = await play({ ...config({}), initialPoses }, new Script("b1", () => ({})));
+    steps(b, 10);
+    expect(b.getVehicle("veh_1")!.turretHeading).toBeCloseTo(0.5, 9);
+    b.free();
+  });
+
+  it("[DERRAME] un impacto en el depósito pierde la misma parte del contenido que de la salud", async () => {
+    const b = await play(config({}), new Script("b1", () => ({})));
+    steps(b, 3);
+    const before = unitsIn(b, "veh_1", "tank");
+    const v = b.getVehicle("veh_1")!;
+    const tank = v.modules.get("tank")!;
+    tank.hp /= 2;
+    (b as any).systems.damaged(v, { moduleSlot: "tank", moduleDamage: tank.hp, killed: false });
+    steps(b, 2);
+    const left = unitsIn(b, "veh_1", "tank");
+    expect(left).toBeLessThanOrEqual(before / 2);
+    expect(left).toBeGreaterThan(before / 2 - 100);
+    b.free();
+  });
+
   it("[DISPARO] cada disparo que sale gasta un proyectil y su masa; el que no sale, nada", async () => {
     const fired = new Script("b1", () => ({ fire: ["turret_main"] }));
     const b = await play(config({}), fired);

@@ -4,12 +4,13 @@
 
 Qué hace hoy el motor en cada tick, en qué orden, y dónde entran los sistemas nuevos del vehículo (energía por prioridades, calor, inventario, masa variable, empuje y restos). El contrato está en [`packages/vehicle-systems/tick.ts`](../../packages/vehicle-systems/tick.ts).
 
-**Estado:** la primera parte describe el código del motor 0.6.0 (`main` en `1679591c`). La segunda es un contrato con funciones puras probadas; **el motor todavía no lo usa**.
+**Estado:** el motor usa energía, calor, inventario, masa variable y monturas cuando la batalla trae `BattleConfig.systems`; sin ese campo nada cambia. Empuje, restos, estaciones y reparación siguen siendo sólo contrato. La primera parte describe el motor 0.6.0 antes de conectar esto (`main` en `1679591c`), y sus números de línea son de entonces.
 
 ## Índice
 
 - [El tick de hoy](#el-tick-de-hoy)
 - [Detalles que condicionan lo nuevo](#detalles-que-condicionan-lo-nuevo)
+- [Cómo está conectado](#cómo-está-conectado)
 - [Dónde entra cada fase nueva](#dónde-entra-cada-fase-nueva)
 - [Estado mínimo por dominio](#estado-mínimo-por-dominio)
 - [Qué entra en el hash](#qué-entra-en-el-hash)
@@ -58,6 +59,30 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 9. **Los participantes se ordenan con `localeCompare`** (376), no por código de carácter. Lo nuevo ordena por código de carácter; no se toca lo de hoy porque cambiaría batallas.
 10. **Un choque no hace daño** ni genera eventos: Rapier lo resuelve y nadie lee los contactos salvo para la huella (`physics.ts:509`).
 
+## Cómo está conectado
+
+`apps/arena-engine/src/sim/vehicle-systems.ts` une el tick con las funciones puras de `packages/vehicle-systems`. `Battle` lo crea sólo si hay `systems`.
+
+| Llamada | Cuándo | Qué hace |
+|---|---|---|
+| `observe` y `delivered` | paso 1c | Añade `systems` a la observación y vacía las respuestas entregadas |
+| `orders` | paso 3b | Juzga las órdenes del bot. El mando clásico `turret` apunta la montura de la primera arma por ranura; un `aim` del mismo ciclo gana |
+| `supply` | entre los pasos 3 y 4 | Reparte energía y calor, aplica el inventario una vez y cambia la masa en Rapier |
+| `turnMounts` | paso 4a | Gira cada montura hacia su último objetivo |
+| `actingView` y `acted` | paso 5a | Las reglas de combate de siempre, con la munición, la energía y la dirección del sistema nuevo |
+| `damaged` | cada daño | Anota derrames y destrucciones |
+| `close` | tras el paso 5d | Devuelve lo que no se usó y deja los pendientes del tick siguiente |
+| `respawned` | paso 7 | Sistemas nuevos en el acto; existencias, en el `inventory` siguiente |
+
+- **Sin servicio.** Una pieza sin energía, sobrecalentada o un motor sin combustible se ve como `offline` en todo el motor (movimiento, sensores, radio y armas). Queda apuntada en `Vehicle.systems.unpowered`, aparte de lo que el bot apaga.
+- **Disparo sin energía.** Se retira sólo el disparo (`no_energy`); el arma sigue encendida. Un arma que admita alimentación parcial se rechaza al crear la batalla.
+- **Destruido.** En esta tanda no deja restos: lo que llevaba se pierde.
+- **Replay.** La cabecera lleva `systems` entero y su huella `catalog.systemsDigest`, con `formatVersion: 4`. Volver a simular no lee ningún otro catálogo. La 2 y la 3 no cambian.
+- **No se admite** un reglamento que rearme a todos cuando uno reaparece (`all_alive_participants`).
+- **Límite conocido.** Un generador dañado produce lo mismo que uno sano mientras no se rompa.
+
+El coste lo mide el trabajo `engine-cost` (`apps/arena-engine/scripts/engine-cost.ts`), con base y candidato alternados en la misma máquina.
+
 ## Dónde entra cada fase nueva
 
 `TICK_PHASES` fija este orden. Una fase termina para **todos** los vehículos antes de empezar la siguiente; dentro de ella se recorren por id de vehículo y, después, por id de componente.
@@ -81,17 +106,11 @@ Un vehículo sin sistemas nuevos se salta las fases nuevas y sigue con `tickEner
 
 La masa actual se deriva de la ficha y las existencias. `structuralMaxMassKg` se comprueba en todo momento: una operación que lo supere falla en `inventory` sin mover nada. `maxLoadKg` sólo se comprueba a la salida, y el motor no lo mira.
 
-Hoy la masa se fija una vez, al crear el cuerpo, y `PhysicsWorld` no tiene forma de cambiarla. Puntos que hay que tocar en la tanda 1:
+La masa de salida ya incluye la carga. Después sólo se escribe al cerrar `inventory`, y sólo si cambió, con `PhysicsWorld.setVehicleMass()`. `movementCaps()` usa esa misma masa; el sorteo del módulo dañado sigue usando la de la ficha.
 
-| Dónde | Hoy | Con masa variable |
-|---|---|---|
-| `battle.ts:383` y `physics.ts:117` | `addVehicle(…, p.spec.massKg)` fija la masa del collider | La de salida, ya con la carga inicial |
-| `battle.ts:692`, entre los pasos 3 y 4, al cerrar `inventory` | Nada | **Único punto de actualización**: se recalcula desde las existencias y, sólo si cambió, se llama a un método nuevo de `PhysicsWorld` sobre `collider.setMass()` |
-| `vehicle.ts:308-309` | `movementCaps()` usa `spec.massKg` | Usa la masa actual; sin sistemas nuevos sigue usando `spec.massKg` |
-| `battle.ts:770` y `784` | Reaparecer y rearmar no tocan la masa | Al reponer existencias, la masa se recalcula en el `inventory` del tick siguiente |
-| `damage.ts:114` | El peso del sorteo de módulo usa la masa de la ficha | Se queda con la de la ficha: no cambia el sorteo al vaciarse |
+En esta versión de Rapier `collider.setMass()` **no basta**: el cuerpo conserva la masa anterior hasta llamar a `recomputeMassPropertiesFromColliders()`. Con las dos llamadas el resultado es idéntico, bit a bit, al de un cuerpo nacido con esa masa (`variable-mass-physics.test.ts`).
 
-Se escribe antes de `physics.step()` para que el choque de ese tick use la masa nueva. Un disparo o una pérdida en el paso 5 cuentan en el tick siguiente. Falta comprobar en la tanda 1, con una prueba sobre Rapier, que `setMass()` surte efecto en el mismo paso y que no llamarlo deja el hash intacto. El reparto por zonas necesitará `setMassProperties()` (centro de masas e inercia), en la tanda 2.
+Se escribe antes de `physics.step()` para que el choque de ese tick use la masa nueva. Un disparo o una pérdida en el paso 5 cuentan en el tick siguiente. El centro de masas sigue en el centro: el reparto por zonas no afecta todavía a la física.
 
 `driveVehicle()` impone la velocidad (`physics.ts:207`), así que la masa sólo se nota en el factor de velocidad de `movementCaps()` y en los choques.
 
@@ -126,7 +145,7 @@ El calor de un disparo se cuenta **una vez**, por la energía concedida. `addHea
 
 El motor guarda el estado inicial y la entrada hasta `damage`, dentro del mismo `step()`. No son estado: no entran en el hash.
 
-**Por resolver con el inventario.** `applyInventoryTick()` aplica `destroy` antes que `consume`. Si un vehículo dispara y lo destruyen en el mismo tick, el gasto de esa munición se rechaza y el disparo podría quedar también entre los restos. Hay que aplicar antes los gastos pendientes.
+El inventario aplica los gastos pendientes antes que `destroy`: un vehículo que dispara y cae en el mismo tick paga su munición.
 
 ## Estado mínimo por dominio
 
@@ -164,7 +183,7 @@ Reglas para no mover los hashes actuales:
 
 `serializeSystems()` y `serializeBattleSystems()` producen siempre el mismo texto para el mismo estado: claves ordenadas y listas por id. `restoreSystems()` exige la versión del esquema, rechaza claves desconocidas, ids repetidos, valores fuera de rango y números no enteros, y devuelve un estado que continúa igual.
 
-Restaurar exige además la ficha y nunca corrige: `restoreSystems(texto, ficha)` comprueba que las piezas son las mismas y que ninguna supera sus límites, y `restoreBattleSystems(texto, reglas)` pasa `auditInventory()`. Sin eso, una batería de 100 restaurada con 500 crearía energía. Las dos fallan con `SystemsStateError`:
+Restaurar exige además la ficha y nunca corrige: `restoreSystems(texto, ficha)` comprueba que las piezas son las mismas y que ninguna supera sus límites, y `restoreBattleSystems(texto, reglas, inventario de salida)` pasa `auditInventory()` y exige `pendingOps` en su orden. Sin eso, una batería de 100 restaurada con 500 crearía energía. Las dos fallan con `SystemsStateError`:
 
 | `code` | Significado |
 |---|---|

@@ -22,21 +22,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Carpetas hermanas, cada una con sus dependencias: si una estuviera dentro de la otra, la medida saldría sesgada.
       - uses: actions/checkout@v4
+        with:
+          path: candidate
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
-          path: .engine-cost-base
+          path: base
       - uses: actions/setup-node@v4
         with:
           node-version: "22.15"
           cache: npm
+          cache-dependency-path: candidate/package-lock.json
       - run: npm ci
-      # La base usa sus propias dependencias: si la PR cambiara una, también se mediría.
+        working-directory: base
       - run: npm ci
-        working-directory: .engine-cost-base
+        working-directory: candidate
       - name: Medir A-B-B-A
-        run: npx tsx apps/arena-engine/scripts/engine-cost.ts --base .engine-cost-base --rounds 3 --out "$RUNNER_TEMP/engine-cost.md"
+        working-directory: candidate
+        run: npx tsx apps/arena-engine/scripts/engine-cost.ts --base ../base --rounds 5 --out "$RUNNER_TEMP/engine-cost.md"
       - name: Resumen
         if: always()
         run: cat "$RUNNER_TEMP/engine-cost.md" >> "$GITHUB_STEP_SUMMARY" || true

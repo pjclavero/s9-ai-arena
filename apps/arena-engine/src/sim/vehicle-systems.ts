@@ -17,7 +17,7 @@ import {
   botSystems,
   judgeOrders,
   nextAims,
-  type VehicleRuntime,
+  type PartRuntime,
 } from "../../../../packages/vehicle-systems/bot-adapter.js";
 import { ammoLeft, massesOf, queueDamage, stepCargo } from "../../../../packages/vehicle-systems/cargo.js";
 import type { VehicleConfig } from "../../../../packages/vehicle-systems/catalog.js";
@@ -91,10 +91,9 @@ interface Car {
 interface Turn {
   before: VehicleSystemsState;
   input: SystemsTickInput;
-  /** Lo que se intenta, por ranura, y lo que de eso tiene ya su energía. */
+  /** Lo que se intenta, por ranura, y lo que de eso tiene su energía y aún no ha salido. */
   wanted: ReadonlyMap<string, Action>;
   actions: Map<string, Action>;
-  unspentQ: Map<string, number>;
 }
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -183,7 +182,7 @@ export class BattleSystems {
     tick: number,
   ) {
     const { v, config, params } = car;
-    const parts: VehicleRuntime["parts"] = {};
+    const parts: Record<string, PartRuntime> = {};
     for (const [slot, id] of car.idAt) {
       const m = v.modules.get(slot)!;
       const wait = Math.max(m.cooldownUntilTick, m.offline ? m.reactivateAtTick : 0) - tick;
@@ -310,7 +309,7 @@ export class BattleSystems {
         continue;
       }
       const bySlot = (list: readonly Action[]) => new Map(list.map((a) => [a.slot, a]));
-      this.turns.set(v.id, { before, input, wanted: bySlot(wanted), actions: bySlot(actions), unspentQ: new Map() });
+      this.turns.set(v.id, { before, input, wanted: bySlot(wanted), actions: bySlot(actions) });
       const off = new Set<string>();
       for (const c of params.components) {
         const asked = input.demandQ.get(c.id) ?? c.demandQ;
@@ -402,14 +401,12 @@ export class BattleSystems {
     return view;
   }
 
-  /** Lo que pasó con la acción de una ranura. Si no salió, su energía y su calor se devuelven al cerrar. */
-  acted(v: Vehicle, slot: string, done: boolean): void {
+  /** La acción de una ranura salió. Lo que no pase por aquí devuelve su energía y su calor al cerrar. */
+  acted(v: Vehicle, slot: string): void {
     const turn = this.turns.get(v.id)!;
-    const action = turn.actions.get(slot);
-    if (!action) return;
+    const { ammo } = turn.actions.get(slot)!;
     turn.actions.delete(slot);
-    if (!done) turn.unspentQ.set(action.id, action.costQ);
-    else if (action.ammo) this.shots.push({ vehicle: v.id, source: action.ammo.source, units: 1 });
+    if (ammo) this.shots.push({ vehicle: v.id, source: ammo.source, units: 1 });
   }
 
   // ─────────────────────────────────── daño, cierre y reaparición ───────────────────────────────────
@@ -431,10 +428,10 @@ export class BattleSystems {
   close(tick: number): void {
     for (const [id, turn] of this.turns) {
       const car = this.cars.get(id)!;
-      // Lo que quedó sin intentar (el vehículo cayó antes de disparar) tampoco se gasta.
-      for (const a of turn.actions.values()) turn.unspentQ.set(a.id, a.costQ);
-      if (turn.unspentQ.size === 0) continue;
-      const { state } = stepSystems(turn.before, car.params, { ...turn.input, unspentQ: turn.unspentQ });
+      // Rechazado al final, o sin intentar porque el vehículo cayó antes: no se gasta.
+      const unspentQ = new Map([...turn.actions.values()].map((a) => [a.id, a.costQ]));
+      if (unspentQ.size === 0) continue;
+      const { state } = stepSystems(turn.before, car.params, { ...turn.input, unspentQ });
       car.v.systems.energy = state;
       this.mirrorEnergy(car);
     }

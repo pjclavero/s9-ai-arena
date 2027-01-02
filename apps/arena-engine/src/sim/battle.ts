@@ -909,7 +909,6 @@ export class Battle {
         const shooter = this.systems?.actingView(v, slot, pose, this.tick) ?? v;
         const rejection = canFire(shooter, slot, this.tick, this.rng.stream("combat"));
         if (rejection) {
-          this.systems?.acted(v, slot, false);
           this.emit({ kind: "rejected_action", slot, reason: rejection }, v.id);
           continue;
         }
@@ -918,8 +917,8 @@ export class Battle {
           y: pose.position.y + Math.sin(shooter.turretHeading) * (v.spec.radiusM + 0.3),
         };
         const p = fire(shooter, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);
-        this.systems?.acted(v, slot, p !== null);
         if (p) {
+          this.systems?.acted(v, slot);
           this.projectiles.push(p);
           this.sounds.push({ position: muzzle, kind: "gunshot", intensity: 1 });
         }
@@ -939,7 +938,6 @@ export class Battle {
           mineCount,
           MAX_MINES_PER_VEHICLE,
         );
-        this.systems?.acted(v, mineSlot, !rej);
         if (rej) {
           this.emit({ kind: "rejected_action", slot: cmd.deployMine.slot, reason: rej }, v.id);
         } else {
@@ -952,6 +950,7 @@ export class Battle {
             this.entitySeq++,
           );
           this.mines.push(m);
+          this.systems?.acted(v, mineSlot);
           this.emit({ kind: "mine_deployed", position: m.position }, v.id);
         }
       }

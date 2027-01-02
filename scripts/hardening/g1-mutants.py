@@ -75,7 +75,7 @@ F2_OLD = "const err = (s.spec.errorM ?? 2) / Math.max(0.25, perf);"
 F2_NEW = "const err = 2; for (let i = 0; i < Math.round(s.spec.errorM ?? 2); i++) rng.next();"
 F5_EX = "const ex = (rng.next() * 2 - 1) * err;"
 F5_EY = "const ey = (rng.next() * 2 - 1) * err;"
-FIRE_SEQ = 'const p = fire(v, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);'
+FIRE_SEQ = 'const p = fire(shooter, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);'
 MINE_REJ = ('        if (rej) {\n          this.emit({ kind: "rejected_action", slot: cmd.deployMine.slot, reason: rej }, v.id);\n'
             '        } else {')
 MINE_SPEND = "\n          if (v.energyEU < (v.modules.get(cmd.deployMine.slot)?.spec.perActionEU ?? 0)) this.entitySeq++;"
