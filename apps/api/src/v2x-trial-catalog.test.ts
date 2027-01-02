@@ -104,7 +104,9 @@ describe("interruptor", () => {
   it("[ENS_APAGADO] de fábrica está apagado: las rutas no existen, la práctica se rechaza y lo de siempre funciona", async () => {
     const c = await variant();
     await ok("post", `/bots/${mine[0].botId}/vehicles`, { catalogId: c.id, catalogVersion: 1, ...PARTS });
+    expect((await ok("get", "/users/me")).trialCatalogAvailable).toBe(true);
     await h.db("system_settings").where({ key: TRIAL_CATALOG_ENABLED }).delete();
+    expect(await ok("get", "/users/me")).not.toHaveProperty("trialCatalogAvailable");
     const routes: ["get" | "post", string, Body?][] = [
       ["get", "/trial/base-catalog"],
       ["get", "/trial/catalogs"],

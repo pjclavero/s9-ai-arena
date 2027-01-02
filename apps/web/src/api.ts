@@ -30,6 +30,8 @@ export interface Me {
   twoFactorEnabled: boolean;
   /** `false` = la verificación en dos pasos está apagada en toda la plataforma (Ajustes). */
   twoFactorAvailable?: boolean;
+  /** Sólo viene, y con `true`, si el catálogo de ensayo está encendido en Ajustes. */
+  trialCatalogAvailable?: boolean;
 }
 
 const BASE = "/api/v1";

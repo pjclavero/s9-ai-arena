@@ -7151,6 +7151,10 @@ components:
           type: boolean
           x-private: true
           description: 'Sólo en getMe y sólo con valor false: la 2FA está apagada en Ajustes y no se pide a nadie.'
+        trialCatalogAvailable:
+          type: boolean
+          x-private: true
+          description: 'Sólo en getMe y sólo con valor true: el catálogo de ensayo está encendido en Ajustes.'
         recoveryCodesRemaining:
           type: integer
           x-private: true

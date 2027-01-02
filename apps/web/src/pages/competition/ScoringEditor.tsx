@@ -17,7 +17,7 @@ import { TIEBREAK_LABEL, fieldLabel, num, type Tiebreaker } from "./rules-labels
 export function NumberField(props: {
   label: string;
   value: number;
-  step: number;
+  step: number | "any";
   disabled?: boolean;
   hint?: string;
   onChange: (n: number) => void;

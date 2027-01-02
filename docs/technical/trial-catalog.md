@@ -4,7 +4,7 @@
 
 Permite probar piezas y vehículos nuevos (depósitos, bodegas, bidones, monturas giratorias) en **batallas de práctica**, con los números que elija quien prueba. No toca el catálogo de juego, los montajes actuales ni la competición. El contrato de piezas y vehículos está en [vehicle-systems.md](vehicle-systems.md).
 
-**Estado:** implementados y probados el interruptor, la base de datos, la API y la copia congelada de cada batalla. **El motor todavía no la juega**: una práctica de ensayo falla al empezar, con el motivo. Falta la pantalla.
+**Estado:** implementados y probados el interruptor, la base de datos, la API y la copia congelada de cada batalla. **El motor todavía no la juega**: una práctica de ensayo falla al empezar, con el motivo. La pantalla «Ensayo» (`#/trial`) crea y compara variantes y monta vehículos ([guía de uso](../user/trial.md)).
 
 ## Índice
 
@@ -25,6 +25,7 @@ Permite probar piezas y vehículos nuevos (depósitos, bodegas, bidones, montura
 | | Apagado | Encendido |
 |---|---|---|
 | Rutas de variantes y vehículos | 404, como si no existieran | funcionan |
+| Pantalla «Ensayo» | no está en el menú y su dirección da «no existe» | la ve quien tenga cuenta; `GET /users/me` lleva `trialCatalogAvailable: true` |
 | `trial` en una práctica | 400 `trial_disabled` | se comprueba y se congela |
 | Práctica de ensayo que ya esperaba en la cola | falla al empezar, con el motivo | se intenta jugar |
 | Batallas, montajes y versiones de siempre | igual | igual, salvo [el chasis](#el-chasis-es-la-identidad-del-bot) |
