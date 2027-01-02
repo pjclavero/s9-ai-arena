@@ -90,3 +90,28 @@ describe("[REF_UNICA] una ficha sólo se nombra de una forma", () => {
     });
   }
 });
+
+describe("terreno de la batalla", () => {
+  const mud = { terrain: "terrain.trial_mud@1", min: { x: 0, y: 0 }, max: { x: 10, y: 5 } };
+  const withTerrain = (terrain: unknown) => battleSystemsProblem({ ...input(), terrain }, ["a", "b"]);
+
+  it("va en la copia, y sin él no aparece ni el campo", () => {
+    const vehicles = input().vehicles;
+    expect(battleSystemsInput(EXAMPLE_CATALOG, vehicles, [mud]).terrain).toEqual([mud]);
+    expect(Object.keys(input())).toEqual(["schema", "catalog", "vehicles"]);
+  });
+
+  it.each<[string, unknown]>([
+    ["terreno que no existe", [{ ...mud, terrain: "terrain.trial_ice@1" }]],
+    ["rectángulo vacío", [{ ...mud, max: { x: 0, y: 5 } }]],
+    ["al revés", [{ ...mud, max: { x: 10, y: -5 } }]],
+    ["número no finito", [{ ...mud, max: { x: Infinity, y: 5 } }]],
+    ["campo de más", [{ ...mud, z: 1 }]],
+    ["no es una lista", mud],
+    ["nada", null],
+    ["demasiadas", Array(65).fill(mud)],
+  ])("rechaza: %s", (_, terrain) => {
+    expect(withTerrain([mud])).toBeNull();
+    expect(withTerrain(terrain)).toMatch(/terreno|zona/);
+  });
+});

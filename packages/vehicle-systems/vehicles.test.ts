@@ -6,7 +6,14 @@ import { ARCHETYPES } from "../module-catalog/resolve/archetypes.js";
 import { resolveVehicle } from "../module-catalog/resolve/index.js";
 import { loadoutCostCredits, validateLoadout } from "../module-catalog/validator/index.js";
 import { fromLoadout, type VehicleCatalog, type VehicleConfig } from "./catalog.js";
-import { EXAMPLE_CATALOG, EXAMPLE_TOTALS, REJECTED_VEHICLES, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
+import {
+  EXAMPLE_CATALOG,
+  EXAMPLE_TOTALS,
+  REJECTED_VEHICLES,
+  VEHICLE_HOLD,
+  VEHICLE_RACK,
+  VEHICLE_SPLIT,
+} from "./examples/vehicles.js";
 import { assertUnits, INSTANCE_ID_PATTERN, isUnits, kgToMg, mgToKg, secondsToTicks } from "./units.js";
 import { validateCatalog } from "./validate-catalog.js";
 import { catalogFromModules, validateVehicle, vehicleLedger } from "./validate.js";
@@ -361,5 +368,78 @@ describe("compatibilidad con el catálogo y los vehículos actuales", () => {
 
   it("nada de ensayo se ha colado en el catálogo real", () => {
     expect(defs.filter((d) => d.id.includes("trial"))).toEqual([]);
+  });
+});
+
+describe("tanda 2 · tren por partes, firmas, sensores, penetración y terrenos", () => {
+  const swap = (slot: string, moduleId: string) =>
+    edit(VEHICLE_SPLIT, (c) => void (c.modules.find((m) => m.slot === slot)!.moduleId = moduleId));
+
+  it("el vehículo con el tren por partes es legal y pesa y cuesta como los otros", () => {
+    const rules = { budgetCredits: EXAMPLE_TOTALS.costCredits };
+    expect(validateVehicle(VEHICLE_SPLIT, EXAMPLE_CATALOG, rules)).toEqual([]);
+    expect(mgToKg(vehicleLedger(VEHICLE_SPLIT, EXAMPLE_CATALOG).massMg)).toBe(EXAMPLE_TOTALS.massKg);
+  });
+
+  it("o las cinco, una de cada y cada lado en el suyo, o una que lo hace todo", () => {
+    for (const bad of [
+      swap("drive_engine", "movement.tracks@1"),
+      swap("drive_steering", "movement.trial_transmission@1"),
+      edit(VEHICLE_SPLIT, (c) => {
+        const [l, r] = ["drive_left", "drive_right"].map((s) => c.modules.find((m) => m.slot === s)!);
+        [l.slot, r.slot] = [r.slot, l.slot];
+      }),
+    ]) {
+      expect(codes(bad)).toContain("drive_incomplete");
+    }
+  });
+
+  it("ni las cinco con unas orugas enteras además: serían dos trenes", () => {
+    const wider = edit(EXAMPLE_CATALOG, (c) => {
+      const split = c.chassis.find((x) => x.id === "chassis.trial_split")!;
+      split.slots.push({ ...structuredClone(split.slots[0]), id: "drive_extra" });
+    });
+    const both = edit(
+      VEHICLE_SPLIT,
+      (c) => void c.modules.push({ instanceId: "extra", slot: "drive_extra", moduleId: "movement.tracks@1" }),
+    );
+    expect(
+      validateVehicle(both, wider, { budgetCredits: null }).filter((i) => i.code === "drive_incomplete"),
+    ).toHaveLength(1);
+  });
+
+  const part = (c: VehicleCatalog, id: string) => c.components.find((d) => d.id === id)!;
+  it.each<[string, string, (c: VehicleCatalog) => void]>([
+    ["inconsistent", "driveRole", (c) => void (part(c, "radio.short").driveRole = "left")],
+    ["inconsistent", "maxSpeedMs", (c) => void (part(c, "movement.trial_left").maxSpeedMs = 9)],
+    ["invalid_number", "turnRateRads", (c) => void delete part(c, "movement.trial_engine").turnRateRads],
+    [
+      "inconsistent",
+      "fuelUse",
+      (c) => void (part(c, "movement.trial_left").fuelUse = { resource: "fuel.trial_diesel", unitsPerSecond: 1 }),
+    ],
+    ["inconsistent", "penetration", (c) => void (part(c, "weapon.cannon").penetration = 0.1)],
+    ["invalid_number", "penetration", (c) => void (part(c, "ammo.ap").penetration = 1.01)],
+    ["invalid_number", "penetration", (c) => void (part(c, "ammo.ap").penetration = -0.1)],
+    ["invalid_number", "signature.radar", (c) => void (c.chassis[0].signature!.radar = 10.5)],
+    ["invalid_number", "signature.radar", (c) => void (c.resources[0].signature = { radar: 11 })],
+    ["inconsistent", "sensorType", (c) => void delete part(c, "sensor.trial_camera").sensorType],
+    ["invalid_number", "rangeM", (c) => void (part(c, "sensor.trial_camera").rangeM = 0)],
+    ["invalid_number", "fovRad", (c) => void (part(c, "sensor.trial_camera").fovRad = 7)],
+    ["invalid_number", "gripPermille", (c) => void (c.terrains![0].gripPermille = 0)],
+    ["invalid_number", "fuelPermille", (c) => void (c.terrains![0].fuelPermille = 1.5)],
+    [
+      "inconsistent",
+      "zones.center.obstructions",
+      (c) => {
+        const zones = c.chassis[0].zones;
+        const load = structuredClone(zones.find((z) => z.externalLoad)!.externalLoad!);
+        load.obstructions = [{ kind: "blocks_sensor", slot: c.chassis[0].slots[0].id }];
+        zones.find((z) => z.zone === "center")!.externalLoad = load;
+      },
+    ],
+    ["duplicate_ref", "id", (c) => void c.terrains!.push(c.terrains![0])],
+  ])("catálogo: %s %s", (code, field, change) => {
+    expect(validateCatalog(edit(EXAMPLE_CATALOG, change)).map((i) => [i.code, i.field])).toEqual([[code, field]]);
   });
 });

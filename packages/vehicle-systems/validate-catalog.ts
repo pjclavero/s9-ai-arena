@@ -11,6 +11,7 @@ import {
   type ResourceFamily,
   type VehicleCatalog,
 } from "./catalog.js";
+import type { SignalSignature } from "./control.js";
 import { TICK_HZ } from "../game-rules/constants.js";
 import { catalogShapeIssues, SHAPE_LIMITS, type ShapeIssue } from "./shape.js";
 import { HEAT_MAX_MILLI, PRIORITY_MAX, QUANTA_PER_EU } from "./tick.js";
@@ -37,6 +38,12 @@ export interface CatalogIssue {
 const ID_PATTERN = /^[a-z]+\.[a-z0-9_]+$/;
 /** El catálogo actual escribe la vuelta completa como 6.2832, algo más que 2π. */
 const FULL_TURN_RAD = 6.2832;
+/** Tope técnico de una firma por canal: 1 es lo normal. */
+export const SIGNATURE_MAX = 10;
+/** Tope técnico de un terreno: diez veces lo normal. */
+const TERRAIN_MAX_PERMILLE = 10_000;
+/** Lo que de una pieza de movimiento dice cómo anda. Con el tren por partes, sólo lo lleva el motor. */
+const DRIVE_NUMBERS = ["maxSpeedMs", "accelerationMs2", "turnRateRads", "ratedLoadKg"] as const;
 /** Bloques que sólo existen en un catálogo `systems`. */
 const SYSTEMS_BLOCKS = [
   "container",
@@ -47,6 +54,8 @@ const SYSTEMS_BLOCKS = [
   "converter",
   "heat",
   "fuelUse",
+  "driveRole",
+  "penetration",
 ] as const satisfies readonly (keyof ComponentDef)[];
 
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -108,6 +117,12 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
     need(isUnits(d.costCredits), "costCredits", "debe ser un entero ≥ 0");
   };
 
+  const signature = (d: { signature?: SignalSignature }) => {
+    for (const [channel, v] of Object.entries(d.signature ?? {})) {
+      need(v === undefined || v <= SIGNATURE_MAX, `signature.${channel}`, `de 0 a ${SIGNATURE_MAX}`);
+    }
+  };
+
   const familyOf = new Map<string, ResourceFamily>(c.resources.map((r) => [r.id, r.family]));
   const containerIds = new Set(c.containers.map((x) => x.id));
   const ammoRefs = new Set(c.components.filter((d) => d.category === "ammo").map((d) => `${d.id}@${d.version}`));
@@ -120,6 +135,7 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
 
   for (const r of c.resources) {
     enter(r);
+    signature(r);
     need(positiveInt(r.massMgPerUnit), "massMgPerUnit", "debe ser un entero > 0");
     need(positiveInt(r.volumeMlPerUnit), "volumeMlPerUnit", "debe ser un entero > 0");
     need(positiveInt(r.unitsPerDisplay), "unitsPerDisplay", "debe ser un entero > 0");
@@ -135,6 +151,7 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
 
   for (const p of c.containers) {
     enter(p);
+    signature(p);
     massAndCost(p);
     need(positive(p.hp), "hp", "debe ser > 0");
     need(positiveInt(p.outerVolumeMl), "outerVolumeMl", "debe ser un entero > 0");
@@ -146,7 +163,13 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
   for (const d of c.components) {
     enter(d);
     massAndCost(d);
+    signature(d);
     need(positive(d.hp), "hp", "debe ser > 0");
+    if (d.category === "sensor") {
+      if (d.sensorType === undefined) add("inconsistent", "sensorType", "falta qué percibe");
+      need(positive(d.rangeM), "rangeM", "debe ser > 0");
+      need(d.fovRad === undefined || isArc(d.fovRad), "fovRad", "más de 0 y hasta una vuelta");
+    }
     if (d.category === "weapon") {
       // La misma cuenta que hará `resolveVehicle`: así un vehículo legal siempre se puede construir.
       const ticks = (d.rangeM * TICK_HZ) / d.projectileSpeedMs;
@@ -167,7 +190,22 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
   for (const d of c.chassis) {
     enter(d);
     massAndCost(d);
+    signature(d);
     checkChassis(d, add, need);
+  }
+
+  if (c.model === "classic" && c.terrains !== undefined) {
+    ref = "";
+    add("inconsistent", "terrains", "un catálogo clásico no lleva terrenos");
+  }
+  for (const t of c.terrains ?? []) {
+    enter(t);
+    const upTo = (v: number, lo: number, hi: number) => isUnits(v) && v >= lo && v <= hi;
+    // Sin agarre ninguno, un vehículo no podría salir nunca.
+    need(upTo(t.gripPermille, 1, 1000), "gripPermille", "entero de 1 a 1000");
+    need(upTo(t.dragPermille, 0, 1000), "dragPermille", "entero de 0 a 1000");
+    need(upTo(t.fuelPermille, 1, TERRAIN_MAX_PERMILLE), "fuelPermille", `entero de 1 a ${TERRAIN_MAX_PERMILLE}`);
+    need(upTo(t.noisePermille, 0, TERRAIN_MAX_PERMILLE), "noisePermille", `entero de 0 a ${TERRAIN_MAX_PERMILLE}`);
   }
 }
 
@@ -187,6 +225,18 @@ function checkComponent(d: ComponentDef, familyOf: ReadonlyMap<string, ResourceF
     need(positiveInt(kit.ticksPerHp), "repairKit.ticksPerHp", "debe ser un entero > 0");
     need(permille(kit.maxPerPartPermille), "repairKit.maxPerPartPermille", "de 1 a 1000");
     if (familyOf.get(kit.resource) !== "repair") add("unknown_ref", "repairKit.resource", "no es un suministro");
+  }
+  if (d.penetration !== undefined) {
+    if (d.category !== "ammo") add("inconsistent", "penetration", "sólo la lleva la munición");
+    need(d.penetration <= 1, "penetration", "de 0 a 1");
+  }
+  if (d.driveRole !== undefined) {
+    if (d.category !== "movement") add("inconsistent", "driveRole", "sólo lo lleva una pieza de movimiento");
+    for (const k of DRIVE_NUMBERS) {
+      if (d.driveRole === "engine") need(positive(d[k]), k, "debe ser > 0");
+      else if (d[k] !== undefined) add("inconsistent", k, "sólo lo lleva el motor");
+    }
+    if (d.driveRole !== "engine" && fuelUse) add("inconsistent", "fuelUse", "sólo lo lleva el motor");
   }
   if (fuelUse) {
     need(positiveInt(fuelUse.unitsPerSecond), "fuelUse.unitsPerSecond", "debe ser un entero > 0");
@@ -272,6 +322,9 @@ function checkChassis(d: ChassisDef, add: Add, need: Need): void {
     need(positiveInt(z.externalLoad.maxVolumeMl), `${at}.maxVolumeMl`, "debe ser un entero > 0");
     for (const o of z.externalLoad.obstructions) {
       if (!slots.has(o.slot)) add("unknown_ref", `${at}.obstructions`, `no existe la ranura ${o.slot}`);
+      // El centro no es un sector: no taparía ninguna dirección.
+      if (o.kind === "blocks_sensor" && z.zone === "center")
+        add("inconsistent", `${at}.obstructions`, "el centro no tapa ningún sensor");
       if (o.kind === "limits_arc") need(isArc(o.arcRad), `${at}.obstructions`, "arco de más de 0 y hasta una vuelta");
     }
   }
