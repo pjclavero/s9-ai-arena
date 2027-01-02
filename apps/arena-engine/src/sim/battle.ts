@@ -425,6 +425,7 @@ export class Battle {
       this.systems?.placed(v, this.physics.pose(v.id));
       this.pendingEvents.set(p.id, []);
     }
+    this.systems?.settle(this.physics);
   }
 
   static async create(config: BattleConfig): Promise<Battle> {
@@ -738,7 +739,7 @@ export class Battle {
 
     // Fases `energy`, `heat` e `inventory` (docs/technical/vehicle-systems-tick.md): con las órdenes de este tick y antes de
     // mover nada, para que la masa y la falta de combustible cuenten ya en este paso de física.
-    this.systems?.supply(this.tick, commands, this.physics);
+    this.systems?.supply(this.tick, commands, poses, this.physics);
 
     // --- PASO 4 · Física (timestep fijo)
     for (const v of this.vehicles) {
@@ -746,12 +747,15 @@ export class Battle {
         this.physics.driveVehicle(v.id, 0, 0, { maxSpeedMs: 0, accelerationMs2: 100, turnRateRads: 0 });
         continue;
       }
-      const caps = v.movementCaps();
+      const order = this.systems?.drive(v, poses.get(v.id));
+      const caps = order === undefined ? v.movementCaps() : order?.caps;
       if (caps) {
-        this.physics.driveVehicle(v.id, v.lastMove.throttle, v.lastMove.steer, caps);
+        const { throttle, steer } = order ?? v.lastMove;
+        this.physics.driveVehicle(v.id, throttle, steer, caps, order?.sideSlip);
         if (Math.abs(v.lastMove.throttle) > 0.1) {
           const p = poses.get(v.id)!;
-          this.sounds.push({ position: p.position, kind: "engine", intensity: Math.abs(v.lastMove.throttle) });
+          const intensity = Math.abs(v.lastMove.throttle) * (order?.noise ?? 1);
+          this.sounds.push({ position: p.position, kind: "engine", intensity });
         }
       } else {
         // Sin módulo de movimiento operativo: INMÓVIL. Pero la torreta sigue viva.

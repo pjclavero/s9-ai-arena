@@ -461,8 +461,10 @@ export interface SystemsTickInput {
   readonly inoperative?: ReadonlySet<InstanceId>;
   /** Pieza que se está reparando: queda fuera de servicio mientras dura, aunque el bot no la apague. */
   readonly underRepair?: InstanceId;
-  /** Rendimiento de este tick de cada consumidor, de 0 a 1000. Sin entrada, 0. */
+  /** Rendimiento de este tick de cada consumidor: 1000 = el de la ficha; un terreno puede pedir más. Sin entrada, 0. */
   readonly loadPermille?: ReadonlyMap<InstanceId, number>;
+  /** Lo que puede entregar cada conversor según su estado, de 0 a 1000. Sin entrada, 1000. */
+  readonly outputPermille?: ReadonlyMap<InstanceId, number>;
   /** Unidades disponibles por recurso para TODO el vehículo (`feedsOf`). Sin entrada, ninguna. */
   readonly sourceUnits?: ReadonlyMap<string, number>;
 }
@@ -474,6 +476,8 @@ export interface SystemsTickReport {
   readonly sourceUnitsUsed: ReadonlyMap<string, number>;
   /** Consumidores con combustible para este tick. Los demás no funcionan. */
   readonly running: ReadonlySet<InstanceId>;
+  /** De las unidades gastadas, las de los consumidores (`fuelUse`). */
+  readonly burnedUnits: number;
   readonly producedQ: number;
   readonly lostQ: number;
   /** Prioridades rechazadas: el id recibido, o `INVALID_ENTRY` si no tiene formato de id. */
@@ -525,6 +529,7 @@ export function stepSystems(
     if (units > 0) sourceUnitsUsed.set(source, (sourceUnitsUsed.get(source) ?? 0) + units);
   };
   const running = new Set<InstanceId>();
+  let burnedUnits = 0;
   const credit = new Map(state.burners.map((b) => [b.id, b.creditParts]));
   for (const b of params.burners.filter((x) => works(x.id))) {
     const have = free.get(b.source) ?? 0;
@@ -533,6 +538,7 @@ export function stepSystems(
     credit.set(b.id, r.creditParts);
     free.set(b.source, have - r.unitsUsed);
     spend(b.source, r.unitsUsed);
+    burnedUnits += r.unitsUsed;
   }
 
   /** Unidades de origen que hay que sacar para entregar `outQ`, contando el resto. */
@@ -541,11 +547,13 @@ export function stepSystems(
   const converters = params.converters
     .filter((c) => works(c.id))
     .map((c) => {
+      const permille = int(input.outputPermille?.get(c.id) ?? 1000, 0, 1000, `${c.id}: rendimiento`);
+      const maxOutputQ = Math.floor((c.maxOutputQ * permille) / 1000);
       const units = assertUnits(free.get(c.source) ?? 0, `${c.source}: unidades de origen`);
       // Más unidades que éstas no aumentan la salida: acotarlas mantiene exacto el producto siguiente.
-      const useful = Math.min(units, unitsFor(c, c.maxOutputQ));
+      const useful = Math.min(units, unitsFor(c, maxOutputQ));
       const sourceQ = buffer.get(c.id)! + useful * c.sourceUnitQ;
-      const canGiveQ = Math.min(c.maxOutputQ, Math.floor((sourceQ * c.efficiencyPermille) / 1000));
+      const canGiveQ = Math.min(maxOutputQ, Math.floor((sourceQ * c.efficiencyPermille) / 1000));
       free.set(c.source, units - unitsFor(c, canGiveQ)); // lo que éste pueda gastar ya no es del siguiente
       return { ...c, canGiveQ };
     });
@@ -617,11 +625,14 @@ export function stepSystems(
       burners: state.burners.map((b) => ({ id: b.id, creditParts: credit.get(b.id)! })),
       domains: state.domains,
     },
-    report: { grantedQ, sourceUnitsUsed, running, producedQ, lostQ, rejected },
+    report: { grantedQ, sourceUnitsUsed, running, burnedUnits, producedQ, lostQ, rejected },
   };
 }
 
 // ───────────────────────────────────────────── Consumo de recurso ────────────────────────────────────────────────
+
+/** Tope técnico del rendimiento con terreno: diez veces el consumo de la ficha. */
+export const MAX_LOAD_PERMILLE = 10_000;
 
 /**
  * Un tick de `ComponentDef.fuelUse`. `creditParts` es el resto pagado de la última unidad y vive en el estado del
@@ -634,7 +645,8 @@ export function stepFuelUse(
   availableUnits: number,
 ): { runs: boolean; unitsUsed: number; creditParts: number } {
   const credit = int(creditParts, 0, PARTS_PER_UNIT - 1, "resto de combustible");
-  const need = int(unitsPerSecond, 0, MAX_Q, "fuelUse.unitsPerSecond") * int(loadPermille, 0, 1000, "rendimiento");
+  const need =
+    int(unitsPerSecond, 0, MAX_Q, "fuelUse.unitsPerSecond") * int(loadPermille, 0, MAX_LOAD_PERMILLE, "rendimiento");
   const unitsUsed = Math.ceil(Math.max(0, need - credit) / PARTS_PER_UNIT);
   if (unitsUsed > assertUnits(availableUnits, "combustible")) return { runs: false, unitsUsed: 0, creditParts: credit };
   return { runs: true, unitsUsed, creditParts: credit + unitsUsed * PARTS_PER_UNIT - need };

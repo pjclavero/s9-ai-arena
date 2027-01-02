@@ -128,15 +128,16 @@ export class PhysicsWorld {
   }
 
   /**
-   * Cambia la masa de un vehículo en marcha, con la inercia del mismo disco y el centro de masas en el centro. Cuenta ya
-   * en el siguiente `step()`. `setMass()` solo no basta: en esta versión de Rapier el cuerpo conserva la masa anterior
-   * hasta que se recalcula a mano (`variable-mass-physics.test.ts`).
+   * Cambia la masa de un vehículo en marcha. Sin `layout`, con la inercia del mismo disco y el centro de masas en el
+   * centro. Cuenta ya en el siguiente `step()`. Cambiar el collider solo no basta: en esta versión de Rapier el cuerpo
+   * conserva la masa anterior hasta que se recalcula a mano (`variable-mass-physics.test.ts`).
    */
-  setVehicleMass(id: string, massKg: number): void {
+  setVehicleMass(id: string, massKg: number, layout?: { center: Vec2; inertia: number }): void {
     const h = this.bodies.get(id);
     if (!h || this.kinds.get(id) !== "vehicle") throw new Error(`setVehicleMass: vehículo desconocido ${id}`);
     if (!Number.isFinite(massKg) || massKg <= 0) throw new Error(`setVehicleMass: masa no válida ${massKg}`);
-    h.collider.setMass(massKg);
+    if (layout) h.collider.setMassProperties(massKg, layout.center, layout.inertia);
+    else h.collider.setMass(massKg);
     h.rb.recomputeMassPropertiesFromColliders();
   }
 
@@ -189,12 +190,14 @@ export class PhysicsWorld {
   /**
    * Movimiento arcade (D3): fijamos velocidad objetivo, no fuerzas realistas.
    * La aceleración limita cuánto puede cambiar la velocidad en un tick.
+   * `sideSlip`: parte de la velocidad lateral que se conserva, de 0 a 1. Sin él no se desliza de lado.
    */
   driveVehicle(
     id: string,
     throttle: number,
     steer: number,
     caps: { maxSpeedMs: number; accelerationMs2: number; turnRateRads: number },
+    sideSlip = 0,
   ): void {
     const h = this.bodies.get(id);
     if (!h) return;
@@ -217,7 +220,14 @@ export class PhysicsWorld {
     const delta = clamp(targetSpeed - curForwardSpeed, -maxDelta, maxDelta);
     const newSpeed = finite(curForwardSpeed + delta, 0);
 
-    h.rb.setLinvel({ x: forward.x * newSpeed, y: forward.y * newSpeed }, true);
+    const next = { x: forward.x * newSpeed, y: forward.y * newSpeed };
+    const kept = finiteClamped(sideSlip, 0, 1);
+    if (kept > 0) {
+      const aside = finite(cur.y * forward.x - cur.x * forward.y, 0) * kept;
+      next.x -= forward.y * aside;
+      next.y += forward.x * aside;
+    }
+    h.rb.setLinvel(next, true);
     h.rb.setAngvel(st * turn, true);
   }
 
