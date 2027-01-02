@@ -219,6 +219,9 @@ const JUNK: unknown[] = [
   { op: "consume", from: { holder: HIT, container: "tank" }, units: 0.5 },
   { op: "transfer", from: { holder: HIT, container: "tank" }, to: null, resource: "fuel.trial_diesel@1", units: 1 },
   { op: "transfer", from: { holder: HIT, container: "tank" }, to: { holder: HIT, container: "jerry_1" }, units: 1 },
+  // Un campo de más dentro de la referencia acabaría en el estado y rompería su guardado y su hash.
+  { op: "use", from: { holder: HIT, container: "repair_kit", spec: 1 }, units: 1, ticks: 1 },
+  { op: "consume", from: { holder: HIT, container: "tank", x: 0.5 }, units: 1 },
   { op: "use", from: { holder: HIT, container: "repair_kit" }, units: 1, ticks: null },
   { op: "haul", from: { holder: HIT, container: "jerry_1" }, to: {}, ticks: 1 },
   { op: "haul", from: { holder: HIT, container: "jerry_1" }, to: { holder: HIT, carrier: "hold" }, ticks: 1 },
