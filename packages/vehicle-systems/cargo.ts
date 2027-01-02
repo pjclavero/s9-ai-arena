@@ -8,6 +8,7 @@
  */
 import type { VehicleCatalog } from "./catalog.js";
 import type { ImpactEffect } from "./control.js";
+import { stepSupply, type SupplyInput, type SupplyStep } from "./exchange.js";
 import { stepHandling, type HandlingInput, type HandlingStep } from "./handling.js";
 import {
   applyInventoryTick,
@@ -67,6 +68,8 @@ export interface CargoInput {
   spend: (vehicle: string, sourceUnits: ReadonlyMap<string, number>) => ReadonlyMap<string, number>;
   /** Reparar y mover carga propia, por vehículo. Hay que mandarlo en TODOS los ticks mientras haya algo abierto. */
   handling?: { catalog: VehicleCatalog; vehicles: ReadonlyMap<string, HandlingInput> };
+  /** Estaciones, restos y cesiones entre compañeros. Hay que mandarlo en TODOS los ticks si la batalla los tiene. */
+  supply?: SupplyInput;
 }
 
 export interface CargoStep {
@@ -79,6 +82,8 @@ export interface CargoStep {
   engineRejected: { op: EngineOp; code: InventoryErrorCode }[];
   /** Una por cada vehículo de `input.handling`. */
   handling: Map<string, HandlingStep>;
+  /** Sólo con `input.supply`. */
+  supply?: SupplyStep;
 }
 
 export function stepCargo(
@@ -129,10 +134,14 @@ export function stepCargo(
       handling.set(id, r.step);
     }
   }
+  // Después de la manipulación propia: quien acaba de empezar una no puede además intercambiar.
+  const supply = input.supply && stepSupply(rules, tick, input.supply, settled, after);
+  if (supply) after = supply.inventory;
   return {
     battle: { ...battle, inventory: after, pendingOps: [] },
     masses: massesOf(rules, after),
     handling,
+    ...(supply ? { supply: supply.step } : {}),
     botResults: results.slice(0, bots.length),
     engineRejected,
   };
