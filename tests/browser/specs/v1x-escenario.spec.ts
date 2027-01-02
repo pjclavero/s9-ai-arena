@@ -8,7 +8,10 @@
  * captura en `shots/escenario-*`.
  *
  * Lleva la etiqueta `@escenario` y su fase de run.sh es la ÚLTIMA antes de parar servicios: cambia la temporada de la base
- * que comparten las demás.
+ * que comparten las demás. Antes cancela los torneos abiertos que dejaron, como haría un administrador.
+ *
+ * Montar la competición corta la prueba si falla. Lo que sólo mira o decide va en `part`: anota el fallo y sigue, para ver
+ * todos los de una vez.
  */
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { go, login, registerNewUser, shot, watchProblems } from "./helpers.js";
@@ -38,8 +41,21 @@ interface Person {
   creds: Creds;
   problems: string[];
 }
-const newPage = async (browser: Browser) =>
-  (await browser.newContext({ ignoreHTTPSErrors: true, baseURL: process.env.S9_E2E_BASE })).newPage();
+async function newPage(browser: Browser): Promise<Page> {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: process.env.S9_E2E_BASE });
+  // Sin esto, un botón que no está agota el tiempo de toda la prueba.
+  context.setDefaultTimeout(20_000);
+  return context.newPage();
+}
+/** Una parte que no impide las siguientes: si falla, la prueba sigue y acaba en rojo con el motivo. */
+const part = (name: string, work: () => Promise<void>) =>
+  test.step(name, async () => {
+    const error = await work().then(
+      () => "",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    expect.soft(error, name).toBe("");
+  });
 async function person(browser: Browser, creds?: Creds): Promise<Person> {
   const page = await newPage(browser);
   const problems = watchProblems(page);
@@ -52,7 +68,7 @@ async function person(browser: Browser, creds?: Creds): Promise<Person> {
 
 /** Sube la v1, la envía a validar y devuelve el bot; el build se espera aparte. */
 async function submitBot(p: Person, name: string): Promise<string> {
-  const bot = await p.api.ok<{ id: string }>("POST", "/bots", { name });
+  const bot = await p.api.ok<{ id: string }>("POST", "/bots", { name, visibility: "public" });
   const { revision } = await p.api.ok<{ revision: number }>("POST", `/bots/${bot.id}/loadouts`, LOADOUT);
   const session = await p.page.request.post("/api/v1/auth/login", { data: p.creds });
   const { accessToken } = (await session.json()) as { accessToken: string };
@@ -82,7 +98,12 @@ async function put(p: Person, path: string, body: object) {
 }
 
 /** Lo que hay en pantalla, a los dos tamaños: nada fuera de la página y nada interno a la vista. */
-async function shots(p: Person, info: TestInfo, name: string, open?: (where: string) => Promise<void>) {
+async function shots(
+  p: Person,
+  info: TestInfo,
+  name: string,
+  { open, alert = false }: { open?: (where: string) => Promise<void>; alert?: boolean } = {},
+) {
   for (const size of SIZES) {
     await p.page.setViewportSize({ width: size.width, height: size.height });
     const where = `${name} a ${size.name}`;
@@ -90,16 +111,20 @@ async function shots(p: Person, info: TestInfo, name: string, open?: (where: str
     const extra = await p.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect.soft(extra, `${where}: desborda ${extra}px`).toBeLessThanOrEqual(1);
     expect.soft(forbiddenLines(await mainText(p.page)), where).toEqual([]);
-    expect.soft(await showsError(p.page), `${where}: enseña un error`).toBe(false);
+    expect.soft(await showsError(p.page), `${where}: ${alert ? "no avisa" : "enseña un error"}`).toBe(alert);
     await shot(p.page, info, `escenario-${name}-${size.name}`);
   }
 }
 /** Abre la pantalla a cada tamaño, con el contenido que se espera en ella. */
 const look = (p: Person, info: TestInfo, name: string, hash: string, testId: string) =>
-  shots(p, info, name, async (where) => {
-    await visit(p.page, hash);
-    await expect.soft(p.page.getByTestId(testId).first(), where).toBeVisible();
-  });
+  part(name, () =>
+    shots(p, info, name, {
+      open: async (where) => {
+        await visit(p.page, hash);
+        await expect.soft(p.page.getByTestId(testId).first(), where).toBeVisible();
+      },
+    }),
+  );
 
 /** Copia la frase que pide la pantalla, pone la contraseña y espera a que se cierre la confirmación. */
 async function confirmAction(page: Page, password: string) {
@@ -109,9 +134,26 @@ async function confirmAction(page: Page, password: string) {
   await expect(page.getByTestId("confirm-destructive")).toHaveCount(0);
 }
 
+interface Blocker {
+  kind: string;
+  id: string;
+  name: string;
+  state: string;
+}
+/** Cancela los torneos abiertos que impiden cerrar la temporada y devuelve lo que aún hay que esperar. */
+async function cancelOpen(admin: Person, seasonId: string): Promise<string[]> {
+  const blockers = async () =>
+    (await admin.api.ok<{ blockers: Blocker[] }>("POST", `/admin/seasons/${seasonId}/preview`, { action: "activate" }))
+      .blockers;
+  for (const b of await blockers())
+    if (b.kind === "tournament" && (b.state === "draft" || b.state === "open"))
+      await admin.api.ok("POST", `/tournaments/${b.id}/actions/cancel`, { reason: "fin de la temporada" });
+  return (await blockers()).map((b) => `${b.kind} «${b.name}» ${b.state}`);
+}
+
 test.describe("@escenario competición completa en pantalla", () => {
   test("temporada, campeonato, equipos, mapas, alineación, batalla y resultados", async ({ browser }, info) => {
-    test.setTimeout(1_500_000);
+    test.setTimeout(2_400_000);
     const password = process.env.S9_E2E_DEV_PASSWORD ?? "";
     const admin = await person(browser, { email: "admin@dev.arena.local", password });
     const red = await person(browser);
@@ -134,24 +176,50 @@ test.describe("@escenario competición completa en pantalla", () => {
         await t.p.api.ok("POST", `/teams/${t.id}/bots`, { botId });
       }
 
-    // Temporada oficial, desde la pantalla y con su confirmación.
+    // Temporada oficial, desde la pantalla y con su confirmación. Con un torneo abierto en la vigente no se puede: la
+    // pantalla dice cuáles son y, una vez cancelados, deja.
+    const competition = {
+      format: "teams",
+      mode: "team_deathmatch",
+      rulesetId: "team-deathmatch-mvp",
+      // Un minuto: los bots no se mueven y acaba en empate.
+      rules: {
+        preset: "custom",
+        teamSize: 2,
+        params: { respawn: { mode: "none" }, victory: "elimination", timeLimitMinutes: 1 },
+      },
+      mapPool: ["mvp-arena-01"],
+    };
+    await admin.api.ok("POST", "/tournaments", { ...competition, name: `Pendiente ${STAMP}` });
     const name = `Oficial ${STAMP}`;
     await go(admin.page, "#/seasons");
     await admin.page.getByTestId("season-name").fill(name);
     await admin.page.getByTestId("season-kind").selectOption("official");
     await admin.page.getByTestId("season-save").click();
     await expect(admin.page.getByTestId("seasons-table")).toContainText(name);
-    type Season = { id: string; name: string; version: number };
+    type Season = { id: string; name: string };
     const { items: seasons } = await admin.api.ok<{ items: Season[] }>("GET", "/admin/seasons");
     const season = seasons.find((s) => s.name === name)!;
-    const plan = await admin.api.ok("POST", `/admin/seasons/${season.id}/preview`, { action: "activate" });
-    await admin.api.ok("POST", `/admin/seasons/${season.id}/activate`, {
-      version: plan.season.version,
-      closesSeasonId: plan.closes?.id ?? null,
-      reason: "escenario",
-      confirmPhrase: plan.confirmPhrase,
-      password,
+    await part("la pantalla dice qué torneos impiden abrir la temporada", async () => {
+      await admin.page.getByTestId(`season-activate-${season.id}`).click();
+      const plan = { action: "activate" };
+      const { blockers } = await admin.api.ok<{ blockers: Blocker[] }>(
+        "POST",
+        `/admin/seasons/${season.id}/preview`,
+        plan,
+      );
+      expect(blockers.map((b) => b.name)).toContain(`Pendiente ${STAMP}`);
+      for (const b of blockers) await expect(admin.page.getByTestId("season-blockers")).toContainText(b.name);
+      await shots(admin, info, "temporada-impedida", { alert: true });
+      await admin.page.getByRole("button", { name: "Entendido" }).click();
     });
+    // Los que estén en juego acaban solos.
+    await expect.poll(() => cancelOpen(admin, season.id), { timeout: 300_000, intervals: [3000] }).toEqual([]);
+    await admin.page.getByTestId(`season-activate-${season.id}`).click();
+    await expect(admin.page.getByTestId("confirm-destructive")).toBeVisible();
+    await part("temporada-confirmar", () => shots(admin, info, "temporada-confirmar"));
+    await confirmAction(admin.page, password);
+    await expect(admin.page.getByTestId("seasons-notice")).toContainText("abierta");
 
     // Campeonato desde la pantalla; su torneo, por la API.
     await go(admin.page, "#/championships");
@@ -160,12 +228,8 @@ test.describe("@escenario competición completa en pantalla", () => {
     await admin.page.getByTestId("championship-save").click();
     await expect(admin.page.getByTestId("championships-panel")).toContainText(`Copa ${STAMP}`);
     const { id: tid } = await admin.api.ok<{ id: string }>("POST", "/tournaments", {
+      ...competition,
       name: `Jornada ${STAMP}`,
-      format: "teams",
-      mode: "team_deathmatch",
-      rulesetId: "team-deathmatch-mvp",
-      rules: { preset: "team_deathmatch", teamSize: 2 },
-      mapPool: ["mvp-arena-01"],
     });
     type Cup = { id: string; name: string; version: number };
     const cups = await admin.api.ok<{ items: Cup[] }>("GET", "/championships");
@@ -180,7 +244,8 @@ test.describe("@escenario competición completa en pantalla", () => {
         policy: "strategic",
         maxReserves: 1,
         lockMinutesBefore: 1,
-        firstMatchAt: new Date(Date.now() + 8 * 60_000).toISOString(),
+        // Ya: se retrasa sola hasta dejar los diez minutos de preparación.
+        firstMatchAt: new Date().toISOString(),
         reveal: "at_start",
       },
     });
@@ -200,7 +265,7 @@ test.describe("@escenario competición completa en pantalla", () => {
       await put(t.p, `/tournaments/${tid}/teams/${t.id}/roster`, { version: 0, reserves });
     }
     await admin.api.ok("POST", `/tournaments/${tid}/actions/close-entries`, {});
-    type Match = { matchId: string; battles?: { id: string }[] };
+    type Match = { matchId: string };
     const own = `/tournaments/${tid}/teams/${teams[0].id}/lineups`;
     await expect
       .poll(async () => (await red.api.ok<{ matches: Match[] }>("GET", own)).matches.length, { timeout: 60_000 })
@@ -220,24 +285,49 @@ test.describe("@escenario competición completa en pantalla", () => {
     // El capitán rojo mete a la reserva y el rival no lo ve en ninguna de sus pantallas.
     const starters = [teams[0].bots[2], teams[0].bots[1]].map((botId, i) => ({ slot: i + 1, botId, version: 1 }));
     await put(red, `${own}/${matchId}`, { version: 0, starters, reserves: [] });
-    await visit(red.page, lineups);
-    await expect(red.page.getByTestId(`lineup-match-${matchId}`)).toContainText(`Rojo-3-${STAMP}`);
-    for (const hash of [`#/lineups?tournament=${tid}`, `#/tournaments/${tid}`, `#/tournaments/${tid}/maps`]) {
-      await visit(blue.page, hash);
-      expect(await mainText(blue.page), `el rival en ${hash}`).not.toContain(`Rojo-3-${STAMP}`);
-    }
+    await part("el capitán ve su alineación", async () => {
+      await visit(red.page, lineups);
+      await expect(red.page.getByTestId(`lineup-match-${matchId}`)).toContainText(`Rojo-3-${STAMP}`);
+    });
+    /** Abre el enfrentamiento en «Quién juega», que nace plegado. */
+    const openMatch = async () => {
+      await visit(blue.page, `#/lineups?tournament=${tid}`);
+      await blue.page.getByTestId("public-lineups").getByRole("button").first().click();
+    };
+    await part("el rival no ve la alineación", async () => {
+      await openMatch();
+      await expect(blue.page.getByTestId("public-lineups")).toContainText("secretas");
+      expect.soft(await mainText(blue.page), "el rival en las alineaciones").not.toContain(`Rojo-3-${STAMP}`);
+      for (const hash of [`#/tournaments/${tid}`, `#/tournaments/${tid}/maps`]) {
+        await visit(blue.page, hash);
+        expect.soft(await mainText(blue.page), `el rival en ${hash}`).not.toContain(`Rojo-3-${STAMP}`);
+      }
+    });
 
     // Se juega sola a su hora.
-    const list = await admin.api.ok(`GET`, `/tournaments/${tid}/battles`);
-    const [battle] = (Array.isArray(list) ? list : list.items) as { id: string }[];
-    expect((await waitFinished(admin.api, battle.id, 900_000)).status).toBe("finished");
+    type Decisions = { items: { battleId: string }[] };
+    const { items: games } = await admin.api.ok<Decisions>("GET", `/tournaments/${tid}/map-decisions`);
+    expect(games).toHaveLength(1);
+    const battle = { id: games[0].battleId };
+    expect((await waitFinished(admin.api, battle.id, 1_080_000)).status).toBe("finished");
     await expect
       .poll(async () => (await admin.api.ok("GET", `/tournaments/${tid}`)).state, { timeout: 60_000 })
       .toBe("finished");
+    // El Elo llega un momento después.
+    await part("el Elo de equipo cuenta la batalla", () =>
+      expect
+        .poll(async () => (await admin.api.ok("GET", "/ratings?scope=team&mode=team_deathmatch")).rows.length, {
+          timeout: 60_000,
+        })
+        .toBe(2),
+    );
 
     // Después: lo que ve cualquiera, con y sin cuenta.
-    await look(blue, info, "alineacion-revelada", `#/lineups?tournament=${tid}`, "public-lineups");
-    await expect(blue.page.getByTestId("public-lineups")).toContainText(`Rojo-3-${STAMP}`);
+    await part("alineacion-revelada", async () => {
+      await openMatch();
+      await expect(blue.page.getByTestId("public-lineups")).toContainText(`Rojo-3-${STAMP}`);
+      await shots(blue, info, "alineacion-revelada");
+    });
     await look(red, info, "torneo-y-puntos", `#/tournaments/${tid}`, "tournament-rules");
     await look(red, info, "mapas-revelados", `#/tournaments/${tid}/maps`, "map-decisions");
     for (const scope of ["bot", "bot_version", "team"])
@@ -252,33 +342,44 @@ test.describe("@escenario competición completa en pantalla", () => {
     // provisional, hasta que el administrador lo confirma o elige a otro.
     const where = `#/tournaments/${tid}`;
     await look(admin, info, "anular-antes", `#/battles/${battle.id}`, "annul-battle");
-    await admin.page.getByTestId("annul-open").click();
-    await expect(admin.page.getByTestId("annul-champion")).toContainText("provisional");
-    await admin.page.getByTestId("annul-reason").fill("prueba del escenario");
-    await shots(admin, info, "anular-vista-previa");
-    await confirmAction(admin.page, password);
+    await part("anular la batalla", async () => {
+      await admin.page.getByTestId("annul-open").click();
+      await expect(admin.page.getByTestId("annul-champion")).toContainText("provisional");
+      await admin.page.getByTestId("annul-reason").fill("prueba del escenario");
+      await shots(admin, info, "anular-vista-previa");
+      await confirmAction(admin.page, password);
+    });
     await look(admin, info, "batalla-anulada", `#/battles/${battle.id}`, "battle-annulled");
     await look(anonymous, info, "campeon-provisional-publico", where, "champion-status");
-    await expect(visitor.getByTestId("champion-status")).toContainText("provisional");
+    await part("cualquiera ve que es provisional", () =>
+      expect(visitor.getByTestId("champion-status")).toContainText("provisional"),
+    );
 
     await look(admin, info, "campeon-provisional", where, "champion-review");
-    await admin.page.getByTestId("champion-ratify").click();
-    await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
-    await shots(admin, info, "campeon-ratificar");
-    await confirmAction(admin.page, password);
-    await expect(admin.page.getByTestId("champion-status")).toContainText("confirmado");
-
-    await admin.page.getByTestId("champion-rectify").click();
-    await admin.page.getByTestId("champion-choice").selectOption({ index: 1 });
-    await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
-    await shots(admin, info, "campeon-rectificar");
-    await confirmAction(admin.page, password);
-    await expect(admin.page.getByTestId("champion-status")).toContainText("rectificado");
+    await part("ratificar al campeón", async () => {
+      await admin.page.getByTestId("champion-ratify").click();
+      await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
+      await shots(admin, info, "campeon-ratificar");
+      await confirmAction(admin.page, password);
+      await expect(admin.page.getByTestId("champion-status")).toContainText("confirmado");
+    });
+    await part("rectificar al campeón", async () => {
+      await admin.page.getByTestId("champion-rectify").click();
+      await admin.page.getByTestId("champion-choice").selectOption({ index: 1 });
+      await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
+      await shots(admin, info, "campeon-rectificar");
+      await confirmAction(admin.page, password);
+      await expect(admin.page.getByTestId("champion-status")).toContainText("rectificado");
+    });
     await look(admin, info, "campeon-historial", where, "champion-history");
+    // La misma dirección que antes: sin recargar seguiría enseñando lo de entonces.
+    await visitor.reload();
     await look(anonymous, info, "campeon-rectificado-publico", where, "champion-status");
-    await expect(visitor.getByTestId("champion-status")).toContainText("rectificado");
-    expect(await mainText(visitor)).not.toContain("prueba del escenario");
+    await part("cualquiera ve la rectificación, sin el motivo", async () => {
+      await expect(visitor.getByTestId("champion-status")).toContainText("rectificado");
+      expect(await mainText(visitor)).not.toContain("prueba del escenario");
+    });
 
-    for (const p of [admin, red, blue, anonymous]) expect(p.problems).toEqual([]);
+    for (const p of [admin, red, blue, anonymous]) expect.soft(p.problems).toEqual([]);
   });
 });
