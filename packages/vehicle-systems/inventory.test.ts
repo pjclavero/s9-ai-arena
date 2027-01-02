@@ -332,6 +332,21 @@ describe("inventario · entradas malformadas", () => {
     expect(r.results).toMatchObject([{ ok: false, code: "tick_in_past" }]);
   });
 
+  it("la versión se escribe de una sola forma, en recursos y en bidones", () => {
+    const s = exampleInventory();
+    for (const v of ["@01", "@1.0", "@+1", "@ 1", "@1e0", "@0", "", "@1@1"]) {
+      const resource = `fuel.trial_diesel${v}`;
+      fails(s, 0, { ...give(1), resource } as InventoryOp, "unknown_resource");
+      fails(s, 0, { id: id("engine"), op: "supply", to: TANK_A, resource, units: 1 }, "unknown_resource");
+      const full = exampleHolder("alfa");
+      full.containers.find((c) => c.id === "tank")!.resource = resource;
+      expect(() => createInventory(rules, [full]), v).toThrow("unknown_resource");
+      const can = exampleHolder("alfa");
+      can.containers.find((c) => c.portable)!.portable!.ref = `can.trial_jerry${v}`;
+      expect(() => createInventory(rules, [can]), v).toThrow("invalid_op");
+    }
+  });
+
   it("el nombre del motor no sirve ni para un resto", () => {
     const op: InventoryOp = { id: id("engine"), op: "destroy", holder: "alfa", wreckId: "engine", storagePermille: 1 };
     fails(exampleInventory(), 0, op, "invalid_id");
