@@ -732,7 +732,7 @@ export const CHANNEL_RULES: Readonly<Record<SignalChannel, ChannelRule>> = {
 };
 
 /** Cuánto se nota algo por cada canal (0 = nada). Amplía la `Signature` del motor con los canales nuevos. */
-export type SignalSignature = Readonly<Partial<Record<SignalChannel, number>>>;
+export type SignalSignature = Partial<Record<SignalChannel, number>>;
 
 /**
  * Señal que recibe el bot. No lleva identificador de lo detectado ni número de contacto: unir señales de ciclos distintos
