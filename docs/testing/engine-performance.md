@@ -34,7 +34,7 @@ gh workflow run engine-cost.yml --ref <rama> -f plan=long -f base=<SHA completo>
 | `systems` | Antes y después de un cambio que no debe alterar ninguna batalla; exige el mismo hash |
 | `bisect` | La clásica 1v1 en varios SHA (`also`) contra una base |
 | `release` | Doce 4v4 de 45.000 ticks en el mismo proceso: busca fugas |
-| `containers` | Un 4v4 clásico y otro con sistemas a ritmo real, con ocho bots en contenedores |
+| `containers` | 4v4 clásico y con sistemas a ritmo real, con ocho bots en contenedores, ligeros y pesados |
 
 Todo va en serie en un solo trabajo. La medición falla si la batalla no llega a su último tick, si los bots dejan de moverse o de
 disparar en alguna décima de una batalla larga, o si cambia un hash que no debía.
@@ -90,46 +90,67 @@ El worker es un proceso duradero, así que lo que importa es lo que suma cada ba
 
 ## Ocho bots en contenedores
 
-Ejecución 53331285194, `dd0436ee`: dos 4v4 de 9000 ticks a ritmo real, sin repetir, en una máquina de 4 núcleos. El mismo bot
-(`sentinel`, cuatro en Python y cuatro en JavaScript) juega las dos. Cada bot tiene los límites de producción, 0,5 CPU y 256 MiB;
-worker, motor y proxy van en un solo proceso con los del worker, 2 CPU y 1 GiB.
+Ejecución 53334931541, `a5bdb9ec`: seis 4v4 de 9000 ticks a ritmo real, cada una en un proceso nuevo, en una máquina de 4 núcleos. El
+mismo bot (`sentinel`, cuatro en Python y cuatro en JavaScript) juega todas. Cada bot tiene los límites de producción, 0,5 CPU y
+256 MiB; worker, motor y proxy van en un solo proceso con los del worker, 2 CPU y 1 GiB. Los **bots pesados** son los mismos, pero
+gastan 45 ms de CPU en cada turno de 100 ms: casi su tope.
 
-| | Clásica | Con sistemas |
-|---|---|---|
-| CPU de los 8 contenedores (núcleos) | 0,05 | 0,07 |
-| RAM de los 8 contenedores, máxima (MiB) | 167 | 172 |
-| RAM del contenedor que más gasta (MiB) | 30 | 28 |
-| CPU de worker, motor y proxy (núcleos) | 0,05 | 0,10 |
-| RAM de worker, motor y proxy, máxima (MiB) | 187 | 205 |
-| RAM disponible que perdió la máquina, máxima (MiB) | 226 | 264 |
-| Observación, bytes p50 / p95 / máx. | 1649 / 1895 / 2006 | 6291 / 6787 / 6948 |
-| Respuesta del bot, ms p50 / p95 / p99 | 1,1 / 2,2 / 2,9 | 2,8 / 4,5 / 5,5 |
-| Turnos sin responder, de 24 008 | 0 | 0 |
-| Órdenes tarde | 0 | 0 |
-| Retraso del bucle, ms p50 / p99 / máx. | 5,1 / 6,4 / 13,7 | 5,1 / 8,2 / 15,9 |
-| Duración (s); ideal, 300 | 306,2 | 307,4 |
+| | Clásica (dos) | Sistemas (dos) | Clásica, pesados | Sistemas, pesados |
+|---|---|---|---|---|
+| CPU de los 8 contenedores (núcleos) | 0,061 · 0,063 | 0,121 · 0,125 | 3,52 | 3,55 |
+| CPU del contenedor que más gasta | 0,012 · 0,013 | 0,028 · 0,029 | 0,44 | 0,45 |
+| CPU de worker, motor y proxy (núcleos) | 0,067 · 0,067 | 0,148 · 0,150 | 0,065 | 0,137 |
+| RAM de los 8 contenedores, máxima (MiB) | 177 · 170 | 175 · 188 | 206 | 231 |
+| RAM del contenedor que más gasta (MiB) | 30 · 26 | 30 · 33 | 34 | 41 |
+| RAM de worker, motor y proxy, máxima (MiB) | 194 · 185 | 196 · 198 | 194 | 212 |
+| Observación, bytes p50 / p95 / máx. | 1649 / 1895 / 2006 | 6290 / 6786 / 6946 | 1655 / 1889 / 1997 | 6298 / 6776 / 7008 |
+| Respuesta del bot, ms p50 / p95 / p99 | 1,9 / 3,4 / 4,3 | 4,6 / 7,6 / 9,1 | no vale | no vale |
+| Turnos sin respuesta antes del siguiente, de 24 008 | 0 · 0 | 0 · 0 | 621 (2,6 %) | 2153 (9,0 %) |
+| Órdenes fuera de plazo (200 ms) | 0 · 0 | 0 · 0 | 0 | 0 |
+| Retraso del bucle, ms p99 / máx. | 7,5 / 20,0 | 11,6 / 23,0 | 14,4 / 85,1 | 28,1 / 107,1 |
+| Duración (s); ideal, 300 | 305,8 · 305,7 | 303,7 · 303,8 | 310,2 | 312,7 |
 
-- La observación con sistemas ocupa **3,8 veces más**, y aun así el bot responde en menos de 6 ms en el 99 % de los turnos.
-- La CPU de los contenedores es una cota inferior: se lee cada 2 s y no cuenta lo posterior a la última lectura.
-- El retraso del bucle se mide con pasos de 5 ms: 5,1 ms es no tener retraso.
-- En las diez décimas de las dos batallas hubo marcha y disparos.
+- **Con bots ligeros, los sistemas doblan la CPU**, la de los bots y la del worker, pero suman sólo 0,14 núcleos. La observación ocupa
+  3,8 veces más y el bot contesta en menos de 10 ms en el 99 % de los turnos.
+- **En RAM no se distingue la diferencia**: entre clásica y sistemas hay lo mismo que entre dos clásicas.
+- **Con bots pesados, algunas respuestas llegan después de la observación siguiente**, aunque dentro del plazo. Nadie queda
+  descalificado. Los bots y el worker gastan 3,7 de los 4 núcleos de esa máquina, así que puede ser falta de CPU allí y no en el
+  servidor. Cada caso se midió una vez: que con sistemas haya más (2153 frente a 621) está por confirmar.
+- Con pesados no se da el tiempo de respuesta: la que llega tarde se cuenta desde la observación siguiente y sale más corta.
+- El ritmo real va entre un 1 y un 2 % más lento que el ideal; con bots pesados, entre un 3 y un 4 %.
+- La CPU de los bots se cuenta desde el primer tick, sin el arranque. Se lee cada 2 s, así que puede faltar el último tramo.
+- En las diez décimas de todas las batallas hubo marcha y disparos.
 
 ## ¿Cabe en la máquina?
 
-El servidor de referencia tiene 6 vCPU y 6,84 GB. **Estimado: un 4v4 con sistemas cabe con mucho margen**, con bots como los medidos y
-una batalla a la vez.
+El servidor de referencia tiene 6 vCPU y 6,84 GB, y juega una batalla a la vez. **Con bots ligeros, una 4v4 con sistemas cabe. Con ocho
+bots cerca de su tope cabe sólo si no se graba a la vez.** Nada de esto se ha medido con sistemas en el propio servidor.
 
-| | Medido | Estimado para el servidor |
+Medido en el servidor con una versión anterior, una sola 4v4 clásica de 196 s, sin emitir (23 de noviembre de 2026):
+
+| | CPU (núcleos) | RAM |
 |---|---|---|
-| CPU que añaden los sistemas | 0,08 núcleos en la máquina de CI | Unos 0,3 núcleos: los bots de una 4v4 gastan allí unas 4 veces más (0,2 CPU frente a 0,05) |
-| RAM que añaden los sistemas | 39 MiB | Lo mismo |
-| RAM libre con una 4v4 clásica | 4,9 GiB, y 4,3 GiB si además se graba ([medido en el servidor](../operations/streaming.md#medicion-2026-12-31)) | Con sistemas, unos 40 MiB menos |
-| CPU del streamer al grabar | 2,26 ([medido en el servidor](../operations/streaming.md#medicion-2027-01-01)) | Igual |
+| Ocho bots | 0,06–0,11; 0,2 en [otra 4v4 más reciente](../operations/streaming.md#medicion-2026-12-31) | 19 MiB cada uno |
+| `tournament-worker` | 0,09 de media; pico de 1,55 | 252 MiB de pico |
+| El resto de servicios, en batalla o en reposo | menos de 0,10 en total | |
+| Disponible en la máquina | | 5,0 GiB como mínimo |
 
-- La RAM libre del servidor ya descuenta el resto de servicios. **Su CPU no está documentada**, así que no hay una suma total de CPU.
-- El factor 4 compara bots y batallas distintos: es un orden de magnitud.
-- **El tope lo ponen los bots.** Ocho que agoten su límite suman 4 CPU y 2 GiB. Con una grabación de 2,26 CPU pasarían de las 6 vCPU, con
-  sistemas o sin ellos.
+Estimado para el servidor, sumando lo anterior y las proporciones de los contenedores:
+
+| | 4v4 clásica | 4v4 con sistemas | Ocho bots en su tope |
+|---|---|---|---|
+| Bots (núcleos) | 0,2 | 0,4 | 4,0 |
+| Worker (núcleos) | 0,1 | 0,2 | 0,2 |
+| Resto de servicios (núcleos) | 0,1 | 0,1 | 0,1 |
+| **Suma, de 6** | **0,4** | **0,7** | **4,3** |
+| Suma si además se graba: 2,26 más ([medido](../operations/streaming.md#medicion-2027-01-01)) | 2,7 | 3,0 | **6,6: no cabe** |
+
+- **El riesgo son los bots, no los sistemas.** Quien escribe el bot decide cuánto gasta, y en una clásica pasa lo mismo.
+- La grabación ya pierde a veces más del 1 % de fotogramas con una 4v4 clásica y bots ligeros: su margen se acaba antes que la CPU.
+- De RAM quedan [4,9 GiB](../operations/streaming.md#medicion-2026-12-31) libres con una 4v4 clásica y
+  [4,3 GiB](../operations/streaming.md#medicion-2027-01-01) si se graba. Aunque
+  los ocho bots y el worker llenaran sus límites, que son 2,6 GiB más de lo que gastan, quedarían 1,7 GiB. Es un cálculo, no una medida.
+- Las sumas son de medias: un pico del worker puede coincidir con otro.
 
 ## En qué se va el tiempo
 
@@ -173,6 +194,6 @@ en tres rondas: puede quedar un encarecimiento pequeño que esta bisección, hec
 ## Qué falta por medir
 
 - El 4v4 con sistemas en el propio servidor, con el resto de servicios en marcha.
-- La CPU del resto de servicios, para poder dar la suma.
-- Ocho bots que agoten su CPU, y mapas con obstáculos: aquí todo ocurre en un mapa vacío.
+- Los bots pesados en una máquina con CPU de sobra, y repetidos: hace falta para saber si los sistemas retrasan más respuestas.
+- Mapas con obstáculos: aquí todo ocurre en un mapa vacío.
 - La tanda 2. Estas cifras son del motor con energía, existencias, masa variable y monturas, sin señales, carga en marcha ni reparación.
