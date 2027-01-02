@@ -285,6 +285,18 @@ describe("reparación", () => {
     expect(me.results.at(-1)).toMatchObject({ status: "interrupted", code: "not_stopped" });
   });
 
+  it("[PARAR] un descalificado deja de reparar", async () => {
+    const { b } = await play(VEHICLE_HOLD, { 1: repair });
+    wound(b, "turret_main", 15);
+    steps(b, 20);
+    car(b).disqualified = true;
+    steps(b, 2);
+    const spent = units(b, "repair_kit");
+    expect(handling(b).open).toBeNull();
+    steps(b, 40);
+    expect(units(b, "repair_kit")).toBe(spent);
+  });
+
   it("[HASH] la orden abierta entra en el hash y el replay se vuelve a simular igual", async () => {
     const attach = (plan: Record<number, object>) => (b: Battle) => {
       b.attachBot("veh_1", new Planned("b1"));

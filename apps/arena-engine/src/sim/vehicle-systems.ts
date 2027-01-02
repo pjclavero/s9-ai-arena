@@ -542,7 +542,8 @@ export class BattleSystems {
       if (v.systems.repairHit || kit.hp <= 0) return "interrupted_by_damage";
       if (kit.offline || v.lastMove.throttle !== 0 || v.lastMove.steer !== 0) return "cancelled";
       if (!isStopped(pose)) return "not_stopped";
-      if (v.systems.unpowered.includes(slot)) return "component_inactive";
+      // Un descalificado sigue en el campo, pero ya no alimenta nada.
+      if (v.disqualified || v.systems.unpowered.includes(slot)) return "component_inactive";
     }
     return this.cancelled.has(v.id) ? "cancelled" : undefined;
   }
