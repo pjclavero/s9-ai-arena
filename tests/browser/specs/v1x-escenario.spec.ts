@@ -265,7 +265,7 @@ test.describe("@escenario competición completa en pantalla", () => {
       await put(t.p, `/tournaments/${tid}/teams/${t.id}/roster`, { version: 0, reserves });
     }
     // El worker tiene un solo hueco: hasta que no acabe lo que dejó la fase anterior no puede hacer el calendario.
-    for (const status of ["running", "queued"])
+    for (const status of ["scheduled", "running"])
       await expect
         .poll(async () => (await admin.api.ok<{ items: unknown[] }>("GET", `/battles?status=${status}`)).items.length, {
           timeout: 600_000,
