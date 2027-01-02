@@ -1,0 +1,47 @@
+# Mutantes de scripts/hardening/ en un runner de GitHub: el script se niega a correr en la máquina de desarrollo, porque son
+# tandas pesadas. Sólo a mano; informa, no es obligatorio para fusionar.
+#   gh workflow run hardening-mutants.yml --ref <rama> -f matrix=g1 -f ids=F3
+name: hardening-mutants
+
+on:
+  workflow_dispatch:
+    inputs:
+      matrix:
+        description: "Matriz"
+        type: choice
+        options: [g1, mc, md, mb]
+        default: g1
+      ids:
+        description: "Mutantes, separados por comas; vacío = todos"
+        default: ""
+  # GitHub sólo deja lanzar a mano un flujo que ya conoce: la primera vez corre al subir este fichero, con F3.
+  push:
+    branches: ["v2x/**"]
+    paths: [".github/workflows/hardening-mutants.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15.0"
+          cache: npm
+      - run: npm ci
+      - name: Mutantes
+        env:
+          MATRIX: ${{ inputs.matrix || 'g1' }}
+          IDS: ${{ github.event_name == 'push' && 'F3' || inputs.ids }}
+          S9_HEAVY_LOCK: ${{ runner.temp }}/mutants.lock
+          S9_MUT_LOGDIR: ${{ runner.temp }}
+        run: |
+          [[ "$IDS" =~ ^[A-Za-z0-9,_-]*$ ]] || { echo "ids no válidos"; exit 2; }
+          rc=0
+          bash scripts/hardening/run-mutants.sh "$MATRIX" . "$RUNNER_TEMP/mutants.json" "$IDS" || rc=$?
+          cat "$RUNNER_TEMP/mutants.json" || true
+          exit "$rc"
