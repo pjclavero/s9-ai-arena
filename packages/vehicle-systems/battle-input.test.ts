@@ -51,6 +51,21 @@ describe("entrada del motor", () => {
   });
 });
 
+describe("[ARMA_SIN_ENERGIA] un arma que no podría disparar nunca se rechaza", () => {
+  // Cañón: 12 EU por disparo × 30 ticks + 1,5 EU/s de consumo. El generador aporta además lo que genera.
+  const generator = EXAMPLE_CATALOG.components.find((c) => c.id === "power.trial_generator")!;
+  const limit = 12 * 30 + 1.5 - generator.generationEUs!;
+  it.each([
+    [limit, []],
+    [limit - 0.001, ["weapon_underpowered"]],
+    [20, ["weapon_underpowered"]],
+  ])("descarga de %s EU/s", (maxDischargeEUs, expected) => {
+    const catalog = structuredClone(EXAMPLE_CATALOG);
+    catalog.components.find((c) => c.id === generator.id)!.battery!.maxDischargeEUs = maxDischargeEUs;
+    expect(validateVehicle(VEHICLE_HOLD, catalog, { budgetCredits: null }).map((i) => i.code)).toEqual(expected);
+  });
+});
+
 describe("[REF_UNICA] una ficha sólo se nombra de una forma", () => {
   const edits: [string, (c: VehicleConfig, v: string) => void][] = [
     ["chasis", (c, v) => void (c.chassis = c.chassis.replace("@1", v))],

@@ -209,7 +209,8 @@ const components: ComponentDef[] = [
     ...existing(generator),
     id: "power.trial_generator",
     name: "Generador de ensayo con consumo",
-    battery: { maxChargeEUs: 10, maxDischargeEUs: 20 },
+    // Un disparo del cañón pide 12 EU en UN tick, que son 360 EU/s.
+    battery: { maxChargeEUs: 10, maxDischargeEUs: 600 },
     converter: { source: "fuel", resource: "fuel.trial_diesel", efficiencyPermille: 350, euPerUnit: 3 },
   },
   {

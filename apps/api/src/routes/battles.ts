@@ -44,6 +44,12 @@ import { ratingReturnPending } from "../services/battle-annulment.js"; // v1x:A
 import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
+import {
+  assertTrialRuleset,
+  freezeTrialBattle,
+  isTrialCatalogName,
+  resolveTrialBattle,
+} from "../services/trial-catalog.js"; // v2x:H
 import { battleSeedFields } from "../seed-disclosure.js";
 import { freezePracticeMemory } from "../services/memory-battles.js";
 import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfEnabled } from "../ctf-practice.js";
@@ -180,6 +186,7 @@ export function battleToJson(
     tournamentId: b.tournament_id ?? undefined,
     status: b.status,
     official: b.official,
+    ...(isTrialCatalogName(rulesOf(b)?.catalogVersion) ? { trial: true } : {}), // v2x:H
     mode: b.mode,
     rulesetId: b.ruleset_id ?? undefined,
     mapId: b.map_id ?? undefined, // mapa secreto sin empezar
@@ -686,13 +693,29 @@ export function battleRoutes(
     // compartida con POST /battles/rules-check (services/battle-participants.ts).
     await assertParticipantsUsable(db, req.auth, participants);
 
+    // v2x:H · catálogo de ensayo: sólo si la práctica lo pide (`trial`) y la instancia lo permite.
+    const trial = await resolveTrialBattle(
+      db,
+      req.auth,
+      req.body?.trial,
+      participants,
+      content.ruleset.forbiddenCategories,
+    );
+
     // R-RULES (ADR-021) · reglas: preset/personalizado/clásico, topes de créditos y
     // masa con los loadouts REALES, y la COPIA INMUTABLE que jugará el worker.
     const rulesBuild = await buildBattleRules(
       db,
-      { mode, rulesetId, rules: req.body?.rules, participants },
+      {
+        mode,
+        rulesetId,
+        rules: req.body?.rules,
+        participants,
+        ...(trial ? { trial: { catalogVersion: trial.input.catalog.version, entries: trial.entries } } : {}),
+      },
       { viewer: compositionViewer(req.auth) },
     );
+    if (trial) assertTrialRuleset(rulesBuild.snapshot?.engineRuleset);
 
     // Una sola transacción: batalla + participantes + trabajo. Antes eran tres
     // escrituras sueltas (una batalla podía quedar sin trabajo, o sin participantes).
@@ -718,6 +741,7 @@ export function battleRoutes(
           team: p.team,
         })),
       );
+      if (trial) await freezeTrialBattle(trx, row.id, trial);
       // v1x:F · qué bots aprenden en esta práctica y de qué rama parten (apagado por defecto: no hace nada).
       await freezePracticeMemory(trx, row.id, req.auth!.userId);
       // AUTORIDAD ÚNICA (TD-002): la batalla la ejecuta el tournament-worker. El

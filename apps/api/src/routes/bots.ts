@@ -29,6 +29,7 @@ import { decodePackage, PackageValidationError } from "../services/source-packag
 import { diffFiles } from "../services/bot-version-diff.js";
 import { findVersionArtifact } from "../../../bot-manager/src/launch-verify.js";
 import type { Auth } from "../services/bots.js";
+import { assertSameChassis } from "../services/trial-catalog.js"; // v2x:H
 import { battleEligibilityOf, COMPETITION_STATES } from "../services/version-eligibility.js";
 import { audit } from "../audit.js";
 import { assertCatalogSelectable } from "../services/moderation.js";
@@ -470,6 +471,7 @@ export function botRoutes(db: Db, botManager: BotManagerClient, limiters?: BotBu
       const loadout = await db("bot_loadouts").where({ bot_id: bot.id, revision: rev }).first();
       if (!loadout) throw badRequest(`loadoutRevision ${loadoutRevision} no existe para este bot`);
       await assertLoadoutRevisionUsable(db, bot.id as string, rev);
+      await assertSameChassis(db, bot.id as string, loadout.chassis); // v2x:H
 
       // A9.13 · «nueva versión desde X»: la versión de partida queda registrada.
       let parentVersion: number | null = null;

@@ -50,6 +50,7 @@ import { ROLE_RANK } from "../openapi.js";
 import { assertCanManageTournament, canManageTournament } from "../services/tournament-access.js";
 // H6 (issue #10) · La tabla por equipos es la de E9; se importa, no se duplica.
 import { frozenRules, tableWithRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { rejectTrialCatalog } from "../services/trial-catalog.js"; // v2x:H
 import { freezeTournamentRules } from "../services/rule-templates.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
@@ -273,6 +274,7 @@ export function tournamentRoutes(
   });
 
   defineOperation(router, "createTournament", async (req, res) => {
+    rejectTrialCatalog(req.body); // v2x:H
     const {
       name,
       format,
