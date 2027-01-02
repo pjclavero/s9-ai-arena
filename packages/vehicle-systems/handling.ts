@@ -72,7 +72,10 @@ export interface HandlingInput {
    * quedarse sin kit sólo paran una reparación; `cancelled` para cualquiera.
    */
   stop?: HandlingStop;
-  /** Salud de una pieza montada al empezar el tick. `undefined` = no se puede reparar (un bidón). */
+  /**
+   * Salud de una pieza montada al empezar el tick. `hpMax` es el de su ficha, el mismo que mira
+   * `auditHandling`. `undefined` = no se puede reparar (un bidón).
+   */
   part: (component: InstanceId) => { hp: number; hpMax: number } | undefined;
 }
 

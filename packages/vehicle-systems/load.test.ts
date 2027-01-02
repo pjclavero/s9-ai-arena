@@ -162,6 +162,6 @@ describe("prueba 2 · la misma carga en bodega y fuera", () => {
       1,
       both,
     );
-    expect(results.map((r) => (r.ok ? "bien" : r.code))).toEqual(["bien", "zone_limit"]);
+    expect(results.map((r) => (r.ok === false ? r.code : "bien"))).toEqual(["bien", "zone_limit"]);
   });
 });
