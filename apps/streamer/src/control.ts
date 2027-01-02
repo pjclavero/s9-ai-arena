@@ -198,6 +198,19 @@ export function createControlServer(opts: ControlOptions): Server {
   }
 
   let jpegBusy = false;
+  /** Borrados en marcha, y lo que se ha protegido mientras duraban. */
+  let deletions = 0;
+  const vetoed = new Set<string>();
+  const isVetoed = (name: string) => vetoed.has(name);
+  async function deleting<T>(fn: () => Promise<T>): Promise<T> {
+    deletions++;
+    try {
+      return await fn();
+    } finally {
+      if (--deletions === 0) vetoed.clear();
+    }
+  }
+
   return createServer((req, res) => {
     const respond = (status: number, body: unknown, contentType = "application/json") => {
       res.writeHead(status, { "content-type": contentType, "cache-control": "no-store" });
@@ -381,7 +394,14 @@ export function createControlServer(opts: ControlOptions): Server {
 
     if (req.method !== "POST") return respond(404, { error: "not_found" });
     if (
-      !["/control/start", "/control/stop", "/control/test", "/recordings/retention", "/recordings/delete"].includes(url)
+      ![
+        "/control/start",
+        "/control/stop",
+        "/control/test",
+        "/recordings/retention",
+        "/recordings/delete",
+        "/recordings/protect",
+      ].includes(url)
     ) {
       return respond(404, { error: "not_found" });
     }
@@ -425,16 +445,32 @@ export function createControlServer(opts: ControlOptions): Server {
           return respond(200, { state: supervisor.state, wasActive });
         }
 
-        // MB-045 · una orden que llega tarde (la API ya dio el plazo por vencido y soltó su cerrojo) no borra nada:
+        // MB-045 · la API avisa de una protección ANTES de darla por buena. Si queda un borrado en marcha que ella ya dio
+        // por perdido, ese fichero se salta. No depende de relojes; el plazo de abajo cubre el caso de que no llegue.
+        if (url === "/recordings/protect") {
+          const names = parseRecordingNames(body.names);
+          if (!names) return respond(400, { error: "names inválido" });
+          if (deletions > 0) for (const n of names) vetoed.add(n);
+          return respond(200, { ok: true });
+        }
+
+        // MB-045 · una orden que llega tarde (la API ya dio el plazo por vencido y soltó su turno) no borra nada:
         // entretanto alguien pudo proteger una de esas grabaciones.
-        if (url.startsWith("/recordings/") && typeof body.notAfter === "number" && now() > body.notAfter) {
+        const { notAfter } = body;
+        const expired = () => typeof notAfter === "number" && now() > notAfter;
+        if (url.startsWith("/recordings/") && expired()) {
           return respond(409, { error: "order_expired" });
         }
 
         if (url === "/recordings/delete") {
           const names = parseRecordingNames(body.names);
           if (!names || names.length === 0) return respond(400, { error: "names inválido" });
-          const result = deleteRecordings(config.recordDir, names, () => supervisor.recordingsInProgress);
+          const result = await deleting(() =>
+            deleteRecordings(config.recordDir, names, () => supervisor.recordingsInProgress, {
+              expired,
+              vetoed: isVetoed,
+            }),
+          );
           logger("info", "borrado de grabaciones", { deleted: result.deleted.length, skipped: result.skipped.length });
           return respond(200, result);
         }
@@ -444,10 +480,14 @@ export function createControlServer(opts: ControlOptions): Server {
           if (!protectedNames) return respond(400, { error: "protected inválido" });
           const policy = validateRetentionPolicy(body.policy);
           if (typeof policy === "string") return respond(400, { error: policy });
-          const result = applyRetention(config.recordDir, policy, supervisor.recordingsInProgress, {
-            dryRun: body.dryRun === true,
-            protectedNames: new Set(protectedNames),
-          });
+          const result = await deleting(() =>
+            applyRetention(config.recordDir, policy, supervisor.recordingsInProgress, {
+              dryRun: body.dryRun === true,
+              protectedNames: new Set(protectedNames),
+              expired,
+              vetoed: isVetoed,
+            }),
+          );
           logger("info", "retención de grabaciones", {
             dryRun: result.dryRun,
             deleted: result.deleted.length,

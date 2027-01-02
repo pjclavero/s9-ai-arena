@@ -50,7 +50,7 @@ import { effectiveValue, SYSTEM_SETTINGS_REGISTRY } from "../../../../packages/s
 import { STREAM_RATE_CONTROL } from "../../../../packages/system-settings/operation-settings.js";
 import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/reader.js";
 import { isMaintenanceActive } from "../services/admin-backups.js";
-import { markDeleted, orderDeadline, protectedNamesFor, withRecordingsLock } from "../services/recordings.js";
+import { markDeleted, protectedNamesFor, sendDeletion, withRecordingsTurn } from "../services/recordings.js";
 import type { BattleVisibility } from "../battle-access.js";
 import {
   appliedConfig,
@@ -1296,7 +1296,7 @@ export function startOrphanReconciler(db: Db, streamer: StreamerClient, everyMs 
  * API audita CADA borrado.
  *
  * MB-045 · Las protegidas las sabe la API y se las manda en cada orden, también al simular: la previsualización y la
- * limpieza son la misma función del streamer con los mismos datos. Todo va en el turno de `withRecordingsLock`, para que
+ * limpieza son la misma función del streamer con los mismos datos. Todo va en el turno de `withRecordingsTurn`, para que
  * nadie proteja una grabación a mitad de una limpieza que aún no lo sabe.
  */
 export async function runRetention(
@@ -1315,19 +1315,12 @@ export async function runRetention(
   if (policy.maxAgeDays === null && policy.maxTotalBytes === null) {
     throw badRequest("La política de retención no tiene edad ni tamaño máximo");
   }
-  return withRecordingsLock(db, async (trx) => {
-    let r;
-    try {
-      r = await streamer.call<Record<string, unknown>>("POST", "/recordings/retention", {
-        policy,
-        dryRun: o.dryRun,
-        protected: await protectedNamesFor(trx, streamer),
-        notAfter: orderDeadline(),
-      });
-    } catch (e) {
-      if (e instanceof ApiError) throw e;
-      throw unavailable((e as Error).message);
-    }
+  const work = withRecordingsTurn(db, async () => {
+    const r = await sendDeletion<Record<string, unknown>>(streamer, "/recordings/retention", {
+      policy,
+      dryRun: o.dryRun,
+      protected: await protectedNamesFor(db, streamer),
+    });
     if (!r.ok) throw new ApiError(502, "streamer_error", String(r.body.error ?? "retención rechazada"));
     if (o.dryRun) return r.body;
     const deleted = (r.body.deleted ?? []) as {
@@ -1336,29 +1329,45 @@ export async function runRetention(
       modifiedAt: string;
       reason: "age" | "size";
     }[];
-    for (const d of deleted) {
+    await db.transaction(async (trx) => {
+      for (const d of deleted) {
+        await audit(trx, {
+          actorId: o.actorId,
+          action: "streaming.recording.deleted",
+          target: `recording:${d.name}`,
+          detail: { sizeBytes: d.sizeBytes, modifiedAt: d.modifiedAt, reason: d.reason, trigger: o.trigger, policy },
+          correlationId: o.correlationId,
+        });
+      }
       await audit(trx, {
         actorId: o.actorId,
-        action: "streaming.recording.deleted",
-        target: `recording:${d.name}`,
-        detail: { sizeBytes: d.sizeBytes, modifiedAt: d.modifiedAt, reason: d.reason, trigger: o.trigger, policy },
+        action: "streaming.retention.run",
+        target: "streaming:recordings",
+        detail: {
+          trigger: o.trigger,
+          policy,
+          deleted: deleted.length,
+          errors: (r.body.errors as unknown[] | undefined)?.length ?? 0,
+        },
+        correlationId: o.correlationId,
+      });
+      await markDeleted(trx, deleted);
+    });
+    return r.body;
+  });
+  return work.catch(async (e) => {
+    if (!(e instanceof StreamerUnavailable)) throw e;
+    // Pudo borrar y no llegar la respuesta: que al menos conste que se pidió.
+    if (!o.dryRun && e.maybeExecuted) {
+      await audit(db, {
+        actorId: o.actorId,
+        action: "streaming.retention.unconfirmed",
+        target: "streaming:recordings",
+        detail: { trigger: o.trigger, policy },
         correlationId: o.correlationId,
       });
     }
-    await audit(trx, {
-      actorId: o.actorId,
-      action: "streaming.retention.run",
-      target: "streaming:recordings",
-      detail: {
-        trigger: o.trigger,
-        policy,
-        deleted: deleted.length,
-        errors: (r.body.errors as unknown[] | undefined)?.length ?? 0,
-      },
-      correlationId: o.correlationId,
-    });
-    await markDeleted(trx, deleted);
-    return r.body;
+    throw unavailable(e.message);
   });
 }
 

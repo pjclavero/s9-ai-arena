@@ -39,7 +39,7 @@ runtimeSettings.start();
 const { RECORDINGS_DIR, RECORDINGS_STREAMER_FLAG } = process.env;
 const streamer =
   RECORDINGS_DIR && RECORDINGS_STREAMER_FLAG
-    ? await startRecordingsEnv(RECORDINGS_DIR, RECORDINGS_STREAMER_FLAG)
+    ? await startRecordingsEnv(h.db, RECORDINGS_DIR, RECORDINGS_STREAMER_FLAG)
     : undefined;
 root.use(createApp({ db: h.db, trustProxyHops: 2, runtimeSettings, streamer }));
 

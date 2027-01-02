@@ -3125,9 +3125,9 @@ paths:
                       properties:
                         id: { type: string, format: uuid }
                         fileName: { type: [string, 'null'] }
-                        reason: { type: string, enum: [not_found, protected, in_progress, error] }
+                        reason: { type: string, enum: [not_found, protected, in_progress, expired, error] }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '409': { description: El streamer instalado no sabe borrar, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: El streamer instalado no sabe borrar o hay otro borrado en marcha, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '502': { description: El streamer ha rechazado la orden, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '503': { description: Streamer no disponible, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
@@ -3154,6 +3154,7 @@ paths:
                 properties: { id: { type: string, format: uuid }, protected: { type: boolean } }
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Hay un borrado o una limpieza en marcha, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/streaming/recordings/{recordingId}/access:
     parameters: [{ name: recordingId, in: path, required: true, schema: { type: string, format: uuid } }]
@@ -3222,7 +3223,7 @@ paths:
       responses:
         '200': { description: Resultado, content: { application/json: { schema: { type: object } } } }
         '400': { $ref: '#/components/responses/BadRequest' }
-        '409': { description: Hay grabaciones protegidas y el streamer instalado no las respetaría, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: Hay protegidas y el streamer instalado no las respetaría o hay otro borrado en marcha, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '503': { description: Streamer no disponible, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /admin/streaming/audit:
@@ -6079,7 +6080,7 @@ components:
           properties: { id: { type: string, format: uuid }, name: { type: string } }
         battles:
           type: array
-          description: Batallas jugadas mientras se grababa
+          description: Batallas emitidas mientras se grababa (con su retardo). Falta la elegida si no se jugó entonces
           items:
             type: object
             properties:

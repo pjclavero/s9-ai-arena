@@ -397,7 +397,7 @@ describe("EQ6b · API interna de control del streamer", () => {
 });
 
 describe("EQ6b · llenar el disco: la retención no toca lo que no debe", () => {
-  it("CONTROL · tamaño máximo mínimo (1 MiB) y edad 1 día: borra sólo MP4 regulares viejos; nunca el que se graba, ni enlaces, ni directorios, ni replays (tampoco por hardlink)", () => {
+  it("CONTROL · tamaño máximo mínimo (1 MiB) y edad 1 día: borra sólo MP4 regulares viejos; nunca el que se graba, ni enlaces, ni directorios, ni replays (tampoco por hardlink)", async () => {
     const root = mkdtempSync(join(tmpdir(), "eq6b-ret-"));
     const video = join(root, "video");
     mkdirSync(video);
@@ -418,7 +418,7 @@ describe("EQ6b · llenar el disco: la retención no toca lo que no debe", () => 
     writeFileSync(join(video, "broadcast-2026-01-05T00-00-00-000Z.mp4", "dentro.replay"), "x");
     mk("broadcast-evil.mp4", 4096);
     mk("../../x.mp4".replace(/[./]/g, "_"), 4096);
-    const r = applyRetention(video, { maxAgeDays: 1, maxTotalBytes: 1024 * 1024 }, current);
+    const r = await applyRetention(video, { maxAgeDays: 1, maxTotalBytes: 1024 * 1024 }, current);
     const deleted = r.deleted.map((d) => d.name).sort();
     expect(existsSync(current)).toBe(true);
     expect(existsSync(replay)).toBe(true);

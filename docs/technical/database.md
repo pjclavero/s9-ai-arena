@@ -55,7 +55,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `043_deployment` | `formations`, `tournament_map_policies`, `tournament_setups`, `map_decisions` y `battle_deployments`; en `battles`, `home_team`, y el mapa puede faltar en una batalla sin empezar ([mapas, bandos y despliegue](deployment.md)) |
 | `044_bot_memory` | memoria de los bots: configuración, política por torneo, espacios, instantáneas, memoria con la que empieza cada batalla y registro legible. Apagada al nacer. Ver [bot-memory.md](bot-memory.md) |
 | `045_champion_review` | `tournaments.champion_status` (`firm` en los que ya había) y `tournament_champion_events`, el historial del campeón, que sólo crece ([champion-review.md](champion-review.md)) |
-| `048_streaming_recordings` | `streaming_recordings`: una fila por vídeo MP4, con su identificador, lo que se sabe de él y si está protegido. Los vídeos siguen en disco ([ADR-041](../adr/ADR-041-gestion-de-grabaciones.md)) |
+| `048_streaming_recordings` | `streaming_recordings`: una fila por vídeo MP4, con su identificador, lo que se sabe de él y si está protegido. `streaming_recordings_turn`: el turno para proteger, borrar y limpiar. Los vídeos siguen en disco ([ADR-041](../adr/ADR-041-gestion-de-grabaciones.md)) |
 
 ## Cómo se aplican
 

@@ -156,8 +156,36 @@ it("[WEB_REC_FILTROS] los filtros y «Cargar más» van al servidor", async () =
 it("[WEB_REC_AVISOS] dice cuándo no responde el streamer y cuándo la lista puede estar anticuada", async () => {
   page = view([item(1)], { streamerReachable: false, folderReadable: false, disk: null });
   render(<RecordingsSection />);
-  expect((await screen.findByTestId("rec-no-streamer")).textContent).toContain("no borrar");
+  expect((await screen.findByTestId("rec-no-streamer")).textContent).toContain("«Borrar» está desactivado");
   expect(screen.getByTestId("rec-stale").textContent).toContain("última lista conocida");
   expect(screen.getByTestId("rec-summary").textContent).toContain("disponible en disco No se sabe");
   expect(disabled(row(page.items[0]).getByRole("button", { name: /^Descargar/ }))).toBe(true);
+  // Sin streamer no hay quien borre: todo lo de borrar, desactivado y con su motivo.
+  const del = row(page.items[0]).getByRole("button", { name: /^Borrar/ });
+  expect(disabled(del)).toBe(true);
+  expect(document.getElementById(del.getAttribute("aria-describedby")!)?.textContent).toContain("streamer no responde");
+  expect(disabled(screen.getByTestId("rec-select-all"))).toBe(true);
+  expect((row(page.items[0]).getByRole("checkbox") as HTMLInputElement).disabled).toBe(true);
+});
+
+it("[WEB_REC_BATALLA] una batalla elegida que no se emitió en ese rato no se da por grabada", async () => {
+  const r = item(1, {
+    session: { id: "s", startedAt: "2026-10-01T09:59:00Z", stoppedAt: null },
+    target: { kind: "battle", id: "b9" },
+  });
+  page = view([r]);
+  render(<RecordingsSection />);
+  await screen.findByTestId("rec-table");
+  expect(row(r).getByText(/pero no consta en ese rato/).textContent).toContain("No se sabe");
+});
+
+it("[WEB_REC_CAMBIO] al proteger avisa a la página, para que retire una simulación que ya no vale", async () => {
+  const r = item(1);
+  page = view([r]);
+  const onChanged = vi.fn();
+  render(<RecordingsSection onChanged={onChanged} />);
+  await screen.findByTestId("rec-table");
+  expect(onChanged).not.toHaveBeenCalled();
+  fireEvent.click(row(r).getByRole("button", { name: /^Proteger/ }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
 });

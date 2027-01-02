@@ -36,6 +36,14 @@ export const m048_streaming_recordings: Migration = {
         CHECK (protected = (protected_at IS NOT NULL))
       );
       CREATE INDEX streaming_recordings_list ON streaming_recordings (started_at DESC, id DESC) WHERE deleted_at IS NULL;
+
+      -- El turno para proteger, borrar y limpiar: una fila. Caduca solo, por si quien lo tiene se muere.
+      CREATE TABLE streaming_recordings_turn (
+        id         integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+        holder     uuid,
+        busy_until timestamptz NOT NULL DEFAULT '-infinity'
+      );
+      INSERT INTO streaming_recordings_turn (id) VALUES (1);
     `);
   },
   async rollbackLoss(db) {
@@ -43,6 +51,6 @@ export const m048_streaming_recordings: Migration = {
     return rows[0].n === 0 ? null : `dejaría sin protección frente a la limpieza ${rows[0].n} grabaciones`;
   },
   async down(db) {
-    await db.raw(`DROP TABLE streaming_recordings`);
+    await db.raw(`DROP TABLE streaming_recordings_turn; DROP TABLE streaming_recordings`);
   },
 };

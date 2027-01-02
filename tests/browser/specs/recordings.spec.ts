@@ -4,7 +4,7 @@
  */
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { login, shot } from "./helpers.js";
 import { runAxe } from "./ux-e-lib.js";
 
@@ -18,6 +18,12 @@ async function open(page: Page) {
   await login(page, "admin@dev.arena.local", PASSWORD);
   await page.goto("/#/streaming?tab=recordings");
   await expect(page.getByTestId("rec-table")).toBeVisible();
+}
+
+/** Desde arriba: en una captura de página entera, el menú fijo sale a la altura del desplazamiento. */
+async function capture(page: Page, info: TestInfo, as: string) {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot(page, info, as);
 }
 
 /** El vídeo carga, avanza y salta: no basta con que aparezca el reproductor. */
@@ -52,7 +58,7 @@ test("@fase1 grabaciones con el streamer parado: se listan, se ven y se descarga
   const urls: string[] = [];
   page.on("request", (r) => urls.push(r.url()));
   await open(page);
-  await expect(page.getByTestId("rec-no-streamer")).toContainText("no borrar");
+  await expect(page.getByTestId("rec-no-streamer")).toContainText("«Borrar» está desactivado");
   await expect(page.getByTestId("rec-no-backup")).toContainText("no están en las copias de seguridad");
   await expect(page.getByTestId("rec-row")).toHaveCount(5);
   await expect(row(page, 1)).toContainText("Completa");
@@ -61,14 +67,15 @@ test("@fase1 grabaciones con el streamer parado: se listan, se ven y se descarga
   await expect(row(page, 1)).toContainText("No se sabe");
   await expect(row(page, 3)).toContainText("Incompleta");
   await plays(page, 1);
-  await shot(page, info, "grabaciones-sin-streamer-video");
+  await capture(page, info, "grabaciones-sin-streamer-video");
   await downloads(page, 1);
-  page.once("dialog", (d) => void d.accept());
-  await row(page, 1)
+  for (const b of await page
+    .getByTestId("rec-table")
     .getByRole("button", { name: /^Borrar/ })
-    .click();
-  await expect(page.getByTestId("rec-error")).toContainText("hace falta el streamer");
-  await expect(row(page, 1)).toHaveCount(1);
+    .all()) {
+    await expect(b).toBeDisabled();
+  }
+  await expect(page.getByTestId("rec-select-all")).toBeDisabled();
   const media = urls.filter((u) => u.includes("/media"));
   expect(media.length).toBeGreaterThan(0);
   expect(media.filter((u) => /eyJ|token|ticket/i.test(u))).toEqual([]);
@@ -86,6 +93,31 @@ test("@grabaciones proteger, simular, limpiar y borrar varias: la protegida y la
   await expect(row(page, 5).getByRole("button", { name: /^Borrar/ })).toBeDisabled();
   await plays(page, 2);
   await downloads(page, 2);
+
+  // De una se sabe todo y los enlaces llevan; de la otra, no se sabe. Se busca por torneo y por bot.
+  await expect(row(page, 1)).toContainText("Torneo Copa Grabada");
+  await expect(row(page, 1)).toContainText("grabado-1");
+  await expect(row(page, 2)).toContainText("No se sabe");
+  for (const q of ["copa grabada", "grabado-2"]) {
+    await page.getByTestId("rec-q").fill(q);
+    await page.getByTestId("rec-search").click();
+    await expect(page.getByTestId("rec-row")).toHaveCount(1);
+    await expect(row(page, 1)).toHaveCount(1);
+  }
+  await page.getByTestId("rec-clear").click();
+  await expect(page.getByTestId("rec-row")).toHaveCount(5);
+  await capture(page, info, "grabaciones-contenido");
+  for (const [link, text] of [
+    ["Copa Grabada", "Copa Grabada"],
+    [/grabado-1/, "grabado-1"],
+  ] as const) {
+    await row(page, 1).getByRole("link", { name: link }).click();
+    await expect(page).toHaveURL(/#\/(tournaments|battles)\/[0-9a-f-]{36}/);
+    await expect(page.locator("#root")).toContainText(text);
+    await expect(page.getByTestId("rec-table")).toHaveCount(0);
+    await page.goto("/#/streaming?tab=recordings");
+    await expect(page.getByTestId("rec-table")).toBeVisible();
+  }
 
   await row(page, 1)
     .getByRole("button", { name: /^Proteger/ })
@@ -127,7 +159,7 @@ test("@grabaciones proteger, simular, limpiar y borrar varias: la protegida y la
   await expect(page.getByTestId("rec-result")).toContainText("Borradas: 1");
   await expect(page.getByTestId("rec-result")).toContainText(`${name(4)}: está protegida`);
   await expect(page.getByTestId("rec-row")).toHaveCount(3);
-  await shot(page, info, "grabaciones-borrado-multiple");
+  await capture(page, info, "grabaciones-borrado-multiple");
 
   // La limpieza: simular enseña cuál borraría, y aplicarla borra ésa y deja la protegida y la que se graba.
   await row(page, 4)
@@ -142,10 +174,10 @@ test("@grabaciones proteger, simular, limpiar y borrar varias: la protegida y la
   await expect(page.getByTestId("ret-plan")).toContainText(name(4));
   await expect(page.getByTestId("ret-plan")).toContainText("Protegidas que se quedan: 1");
   await expect(page.getByTestId("rec-row")).toHaveCount(3);
-  await shot(page, info, "grabaciones-simular-limpieza");
+  await capture(page, info, "grabaciones-simular-limpieza");
   page.once("dialog", (d) => void d.accept());
   await page.getByTestId("ret-apply").click();
-  await expect(page.getByTestId("streaming-notice")).toContainText("1 grabaciones borradas");
+  await expect(page.getByTestId("streaming-notice")).toContainText("Borradas: 1 grabación.");
   await expect(page.getByTestId("rec-row")).toHaveCount(2);
   await expect(row(page, 1)).toContainText("Protegida");
   await expect(row(page, 5)).toContainText("Grabando");
@@ -157,7 +189,7 @@ test("@grabaciones proteger, simular, limpiar y borrar varias: la protegida y la
     Math.max(...[document.documentElement, document.getElementById("root")!].map((e) => e.scrollWidth - e.clientWidth)),
   );
   expect(wide).toBeLessThanOrEqual(0);
-  await shot(page, info, "grabaciones-360");
+  await capture(page, info, "grabaciones-360");
 
   await page.getByTestId("streaming-tab-audit").click();
   for (const action of ["play", "download", "protect", "unprotect", "deleted"]) {

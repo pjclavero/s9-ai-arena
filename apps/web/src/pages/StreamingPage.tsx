@@ -34,7 +34,7 @@ import { broadcastReasonText } from "./PublicAccessSettings.js";
 import { ErrorState, FormError, LoadingState, LiveStatus, StatusBadge, type StatusVariant } from "../ui/primitives.js";
 import { helpHref } from "../help/tree.js";
 import { OperationSetting, OperationSettings } from "./admin/OperationSetting.js";
-import { RecordingsSection } from "./admin/RecordingsSection.js";
+import { RecordingsSection, videos } from "./admin/RecordingsSection.js";
 
 // ── tipos del contrato (apps/api/openapi.yaml, tag streaming) ───────────────
 interface Branding {
@@ -176,6 +176,8 @@ export interface Destination {
 interface RetentionResult {
   deleted: { name: string; sizeBytes: number; reason: "age" | "size" }[];
   protectedKept?: number;
+  /** No dio tiempo a borrarlas en esta pasada. */
+  pending?: number;
 }
 interface AuditRow {
   id: string;
@@ -2064,7 +2066,7 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
 
   return (
     <div className="card" data-testid="streaming-recordings">
-      <RecordingsSection key={cleaned} />
+      <RecordingsSection key={cleaned} onChanged={() => setPlan(null)} />
       <h3>Limpieza automática</h3>
       <form
         onSubmit={(e: FormEvent) => {
@@ -2075,6 +2077,7 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
               version: st.settings.version,
               retention: { enabled, maxAgeDays, maxTotalBytes },
             });
+            setPlan(null); // la simulación era de la política anterior
             return "Retención guardada (se aplica al momento).";
           });
         }}
@@ -2144,7 +2147,7 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
               void act("ret-dry", async () => {
                 const r = await api<RetentionResult>("POST", "/admin/streaming/retention", { dryRun: true });
                 setPlan(r);
-                return `Simulación con la política guardada: se borrarían ${r.deleted.length} grabaciones.`;
+                return `Simulación con la política guardada: se ${r.deleted.length === 1 ? "borraría" : "borrarían"} ${videos(r.deleted.length)}.`;
               })
             }
           >
@@ -2160,7 +2163,8 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
                 const r = await api<RetentionResult>("POST", "/admin/streaming/retention", {});
                 setPlan(null);
                 setCleaned((n) => n + 1);
-                return `Retención aplicada: ${r.deleted.length} grabaciones borradas (auditadas).`;
+                const rest = r.pending ? ` Sin tiempo para ${videos(r.pending)}: vuelve a aplicarla.` : "";
+                return `Limpieza hecha. Borradas: ${videos(r.deleted.length)}. Queda en la auditoría.${rest}`;
               });
             }}
           >

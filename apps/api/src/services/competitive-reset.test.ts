@@ -262,6 +262,15 @@ async function seed(db: Db): Promise<void> {
     last4: "ABCD",
     sealed_backup: JSON.stringify({ v: 1, ct: "sobre2" }),
   });
+  await db("streaming_recordings").insert({
+    file_name: "broadcast-2026-10-01T10-00-00-000Z.mp4",
+    started_at: "2026-10-01T10:00:00Z",
+    modified_at: "2026-10-01T10:00:04Z",
+    size_bytes: 10,
+    protected: true,
+    protected_at: "2026-10-02T10:00:00Z",
+    protected_by: U1,
+  });
   await db("streaming_ingests").insert({ platform: "youtube", primary_ingest_url: "rtmps://a.example.test/live2" });
   await db("streaming_settings").where({ id: 1 }).update({ enabled: true, version: 3 });
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });

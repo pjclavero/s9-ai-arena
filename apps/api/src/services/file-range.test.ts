@@ -13,7 +13,7 @@ const SIZE = 50 * 1024 * 1024;
 const dir = mkdtempSync(join(tmpdir(), "mb045-range-"));
 let server: Server;
 /** Ficheros abiertos por la ruta que aún no ha cerrado nadie. */
-let sinCerrar = 0;
+const abiertos = new Set<FileHandle>();
 
 beforeAll(async () => {
   const path = join(dir, "v");
@@ -22,10 +22,10 @@ beforeAll(async () => {
   const app = express();
   app.get("/v", async (req, res) => {
     const fh: FileHandle = await open(path, "r");
-    sinCerrar++;
+    abiertos.add(fh);
     const close = fh.close.bind(fh);
     fh.close = () => {
-      sinCerrar--;
+      abiertos.delete(fh); // el flujo también lo cierra: cerrar dos veces no hace nada
       return close();
     };
     await sendFile(req, res, fh, { size: SIZE, mtimeMs: 1000 });
@@ -39,7 +39,7 @@ afterAll(async () => {
   rmSync(dir, { recursive: true });
 });
 beforeEach(() => {
-  sinCerrar = 0;
+  abiertos.clear();
 });
 
 const ask = (method: string, headers: Record<string, string>, cancelAfter = Infinity) =>
@@ -65,12 +65,12 @@ it.each([
   ["HEAD", "HEAD", {}, 200, 0],
 ])("[RANGO_CIERRA] %s", async (_what, method, headers, status, bytes) => {
   expect(await ask(method, headers as Record<string, string>)).toEqual({ status, bytes });
-  await expect.poll(() => sinCerrar, { timeout: 1000 }).toBe(0);
+  await expect.poll(() => abiertos.size, { timeout: 1000 }).toBe(0);
 });
 
 it("[RANGO_CANCELA] si el cliente corta a medias, se cierra y el servidor sigue atendiendo", async () => {
   const r = await ask("GET", {}, 1024 * 1024);
   expect(r.bytes).toBeLessThan(SIZE);
-  await expect.poll(() => sinCerrar, { timeout: 1000 }).toBe(0);
+  await expect.poll(() => abiertos.size, { timeout: 1000 }).toBe(0);
   expect((await ask("GET", { Range: "bytes=0-0" })).status).toBe(206);
 });

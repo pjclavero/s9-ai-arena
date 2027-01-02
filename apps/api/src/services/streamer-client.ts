@@ -24,10 +24,17 @@ export interface StreamerClient {
 }
 
 export class StreamerUnavailable extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** La orden pudo llegar: el streamer quizá la ejecutó, o la está ejecutando, aunque no haya respuesta. */
+    readonly maybeExecuted = false,
+  ) {
     super(message);
   }
 }
+
+/** No llegó a haber conexión: la orden no se envió. */
+const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
 
 function readSecret(path: string | undefined): string | null {
   if (!path) return null;
@@ -62,8 +69,9 @@ export class HttpStreamerClient implements StreamerClient {
         body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
         signal: AbortSignal.timeout(this.timeoutMs),
       });
-    } catch {
-      throw new StreamerUnavailable("el streamer no responde");
+    } catch (e) {
+      const code = ((e as Error).cause as NodeJS.ErrnoException | undefined)?.code ?? "";
+      throw new StreamerUnavailable("el streamer no responde", !NOT_SENT.has(code));
     }
     let parsed: unknown = {};
     try {

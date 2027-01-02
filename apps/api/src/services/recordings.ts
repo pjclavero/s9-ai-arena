@@ -11,6 +11,7 @@
  * Proteger, borrar y limpiar se turnan con un cerrojo de la base: quien protege una grabación la protege antes de que
  * empiece un borrado o después de que termine, nunca en medio.
  */
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, open, readdir, statfs, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
@@ -34,7 +35,7 @@ export const MAX_DELETE = 100;
 const SETTLE_MS = 60_000;
 /** Cuánto espera el LISTADO al streamer: con él parado, la pantalla no se queda colgada. */
 const VIEW_TIMEOUT_MS = 3_000;
-/** Plazo de una orden de borrado, menor que el del cliente (10 s): pasado, el streamer ya no la ejecuta. */
+/** Plazo de una orden de borrado, menor que el del cliente (10 s): pasado, el streamer no borra nada más. */
 const ORDER_TTL_MS = 8_000;
 
 export function recordingsDirFromEnv(env: NodeJS.ProcessEnv = process.env): string | null {
@@ -62,8 +63,11 @@ interface FileFacts {
   modifiedAt: Date;
 }
 
-/** La carpeta leída por la API; null = no se puede leer (sin montar, sin permiso o aún sin crear). */
-async function readFolder(dir: string | null): Promise<{ files: Map<string, FileFacts>; disk: Disk | null } | null> {
+/** La carpeta leída por la API; null = no se puede leer. `known`: consta alguna grabación que debería estar en ella. */
+async function readFolder(
+  dir: string | null,
+  known: boolean,
+): Promise<{ files: Map<string, FileFacts>; disk: Disk | null } | null> {
   if (!dir) return null;
   try {
     if (!(await lstat(dir)).isDirectory()) return null;
@@ -75,8 +79,9 @@ async function readFolder(dir: string | null): Promise<{ files: Map<string, File
     }
     const s = await statfs(dir).catch(() => null);
     return { files, disk: s && { totalBytes: s.blocks * s.bsize, freeBytes: s.bavail * s.bsize } };
-  } catch {
-    return null;
+  } catch (e) {
+    // El streamer la crea con la primera grabación. Si ya se conocía alguna, que falte es un problema del volumen.
+    return (e as NodeJS.ErrnoException).code === "ENOENT" && !known ? { files: new Map(), disk: null } : null;
   }
 }
 
@@ -130,25 +135,30 @@ interface StreamerView {
   disk: Disk | null;
 }
 
-async function streamerView(streamer: StreamerClient): Promise<StreamerView | null> {
+/** Llamada que no puede colgar la pantalla: `null` si el streamer no contesta pronto. */
+async function quickCall<T>(streamer: StreamerClient, method: "GET" | "POST", path: string, body?: object) {
   if (!streamer.configured) return null;
   let timer: NodeJS.Timeout | undefined;
   try {
-    const r = await Promise.race([
-      streamer.call<Partial<StreamerView>>("GET", "/recordings"),
+    return await Promise.race([
+      streamer.call<T>(method, path, body as Record<string, unknown> | undefined),
       new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), VIEW_TIMEOUT_MS))),
     ]);
-    if (!r?.ok) return null;
-    return {
-      files: Array.isArray(r.body.files) ? r.body.files : [],
-      features: Array.isArray(r.body.features) ? r.body.features : [],
-      disk: r.body.disk ?? null,
-    };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function streamerView(streamer: StreamerClient): Promise<StreamerView | null> {
+  const r = await quickCall<Partial<StreamerView>>(streamer, "GET", "/recordings");
+  if (!r?.ok) return null;
+  return {
+    files: Array.isArray(r.body.files) ? r.body.files : [],
+    features: Array.isArray(r.body.features) ? r.body.features : [],
+    disk: r.body.disk ?? null,
+  };
 }
 
 // ------------------------------------------------------------------ puesta al día
@@ -174,7 +184,10 @@ export async function syncRecordings(db: Db, deps: RecordingsDeps): Promise<Sync
   // no puede salir en la carpeta. Y el streamer antes que la carpeta: lo que empiece entretanto sale «sin confirmar».
   const rows = new Map<string, any>((await db("streaming_recordings").select()).map((r: any) => [r.file_name, r]));
   const view = await streamerView(deps.streamer);
-  const folder = await readFolder(deps.dir);
+  const folder = await readFolder(
+    deps.dir,
+    [...rows.values()].some((r) => !r.deleted_at),
+  );
   const reported = new Map((view?.files ?? []).map((f) => [f.name, f]));
 
   const present = new Map<string, FileFacts>(folder?.files);
@@ -267,10 +280,18 @@ async function linkSessions(db: Db): Promise<void> {
 // ------------------------------------------------------------------ listado
 
 const END_SQL = `COALESCE(r.started_at + r.duration_ms * interval '1 millisecond', r.modified_at)`;
-/** Batallas de una grabación: la elegida, o las del torneo que se jugaron mientras se grababa. */
+/** Retardo del directo de una batalla: el de `resolveTarget` (streaming.ts). La final de un torneo va sin él. */
+const DELAY_SQL = `(CASE WHEN b.spectator_mode <> 'visible'
+    AND jsonb_typeof(b.rules #> '{engineRuleset,spectator,delaySeconds}') = 'number'
+  THEN (b.rules #>> '{engineRuleset,spectator,delaySeconds}')::float8 ELSE 0 END * interval '1 second')`;
+/**
+ * Batallas que salen en una grabación: la elegida, o las del torneo elegido, si se EMITIERON mientras se grababa. Haber
+ * elegido una batalla no basta: pudo jugarse antes o después.
+ */
 const CONTAINS_SQL = `((s.target_kind = 'battle' AND b.id = s.target_id)
-  OR (s.target_kind = 'tournament' AND b.tournament_id = s.target_id AND b.started_at < ${END_SQL}
-      AND (b.finished_at > r.started_at OR (b.finished_at IS NULL AND b.status = 'running'))))`;
+    OR (s.target_kind = 'tournament' AND b.tournament_id = s.target_id))
+  AND b.started_at + ${DELAY_SQL} < ${END_SQL}
+  AND ((b.status = 'finished' AND b.finished_at + ${DELAY_SQL} > r.started_at) OR b.status = 'running')`;
 
 export interface RecordingFilters {
   q?: string;
@@ -299,7 +320,7 @@ function filtered(db: Db, f: RecordingFilters): Knex.QueryBuilder {
                     WHERE s.target_kind = 'tournament' AND t.id = s.target_id AND ${has("t.name")})
         OR EXISTS (SELECT 1 FROM battles b LEFT JOIN tournaments t ON t.id = b.tournament_id
                      LEFT JOIN participants p ON p.battle_id = b.id LEFT JOIN bots bo ON bo.id = p.bot_id
-                    WHERE ${CONTAINS_SQL}
+                    WHERE (${CONTAINS_SQL})
                       AND (${has("CAST(b.id AS text)")} OR ${has("t.name")} OR ${has("bo.name")})))`;
     q.whereRaw(sql, Array(sql.split("?").length - 1).fill(f.q));
   }
@@ -316,7 +337,7 @@ async function battlesOf(db: Db, ids: string[]) {
   if (ids.length === 0) return { battles, tournaments };
   const rows: any[] = await db("streaming_recordings as r")
     .join("streaming_sessions as s", "s.id", "r.session_id")
-    .joinRaw(`JOIN battles b ON ${CONTAINS_SQL}`)
+    .joinRaw(`JOIN battles b ON (${CONTAINS_SQL})`)
     .leftJoin("tournaments as t", "t.id", "b.tournament_id")
     .whereIn("r.id", ids)
     .orderBy(["b.started_at", "b.id"])
@@ -416,12 +437,52 @@ export interface Actor {
   correlationId?: string;
 }
 
-/** Turno único para proteger, borrar y limpiar, también entre varias instancias de la API. */
-export function withRecordingsLock<T>(db: Db, fn: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
-  return db.transaction(async (trx) => {
-    await trx.raw("SELECT pg_advisory_xact_lock(hashtext('streaming-recordings'))");
-    return fn(trx);
-  });
+/** Cuánto se espera el turno antes de responder «hay otra operación en marcha». */
+const TURN_WAIT_MS = 3_000;
+/** Si la API muere con el turno cogido, se libera solo. Más de lo que puede durar una orden al streamer. */
+const TURN_MAX_MS = 30_000;
+
+/** La orden salió y no se sabe si se ejecutó. `notAfter`: desde entonces el streamer ya no borra nada más. */
+class Unconfirmed extends StreamerUnavailable {
+  constructor(
+    message: string,
+    readonly notAfter: number,
+  ) {
+    super(message, true);
+  }
+}
+
+/**
+ * Turno único para proteger, borrar y limpiar, también entre varias instancias de la API. Es una fila con caducidad, no
+ * un cerrojo: ni quien lo tiene ni quien lo espera retiene una conexión, y un streamer colgado no agota las de la API.
+ * Si no se sabe cómo acabó un borrado, el turno sigue ocupado hasta que vence su plazo.
+ */
+export async function withRecordingsTurn<T>(db: Db, fn: () => Promise<T>): Promise<T> {
+  const holder = randomUUID();
+  const until = Date.now() + TURN_WAIT_MS;
+  const after = (ms: number) => db.raw("now() + ? * interval '1 millisecond'", [Math.max(0, ms)]);
+  while (
+    (await db("streaming_recordings_turn")
+      .where("busy_until", "<=", db.fn.now())
+      .update({ holder, busy_until: after(TURN_MAX_MS) })) === 0
+  ) {
+    if (Date.now() >= until) {
+      throw conflict("recordings_busy", "Hay otro borrado o limpieza de grabaciones en marcha: espera unos segundos");
+    }
+    await new Promise((next) => setTimeout(next, 200));
+  }
+  let keep = 0;
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof Unconfirmed) keep = e.notAfter - Date.now();
+    throw e;
+  } finally {
+    await db("streaming_recordings_turn")
+      .where({ holder })
+      .update({ busy_until: after(keep) })
+      .catch(() => undefined); // caduca solo
+  }
 }
 
 async function liveRow(db: Db, id: string): Promise<any> {
@@ -437,24 +498,31 @@ export async function setProtection(
   on: boolean,
   by: Actor,
 ): Promise<{ id: string; protected: boolean }> {
-  return withRecordingsLock(db, async (trx) => {
-    const row = await liveRow(trx, id);
-    if (on && deps.dir) {
-      const gone = await lstat(join(deps.dir, row.file_name)).then(
-        () => false,
-        (e: NodeJS.ErrnoException) => e.code === "ENOENT",
-      );
-      if (gone) throw goneFile();
+  return withRecordingsTurn(db, async () => {
+    const row = await liveRow(db, id);
+    if (on) {
+      // Primero el streamer, por si aún borra algo que aquí se dio por perdido; después se mira si el vídeo sigue. Así no
+      // se da por protegido lo que va a desaparecer. Si no contesta, queda el plazo de la orden.
+      await quickCall(deps.streamer, "POST", "/recordings/protect", { names: [row.file_name] });
+      if (deps.dir) {
+        const gone = await lstat(join(deps.dir, row.file_name)).then(
+          () => false,
+          (e: NodeJS.ErrnoException) => e.code === "ENOENT",
+        );
+        if (gone) throw goneFile();
+      }
     }
     if (row.protected !== on) {
-      await trx("streaming_recordings")
-        .where({ id: row.id })
-        .update({ protected: on, protected_at: on ? trx.fn.now() : null, protected_by: on ? by.actorId : null });
-      await audit(trx, {
-        ...by,
-        action: on ? "streaming.recording.protect" : "streaming.recording.unprotect",
-        target: `recording:${row.file_name}`,
-        detail: { sizeBytes: Number(row.size_bytes) },
+      await db.transaction(async (trx) => {
+        await trx("streaming_recordings")
+          .where({ id: row.id })
+          .update({ protected: on, protected_at: on ? trx.fn.now() : null, protected_by: on ? by.actorId : null });
+        await audit(trx, {
+          ...by,
+          action: on ? "streaming.recording.protect" : "streaming.recording.unprotect",
+          target: `recording:${row.file_name}`,
+          detail: { sizeBytes: Number(row.size_bytes) },
+        });
       });
     }
     return { id: row.id, protected: on };
@@ -462,8 +530,8 @@ export async function setProtection(
 }
 
 /** Nombres protegidos, para mandarlos al streamer. Con un streamer que no los respetaría, no se limpia. */
-export async function protectedNamesFor(trx: Knex.Transaction, streamer: StreamerClient): Promise<string[]> {
-  const names = (await trx("streaming_recordings").where({ protected: true }).select("file_name")).map(
+export async function protectedNamesFor(db: Db, streamer: StreamerClient): Promise<string[]> {
+  const names = (await db("streaming_recordings").where({ protected: true }).select("file_name")).map(
     (r: { file_name: string }) => r.file_name,
   );
   if (names.length === 0) return names;
@@ -478,7 +546,21 @@ export async function protectedNamesFor(trx: Knex.Transaction, streamer: Streame
   return names;
 }
 
-export const orderDeadline = () => Date.now() + ORDER_TTL_MS;
+/** Manda al streamer una orden que borra, dentro de `withRecordingsTurn`. */
+export async function sendDeletion<T extends { deleted?: unknown }>(
+  streamer: StreamerClient,
+  path: "/recordings/delete" | "/recordings/retention",
+  body: { dryRun?: boolean; [field: string]: unknown },
+): Promise<StreamerCallResult<T>> {
+  const notAfter = Date.now() + ORDER_TTL_MS;
+  try {
+    const r = await streamer.call<T>("POST", path, { ...body, notAfter });
+    if (!r.ok || Array.isArray(r.body.deleted)) return r;
+  } catch (e) {
+    if (!(e instanceof StreamerUnavailable) || !e.maybeExecuted || body.dryRun) throw e;
+  }
+  throw new Unconfirmed("el streamer no ha confirmado el borrado", notAfter);
+}
 
 /** Anota en la tabla lo que se ha borrado del disco. */
 export async function markDeleted(
@@ -492,18 +574,16 @@ export async function markDeleted(
   }
 }
 
-export type SkipReason = "not_found" | "protected" | "in_progress" | "error";
+export type SkipReason = "not_found" | "protected" | "in_progress" | "expired" | "error";
 
 /** Borra las elegidas. Dice, una por una, cuáles se han borrado y cuáles no y por qué. */
 export async function deleteRecordings(db: Db, deps: RecordingsDeps, ids: string[], by: Actor) {
   const deleted: { id: string; fileName: string; sizeBytes: number }[] = [];
   const skipped: { id: string; fileName: string | null; reason: SkipReason }[] = [];
-  await withRecordingsLock(db, async (trx) => {
+  let sent: string[] = [];
+  const work = withRecordingsTurn(db, async () => {
     const rows = new Map<string, any>(
-      (await trx("streaming_recordings").whereIn("id", ids).whereNull("deleted_at").select()).map((r: any) => [
-        r.id,
-        r,
-      ]),
+      (await db("streaming_recordings").whereIn("id", ids).whereNull("deleted_at").select()).map((r: any) => [r.id, r]),
     );
     const chosen = new Map<string, any>();
     for (const id of new Set(ids)) {
@@ -514,28 +594,49 @@ export async function deleteRecordings(db: Db, deps: RecordingsDeps, ids: string
     }
     if (chosen.size === 0) return;
 
-    const answer = await sendDelete(db, deps.streamer, [...chosen.keys()], by);
-    for (const d of answer.deleted ?? []) {
-      const row = chosen.get(d.name);
-      if (!row) continue;
-      chosen.delete(d.name);
-      deleted.push({ id: row.id, fileName: d.name, sizeBytes: d.sizeBytes });
-      await audit(trx, {
-        ...by,
-        action: "streaming.recording.deleted",
-        target: `recording:${d.name}`,
-        detail: { sizeBytes: d.sizeBytes, modifiedAt: d.modifiedAt, reason: "manual", trigger: "manual" },
-      });
-    }
-    await markDeleted(
-      trx,
-      deleted.map((d) => ({ name: d.fileName, reason: "manual" })),
-    );
+    sent = [...chosen.keys()];
+    const answer = await sendDelete(deps.streamer, sent);
+    await db.transaction(async (trx) => {
+      for (const d of answer.deleted ?? []) {
+        const row = chosen.get(d.name);
+        if (!row) continue;
+        chosen.delete(d.name);
+        deleted.push({ id: row.id, fileName: d.name, sizeBytes: d.sizeBytes });
+        await audit(trx, {
+          ...by,
+          action: "streaming.recording.deleted",
+          target: `recording:${d.name}`,
+          detail: { sizeBytes: d.sizeBytes, modifiedAt: d.modifiedAt, reason: "manual", trigger: "manual" },
+        });
+      }
+      await markDeleted(
+        trx,
+        deleted.map((d) => ({ name: d.fileName, reason: "manual" })),
+      );
+    });
     for (const [name, row] of chosen) {
       const why = answer.skipped?.find((s) => s.name === name)?.reason;
-      const reason = why === "in_progress" || why === "not_found" ? why : "error";
+      const known: SkipReason[] = ["in_progress", "not_found", "expired", "protected"];
+      const reason = known.find((k) => k === why) ?? "error";
       skipped.push({ id: row.id, fileName: name, reason });
     }
+  });
+  await work.catch(async (e) => {
+    if (!(e instanceof StreamerUnavailable)) throw e;
+    // Pudo borrar y no llegar la respuesta: queda constancia de quién pidió borrar cada una.
+    for (const name of e.maybeExecuted ? sent : []) {
+      await audit(db, {
+        ...by,
+        action: "streaming.recording.delete_unconfirmed",
+        target: `recording:${name}`,
+        detail: { trigger: "manual" },
+      });
+    }
+    throw new ApiError(
+      503,
+      "streamer_unavailable",
+      "Para borrar hace falta el streamer, y no responde. Recarga la lista antes de repetirlo",
+    );
   });
   return { deleted, skipped };
 }
@@ -545,25 +646,8 @@ interface DeleteAnswer {
   skipped?: { name: string; reason: string }[];
 }
 
-async function sendDelete(db: Db, streamer: StreamerClient, names: string[], by: Actor): Promise<DeleteAnswer> {
-  let r: StreamerCallResult<DeleteAnswer>;
-  try {
-    r = await streamer.call<DeleteAnswer>("POST", "/recordings/delete", { names, notAfter: orderDeadline() });
-  } catch (e) {
-    if (!(e instanceof StreamerUnavailable)) throw e;
-    // Pudo borrar y no llegar la respuesta: queda constancia de quién lo pidió.
-    await audit(db, {
-      ...by,
-      action: "streaming.recording.delete_unconfirmed",
-      target: names.length === 1 ? `recording:${names[0]}` : "streaming:recordings",
-      detail: { files: names.length },
-    });
-    throw new ApiError(
-      503,
-      "streamer_unavailable",
-      "Para borrar hace falta el streamer, y no responde. Recarga la lista antes de repetirlo",
-    );
-  }
+async function sendDelete(streamer: StreamerClient, names: string[]): Promise<DeleteAnswer> {
+  const r = await sendDeletion<DeleteAnswer>(streamer, "/recordings/delete", { names });
   if (r.status === 404) {
     throw conflict("streamer_outdated", "El streamer instalado es anterior a esta función: actualízalo para borrar");
   }

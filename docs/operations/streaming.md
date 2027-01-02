@@ -463,8 +463,8 @@ Reglas de operación:
 
 - **Estado:** «Completa» si el MP4 tiene su índice y no está cortado; «Incompleta» si no. Una incompleta se puede descargar, pero quizá no se vea.
 - **Contenido:** sale de la sesión de emisión. «No se sabe» en los vídeos sin una sesión clara. Los fotogramas perdidos de cada grabación no se guardan.
-- **Errores:** `streamer_unavailable` (no responde), `streamer_outdated` (versión anterior: actualízalo), `recordings_unavailable` (la API no puede leer la carpeta), `recording_in_progress`.
-- **Auditoría:** `streaming.recording.play`, `.download`, `.protect`, `.unprotect`, `.deleted` y `.delete_unconfirmed` (el streamer no contestó: pudo borrar o no; recarga la lista).
+- **Errores:** `recordings_busy` (hay otro borrado o limpieza en marcha), `streamer_unavailable` (no responde), `streamer_outdated` (versión anterior: actualízalo), `recordings_unavailable` (la API no puede leer la carpeta), `recording_in_progress`.
+- **Auditoría:** `streaming.recording.play`, `.download`, `.protect`, `.unprotect`, `.deleted` y `.delete_unconfirmed` (el streamer no contestó: pudo borrar o no; recarga la lista). Para la limpieza, `streaming.retention.run` y `streaming.retention.unconfirmed`.
 - **Memoria de la API, medida el 2027-01-02** con un fichero sintético de 8 GB y el cliente en otro proceso: una descarga completa sube la memoria del proceso 22 MB (51 MB la primera vez); cinco a la vez, 59 MB; cinco clientes lentos, nada medible. Al cortarlas quedan 0 ficheros y 0 conexiones abiertas.
 - **Variable opcional:** `RECORDINGS_DIR` en la API, si la carpeta no fuera `video` dentro de `REPLAYS_DIR`.
 

@@ -36,7 +36,7 @@ export interface RecordingPage {
   folderReadable: boolean;
   disk: { totalBytes: number; freeBytes: number } | null;
 }
-type SkipReason = "not_found" | "protected" | "in_progress" | "error";
+type SkipReason = "not_found" | "protected" | "in_progress" | "expired" | "error";
 interface DeleteResult {
   deleted: { id: string; fileName: string; sizeBytes: number }[];
   skipped: { id: string; fileName: string | null; reason: SkipReason }[];
@@ -56,6 +56,7 @@ const SKIPPED: Record<SkipReason, string> = {
   protected: "está protegida",
   in_progress: "se está grabando",
   not_found: "ya no existe",
+  expired: "no ha dado tiempo; vuelve a intentarlo",
   error: "el servidor no ha podido borrarla",
 };
 const UNKNOWN = "No se sabe";
@@ -80,7 +81,7 @@ function fmtDuration(ms: number | null): string {
   return `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
 }
 const when = (iso: string) => new Date(iso).toLocaleString("es-ES");
-const videos = (n: number) => `${n} ${n === 1 ? "grabación" : "grabaciones"}`;
+export const videos = (n: number) => `${n} ${n === 1 ? "grabación" : "grabaciones"}`;
 
 const NO_FILTERS = { q: "", status: "", protected: "", content: "", from: "", to: "" };
 type Filters = typeof NO_FILTERS;
@@ -110,13 +111,20 @@ function Content({ r }: { r: Recording }) {
         </div>
       ))}
       {r.battles.length > 3 && <div>y {r.battles.length - 3} batallas más</div>}
-      {!r.tournament && r.battles.length === 0 && <div>La batalla o el torneo ya no existe</div>}
+      {r.target?.kind === "battle" && r.battles.length === 0 && (
+        <div>
+          No se sabe: se eligió <a href={`#/battles/${r.target.id}`}>una batalla</a>, pero no consta en ese rato
+        </div>
+      )}
+      {r.target?.kind === "tournament" && !r.tournament && <div>Un torneo que ya no existe</div>}
+      {r.target?.kind === "tournament" && r.battles.length === 0 && <div>No consta ninguna batalla en ese rato</div>}
       <small>Emisión del {when(r.session.startedAt)}</small>
     </>
   );
 }
 
-export function RecordingsSection() {
+/** `onChanged`: algo se ha protegido o borrado, y una simulación de limpieza anterior ya no vale. */
+export function RecordingsSection({ onChanged }: { onChanged?: () => void } = {}) {
   const [draft, setDraft] = useState<Filters>(NO_FILTERS);
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [page, setPage] = useState<RecordingPage | null>(null);
@@ -192,6 +200,7 @@ export function RecordingsSection() {
   const protect = (r: Recording) =>
     run(async () => {
       await api("PUT", `${BASE}/${r.id}/protection`, { protected: !r.protected });
+      onChanged?.();
       setNotice(
         r.protected
           ? `${r.fileName} ya no está protegida: la limpieza automática puede borrarla.`
@@ -207,6 +216,7 @@ export function RecordingsSection() {
     void run(async () => {
       const r = await api<DeleteResult>("POST", `${BASE}/delete`, { ids: rows.map((x) => x.id), confirm: true });
       setResult(r);
+      onChanged?.();
       if (playing && r.deleted.some((d) => d.id === playing.id)) setPlaying(null);
       await load();
     });
@@ -219,7 +229,8 @@ export function RecordingsSection() {
     });
 
   const items = page?.items ?? [];
-  const canDelete = (r: Recording) => !r.protected && r.status !== "recording";
+  const noStreamer = page?.streamerReachable === false;
+  const canDelete = (r: Recording) => !noStreamer && !r.protected && r.status !== "recording";
   const deletable = items.filter(canDelete).slice(0, MAX_SELECTED);
   const chosen = items.filter((r) => selected.has(r.id));
   const filtering = Object.values(filters).some(Boolean);
@@ -228,8 +239,8 @@ export function RecordingsSection() {
     <div data-testid="recordings-section">
       <h3>Grabaciones</h3>
       <p>
-        Vídeos MP4 del modo «Sólo grabar». No son los <a href="#/replays">replays de batalla</a>, que son los datos para
-        volver a ver una batalla en el visor.
+        Vídeos MP4 del modo «Sólo grabar»: lo que se emite en directo no se graba. No son los{" "}
+        <a href="#/replays">replays de batalla</a>, que son los datos para volver a ver una batalla en el visor.
       </p>
       <p className="warn" data-testid="rec-no-backup">
         <strong>Estos vídeos no están en las copias de seguridad.</strong> Si se borran o falla el disco, se pierden:
@@ -249,8 +260,9 @@ export function RecordingsSection() {
         </p>
       )}
       {page && !page.streamerReachable && (
-        <p className="warn" role="status" data-testid="rec-no-streamer">
-          El streamer no responde. Puedes ver, descargar y proteger, pero no borrar.
+        <p className="warn" role="status" id="rec-no-streamer" data-testid="rec-no-streamer">
+          El streamer no responde y es quien borra: «Borrar» está desactivado hasta que vuelva. Puedes ver, descargar y
+          proteger.
         </p>
       )}
 
@@ -414,13 +426,14 @@ export function RecordingsSection() {
             <Button
               data-testid="rec-select-all"
               disabled={deletable.length === 0}
+              aria-describedby={noStreamer ? "rec-no-streamer" : undefined}
               onClick={() => setSelected(new Set(chosen.length > 0 ? [] : deletable.map((r) => r.id)))}
             >
               {chosen.length > 0 ? "Quitar la selección" : "Seleccionar las que se pueden borrar"}
             </Button>{" "}
             <Button
               data-testid="rec-delete-selected"
-              disabled={busy || chosen.length === 0 || chosen.length > MAX_SELECTED}
+              disabled={busy || noStreamer || chosen.length === 0 || chosen.length > MAX_SELECTED}
               onClick={() => remove(chosen)}
             >
               Borrar las seleccionadas ({chosen.length})
@@ -460,8 +473,16 @@ export function RecordingsSection() {
                   <td>
                     <StatusBadge variant={STATUS[r.status].variant}>{STATUS[r.status].text}</StatusBadge>
                     {r.protected && <div>Protegida</div>}
-                    {r.status === "incomplete" && <small>No se cerró bien y puede que no se vea.</small>}
-                    {r.status === "recording" && <small>Podrás verla cuando termine.</small>}
+                    {r.status === "incomplete" && (
+                      <div>
+                        <small>No se cerró bien y puede que no se vea.</small>
+                      </div>
+                    )}
+                    {r.status === "recording" && (
+                      <div>
+                        <small>Podrás verla cuando termine.</small>
+                      </div>
+                    )}
                   </td>
                   <td>{fmtDuration(r.durationMs)}</td>
                   <td>{fmtBytes(r.sizeBytes)}</td>
@@ -494,6 +515,7 @@ export function RecordingsSection() {
                     <Button
                       aria-label={`Borrar ${r.fileName}`}
                       disabled={busy || !canDelete(r)}
+                      aria-describedby={noStreamer ? "rec-no-streamer" : undefined}
                       onClick={() => remove([r])}
                     >
                       Borrar

@@ -107,6 +107,8 @@ export interface RetentionResult {
   keptBytes: number;
   /** Grabaciones de la carpeta que no se han tocado por estar protegidas. */
   protectedKept: number;
+  /** Tocaba borrarlas y no dio tiempo: caen en la siguiente pasada. */
+  pending: number;
 }
 
 export function validateRetentionPolicy(p: unknown): RetentionPolicy | string {
@@ -124,8 +126,11 @@ export function validateRetentionPolicy(p: unknown): RetentionPolicy | string {
   return { maxAgeDays: age as number | null, maxTotalBytes: size as number | null };
 }
 
+/** Cede el paso entre borrado y borrado: no frena una emisión y deja entrar una protección de última hora. */
+const breathe = () => new Promise((r) => setImmediate(r));
+
 /** Aplica la política. `dryRun` calcula sin borrar. */
-export function applyRetention(
+export async function applyRetention(
   dir: string,
   policy: RetentionPolicy,
   inProgress: InProgress,
@@ -134,8 +139,12 @@ export function applyRetention(
     dryRun?: boolean;
     unlink?: (path: string) => void;
     protectedNames?: ReadonlySet<string>;
+    /** La orden ha caducado: no se borra nada más (se mira antes de CADA borrado). */
+    expired?: () => boolean;
+    /** Se ha protegido con la orden ya en marcha (se mira antes de CADA borrado). */
+    vetoed?: (name: string) => boolean;
   } = {},
-): RetentionResult {
+): Promise<RetentionResult> {
   const now = opts.now ?? Date.now();
   const dryRun = opts.dryRun === true;
   const unlink = opts.unlink ?? unlinkSync;
@@ -168,9 +177,16 @@ export function applyRetention(
 
   const deleted: RetentionDeletion[] = [];
   const errors: { name: string; error: string }[] = [];
+  const vetoed = new Set<string>();
   for (const d of plan) {
     if (dryRun) {
       deleted.push(d);
+      continue;
+    }
+    await breathe();
+    if (opts.expired?.()) break;
+    if (opts.vetoed?.(d.name)) {
+      vetoed.add(d.name);
       continue;
     }
     const path = join(dir, d.name);
@@ -190,11 +206,12 @@ export function applyRetention(
     errors,
     keptCount: kept.length,
     keptBytes: kept.reduce((a, f) => a + f.sizeBytes, 0),
-    protectedKept: all.filter((f) => isProtected(f.name)).length,
+    protectedKept: all.filter((f) => isProtected(f.name) || vetoed.has(f.name)).length,
+    pending: plan.length - deleted.length - errors.length - vetoed.size,
   };
 }
 
-export type DeleteSkipReason = "invalid_name" | "not_found" | "in_progress" | "error";
+export type DeleteSkipReason = "invalid_name" | "not_found" | "in_progress" | "expired" | "protected" | "error";
 
 export interface DeleteResult {
   deleted: { name: string; sizeBytes: number; modifiedAt: string }[];
@@ -203,23 +220,33 @@ export interface DeleteResult {
 
 /**
  * MB-045 · Borra las grabaciones elegidas a mano. Mismas reglas que la retención: sólo el nombre exacto de ffmpeg y
- * sólo ficheros regulares. `inProgress` se consulta justo antes de cada borrado; como todo es síncrono, una grabación
- * no puede empezar entre la comprobación y el borrado.
+ * sólo ficheros regulares. Antes de CADA borrado se mira si está en curso, si la han protegido entretanto y si la orden
+ * sigue vigente. Entre esas comprobaciones y el borrado no hay esperas, así que nada cambia en medio.
  */
-export function deleteRecordings(
+export async function deleteRecordings(
   dir: string,
   names: readonly string[],
   inProgress: () => InProgress,
-  unlink: (path: string) => void = unlinkSync,
-): DeleteResult {
+  opts: { unlink?: (path: string) => void; expired?: () => boolean; vetoed?: (name: string) => boolean } = {},
+): Promise<DeleteResult> {
+  const unlink = opts.unlink ?? unlinkSync;
   const out: DeleteResult = { deleted: [], skipped: [] };
   for (const name of new Set(names)) {
+    await breathe();
+    if (opts.expired?.()) {
+      out.skipped.push({ name, reason: "expired" });
+      continue;
+    }
     if (!RECORDING_NAME.test(name)) {
       out.skipped.push({ name, reason: "invalid_name" });
       continue;
     }
     if (inProgressNames(inProgress()).has(name)) {
       out.skipped.push({ name, reason: "in_progress" });
+      continue;
+    }
+    if (opts.vetoed?.(name)) {
+      out.skipped.push({ name, reason: "protected" });
       continue;
     }
     const path = join(dir, name);

@@ -199,6 +199,7 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   streaming_credentials: { klass: "PRESERVE", reason: "sobres sellados de la clave de emisión" },
   streaming_ingests: { klass: "PRESERVE", reason: "ingestas configuradas" },
   streaming_recordings: { klass: "PRESERVE", reason: "vídeos en disco y su protección (048): el reset no los toca" },
+  streaming_recordings_turn: { klass: "PRESERVE", reason: "turno para borrar grabaciones (048)" },
   app_runtime_settings: { klass: "PRESERVE", reason: "ajustes de runtime" },
   // 023-035 (V1): configuración, marco de órdenes, instalación, janitor, mantenimiento y copias.
   system_settings: { klass: "PRESERVE", reason: "ajustes del sistema (023)" },

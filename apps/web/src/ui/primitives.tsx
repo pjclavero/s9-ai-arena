@@ -151,6 +151,7 @@ export function Button(props: {
   type?: "button" | "submit";
   "data-testid"?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
   /** Ocupado sin perder el foco (`disabled` lo quita): quien lo usa ignora la pulsación. */
   "aria-disabled"?: boolean;
 }) {
@@ -162,6 +163,7 @@ export function Button(props: {
       onClick={props.onClick}
       data-testid={props["data-testid"]}
       aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
       aria-disabled={props["aria-disabled"]}
     >
       {props.children}

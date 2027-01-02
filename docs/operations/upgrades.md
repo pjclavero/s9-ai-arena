@@ -1069,8 +1069,13 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Gestión de grabaciones (migración 048, `048_streaming_recordings`):** ver [ADR-041](../adr/ADR-041-gestion-de-grabaciones.md).
   - **Orden:** la migración, los roles (lleva permisos nuevos) y después `api`, `web` y `streamer` juntos, sin ninguna grabación en curso. No depende de la 046 ni de la 047. No cambian el compose, los volúmenes ni las variables. Probada en `apps/api/src/db/migration-048.test.ts`.
+  - **Recarga las pestañas abiertas** de Administración: la web anterior no sabe leer la lista nueva de grabaciones.
   - **Si el streamer se queda en la versión anterior:** se puede listar, ver, descargar y proteger. Borrar a mano se niega, y la limpieza también mientras haya algún vídeo protegido.
-  - **Vuelta atrás:** el código anterior funciona con ella aplicada, **pero no respeta las protecciones**. Antes de volver, apaga la limpieza automática o descarga los vídeos protegidos. `rollback:name 048_streaming_recordings` se niega si hay alguno.
+  - **Vuelta atrás:** la API anterior funciona con la migración aplicada, **pero su limpieza borra también los vídeos protegidos**. Antes de volver:
+    1. apaga la limpieza automática en **Administración → Streaming → Grabaciones** y guarda;
+    2. no la apliques a mano mientras esté la versión anterior.
+
+    `rollback:name 048_streaming_recordings` se niega si queda algún vídeo protegido.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

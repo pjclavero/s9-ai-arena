@@ -8,7 +8,16 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -49,7 +58,7 @@ class FakeProcess extends EventEmitter implements SpawnedProcess {
 
 async function withServer(
   fn: (base: string, h: { sup: StreamSupervisor; lines: string[]; spawned: FakeProcess[] }) => Promise<void>,
-  over: { nvenc?: boolean | null; recordDir?: string } = {},
+  over: { nvenc?: boolean | null; recordDir?: string; now?: () => number } = {},
 ) {
   const spawned: FakeProcess[] = [];
   const spawner: Spawner = (cmd, args) => {
@@ -79,6 +88,7 @@ async function withServer(
     logger,
     capabilities: { nvenc: over.nvenc ?? false },
     controlSecret: SECRET,
+    now: over.now,
     readPrivateKey: () => PRIV,
     readLegacyKey: () => null,
   });
@@ -227,15 +237,15 @@ describe("EQ5b · grabaciones y retención", () => {
     return { d, v, current: join(v, "broadcast-2026-11-02T11-00-00-000Z.mp4") };
   }
 
-  it("por edad: sólo MP4 de ffmpeg, regulares y viejos; nunca el que se graba, enlaces, otros ni replays", () => {
+  it("por edad: sólo MP4 de ffmpeg, regulares y viejos; nunca el que se graba, enlaces, otros ni replays", async () => {
     const { d, v, current } = dir();
-    const dry = applyRetention(v, { maxAgeDays: 7, maxTotalBytes: null }, current, { dryRun: true });
+    const dry = await applyRetention(v, { maxAgeDays: 7, maxTotalBytes: null }, current, { dryRun: true });
     expect(dry.deleted.map((x) => x.name)).toEqual([
       "broadcast-2026-09-01T00-00-00-000Z.mp4",
       "broadcast-2026-09-02T00-00-00-000Z.mp4",
     ]);
     expect(readdirSync(v)).toHaveLength(7); // simular no borra
-    const r = applyRetention(v, { maxAgeDays: 7, maxTotalBytes: null }, current);
+    const r = await applyRetention(v, { maxAgeDays: 7, maxTotalBytes: null }, current);
     expect(r.deleted.map((x) => x.reason)).toEqual(["age", "age"]);
     expect(readdirSync(v).sort()).toEqual([
       "broadcast-2026-09-03T00-00-00-000Z.mp4",
@@ -247,9 +257,9 @@ describe("EQ5b · grabaciones y retención", () => {
     expect(readdirSync(d)).toContain("viejo.replay");
   });
 
-  it("por tamaño: borra los más viejos hasta bajar del límite (el en curso cuenta, no se borra)", () => {
+  it("por tamaño: borra los más viejos hasta bajar del límite (el en curso cuenta, no se borra)", async () => {
     const { v, current } = dir();
-    const r = applyRetention(v, { maxAgeDays: null, maxTotalBytes: 1024 * 1024 }, current);
+    const r = await applyRetention(v, { maxAgeDays: null, maxTotalBytes: 1024 * 1024 }, current);
     expect(r.deleted).toEqual([]); // 1000 B < 1 MiB
     const view = listRecordings(v, current);
     expect(view.count).toBe(4);
@@ -290,34 +300,34 @@ describe("MB-045 · protegidas, en curso y borrado a mano", () => {
   }
   const age = { maxAgeDays: 7, maxTotalBytes: null };
 
-  it("[REC_PROTEGIDAS] la limpieza no borra las protegidas y dice lo mismo al simular", () => {
+  it("[REC_PROTEGIDAS] la limpieza no borra las protegidas y dice lo mismo al simular", async () => {
     const v = folder();
     const opts = { protectedNames: new Set([B]) };
-    const dry = applyRetention(v, age, null, { ...opts, dryRun: true });
+    const dry = await applyRetention(v, age, null, { ...opts, dryRun: true });
     expect(readdirSync(v)).toHaveLength(3);
-    const real = applyRetention(v, age, null, opts);
+    const real = await applyRetention(v, age, null, opts);
     expect(real.deleted).toEqual(dry.deleted);
     expect(real.deleted.map((d) => d.name)).toEqual([A, C]);
     expect(real).toMatchObject({ protectedKept: 1, keptCount: 1, keptBytes: 100 });
     expect(readdirSync(v)).toEqual([B]);
   });
 
-  it("[REC_PROTEGIDAS_TAMANO] por tamaño, la protegida cuenta para el total pero se borra otra", () => {
+  it("[REC_PROTEGIDAS_TAMANO] por tamaño, la protegida cuenta para el total pero se borra otra", async () => {
     const v = folder(600 * 1024);
-    const r = applyRetention(v, { maxAgeDays: null, maxTotalBytes: 1024 * 1024 }, null, {
+    const r = await applyRetention(v, { maxAgeDays: null, maxTotalBytes: 1024 * 1024 }, null, {
       protectedNames: new Set([A]),
     });
     expect(r.deleted.map((d) => d.name)).toEqual([B, C]);
     expect(readdirSync(v)).toEqual([A]);
   });
 
-  it("[REC_BORRAR] borra sólo lo elegido; en curso, enlaces y nombres ajenos se saltan con su motivo", () => {
+  it("[REC_BORRAR] borra sólo lo elegido; en curso, enlaces y nombres ajenos se saltan con su motivo", async () => {
     const v = folder();
     const link = "broadcast-2026-09-04T00-00-00-000Z.mp4";
     symlinkSync(join(v, A), join(v, link));
     writeFileSync(join(v, "notas.txt"), "x");
     const missing = "broadcast-2026-09-05T00-00-00-000Z.mp4";
-    const r = deleteRecordings(v, [A, B, link, missing, "notas.txt", "../fuera.mp4"], () => new Set([B]));
+    const r = await deleteRecordings(v, [A, B, link, missing, "notas.txt", "../fuera.mp4"], () => new Set([B]));
     expect(r.deleted.map((d) => d.name)).toEqual([A]);
     expect(r.skipped).toEqual([
       { name: B, reason: "in_progress" },
@@ -327,6 +337,80 @@ describe("MB-045 · protegidas, en curso y borrado a mano", () => {
       { name: "../fuera.mp4", reason: "invalid_name" },
     ]);
     expect(readdirSync(v).sort()).toEqual([B, C, link, "notas.txt"]);
+  });
+
+  it("[REC_PLAZO] si el plazo vence a mitad del lote, lo que queda no se borra y se dice", async () => {
+    for (const how of ["a mano", "limpieza"]) {
+      const v = folder();
+      let n = 0;
+      const opts = {
+        unlink: (p: string) => {
+          rmSync(p);
+          n++;
+        },
+        expired: () => n >= 1,
+      };
+      if (how === "a mano") {
+        const r = await deleteRecordings(v, [A, B, C], () => null, opts);
+        expect(r.deleted.map((d) => d.name)).toEqual([A]);
+        expect(r.skipped).toEqual([B, C].map((name) => ({ name, reason: "expired" })));
+      } else {
+        const r = await applyRetention(v, age, null, opts);
+        expect(r.deleted.map((d) => d.name)).toEqual([A]);
+        expect(r).toMatchObject({ pending: 2, keptCount: 2, errors: [] });
+      }
+      expect(readdirSync(v), how).toEqual([B, C]);
+    }
+  });
+
+  it("[REC_PLAZO_HTTP] el servidor de control pasa el plazo de la orden al borrado, no sólo al recibirla", async () => {
+    for (const path of ["/recordings/delete", "/recordings/retention"]) {
+      const v = folder();
+      // El reloj avanza en cada consulta: vigente al recibir la orden y antes del primer borrado; luego, vencido.
+      let t = 0;
+      await withServer(
+        async (base) => {
+          t = 0;
+          const r = await post(base, path, { names: [A, B, C], policy: age, notAfter: 2 });
+          expect(r.status).toBe(200);
+          expect((await r.json()).deleted.map((d: { name: string }) => d.name)).toEqual([A]);
+          expect(readdirSync(v), path).toEqual([B, C]);
+        },
+        { recordDir: v, now: () => ++t },
+      );
+    }
+  });
+
+  it("[REC_VETO] lo que se protege con el borrado ya en marcha no se borra, aunque el plazo no haya vencido", async () => {
+    for (const path of ["/recordings/delete", "/recordings/retention"]) {
+      const v = mkdtempSync(join(tmpdir(), "mb045-"));
+      const names = Array.from(
+        { length: 900 },
+        (_, i) => `broadcast-2026-09-01T00-00-00-${String(i).padStart(3, "0")}Z.mp4`,
+      );
+      for (const n of names) {
+        writeFileSync(join(v, n), "x");
+        utimesSync(join(v, n), old, old);
+      }
+      const last = names[899];
+      await withServer(
+        async (base) => {
+          const order = post(base, path, { names, policy: age, notAfter: Date.now() + 60_000 });
+          while (readdirSync(v).length === 900) await new Promise((r) => setImmediate(r));
+          expect((await post(base, "/recordings/protect", { names: [last] })).status).toBe(200);
+          expect(readdirSync(v).length, "el borrado seguía en marcha").toBeGreaterThan(1);
+          const r = await (await order).json();
+          expect(readdirSync(v), path).toEqual([last]);
+          expect(r.deleted).toHaveLength(899);
+          if (path.endsWith("delete")) expect(r.skipped).toEqual([{ name: last, reason: "protected" }]);
+          else expect(r).toMatchObject({ protectedKept: 1, pending: 0, keptCount: 1 });
+          // Terminado el borrado, no queda nada apuntado: manda la lista de la siguiente orden.
+          await post(base, path, { names: [last], policy: age });
+          expect(readdirSync(v)).toEqual([]);
+        },
+        { recordDir: v },
+      );
+    }
   });
 
   it("[REC_API_INTERNA] protegidas inválidas o un orden caducado: no borra nada", async () => {

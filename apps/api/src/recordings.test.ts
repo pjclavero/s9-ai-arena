@@ -28,8 +28,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
 import { DEFAULT_RULESET_ID, DEV_USERS, seedDev } from "./db/seeds/dev.js";
 import { runRetention } from "./routes/streaming.js";
-import { withRecordingsLock } from "./services/recordings.js";
-import { HttpStreamerClient } from "./services/streamer-client.js";
+import { withRecordingsTurn } from "./services/recordings.js";
+import { HttpStreamerClient, StreamerUnavailable } from "./services/streamer-client.js";
 import { loadSettings } from "./services/streaming.js";
 import { tokenFor } from "./testing/helpers.js";
 import { startTestDb, type TestDbHandle } from "./testing/test-db.js";
@@ -55,11 +55,15 @@ let app: Express;
 let server: Server;
 let control: Server;
 let client: HttpStreamerClient;
+/** Dirección en la que no escucha nadie. */
+let stopped: string;
 let admin: string;
 let user: string;
 let moderator: string;
 /** Lo que el streamer dice que está grabando. */
 let inProgress = new Set<string>();
+/** Adelanto del reloj del streamer: simula un disco que tarda en borrar. */
+let lag = () => 0;
 
 const bearer = (t: string) => ({ Authorization: `Bearer ${t}` });
 const list = async (query = "", a: Express = app) => {
@@ -82,6 +86,16 @@ const protect = (id: string, on = true) =>
 const remove = (ids: unknown, confirm: unknown = true) =>
   request(app).post(`${BASE}/delete`).set(bearer(admin)).send({ ids, confirm });
 const audited = (action: string) => h.db("audit_log").where({ action }).orderBy("id");
+/** La limpieza programada, con un día de antigüedad máxima. */
+const clean = async (streamer: HttpStreamerClient | object = client) => {
+  const settings = await loadSettings(h.db);
+  settings.retention = { ...settings.retention, maxAgeDays: 1, maxTotalBytes: null };
+  return runRetention(h.db, streamer as HttpStreamerClient, settings, {
+    dryRun: false,
+    actorId: null,
+    trigger: "auto",
+  });
+};
 const appWith = (streamer: HttpStreamerClient | object, recordingsDir = dir) =>
   createApp({ db: h.db, streamer: streamer as HttpStreamerClient, recordingsDir });
 
@@ -112,11 +126,16 @@ beforeAll(async () => {
     logger,
     capabilities: { nvenc: false },
     controlSecret: "secreto-de-control",
+    now: () => Date.now() + lag(),
     readPrivateKey: () => null,
     readLegacyKey: () => null,
   });
   await new Promise<void>((r) => control.listen(0, "127.0.0.1", r));
   client = new HttpStreamerClient(`http://127.0.0.1:${(control.address() as AddressInfo).port}`, secretFile);
+  const closing = createServer();
+  await new Promise<void>((r) => closing.listen(0, "127.0.0.1", r));
+  stopped = `http://127.0.0.1:${(closing.address() as AddressInfo).port}`;
+  await new Promise((r) => closing.close(r));
   app = appWith(client);
   server = createServer(app);
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -133,6 +152,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   inProgress = new Set();
+  lag = () => 0;
+  await h.db("streaming_recordings_turn").update({ busy_until: "-infinity" });
   for (const f of readdirSync(dir)) rmSync(join(dir, f), { recursive: true });
   await h.db("streaming_recordings").delete();
   await h.db("streaming_sessions").delete();
@@ -247,6 +268,18 @@ describe("listado", () => {
         .returning("id");
       return id as string;
     };
+    // Con 30 s de retardo, lo emitido va detrás de lo jugado: ésta se ve; la que acaba de empezar, todavía no.
+    const delayed = { engineRuleset: { spectator: { delaySeconds: 30 } } };
+    const shown = await battle("2026-10-01T09:59:20Z", "2026-10-01T09:59:40Z");
+    const notYet = await battle("2026-10-01T10:00:00Z", "2026-10-01T10:00:02Z");
+    const final = await battle("2026-10-01T09:59:30Z", "2026-10-01T09:59:59Z");
+    const broken = await battle("2026-10-01T10:00:01Z", "2026-10-01T10:00:03Z");
+    await h
+      .db("battles")
+      .whereIn("id", [shown, notYet, final])
+      .update({ rules: JSON.stringify(delayed), spectator_mode: "delayed" });
+    await h.db("battles").where({ id: final }).update({ spectator_mode: "visible" });
+    await h.db("battles").where({ id: broken }).update({ status: "failed" });
     const sid = await session("2026-10-01T09:59:59Z", "2026-10-01T10:00:10Z");
     await session("2026-10-02T09:00:00Z", "2026-10-02T11:00:00Z");
     await session("2026-10-02T09:30:00Z", "2026-10-02T11:30:00Z");
@@ -259,8 +292,23 @@ describe("listado", () => {
       target: { kind: "tournament", id: tid },
       tournament: { id: tid, name: "Copa Grabada" },
     });
-    expect(item(known).battles.map((b: { id: string }) => b.id)).toEqual([inside]);
+    expect(item(known).battles.map((b: { id: string }) => b.id)).toEqual([shown, inside]);
     expect(item(two)).toMatchObject({ session: null, target: null, tournament: null, battles: [] });
+    // Elegir una batalla no basta para decir que sale en el vídeo.
+    const later = await battle("2026-10-03T11:00:00Z", "2026-10-03T11:01:00Z");
+    await h.db("streaming_sessions").insert({
+      state: "stopped",
+      mode: "record",
+      target_kind: "battle",
+      target_id: later,
+      config: "{}",
+      started_at: "2026-10-03T09:59:59Z",
+      stopped_at: "2026-10-03T10:00:10Z",
+    });
+    const chosen = put("2026-10-03T10:00:00.000Z");
+    expect((await list(`?q=${chosen}`)).items[0]).toMatchObject({ target: { kind: "battle", id: later }, battles: [] });
+    rmSync(join(dir, chosen));
+
     for (const q of ["copa grab", inside, sid, bot.name ?? "mb046"]) {
       const found = (await list(`?q=${encodeURIComponent(q)}`)).items.map((i: { fileName: string }) => i.fileName);
       expect(found, q).toEqual([known]);
@@ -271,7 +319,7 @@ describe("listado", () => {
 
   it("[REC_SIN_STREAMER] con el streamer parado se lista, se protege y se descarga; borrar se niega", async () => {
     const name = put("2026-10-01T10:00:00.000Z");
-    const off = appWith(new HttpStreamerClient("http://127.0.0.1:1", undefined));
+    const off = appWith(new HttpStreamerClient(stopped, undefined));
     const page = await list("", off);
     expect(page).toMatchObject({ streamerReachable: false, folderReadable: true, count: 1 });
     const id = page.items[0].id;
@@ -284,6 +332,7 @@ describe("listado", () => {
       .set(bearer(admin))
       .send({ ids: [id], confirm: true });
     expect([r.status, r.body.error]).toEqual([503, "streamer_unavailable"]);
+    expect(await audited("streaming.recording.delete_unconfirmed")).toEqual([]); // ni se llegó a enviar
     expect(readdirSync(dir)).toEqual([name]);
 
     // Recién escrito y sin nadie que confirme que terminó: no se afirma que esté completa.
@@ -291,8 +340,12 @@ describe("listado", () => {
     expect((await list("", off)).items[0].status).toBe("unknown");
 
     // Ni carpeta ni streamer: queda lo último que se supo.
-    const blind = appWith(new HttpStreamerClient("http://127.0.0.1:1", undefined), join(dir, "no-existe"));
+    const blind = appWith(new HttpStreamerClient(stopped, undefined), join(dir, "no-existe"));
     expect(await list("", blind)).toMatchObject({ count: 1, folderReadable: false, disk: null });
+    // Sin la carpeta y sin que conste ninguna grabación, sencillamente aún no hay.
+    await h.db("streaming_recordings").update({ deleted_at: new Date(), delete_reason: "missing" });
+    expect(await list("", blind)).toMatchObject({ count: 0, folderReadable: true });
+    await list("", off);
     const media = await request(blind).get(`${BASE}/${id}/media`).set(bearer(admin));
     expect([media.status, media.body.error]).toEqual([503, "recordings_unavailable"]);
   });
@@ -563,26 +616,155 @@ describe("proteger, borrar y limpiar", () => {
     expect([del.status, del.body.error]).toEqual([409, "streamer_outdated"]);
   });
 
-  it("[REC_CARRERA] proteger y borrar se turnan: lo que se protegió antes no se borra después", async () => {
+  it("[REC_SIN_RESPUESTA] un streamer colgado no retiene conexiones; nadie protege hasta que vence el plazo", async () => {
     const name = put("2026-10-01T10:00:00.000Z");
     const id = await idOf(name);
-    let release!: () => void;
-    const held = new Promise<void>((r) => (release = r));
-    let inside!: () => void;
-    const entered = new Promise<void>((r) => (inside = r));
-    // Alguien la está protegiendo y aún no ha terminado.
-    const protecting = withRecordingsLock(h.db, async (trx) => {
-      await trx("streaming_recordings").where({ id }).update({ protected: true, protected_at: trx.fn.now() });
-      inside();
-      await held;
+    let deadline = 0;
+    let cutNow!: () => void;
+    // La orden llega al streamer, que no contesta; al rato se corta la conexión y él sigue trabajando.
+    const cutClient = {
+      configured: true,
+      call: async (method: "GET" | "POST", path: string, body?: { notAfter: number }) => {
+        if (method === "GET" || path === "/recordings/protect") return client.call(method, path, body);
+        deadline = body!.notAfter;
+        await new Promise<void>((r) => (cutNow = r));
+        throw new StreamerUnavailable("conexión cortada", true);
+      },
+    };
+    const deleting = request(appWith(cutClient))
+      .post(`${BASE}/delete`)
+      .set(bearer(admin))
+      .send({ ids: [id], confirm: true })
+      .then((r) => r);
+    await expect.poll(() => deadline).toBeGreaterThan(0);
+    expect(h.db.client.pool.numUsed()).toBe(0);
+    // Más peticiones en espera que conexiones tiene la API: las demás no se enteran.
+    const waiting = Array.from({ length: 12 }, () => protect(id).then((r) => [r.status, r.body.error]));
+    const t0 = Date.now();
+    await request(app).get("/users/me").set(bearer(admin)).expect(200);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    for (const r of await Promise.all(waiting)) expect(r).toEqual([409, "recordings_busy"]);
+    cutNow();
+    expect((await deleting).status).toBe(503);
+    expect((await audited("streaming.recording.delete_unconfirmed")).at(-1)).toMatchObject({
+      target: `recording:${name}`,
     });
-    await entered;
-    const deleting = remove([id]).then((r) => r);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(readdirSync(dir)).toEqual([name]); // espera su turno
-    release();
-    await protecting;
-    expect((await deleting).body).toMatchObject({ deleted: [], skipped: [{ reason: "protected" }] });
+    expect(Date.now()).toBeLessThan(deadline);
+    await expect.poll(async () => (await protect(id)).status, { timeout: 15_000 }).toBe(200);
+    expect(Date.now()).toBeGreaterThanOrEqual(deadline);
+
+    // La limpieza, igual.
+    deadline = 0;
+    const cleaning = clean(cutClient).then(
+      () => null,
+      (e) => e.status,
+    );
+    await expect.poll(() => deadline).toBeGreaterThan(0);
+    expect(h.db.client.pool.numUsed()).toBe(0);
+    cutNow();
+    expect(await cleaning).toBe(503);
+    expect((await audited("streaming.retention.unconfirmed")).at(-1).detail).toMatchObject({ trigger: "auto" });
+    expect((await protect(id, false)).body.error).toBe("recordings_busy");
+    expect(Date.now()).toBeLessThan(deadline);
+  }, 45_000);
+
+  it("[REC_PROTEGER_TARDE] antes de dar por protegida una grabación, avisa al streamer y mira que siga ahí", async () => {
+    const name = put("2026-10-01T10:00:00.000Z");
+    const id = await idOf(name);
+    const told: unknown[] = [];
+    // Un borrado dado por perdido se la lleva justo entonces.
+    const late = appWith({
+      configured: true,
+      call: async (_m: string, path: string, body: unknown) => {
+        told.push([path, body]);
+        rmSync(join(dir, name));
+        return { ok: true, status: 200, body: {} };
+      },
+    });
+    const r = await request(late).put(`${BASE}/${id}/protection`).set(bearer(admin)).send({ protected: true });
+    expect(told).toEqual([["/recordings/protect", { names: [name] }]]);
+    expect(r.status).toBe(404);
+    expect((await h.db("streaming_recordings").where({ id }).first()).protected).toBe(false);
+  });
+
+  it("[REC_EN_CURSO] protegida mientras se graba, sigue protegida al cerrarse el fichero", async () => {
+    const name = put("2026-10-01T10:00:00.000Z", (p) => truncateSync(p, 9000));
+    inProgress = new Set([name]);
+    const id = await idOf(name);
+    await protect(id).expect(200);
+    copyFileSync(VIDEO, join(dir, name));
+    const t = new Date("2026-10-01T10:00:04Z");
+    utimesSync(join(dir, name), t, t);
+    inProgress = new Set();
+    expect((await list()).items[0]).toMatchObject({ id, status: "complete", protected: true });
+    await clean();
+    expect((await remove([id])).body.skipped).toMatchObject([{ reason: "protected" }]);
     expect(readdirSync(dir)).toEqual([name]);
+  });
+
+  it("[REC_LOTE_LENTO] el plazo vence a mitad del lote: lo que queda sigue en disco y se puede proteger", async () => {
+    for (const how of ["a mano", "limpieza"]) {
+      for (const f of readdirSync(dir)) rmSync(join(dir, f));
+      await h.db("streaming_recordings").delete();
+      const names = [1, 2, 3].map((d) => put(`2026-10-0${d}T10:00:00.000Z`));
+      const ids: string[] = [];
+      for (const n of names) ids.push(await idOf(n));
+      lag = () => (readdirSync(dir).length < 3 ? 9_000 : 0); // el primer borrado tarda nueve segundos
+      if (how === "a mano") {
+        const r = await remove(ids).expect(200);
+        expect(r.body.deleted).toHaveLength(1);
+        expect(r.body.skipped.map((x: { reason: string }) => x.reason)).toEqual(["expired", "expired"]);
+      } else {
+        const r = (await clean()) as { deleted: unknown[]; pending: number };
+        expect([r.deleted.length, r.pending]).toEqual([1, 2]);
+      }
+      const left = readdirSync(dir);
+      expect(left, how).toHaveLength(2);
+      await protect(ids[names.indexOf(left[0])]).expect(200);
+      lag = () => 0;
+      await clean();
+      expect(readdirSync(dir), how).toEqual([left[0]]);
+    }
+  });
+
+  it("[REC_CARRERA] proteger, borrar y limpiar se turnan: lo que se protegió antes no se borra después", async () => {
+    /** Alguien tiene el turno y aún no ha terminado. */
+    const hold = async (work: () => Promise<unknown>) => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => (release = r));
+      let inside!: () => void;
+      const entered = new Promise<void>((r) => (inside = r));
+      const done = withRecordingsTurn(h.db, async () => {
+        inside();
+        await held;
+        await work();
+      });
+      await entered;
+      return () => (release(), done);
+    };
+    const pause = () => new Promise((r) => setTimeout(r, 400));
+    const name = put("2026-10-01T10:00:00.000Z");
+    const id = await idOf(name);
+    const isProtected = async () => (await h.db("streaming_recordings").where({ id }).first()).protected;
+
+    let release = await hold(async () => {});
+    const protecting = protect(id).then((r) => r.status);
+    await pause();
+    expect(await isProtected()).toBe(false); // espera su turno
+    await release();
+    expect(await protecting).toBe(200);
+
+    for (const how of ["a mano", "limpieza"]) {
+      await protect(id, false).expect(200);
+      release = await hold(() =>
+        h.db("streaming_recordings").where({ id }).update({ protected: true, protected_at: new Date() }),
+      );
+      const deleting = how === "a mano" ? remove([id]).then((r) => r.body) : clean();
+      await pause();
+      expect(readdirSync(dir), how).toEqual([name]);
+      await release();
+      expect(await deleting, how).toMatchObject({ deleted: [] });
+      expect(readdirSync(dir), how).toEqual([name]);
+    }
   });
 });

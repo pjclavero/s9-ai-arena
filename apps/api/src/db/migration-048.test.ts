@@ -18,11 +18,11 @@ const row = (over: object = {}) => ({
   size_bytes: 10,
   ...over,
 });
-/** Todo el esquema salvo la tabla nueva. */
+/** Todo el esquema salvo las tablas nuevas. */
 const schema = async () =>
   (
     await h.db.raw(`SELECT table_name, column_name, data_type, is_nullable, column_default
-      FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> 'streaming_recordings'
+      FROM information_schema.columns WHERE table_schema = 'public' AND table_name NOT LIKE 'streaming\\_recordings%'
       ORDER BY 1, 2`)
   ).rows;
 
@@ -47,6 +47,7 @@ it("[MIG048_VUELTA_ATRAS] se niega con algo protegido; sin protegidas, va y vuel
   await h.db("streaming_recordings").update({ protected: false, protected_at: null });
   await rollbackNamed(h.db, NAME);
   expect(await h.db.schema.hasTable("streaming_recordings")).toBe(false);
+  expect(await h.db.schema.hasTable("streaming_recordings_turn")).toBe(false);
   await migrateNamed(h.db, NAME);
   expect(await schema()).toEqual(before);
   expect(await h.db("streaming_recordings").select()).toEqual([]);
