@@ -441,7 +441,6 @@ No son pantallas de administración, pero exigen roles altos:
 - Activar la ejecución de batallas.
 - Instalar, desplegar, actualizar y volver a una versión anterior.
 - Restaurar los secretos o montar la plataforma en un host nuevo desde una copia (ver [restauración](../operations/restore.md)).
-- Descargar o borrar una grabación de vídeo concreta: la web las lista y aplica su retención.
 - Recibir avisos fuera de la web: hay que entrar a mirar «Estado y avisos».
 - Retirar datos de prueba (cuentas, bots, batallas) y limpiar el disco del servidor.
 

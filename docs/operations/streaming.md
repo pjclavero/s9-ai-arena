@@ -370,7 +370,7 @@ host** (ni nftables, ni sysctl, ni rutas, ni la configuración IPv6 de la VM). R
 | Configuración | activado, modo `rtmps`/`record`, plataforma (YouTube o RTMPS personalizado; catálogo extensible en `services/streaming.ts`), x264/NVENC (NVENC sólo si el runtime lo confirma codificando un frame), 1080p/720p, 30/60 FPS (60 pide confirmación), bitrate 1000-12000 kbit/s con recomendación |
 | Credenciales | por plataforma: «configurada (****ABCD)» o «no configurada»; cambiar y eliminar. La clave nunca vuelve al navegador |
 | Branding | nombre, logo (https:// o ruta propia) y colores #hex validados; vista previa = la propia `/broadcast` en su pantalla de espera |
-| Grabaciones y retención | carpeta lógica `arena_replays/video`, número, tamaño y espacio libre; retención por edad (7/14/30 días o personalizada) y tamaño total; simular y aplicar; automática cada hora si se activa |
+| Grabaciones y retención | lista completa con fecha, estado, duración, tamaño, resolución y contenido, también con el streamer parado; buscar, ver, descargar, proteger y borrar ([detalle](#grabaciones)); espacio ocupado y libre; retención por edad (7/14/30 días o personalizada) y tamaño total; simular y aplicar; automática cada hora si se activa |
 | Auditoría | acciones `streaming.*` de `audit_log` (sólo inserción), sin la clave |
 
 Reglas de operación:
@@ -447,6 +447,26 @@ Reglas de operación:
   (`streamer_control_secret`, `stream_secrets_private`/`stream_secrets_public`). Sin streamer
   la pantalla dice «Servicio de emisión no disponible».
 
+<a id="grabaciones"></a>
+
+### Grabaciones MP4
+
+**No están en las copias de seguridad.** La copia sólo lleva los replays registrados en la base de datos. Para conservar un vídeo, descárgalo.
+
+| Acción | ¿Con el streamer parado? | Notas |
+|---|---|---|
+| Listar, buscar y filtrar | sí | con el streamer parado, un vídeo escrito hace menos de un minuto sale «Sin comprobar» |
+| Ver y descargar | sí | por partes (`Range`); cortar la descarga cierra el fichero |
+| Proteger o quitar la protección | sí | una protegida no se borra a mano ni en la limpieza |
+| Borrar, una o varias (hasta 100) | no | la respuesta dice cuáles no se han borrado y por qué |
+| Simular y aplicar la limpieza | no | «Simular» enseña los ficheros que borraría |
+
+- **Estado:** «Completa» si el MP4 tiene su índice y no está cortado; «Incompleta» si no. Una incompleta se puede descargar, pero quizá no se vea.
+- **Contenido:** sale de la sesión de emisión. «No se sabe» en los vídeos sin una sesión clara. Los fotogramas perdidos de cada grabación no se guardan.
+- **Errores:** `streamer_unavailable` (no responde), `streamer_outdated` (versión anterior: actualízalo), `recordings_unavailable` (la API no puede leer la carpeta), `recording_in_progress`.
+- **Auditoría:** `streaming.recording.play`, `.download`, `.protect`, `.unprotect`, `.deleted` y `.delete_unconfirmed` (el streamer no contestó: pudo borrar o no; recarga la lista).
+- **Variable opcional:** `RECORDINGS_DIR` en la API, si la carpeta no fuera `video` dentro de `REPLAYS_DIR`.
+
 ## Seguridad de la clave de emisión
 
 | Superficie | Cómo se protege | Evidencia |
@@ -512,7 +532,7 @@ Esta tabla recoge lo medido el 2026-11-02. Ha cambiado desde entonces:
 
 - **Producción y YouTube:** el streamer está desplegado y hubo una emisión real el 2026-12-07.
 - **Retardo:** las batallas de torneo llevan 30 segundos, salvo las marcadas como visibles.
-- **Grabaciones:** tienen una retención que se activa en la web.
+- **Grabaciones:** se gestionan en la web ([detalle](#grabaciones)) y tienen una retención que se activa ahí.
 - **Módulos:** el equipamiento es privado y ya no llega al público.
 
 | Aspecto | Estado | Evidencia (entorno local aislado salvo indicación) |

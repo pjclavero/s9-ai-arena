@@ -52,6 +52,7 @@ El 31 de diciembre había cuatro vídeos, unos 46 MB de los 57 MB del volumen en
 | `replay_janitor_state` | 9 filas | **una por cada arranque del servicio** | nada |
 | `admin_operations` | 14 filas | copias, ensayos, restauraciones | nada |
 | `streaming_sessions` | 13 filas | cada emisión o grabación | nada |
+| `streaming_recordings` (048, sin desplegar) | — | cada vídeo MP4; la fila queda al borrarlo | nada |
 | `rating_events` | 48 filas | cada batalla puntuable | nada: es el historial deportivo |
 | `security_findings` | 0 filas | nadie escribe en ella (WEB-SIS-25) | no aplica |
 | `api_usage` | 60 filas | contadores de uso | se limpia sola al caducar |

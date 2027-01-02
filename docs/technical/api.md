@@ -202,11 +202,11 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 | `GET /admin/settings/public-access`, `PATCH /admin/settings/public-access` | admin (MG, contrato 0.18.0: espectador y replays públicos en caliente, auditados; la fila `app_runtime_settings` manda sobre el entorno) |
 | `GET /admin/settings`, `PATCH /admin/settings` | admin (ADM-1, contrato 0.26.0: ajustes del sistema de un registro en código; validación en servidor, techo del entorno, versión optimista, auditoría atómica; cada clave indica si requiere reinicio) |
 | `POST/GET /admin/operations`, `GET /admin/operations/{id}`, `POST …/confirm`, `POST …/cancel` | admin (ADM-1: órdenes de tipos cerrados con confirmación en dos pasos: token de un solo uso, frase literal, reautenticación y límite de intentos; las irreversibles las aprueba otro admin desde su propia sesión, sin token) |
-| `GET /admin/streaming`, `PUT …/settings`, `PUT/DELETE …/credentials/{platform}`, `PUT …/ingests/{platform}`, `GET …/destinations`, `GET …/target`, `POST …/test`, `POST …/start`, `POST …/restart`, `POST …/stop`, `GET …/recordings`, `POST …/retention`, `GET …/audit` | admin (administración de la emisión; ver [streaming.md](../operations/streaming.md)) |
+| `GET /admin/streaming`, `PUT …/settings`, `PUT/DELETE …/credentials/{platform}`, `PUT …/ingests/{platform}`, `GET …/destinations`, `GET …/target`, `POST …/test`, `POST …/start`, `POST …/restart`, `POST …/stop`, `GET …/recordings`, `PUT …/recordings/{id}/protection`, `POST …/recordings/{id}/access`, `GET …/recordings/{id}/media`, `POST …/recordings/delete`, `POST …/retention`, `GET …/audit` | admin (administración de la emisión; ver [streaming.md](../operations/streaming.md)) |
 
 ## Rutas del contrato no recogidas en las tablas anteriores
 
-Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 266 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md), [Elo](rating-scopes.md), [resultados anulados](champion-review.md), [alineaciones](lineups.md), [mapas, bandos y salida](deployment.md) y [memoria](bot-memory.md).
+Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 270 operaciones (versión 0.53.0, 2027-01-02); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md), [Elo](rating-scopes.md), [resultados anulados](champion-review.md), [alineaciones](lineups.md), [mapas, bandos y salida](deployment.md) y [memoria](bot-memory.md).
 
 | operationId | Método y ruta | Rol mínimo |
 |---|---|---|
@@ -432,7 +432,7 @@ Verificado contra `27f70bb`.
 |---|---|---|
 | Rutas y roles del contrato (tablas anteriores) | CODE_VERIFIED | `apps/api/openapi.yaml` (operaciones con `x-min-role` volcadas con un script) |
 | El rol mínimo sale del contrato | CODE_VERIFIED | `apps/api/src/registry.ts:20-60` |
-| Rutas del contrato que faltan en las tablas (0.50.0, 266 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
+| Rutas del contrato que faltan en las tablas (0.53.0, 270 operaciones) | CODE_VERIFIED (2027-01-02) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
 | 8 extensiones con `defineExtension` | CODE_VERIFIED | `grep -rn "defineExtension(" apps/api/src/routes` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |

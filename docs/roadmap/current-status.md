@@ -79,6 +79,7 @@ El 2027-01-01 por la tarde se desplegó `2e4f9bdd` (#406 y #408): la verificaci�
 | Administración: usuarios, ajustes, cola, moderación, catálogo, mantenimiento, avisos | sí | sí | sí | sí: 19 de las 23 operaciones de administración completas y 4 en parte (2026-12-31) |
 | Espectador público y replays públicos | sí | sí | sí | replays: lista y replay sin sesión, el 2026-12-31 sobre `94852bb9`; directo público: no verificado. Se activan en la web |
 | Streaming a YouTube | sí | CI (imagen y alertas) | sí | sí: emisión 4v4 real el 2026-12-07 con la imagen correcta y **aviso de bitrate bajo**. La corrección (#372) está desplegada; falta comprobarla en una emisión real |
+| Gestión de grabaciones MP4 desde la web ([ADR-041](../adr/ADR-041-gestion-de-grabaciones.md)) | sí | CI (`recordings.spec.ts`), con vídeos sintéticos | no | — |
 | Streaming V2 y Broadcast Manager | no: sólo diseño | — | — | ver [v1-roadmap.md](v1-roadmap.md#streaming-v2-y-broadcast-manager) |
 
 ## Cierre de V1

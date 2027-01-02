@@ -472,11 +472,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory` y `045_champion_review`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory`, `045_champion_review` y `048_streaming_recordings`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (048 → 045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -1067,6 +1067,10 @@ No hay datos que recuperar: el servicio no guardaba nada.
 
   - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
   - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
+- **Gestión de grabaciones (migración 048, `048_streaming_recordings`):** ver [ADR-041](../adr/ADR-041-gestion-de-grabaciones.md).
+  - **Orden:** la migración, los roles (lleva permisos nuevos) y después `api`, `web` y `streamer` juntos, sin ninguna grabación en curso. No depende de la 046 ni de la 047. No cambian el compose, los volúmenes ni las variables. Probada en `apps/api/src/db/migration-048.test.ts`.
+  - **Si el streamer se queda en la versión anterior:** se puede listar, ver, descargar y proteger. Borrar a mano se niega, y la limpieza también mientras haya algún vídeo protegido.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada, **pero no respeta las protecciones**. Antes de volver, apaga la limpieza automática o descarga los vídeos protegidos. `rollback:name 048_streaming_recordings` se niega si hay alguno.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.
