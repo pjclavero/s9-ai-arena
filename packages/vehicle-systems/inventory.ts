@@ -850,18 +850,22 @@ export function applyInventoryOp(
   }
 }
 
-/** Primero lo que quita, luego lo que añade y al final quien pide. */
+/**
+ * Primero lo que YA ocurrió (el motor anota disparos que salieron y combustible quemado): un vehículo destruido en ese
+ * mismo tick lo gastó igual, y no puede aparecer además entre sus restos. Luego lo que quita, lo que añade y quien pide.
+ */
 const PHASE: Record<InventoryOp["op"], number> = {
-  destroy: 0,
-  lose: 1,
-  cancel: 2,
-  consume: 3,
-  deploy: 4,
-  supply: 5,
-  use: 6,
-  transfer: 7,
-  haul: 7,
+  destroy: 1,
+  lose: 2,
+  cancel: 3,
+  consume: 4,
+  deploy: 5,
+  supply: 6,
+  use: 7,
+  transfer: 8,
+  haul: 8,
 };
+const phaseOf = (op: InventoryOp) => (op.op === "consume" && op.id.actor === ENGINE_ACTOR ? 0 : PHASE[op.op]);
 
 /** Turno de un actor ante un origen en un tick: sorteo de 32 bits que sólo depende de la semilla y de esos datos. */
 export function disputeTurn(seed: string, tick: number, from: ContainerRef, actor: string): number {
@@ -900,7 +904,7 @@ export function applyInventoryTick(
   }));
   order.sort(
     (a, b) =>
-      PHASE[a.op.op] - PHASE[b.op.op] ||
+      phaseOf(a.op) - phaseOf(b.op) ||
       a.turn - b.turn ||
       compare(a.op.id.actor, b.op.id.actor) ||
       a.op.id.seq - b.op.id.seq ||

@@ -434,6 +434,37 @@ describe("inventario · destrucción y restos", () => {
     expect(ledger(gone, PARTS_REF).lostUnits).toBe(20);
   });
 
+  it("lo disparado en el tick en que lo destruyen está gastado y no aparece entre los restos", () => {
+    const from = at("alfa", "magazine");
+    const shot: InventoryOp = { id: id("engine"), op: "consume", from, units: 2 };
+    const burnt: InventoryOp = { id: id("engine"), op: "consume", from: TANK_A, units: 10_000 };
+    const ops = [boom("alfa"), shot, burnt];
+    for (const order of [ops, [...ops].reverse()]) {
+      const { state, results } = applyInventoryTick(rules, exampleInventory(), 1, order);
+      expect(results.every((r) => r.ok)).toBe(true);
+      // 38 disparos y 140 L quedaban: la mitad de cada uno.
+      expect(ledger(state, "shells.trial_ap@1")).toMatchObject({ consumedUnits: 2, lostUnits: 19 });
+      expect(units(state, "resto_alfa", "r3")).toBe(19);
+      expect(ledger(state, FUEL_REF)).toMatchObject({ consumedUnits: 10_000, lostUnits: 70_000 });
+      expect(units(state, "resto_alfa", "r1")).toBe(70_000);
+      expect(auditInventory(rules, state)).toEqual([]);
+    }
+  });
+
+  it("lo mismo con una fuga que se lleva el resto; lo que pide un bot va después", () => {
+    const from = at("alfa", "magazine");
+    const leak: InventoryOp = { id: id("engine"), op: "lose", from, units: 38 };
+    const spend = (actor: string): InventoryOp => ({ id: id(actor), op: "consume", from, units: 2 });
+    const fired = applyInventoryTick(rules, exampleInventory(), 1, [leak, spend("engine")]);
+    expect(fired.results.every((r) => r.ok)).toBe(true);
+    expect(units(fired.state, "alfa", "magazine")).toBe(0);
+    // Una fuga calculada sin descontar el disparo no cabe: manda lo ya disparado.
+    const late = applyInventoryTick(rules, exampleInventory(), 1, [{ ...leak, units: 39 }, spend("engine")]);
+    expect(late.results).toMatchObject([{ ok: false, code: "insufficient_units" }, { ok: true }]);
+    const asked = applyInventoryTick(rules, exampleInventory(), 1, [spend("alfa"), boom("alfa")]);
+    expect(asked.results).toMatchObject([{ ok: false, code: "holder_destroyed" }, { ok: true }]);
+  });
+
   it("destrucción completa: no queda resto", () => {
     const s = ok(exampleInventory(), 0, boom("alfa", 0));
     expect(holder(s, "resto_alfa")).toBeUndefined();
