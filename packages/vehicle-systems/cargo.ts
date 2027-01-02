@@ -6,11 +6,14 @@
  *  - `queueDamage` (al cerrar `damage`): anota disparos y derrames, que se descuentan en el `stepCargo` siguiente.
  * Todo son enteros y nada depende del orden en que lleguen vehículos, disparos o impactos.
  */
+import type { VehicleCatalog } from "./catalog.js";
 import type { ImpactEffect } from "./control.js";
+import { stepHandling, type HandlingInput, type HandlingStep } from "./handling.js";
 import {
   applyInventoryTick,
   availableUnits,
   massByZone,
+  settleInventory,
   type InventoryErrorCode,
   type InventoryOp,
   type InventoryResult,
@@ -62,6 +65,8 @@ export interface CargoInput {
    * un mapa vacío.
    */
   spend: (vehicle: string, sourceUnits: ReadonlyMap<string, number>) => ReadonlyMap<string, number>;
+  /** Reparar y mover carga propia, por vehículo. Hay que mandarlo en TODOS los ticks mientras haya algo abierto. */
+  handling?: { catalog: VehicleCatalog; vehicles: ReadonlyMap<string, HandlingInput> };
 }
 
 export interface CargoStep {
@@ -72,6 +77,8 @@ export interface CargoStep {
   botResults: InventoryResult[];
   /** Operaciones del motor que el inventario no admitió. Siempre vacío salvo fallo del motor. */
   engineRejected: { op: EngineOp; code: InventoryErrorCode }[];
+  /** Una por cada vehículo de `input.handling`. */
+  handling: Map<string, HandlingStep>;
 }
 
 export function stepCargo(
@@ -107,9 +114,24 @@ export function stepCargo(
     const { id: _number, ...op } = numbered[i];
     engineRejected.push({ op: op as EngineOp, code: r.code });
   });
+
+  let after = state;
+  const handling = new Map<string, HandlingStep>();
+  if (input.handling) {
+    const { catalog, vehicles } = input.handling;
+    const settled = settleInventory(inventory, tick);
+    for (const { id } of inventory.holders) {
+      const own = vehicles.get(id);
+      if (!own) continue;
+      const r = stepHandling(rules, catalog, id, tick, own, settled, after);
+      after = r.inventory;
+      handling.set(id, r.step);
+    }
+  }
   return {
-    battle: { ...battle, inventory: state, pendingOps: [] },
-    masses: massesOf(rules, state),
+    battle: { ...battle, inventory: after, pendingOps: [] },
+    masses: massesOf(rules, after),
+    handling,
     botResults: results.slice(0, bots.length),
     engineRejected,
   };
