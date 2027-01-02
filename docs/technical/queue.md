@@ -52,6 +52,8 @@ queued ──claim──► running ──ok────────────
 ```
 
 - Backoff: `min(60 s, 1 s × 2^attempts)` (`apps/tournament-worker/src/queue.ts:167`).
+- **Aplazar no es fallar.** Un `run_battle` al que aún no le toca (no ha llegado la hora de su enfrentamiento, o con [memoria](bot-memory.md#series) espera a un juego anterior de su serie) vuelve a `queued` sin gastar intento.
+- `run_after` se compara con la hora de PostgreSQL, y los reintentos, aplazamientos y rescates del tournament-worker se escriben con ella. No cuenta la del proceso.
 - Un `running` cuyo worker murió se vuelve a reclamar cuando vence el bloqueo.
 - **Idempotencia:** `run_battle` no re-ejecuta una batalla ya `finished`, y la **reserva atómica** de la batalla (`claimBattle`, con lease) impide ejecutarla dos veces aunque haya trabajos duplicados o dos workers. Un duplicado cuya batalla está `running` con lease vivo termina en `needs_review` con `[battle_busy]` sin tocar la batalla. Mientras corre una batalla, el worker renueva `jobs.locked_at` para que su trabajo no se considere huérfano ([battles.md](battles.md#autoridad-única-de-ejecución)).
 

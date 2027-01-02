@@ -49,11 +49,14 @@ import {
   tournamentLimitsOf,
   evaluateVersionsEligibility,
 } from "../../api/src/services/version-eligibility.js";
+import { lineupStart, settleBattleLineups } from "../../api/src/services/lineups.js";
 import type { SuspensionCheck } from "../../bot-manager/src/launch-guard.js";
 import type { ArtifactLaunchCheck } from "../../bot-manager/src/launch-verify.js";
-import { InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
+import { BattleNotDue, InfrastructureFailure, SportingFailure, toInfrastructureFailure } from "./errors.js";
 import { enqueueJob, failBattleInfrastructure, type JobRow } from "./queue.js";
+import { maintenanceActive } from "./maintenance.js";
 import { isTournamentCancelled } from "./scheduler.js";
+import { revealSecretMap } from "../../api/src/services/map-decisions.js";
 import type { HandlerContext, JobHandler } from "./worker.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
 import {
@@ -65,6 +68,11 @@ import {
   type CleanupReport,
 } from "./battle-resources.js";
 import { BattleMemoryMeter, type BattleMemoryReport } from "./battle-memory.js";
+// v1x:F · memoria persistente de los bots (no confundir con battle-memory.ts, que mide la RAM).
+import { commitBattleMemory, pinBattleMemory, WAITS_FOR_SERIES_SQL } from "../../api/src/services/memory-battles.js";
+import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { canonicalHashInput } from "../../../packages/competition/contracts.js";
+import { sha256Hex, type CollectedMemory, type MemoryOffer } from "../../../packages/competition/memory.js";
 
 export interface BattleRow {
   id: string;
@@ -76,6 +84,9 @@ export interface BattleRow {
   ruleset_id: string | null;
   map_id: string;
   map_version: number;
+  /** Juego dentro de la serie, desde 1. */
+  game_index: number;
+  home_team?: string | null;
   seed: string | null;
   result: unknown;
   /** E9/008: 'delayed' (anti-coaching E8.M) o 'visible' (la final, en claro). */
@@ -83,6 +94,9 @@ export interface BattleRow {
   claimed_by?: string | null;
   /** Nº de reclamaciones (lo incrementa `claimBattle`): identifica el INTENTO en los ficheros del replay. */
   run_attempts?: number;
+  created_at: Date;
+  /** Copia inmutable de las reglas con las que se creó; null = reglas clásicas (`ruleset_id`). */
+  rules?: unknown;
 }
 
 export interface ParticipantRow {
@@ -136,6 +150,8 @@ export interface BattleExecution {
    * lee la API y lo entrega sólo al dueño del bot (TD-047).
    */
   diagnosticsByBot?: Record<string, BotRunDiagnostics>;
+  /** v1x:F · lo que cada bot pidió guardar, sin validar. `finishBattle` decide si cuenta y lo valida. */
+  memoryByBot?: Record<string, CollectedMemory>;
   /** Quién condujo los vehículos (ver AgentsKind). Ausente ⇒ `scripted`. */
   agents?: AgentsKind;
   // H3 (issue #7): aquí existió `statsPerBot`. Se ELIMINÓ: battle_stats tiene UNA
@@ -154,6 +170,8 @@ export interface BattleContext {
    * resultado, si llega, se descarta.
    */
   signal?: AbortSignal;
+  /** v1x:F · copia de la memoria de cada bot, por botId. Ausente = batalla sin memoria. */
+  memory?: Readonly<Record<string, MemoryOffer>>;
 }
 
 export type BattleExecutor = (ctx: BattleContext) => Promise<BattleExecution>;
@@ -246,9 +264,35 @@ export async function claimBattle(
   owner: string,
   leaseMs: number = DEFAULT_LEASE_MS,
 ): Promise<BattleRow | null> {
+  const pending = await db("battles").where({ id: battleId }).whereNull("map_id").first("id");
+  if (!pending) return reserveBattle(db, battleId, owner, leaseMs, null);
+  // Mapa secreto: se pone en la misma transacción que la reserva. Si no se reserva, se deshace y sigue oculto.
+  const trx = await db.transaction();
+  try {
+    const map = await revealSecretMap(trx, battleId);
+    // Sin mapa decidido no es «como en la V1»: falta algo, y la batalla no empieza.
+    if (!map) throw new InfrastructureFailure("map_unavailable", `la batalla ${battleId} no tiene mapa decidido`);
+    const claimed = await reserveBattle(trx, battleId, owner, leaseMs, map);
+    await (claimed ? trx.commit() : trx.rollback());
+    return claimed;
+  } catch (e) {
+    await trx.rollback();
+    throw e;
+  }
+}
+
+async function reserveBattle(
+  db: Knex,
+  battleId: string,
+  owner: string,
+  leaseMs: number,
+  secretMap: { mapId: string; mapVersion: number } | null,
+): Promise<BattleRow | null> {
   const res = await db.raw(
     `
     UPDATE battles SET
+      map_id = COALESCE(map_id, :mapId),
+      map_version = COALESCE(map_version, :mapVersion),
       status = 'running',
       started_at = now(),
       finished_at = NULL,
@@ -264,12 +308,21 @@ export async function claimBattle(
       AND NOT EXISTS (
         SELECT 1 FROM tournaments tc WHERE tc.id = battles.tournament_id AND tc.state = 'cancelled'
       )
+      -- v1x:D+E · antes de su hora no empieza: si empezara, el mapa secreto se vería con la alineación aún abierta.
+      AND (
+        NOT EXISTS (SELECT 1 FROM tournament_roster_policies p WHERE p.tournament_id = battles.tournament_id)
+        OR EXISTS (
+          SELECT 1 FROM match_lineup_windows w WHERE w.match_id = battles.match_id AND w.starts_at <= clock_timestamp()
+        )
+      )
+      -- v1x:E+F · con memoria, los juegos de una serie van en orden (mismo UPDATE: sin ventana).
+      AND NOT ${WAITS_FOR_SERIES_SQL}
       -- V1 ADM-6 · en modo mantenimiento (restauración en curso) no empieza ninguna batalla (mismo UPDATE: sin ventana).
       -- V1 ADM-7 · un mantenimiento manual CADUCADO ya no cuenta.
       AND NOT EXISTS (SELECT 1 FROM maintenance_state m WHERE m.active AND (m.expires_at IS NULL OR m.expires_at > now()))
     RETURNING *
     `,
-    { owner, leaseMs, battleId },
+    { owner, leaseMs, battleId, mapId: secretMap?.mapId ?? null, mapVersion: secretMap?.mapVersion ?? null },
   );
   return (res.rows?.[0] as BattleRow | undefined) ?? null;
 }
@@ -400,6 +453,17 @@ async function adminDisqualifications(
   return adminDq;
 }
 
+/** v1x:D · Antes de su hora el trabajo espera sin gastar intento; sin plazo, es un fallo técnico. */
+function assertDue(battleId: string, due: Awaited<ReturnType<typeof lineupStart>>): void {
+  if (due === "no_window")
+    throw new InfrastructureFailure("engine_start_failure", `a la batalla ${battleId} le falta su plazo`);
+  if (due !== "ready") throw new BattleNotDue(battleId, due.waitMs);
+}
+
+/** Cada cuánto vuelve a mirar un juego si ya acabó el anterior de su serie. */
+const SERIES_WAIT_MS = 5_000;
+const RETRY_RESERVE_MS = 500;
+
 export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
   const leaseMs = deps.leaseMs ?? DEFAULT_LEASE_MS;
   return async (job: JobRow, ctx: HandlerContext) => {
@@ -419,6 +483,18 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
       if (battle.status === "failed") return; // cerrada para revisión: nada que hacer
       // #288 · torneo cancelado: la batalla no se ejecuta ni se toca; el trabajo termina.
       if (await isTournamentCancelled(db, battle.tournament_id)) return;
+      if (battle.status === "scheduled") {
+        assertDue(battleId, await lineupStart(db, battle));
+        const waits = await db("battles").where({ id: battleId }).whereRaw(WAITS_FOR_SERIES_SQL).first("id");
+        if (waits) throw new BattleNotDue(battleId, SERIES_WAIT_MS, "espera a un juego anterior de su serie");
+        if (await maintenanceActive(db))
+          throw new InfrastructureFailure(
+            "battle_busy",
+            `la batalla ${battleId} no se puede reservar: hay un mantenimiento`,
+          );
+        // Lo que impedía reservarla acaba de terminar (llegó su hora, acabó el juego anterior): se vuelve a probar.
+        throw new BattleNotDue(battleId, RETRY_RESERVE_MS, "ya se puede reservar");
+      }
       // `running` con lease vivo de OTRO titular: este trabajo es un duplicado.
       throw new InfrastructureFailure(
         "battle_busy",
@@ -454,7 +530,16 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
     res.registerTimer(battleId, "lease_renewer", timer, "runner");
 
     try {
+      // v1x:D · con política de plantilla, aquí se fija quién juega (una sola vez por batalla). Sin ella no hace nada.
+      const due = await settleBattleLineups(db, battle, (trx, bot) =>
+        adminDisqualifications(trx, battleId, [{ ...bot, battle_id: battleId, team: "", outcome: null }], deps),
+      );
+      assertDue(battleId, due);
       const participants = await loadBattleParticipants(db, battleId);
+      // Una batalla de torneo sin NADIE no es un empate: falta quién juega (p. ej. tras volver atrás la 042). Es un fallo
+      // técnico. Si hay inscritos y ninguno puede jugar, decide V1, como siempre (ADR-037).
+      if (battle.tournament_id && participants.length === 0)
+        throw new InfrastructureFailure("engine_start_failure", `la batalla ${battleId} no tiene participantes`);
       const adminDq = await adminDisqualifications(
         db,
         battleId,
@@ -490,7 +575,15 @@ export function makeRunBattleHandler(deps: BattleRunnerDeps): JobHandler {
 
       let execution: BattleExecution;
       try {
-        execution = await deps.executor({ battle, participants, adminDisqualified: adminDq, signal: aborter.signal });
+        // v1x:F · si la memoria no se puede leer, es un fallo técnico: la batalla no se juega con otra memoria.
+        const memory = await pinBattleMemory(db, battle, participants);
+        execution = await deps.executor({
+          battle,
+          participants,
+          adminDisqualified: adminDq,
+          signal: aborter.signal,
+          ...(memory ? { memory } : {}),
+        });
       } catch (err) {
         endErr = err; // OLA2-MF · el error ORIGINAL decide el motivo del teardown
         if (aborter.signal.aborted) {
@@ -716,6 +809,22 @@ async function finishBattle(
     // 19.1: el resultado se procesa (avance de rondas, ratings) en su propio
     // trabajo, encolado en la MISMA transacción que el cierre.
     await enqueueJob(trx, "process_result", { battleId: battle.id }, { dedupeKey: `process_result:${battle.id}` });
+
+    // v1x:F · sólo enseña una batalla que terminó con normalidad. Un fallo aquí no toca el resultado.
+    await commitBattleMemory(trx, {
+      battleId: battle.id,
+      battleCreatedAt: battle.created_at,
+      gameIndex: battle.game_index,
+      counts: endReason === "completed",
+      disqualified,
+      outputs: execution.memoryByBot ?? {},
+      environment: {
+        engineVersion: execution.versions.engine ?? "desconocida",
+        rulesHash: sha256Hex(canonicalHashInput(rulesOf({ rules: battle.rules })?.engineRuleset ?? battle.ruleset_id)),
+        mapChecksum: execution.versions.mapChecksum || null,
+        seed: battle.seed,
+      },
+    });
 
     // V1 REPLAYS PR-3 · Replay S9R/1: SÓLO quien acaba de cerrar la batalla (el UPDATE de arriba
     // casó) lo publica, y como ÚLTIMO paso de la transacción (sólo el COMMIT puede ir detrás).

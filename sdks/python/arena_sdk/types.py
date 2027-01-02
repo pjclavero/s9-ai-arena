@@ -124,6 +124,21 @@ class Command(TypedDict, total=False):
     debug: dict
 
 
+class MemoryChanges(TypedDict, total=False):
+    """Cambios en una memoria. Se aplican en este orden: remove, set, add."""
+    remove: list[str]
+    set: dict[str, object]
+    add: dict[str, float]
+
+
+class WelcomeMemory(TypedDict):
+    memorySchema: str
+    individual: dict | None
+    team: NotRequired[dict | None]
+    maxBytes: int
+    maxWrites: int
+
+
 class WelcomeTiming(TypedDict):
     tickHz: int
     decisionEveryNTicks: int
@@ -138,6 +153,7 @@ class Welcome(TypedDict):
     timing: WelcomeTiming
     rules: dict
     vehicle: dict
+    memory: NotRequired[WelcomeMemory]
     map: dict
     versions: dict
     teammates: NotRequired[list[str]]

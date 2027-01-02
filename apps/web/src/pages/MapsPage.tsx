@@ -161,6 +161,10 @@ export function MapsPage(props: { me: Me }) {
           reábrelo cuando quieras y publícalo. Lo que exporta el editor (mapa interno) se puede importar aquí.
         </p>
         <p>
+          <a href="#/formations">Formaciones de salida</a> — prepara dónde empiezan tus bots, en un mapa concreto o en
+          cualquiera.
+        </p>
+        <p>
           Importa un mapa (JSON interno o export de Tiled) o genera uno procedural. Ambos pasan por el validador real
           antes de guardarse. Solo un mapa <strong>publicado</strong> puede usarse en una batalla, y sólo en los{" "}
           <strong>modos</strong> que declara (columna «Modos»): al crear una batalla sólo aparecen los mapas que

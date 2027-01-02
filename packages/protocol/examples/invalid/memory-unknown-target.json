@@ -1,0 +1,13 @@
+{
+  "_why": "un bot sólo escribe en su memoria o en la de su equipo",
+  "proto": "arena/1",
+  "type": "MEMORY",
+  "seq": 1,
+  "payload": {
+    "rival": {
+      "set": {
+        "plan": 1
+      }
+    }
+  }
+}

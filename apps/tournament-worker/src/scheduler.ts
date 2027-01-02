@@ -32,6 +32,9 @@ import {
 import { enqueueJob, fenceOf, type JobRow } from "./queue.js";
 import { latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { openLineupWindow } from "../../api/src/services/lineups.js";
+import { decideMatchMaps } from "../../api/src/services/map-decisions.js";
+import { homeTeamOf, teamOfSide } from "../../../packages/competition/sides.js";
 import { tournamentBattleLimit, tournamentBattles } from "../../../packages/game-rules/tournament-size.js";
 import {
   TOURNAMENT_MODE_NOT_ALLOWED,
@@ -194,10 +197,28 @@ export async function materializeBattles(
 
   const home = sideBots(pairing.home!);
   const away = sideBots(pairing.away!);
+  // v1x:D · con política de plantilla, quién juega se decide al llegar el plazo: la batalla nace SIN participantes (así
+  // ninguna lectura puede adelantar la alineación) y no se ejecuta antes de su hora. Sin política, como en V1.
+  const lineup = isTeams ? await openLineupWindow(db, t.id, matchId, pairing.round) : null;
+
+  // Política de mapas del torneo, si la hay. Sin ella (`null`), mapa y bando salen como siempre.
+  const decisions = await decideMatchMaps(db, {
+    tournament: t,
+    matchId,
+    slot: pairing.slot,
+    round: pairing.round,
+    games,
+    pool: mctx.mapPool.map((m) => ({ mapId: m.mapId, mapVersion: m.version })),
+    home: pairing.home!,
+    away: pairing.away!,
+  });
 
   for (let g = 1; g <= games; g++) {
     const seed = deriveBattleSeed(mctx.seeds, pairing.slot, g);
-    const map = mapForSlot(mctx.mapPool, `${pairing.slot}#${g}`);
+    const decision = decisions?.[g - 1];
+    const map = decision
+      ? { mapId: decision.mapId, version: decision.mapVersion }
+      : mapForSlot(mctx.mapPool, `${pairing.slot}#${g}`);
     const [battle] = await db("battles")
       .insert({
         tournament_id: t.id,
@@ -206,8 +227,10 @@ export async function materializeBattles(
         official: true, // batalla de torneo: SÍ afecta al rating (T9.3)
         mode: t.mode,
         ruleset_id: t.ruleset_id,
-        map_id: map.mapId,
-        map_version: map.version,
+        // Mapa secreto: la batalla no lo lleva hasta que empieza (`claimBattle`).
+        map_id: decision?.secret ? null : map.mapId,
+        map_version: decision?.secret ? null : map.version,
+        home_team: decision ? teamOfSide(decision.homeSide) : null,
         seed,
         seed_commitment: t.seed_commitment,
         seed_reveal_proof: JSON.stringify({ batch: mctx.seeds, slot: pairing.slot, gameIndex: g }),
@@ -221,13 +244,21 @@ export async function materializeBattles(
     // Intercambio de lados: en juegos impares el local es el equipo A del
     // motor; en pares, el B. Así cada emparejamiento juega el mismo número de
     // veces por lado (con rounds_per_pairing par; test de T9.4).
-    const homeTeam = g % 2 === 1 ? "A" : "B";
-    const awayTeam = g % 2 === 1 ? "B" : "A";
-    await db("participants").insert([
-      ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
-      ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
-    ]);
-    await enqueueJob(db, "run_battle", { battleId: battle.id }, { dedupeKey: `run_battle:${battle.id}` });
+    // Una política de mapas puede repartir los bandos de otra forma: queda en `battles.home_team`.
+    const homeTeam = homeTeamOf({ game_index: g, home_team: decision && teamOfSide(decision.homeSide) });
+    const awayTeam = homeTeam === "A" ? "B" : "A";
+    if (!lineup) {
+      await db("participants").insert([
+        ...home.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: homeTeam })),
+        ...away.map((e) => ({ battle_id: battle.id, bot_id: e.botId, version: e.version, team: awayTeam })),
+      ]);
+    }
+    await enqueueJob(
+      db,
+      "run_battle",
+      { battleId: battle.id },
+      { dedupeKey: `run_battle:${battle.id}`, ...(lineup ? { runAfter: lineup.startsAt } : {}) },
+    );
     battleIds.push(battle.id as string);
   }
   return battleIds;

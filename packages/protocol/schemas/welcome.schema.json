@@ -175,6 +175,32 @@
       "description": "Ids de los compañeros de equipo. Conocer quién es aliado no revela dónde está."
     },
 
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["memorySchema", "individual", "maxBytes", "maxWrites"],
+      "description": "Sólo si HELLO declaró memorySchema y la memoria está permitida en esta batalla. Es una copia: cambiarla no cambia nada fuera del bot.",
+      "properties": {
+        "memorySchema": { "type": "string", "maxLength": 64 },
+        "individual": {
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "description": "Lo que guardó esta versión del bot. null si no hay nada o si es de otro memorySchema."
+        },
+        "team": {
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "description": "Lo que guardó el equipo. Ausente si en esta batalla no hay memoria de equipo."
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Tamaño máximo de cada memoria, en bytes de JSON, y de todo lo que se envía al acabar."
+        },
+        "maxWrites": { "type": "integer", "minimum": 1, "description": "Cuántos mensajes MEMORY cuentan." }
+      }
+    },
+
     "versions": {
       "type": "object",
       "additionalProperties": false,

@@ -205,6 +205,22 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     ],
     minRole: "admin",
   },
+  // v1x:A · Administración → Temporadas (crear, activar, cerrar y pasar a pruebas).
+  {
+    href: "#/seasons",
+    label: "Temporadas",
+    testId: "seasons-link",
+    operations: [
+      "listAdminSeasons",
+      "createSeason",
+      "updateSeason",
+      "previewSeasonAction",
+      "activateSeason",
+      "closeSeason",
+      "convertSeason",
+    ],
+    minRole: "admin",
+  },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con motivo y caducidad; reset previo a V1).
   {
     href: "#/maintenance",
@@ -216,6 +232,21 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       "confirmAdminReset",
       "cancelAdminReset",
       "setMaintenanceMode",
+    ],
+    minRole: "admin",
+  },
+  // v1x:C · Administración → Perfiles de Elo (y comparación con el recálculo).
+  {
+    href: "#/rating-profiles",
+    label: "Perfiles de Elo",
+    testId: "rating-profiles-link",
+    operations: [
+      "listRatingProfiles",
+      "createRatingProfile",
+      "updateRatingProfile",
+      "deleteRatingProfile",
+      "assignRatingProfile",
+      "compareRatings",
     ],
     minRole: "admin",
   },

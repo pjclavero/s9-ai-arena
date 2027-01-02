@@ -35,7 +35,9 @@ import { matchPublicRoute } from "../src/App.js";
 const apiMock = api as unknown as ReturnType<typeof vi.fn>;
 
 afterEach(cleanup);
-beforeEach(() => apiMock.mockReset());
+beforeEach(() => {
+  apiMock.mockReset(); // sin devolverla: vitest la llamaría como limpieza
+});
 
 describe("N6 · matchPublicRoute(#/ranking)", () => {
   it("reconoce #/ranking como ruta pública, igual que #/live", () => {
@@ -80,7 +82,15 @@ describe("N6 · RankingPage (#/ranking, GET /standings)", () => {
   });
 
   it("un fallo de carga se anuncia con role=alert y reintento (R3.7), no lista vacía", async () => {
-    apiMock.mockRejectedValueOnce(new Error("gateway caído")).mockResolvedValueOnce([]);
+    // v1x:A · la página pide antes las temporadas: el fallo es el de la clasificación.
+    let down = true;
+    apiMock.mockImplementation(async (_method: string, path: string) => {
+      if (path.startsWith("/standings") && down) {
+        down = false;
+        throw new Error("gateway caído");
+      }
+      return [];
+    });
     render(<RankingPage />);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("No se pudo cargar");

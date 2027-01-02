@@ -122,7 +122,9 @@ describe("EQ4 · RBAC del apartado Administración = contrato del servidor", () 
       "#/moderation", // V1 MOD-WEB
       "#/eligibility", // W-03
       "#/content", // V1 MOD-WEB
+      "#/seasons", // v1x:A
       "#/maintenance", // ADM-7
+      "#/rating-profiles", // v1x:C
     ]);
   });
 
@@ -165,7 +167,9 @@ describe("EQ4 · barra principal agrupada", () => {
       "Moderación", // V1 MOD-WEB
       "Versiones no elegibles", // W-03
       "Catálogo y mapas", // V1 MOD-WEB
+      "Temporadas", // v1x:A
       "Mantenimiento", // ADM-7
+      "Perfiles de Elo", // v1x:C
     ]);
     expect(within(sub).getByRole("link", { name: "Auditoría" }).getAttribute("aria-current")).toBe("page");
   });
@@ -180,7 +184,7 @@ describe("EQ4 · barra principal agrupada", () => {
     expect(screen.queryByRole("navigation", { name: "Administración" })).toBeNull();
   });
 
-  it("«Bots y equipos» agrupa Mis bots y Equipos", async () => {
+  it("«Bots y equipos» agrupa Mis bots, Equipos y Alineaciones", async () => {
     installFetch(session(["user"]));
     render(<App />);
     const group = await screen.findByRole("group", { name: "Bots y equipos" });
@@ -188,7 +192,7 @@ describe("EQ4 · barra principal agrupada", () => {
       within(group)
         .getAllByRole("link")
         .map((a) => a.getAttribute("href")),
-    ).toEqual(["#/bots", "#/teams"]);
+    ).toEqual(["#/bots", "#/teams", "#/lineups"]);
   });
 });
 

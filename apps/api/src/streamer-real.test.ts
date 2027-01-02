@@ -444,6 +444,20 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "037_pending_accounts",
       // TD-041 · team_invitations: tabla propia (migration-038.test.ts).
       "038_team_invitations",
+      // v1x:A · seasons, championships y columnas propias de tournaments (migration-039.test.ts).
+      "039_seasons",
+      // v1x:B · plantillas y reglas de torneo: tablas propias (migration-040.test.ts).
+      "040_rule_templates",
+      // v1x:C · scoped_ratings, scoped_rating_events, rating_profiles y rating_season_profiles: tablas propias.
+      "041_scoped_ratings",
+      // v1x:D · alineaciones: tablas propias (migration-042.test.ts).
+      "042_lineups",
+      // v1x:E · tablas propias y el mapa opcional de una batalla sin empezar (migration-043.test.ts).
+      "043_deployment",
+      // v1x:F · memoria de los bots: tablas propias (migration-044.test.ts).
+      "044_bot_memory",
+      // v1x:A · historial del campeón y su estado: tabla y columna propias (migration-045.test.ts).
+      "045_champion_review",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

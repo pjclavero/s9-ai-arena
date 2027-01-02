@@ -230,7 +230,17 @@ Cada acción pide **escribir la frase exacta que muestra la pantalla** (la fija 
 | **Cancelar torneo** | torneo **cerrado sin calendario** con la generación atascada | El torneo queda **cancelado** (terminal), como al cancelarlo antes del cierre: se conservan las inscripciones, **no se inventa ningún resultado** ni se toca el Elo. Si su calendario se está generando todavía, no se puede (no está atascado). Frase `CANCELAR TORNEO <8 primeros>`. |
 | **Desatascar un torneo** | torneo en juego que no avanza | Escribe el identificador del torneo y pulsa **«Diagnosticar»**: la pantalla dice qué batallas están atascadas (pendientes de revisión o sin nada que las ejecute), cuáles se están jugando o esperan en cola (esas **no se tocan**) y qué enfrentamientos faltan por cerrar. **«Desatascar»** cierra las atascadas como **fallidas sin resultado** y la plataforma avanza el torneo con la regla de batalla fallida: el enfrentamiento queda **sin ganador** (en eliminatorias avanza el mejor cabeza de serie) y, si es la **final**, el torneo termina **sin campeón**. **No se inventa ningún resultado.** Frase `DESATASCAR TORNEO <8 primeros>`. |
 
-Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried` y `tournament.cancelled` (con quién lo hizo; nunca el texto del error ni la contraseña).
+### Anular un resultado
+
+En la ficha de una batalla oficial terminada de un torneo, **«Anular resultado» → «Ver qué pasaría…»** enseña, sin cambiar nada, el Elo que se devuelve, cómo quedan la tabla y el campeonato, qué pasa con el campeón y qué enfrentamientos salieron de ese resultado. Para anular hacen falta un motivo, la frase y tu contraseña. **No tiene vuelta atrás.**
+
+- La batalla y su replay se conservan, con el aviso «Resultado anulado». El Elo se devuelve en unos segundos; si no llega, la ficha de la batalla permite **reintentarlo**. Se resta exactamente lo que movió esa batalla: las que se jugaron después no se recalculan.
+- Los enfrentamientos ya emparejados **no se rehacen**.
+- Con la temporada cerrada no se puede anular.
+
+Si el torneo había terminado y su campeón ya no es el que sale de los resultados, sigue siéndolo, pero como **provisional**. En la ficha del torneo, **«Revisión del campeón»** permite **ratificarlo** o **rectificarlo** hacia otro participante (viene elegido el que sale hoy, si lo hay). No cambia puntos ni Elo, y se puede hacer con la temporada cerrada. Si después se anula otra batalla del torneo, vuelve a quedar provisional. Todos ven si el campeón es provisional, confirmado o rectificado; el motivo y quién lo decidió, sólo los administradores.
+
+Auditoría: `admin.battle.cancelled`, `admin.job.requeued`, `admin.job.discarded`, `admin.tournament.unstuck`, `admin.tournament.schedule_retried`, `tournament.cancelled`, `battle.annulled`, `battle.rating_return_retried`, `tournament.champion_ratified` y `tournament.champion_rectified` (con quién lo hizo; nunca el texto del error ni la contraseña).
 
 ## Replays y almacenamiento
 
@@ -330,6 +340,30 @@ Auditoría:
 Nunca aparecen credenciales.
 
 Una restauración no caduca nunca: si había un mantenimiento manual, al terminar queda activo **sin caducidad** y se sale a mano.
+
+## Temporadas
+
+En **Administración → Temporadas**. El ranking público enseña la temporada **oficial** abierta, y sólo puede haber una. Las **de pruebas** llevan su propia cuenta, aparte.
+
+| Acción | Qué hace |
+|---|---|
+| **Crear borrador** | Le da nombre, tipo y una fecha prevista, que es sólo informativa. No cambia nada |
+| **Abrir** | Empieza a admitir torneos. Si es oficial, el ranking arranca vacío, todos los bots parten de 1000 y la oficial anterior se cierra en el mismo momento |
+| **Cerrar** | Su clasificación queda fija y se puede seguir consultando. **No se puede volver a abrir** |
+| **Pasar a pruebas** | Saca del ranking público una temporada oficial. Se puede hacer una sola vez y **no tiene vuelta**. Sus torneos, su Elo y su clasificación no cambian |
+
+Antes de abrir, cerrar o pasar a pruebas verás qué va a ocurrir, y tendrás que escribir una frase y tu contraseña. No se puede cerrar con torneos o campeonatos sin terminar, ni con resultados sin aplicar: la pantalla dice cuáles son. Si se cierra la oficial sin abrir otra, el ranking público se queda vacío y no se pueden crear torneos oficiales.
+
+### Campeonatos
+
+En **Torneos → Ver los campeonatos**. Cualquiera los ve; sólo un administrador los gestiona:
+
+1. **Crea un borrador** con nombre, temporada y quién compite: bots o equipos.
+2. **Elige los torneos** y su orden. Sólo valen torneos oficiales de la misma temporada. Uno que ya ha jugado no se puede añadir, quitar ni mover.
+3. **Elige las reglas de puntos**, una plantilla de tipo campeonato. Sin elegir nada, se suman los puntos de cada torneo. Para que una final valga doble, pon el multiplicador en las reglas **de esa final**.
+4. **Ábrelo** para que lo vea todo el mundo: las reglas quedan fijadas. **Ciérralo** cuando sus torneos hayan terminado. Cerrado, ya no cambia.
+
+Cancelarlo no borra ningún resultado: los torneos que no han jugado quedan sueltos.
 
 ## Mantenimiento y reset previo a V1
 

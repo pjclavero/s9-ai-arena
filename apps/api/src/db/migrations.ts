@@ -10,11 +10,27 @@
  * guarda `replay_ref` (ruta/URI del archivo comprimido de E8), hashes y metadatos.
  */
 import type { Knex } from "knex";
+// v1x:A · temporadas · import de la migración 039
+import { m039_seasons } from "./migration-039.js";
+// v1x:B · reglamento · import de la migración 040
+import { m040_rule_templates } from "./migration-040.js";
+// v1x:C · Elo · import de la migración 041
+import { m041_scoped_ratings } from "./migration-041.js";
+// v1x:D · alineaciones · import de la migración 042
+import { m042_lineups } from "./migration-042.js";
+// v1x:E · mapas y despliegue · import de la migración 043
+import { m043_deployment } from "./migration-043.js";
+// v1x:F · memoria · import de la migración 044
+import { m044_bot_memory } from "./migration-044.js";
+// v1x:A · campeón provisional · import de la migración 045
+import { m045_champion_review } from "./migration-045.js";
 
 export interface Migration {
   name: string;
   up(db: Knex): Promise<void>;
   down(db: Knex): Promise<void>;
+  /** v1x:A · qué se perdería sin remedio al deshacerla AHORA (`null` = nada). Con algo, sólo vale restaurar la copia. */
+  rollbackLoss?(db: Knex): Promise<string | null>;
 }
 
 export const ROLES = ["visitor", "user", "developer", "team_captain", "organizer", "moderator", "admin"] as const;
@@ -2086,6 +2102,20 @@ export const MIGRATIONS: Migration[] = [
   m036_build_worker_heartbeat,
   m037_pending_accounts,
   m038_team_invitations,
+  // v1x:A · temporadas · migración 039
+  m039_seasons,
+  // v1x:B · reglamento · migración 040
+  m040_rule_templates,
+  // v1x:C · Elo · migración 041
+  m041_scoped_ratings,
+  // v1x:D · alineaciones · migración 042
+  m042_lineups,
+  // v1x:E · mapas y despliegue · migración 043
+  m043_deployment,
+  // v1x:F · memoria · migración 044
+  m044_bot_memory,
+  // v1x:A · campeón provisional · migración 045
+  m045_champion_review,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2116,6 +2146,20 @@ export async function rollbackLast(db: Knex): Promise<void> {
   await db.migrate.down(config);
 }
 
+/** v1x:A · se niega si deshacer esa migración destruye algo que al reaplicarla volvería cambiado. */
+async function assertNoRollbackLoss(db: Knex, name: string): Promise<void> {
+  const loss = await MIGRATIONS.find((m) => m.name === name)?.rollbackLoss?.(db);
+  if (loss) throw new Error(`La migración ${name} ya no se puede revertir: ${loss}. Restaura la copia de seguridad`);
+}
+
+/** v1x:A · `rollback:1` del operador: `rollbackLast` con la misma negativa que `rollbackNamed`. */
+export async function rollbackOne(db: Knex): Promise<void> {
+  const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
+  const last = MIGRATIONS.filter((m) => applied.has(m.name)).at(-1);
+  if (last) await assertNoRollbackLoss(db, last.name);
+  await rollbackLast(db);
+}
+
 /**
  * EQ5e (revisión ronda 3, R3-F) · Revierte UNA migración concreta por NOMBRE,
  * esté donde esté en la historia: no depende de que sea la última (con la 018
@@ -2134,13 +2178,15 @@ export async function rollbackNamed(db: Knex, name: string): Promise<void> {
         "usa rollback:1 en orden o restaura el backup",
     );
   }
+  const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
+  // Antes que las posteriores: si ya no tiene vuelta, no hay que perder también lo de ellas para enterarse.
+  if (applied.has(name)) await assertNoRollbackLoss(db, name);
   // V1 deploy-prep (R-09) · una migración de la lista cerrada NO se revierte por nombre mientras siga aplicada una
   // posterior que modifica sus tablas: su `down` (DROP TABLE) se llevaría lo que añadió la posterior y
   // `knex_migrations` la seguiría dando por aplicada (p. ej. la 024 con la 028, que añade `trash_moved_at` a
   // `replay_artifacts`). Hay que revertir antes la posterior (o ir en orden con rollback:1, o restaurar el backup).
   const dependents = NAMED_ROLLBACK_DEPENDENTS[name] ?? [];
   if (dependents.length > 0) {
-    const applied = new Set((await db("knex_migrations").select("name")).map((r: { name: string }) => r.name));
     const blocking = dependents.filter((d) => applied.has(d));
     if (blocking.length > 0) {
       throw new Error(
@@ -2208,6 +2254,21 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "037_pending_accounts",
   // TD-041 · tabla propia (team_invitations), sin dependencias posteriores.
   "038_team_invitations",
+  // v1x:A · tablas y columnas propias. Los torneos conservan su `season_id`. Antes hay que revertir la 041 y la 040.
+  "039_seasons",
+  // v1x:B · tablas propias; en `championships` (039), sólo su clave ajena y su trigger.
+  "040_rule_templates",
+  // Tablas propias, sin dependencias posteriores (migration-041.test.ts).
+  "041_scoped_ratings",
+  // v1x:D · alineaciones · migración 042, si se puede revertir por nombre
+  "042_lineups",
+  // v1x:E · mapas y despliegue · migración 043, si se puede revertir por nombre
+  // Tablas y columna propias, y el NOT NULL del mapa de `battles`, que su vuelta atrás restaura.
+  "043_deployment",
+  // v1x:F · memoria · migración 044, si se puede revertir por nombre
+  "044_bot_memory",
+  // v1x:A · tabla y columna propias (migration-045.test.ts). Se niega si ya hay historial.
+  "045_champion_review",
 ]);
 
 /**
@@ -2220,6 +2281,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
 export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   // La 020 añade `streaming_credentials.sealed_backup` (tabla de la 017).
   "017_streaming_admin": Object.freeze(["020_streaming_ingests"]),
+  // v1x:D · la 042 pone en `team_entry_consents` (tabla de la 022) el disparador que retira a un suplente sin autorización.
+  "022_entries_team": Object.freeze(["042_lineups"]),
   // La 028 añade `replay_artifacts.trash_moved_at` y protege los oficiales (tabla de la 024); la 030 (V1 REPLAYS PR-7)
   // añade las peticiones de restaurar/purgar y sus CHECK a la misma tabla.
   "024_replay_artifacts": Object.freeze(["028_replay_janitor", "030_replay_admin_actions"]),
@@ -2227,6 +2290,11 @@ export const NAMED_ROLLBACK_DEPENDENTS: Readonly<Record<string, readonly string[
   "031_backup_admin": Object.freeze(["035_maintenance_reset"]),
   // Lote C · la 036 amplía el CHECK de `service_heartbeats.service` (tabla de la 033).
   "033_service_heartbeats": Object.freeze(["036_build_worker_heartbeat"]),
+  // v1x · la 040 ata las reglas de los campeonatos a su plantilla y las congela; la 041 guarda el perfil de Elo de cada
+  // temporada. `championships` y `seasons` son de la 039.
+  "039_seasons": Object.freeze(["040_rule_templates", "041_scoped_ratings"]),
+  // v1x:A · la 045 pone su guarda en `scoped_rating_events`: reaplicar la 041 sola la perdería.
+  "041_scoped_ratings": Object.freeze(["045_champion_review"]),
 });
 
 /** EQ5e (R3-F) · Aplica UNA migración pendiente concreta por NOMBRE. */

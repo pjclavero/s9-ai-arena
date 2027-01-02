@@ -49,10 +49,13 @@ import { getVisibleBot } from "../services/bots.js";
 import { ROLE_RANK } from "../openapi.js";
 import { assertCanManageTournament, canManageTournament } from "../services/tournament-access.js";
 // H6 (issue #10) · La tabla por equipos es la de E9; se importa, no se duplica.
-import { leagueTable } from "../../../tournament-worker/src/results.js";
+import { frozenRules, tableWithRules } from "../../../tournament-worker/src/frozen-rules.js";
+import { freezeTournamentRules } from "../services/rule-templates.js";
 import { hiddenBotIds, whereBattleReadable, type BattleVisibility } from "../battle-access.js";
 import { buildTournamentRules, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { ApiError } from "../errors.js";
+import { openSeasonFor, purposeOf } from "../services/seasons.js"; // v1x:A
+import { publicChampion } from "../services/champion-review.js"; // v1x:A
 import {
   assertBattlesWithinLimit,
   assertTournamentCreatable,
@@ -129,7 +132,7 @@ function rejectTournamentMode(mode: unknown, extra: Record<string, unknown> = {}
   });
 }
 
-export function tournamentToJson(t: Record<string, unknown>) {
+function tournamentToJson(t: Record<string, unknown>) {
   return {
     id: t.id,
     name: t.name,
@@ -151,7 +154,25 @@ export function tournamentToJson(t: Record<string, unknown>) {
     enrollment: enrollmentOf(t),
     // ADR-022 · copia inmutable de las reglas (ausente en torneos anteriores).
     rules: rulesToJson(rulesOf(t)),
+    // v1x:A · dónde cuenta y para qué es. Un amistoso o una prueba no mueven ninguna clasificación.
+    seasonId: t.season_id,
+    purpose: t.purpose,
+    championshipId: t.championship_id ?? null,
+    stage: t.stage ?? null,
   };
+}
+
+/** v1x:A · los torneos como los ve quien pregunta: un campeonato en borrador sólo existe para un administrador. */
+export async function tournamentsFor(db: Db, auth: Request["auth"], rows: Record<string, unknown>[]) {
+  const ids = rows.flatMap((t) => (t.championship_id ? [t.championship_id as string] : []));
+  const hidden = new Set<unknown>(
+    ids.length === 0 || (auth?.rank ?? 0) >= ROLE_RANK.admin
+      ? []
+      : await db("championships").whereIn("id", ids).where({ state: "draft" }).pluck("id"),
+  );
+  return rows.map((t) =>
+    tournamentToJson(hidden.has(t.championship_id) ? { ...t, championship_id: null, stage: null } : t),
+  );
 }
 
 /**
@@ -244,7 +265,7 @@ export function tournamentRoutes(
     const rows = await runCursorQuery(q, cursor);
     const page = rows.slice(0, limit);
     res.json({
-      items: page.map(tournamentToJson),
+      items: await tournamentsFor(db, req.auth, page),
       nextCursor: rows.length > limit ? encodeCursor(page[page.length - 1], [page[page.length - 1].id]) : undefined,
       // TD-085 · lo que aplicará `createTournament`: el formulario lo enseña antes de enviar.
       creationLimits: await tournamentCreationLimits(db),
@@ -266,6 +287,8 @@ export function tournamentRoutes(
       rules,
       broadcast,
       enrollment,
+      seasonId,
+      purpose: rawPurpose,
     } = req.body ?? {};
     if (typeof name !== "string" || !name || name.length > 64)
       throw badRequest("Escribe un nombre para el torneo, de hasta 64 caracteres");
@@ -316,6 +339,7 @@ export function tournamentRoutes(
     if (enrollment !== undefined && !isEnrollmentMode(enrollment)) {
       throw badRequest(`enrollment debe ser uno de ${ENROLLMENT_MODES.join(", ")}`);
     }
+    const purpose = purposeOf(rawPurpose);
     // V1 MOD-WEB · un catálogo o un mapa RETIRADOS no se eligen para torneos NUEVOS (409 catalog_retired / map_retired).
     await assertCatalogSelectable(db, catalogVersion);
     await assertMapPoolSelectable(db, mapPool);
@@ -344,9 +368,13 @@ export function tournamentRoutes(
       if (forbidden.length > 0) snapshot.forbiddenCategories = forbidden;
       // TD-085 · nace con el límite vigente y lo conserva: cambiar el ajuste no toca los torneos ya creados.
       snapshot.tournamentMaxBattles = sizeLimits.maxBattles;
+      // v1x:A · la temporada se queda abierta hasta que el torneo existe (o el alta espera a su cierre y se rechaza).
+      const season = await openSeasonFor(trx, seasonId, req.auth!.rank);
       const [row] = await trx("tournaments")
         .insert({
           name,
+          season_id: season.id,
+          purpose,
           format,
           mode,
           rules: JSON.stringify(snapshot),
@@ -367,13 +395,29 @@ export function tournamentRoutes(
         actorId: req.auth!.userId,
         action: "tournament.created",
         target: `tournament:${row.id}`,
-        detail: { broadcast: row.broadcast === true, enrollment: enrollmentOf(row) },
+        detail: { broadcast: row.broadcast === true, enrollment: enrollmentOf(row), seasonId: season.id, purpose },
         correlationId: req.correlationId,
       });
       return row;
     });
     res.status(201).json(tournamentToJson(t));
   });
+
+  /** v1x:A · nombres de la temporada y del campeonato, y si todavía se puede cambiar de temporada. */
+  async function competitionOf(t: Record<string, unknown>) {
+    const season = await db("seasons").where({ id: t.season_id }).first("id", "name", "kind", "state");
+    const championship = t.championship_id
+      ? await db("championships").where({ id: t.championship_id }).whereNot({ state: "draft" }).first("id", "name")
+      : undefined;
+    return {
+      season,
+      championship: championship ?? null,
+      seasonLocked:
+        ["finished", "cancelled"].includes(t.state as string) ||
+        t.championship_id != null ||
+        (await db("battles").where({ tournament_id: t.id }).first("id")) !== undefined,
+    };
+  }
 
   /**
    * Inscripciones que NO compiten y bloquean el cierre, para quien puede excluirlas en la ficha. Sale del MISMO
@@ -445,8 +489,10 @@ export function tournamentRoutes(
       // #291 · `viewerCanManage` depende de quién pregunta: nunca en una caché compartida.
       res.setHeader("Cache-Control", NO_STORE);
       res.json({
-        ...tournamentToJson(t),
+        ...(await tournamentsFor(db, req.auth, [t]))[0],
         entryCount: Number(entries?.n ?? 0),
+        ...(await competitionOf(t)), // v1x:A
+        championReview: await publicChampion(db, req.auth, t), // v1x:A
         battlePlan: await battlePlanOf(db, t),
         viewerCanManage: canManageTournament(req.auth, t),
         // V1 · INVITACIÓN (P2-1 de la revisión de #350) · inscripciones de bots PROPIOS de quien pregunta
@@ -543,7 +589,7 @@ export function tournamentRoutes(
       });
       return u as Record<string, unknown>;
     });
-    res.json(tournamentToJson(t));
+    res.json((await tournamentsFor(db, req.auth, [t]))[0]);
   });
 
   defineOperation(router, "getTournamentInvitation", async (req, res) => {
@@ -1056,6 +1102,8 @@ export function tournamentRoutes(
         seeds = Array.from({ length: 8 }, () => randomBytes(16).toString("hex"));
         commitment = createHash("sha256").update(seeds.join("|")).digest("hex");
       }
+      // v1x:B · desde aquí las reglas de puntos no cambian (null = las de V1).
+      const rules = await freezeTournamentRules(db, t.id);
       // Transición condicional: doble barrera además del bloqueo de fila.
       const [updated] = await db("tournaments")
         .where({ id: t.id, state: "open" })
@@ -1071,12 +1119,12 @@ export function tournamentRoutes(
         actorId: req.auth!.userId,
         action: "tournament.entries_closed",
         target: `tournament:${t.id}`,
-        detail: { entries: entries.length },
+        detail: { entries: entries.length, ...(rules ? { rulesHash: rules.hash } : {}) },
         correlationId: req.correlationId,
       });
       return updated;
     });
-    res.json(tournamentToJson(updated));
+    res.json((await tournamentsFor(db, req.auth, [updated]))[0]);
   });
 
   // ------------------------------------------------------------------------------------
@@ -1249,7 +1297,7 @@ export function tournamentRoutes(
       });
       return cancelled;
     });
-    res.json(tournamentToJson(result));
+    res.json((await tournamentsFor(db, req.auth, [result]))[0]);
   });
 
   defineOperation(router, "dryRunTournament", async (req, res) => {
@@ -1376,7 +1424,8 @@ export function tournamentRoutes(
     if (t.format !== "teams") {
       throw conflict("not_a_team_tournament", "La clasificación por equipos solo existe en torneos de formato 'teams'");
     }
-    const table = await leagueTable(db, t.id as string, /*isTeams*/ true);
+    // v1x:B · con las reglas congeladas del torneo, si eligió plantilla.
+    const table = await tableWithRules(db, t, await frozenRules(db, t.id as string));
     const teamIds = table.map((r) => r.id).filter((id) => id !== null && id !== undefined);
     const teams = teamIds.length > 0 ? await db("teams").whereIn("id", teamIds) : [];
     const nameById = new Map(teams.map((row: Record<string, unknown>) => [row.id as string, row.name as string]));

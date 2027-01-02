@@ -34,7 +34,7 @@ class MiBot(ArenaBot):
         """Impactos, rechazos de órdenes, capturas..."""
 
     def on_shutdown(self, shutdown):
-        """Último mensaje. Tienes shutdown.get("gracePeriodMs", 500) ms para guardar algo."""
+        """Último mensaje. Aquí puedes guardar tu memoria para la próxima batalla."""
 ```
 
 `welcome`, `observation`, `event` y `shutdown` son **diccionarios** con los campos de la guía ([ciclo](ciclo.md), [observación](observaciones.md), [eventos](eventos.md)). Tras el `WELCOME`, `self.welcome` también los conserva. No hace falta rellenar `forTick`: el SDK lo calcula.

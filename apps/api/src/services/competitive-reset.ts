@@ -67,12 +67,18 @@ export interface TableSpec {
   preserveWhere?: string;
   /** Tabla que cambia con el tráfico normal (sesiones, cuotas…): tras el COMMIT sólo avisa. */
   volatile?: boolean;
+  /**
+   * RESET sin borrado ni bloqueo propios, porque ningún servicio tiene permiso para borrar en ella: cae con esta tabla
+   * padre (ON DELETE CASCADE, lo comprueba `guards`). Bloquear al padre basta: insertar aquí comprueba la clave ajena
+   * con un FOR KEY SHARE sobre él, que espera al EXCLUSIVE. Las filas que ya hay no se pueden cambiar.
+   */
+  cascadeFrom?: string;
 }
 
 const jobKindsSql = (kinds: readonly string[]) => kinds.map((k) => `'${k}'`).join(", ");
 
 /**
- * Inventario del esquema completo del código (001…038). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
+ * Inventario del esquema completo del código (001…039). #295 lo hizo sobre el 022; ADM-7 añade las tablas de las
  * migraciones 023-035 (cada una con su motivo) y lo comprueba contra el catálogo real en cada ejecución.
  */
 export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
@@ -83,6 +89,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   rating_events: { klass: "RESET", reason: "libro mayor de Elo por batalla (FK CASCADE)" },
   ratings: { klass: "RESET", reason: "Elo/victorias/derrotas/empates materializados (derivado de rating_events)" },
   standings: { klass: "RESET", reason: "clasificación materializada (derivada)" },
+  // v1x:C · 041
+  scoped_rating_events: { klass: "RESET", reason: "libro mayor del Elo de versión y de equipo (041, FK CASCADE)" },
+  scoped_ratings: { klass: "RESET", reason: "Elo de versión y de equipo vigente (041, derivado de su libro)" },
   matches: { klass: "RESET", reason: "partidas/cuadros de torneos anteriores" },
   tournaments: {
     klass: "RESET",
@@ -98,6 +107,37 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "RESET",
     reason: "invitaciones (sólo el hash del enlace) de torneos borrados (026, FK CASCADE)",
   },
+  // ---------------------------------------------------------------- PRESERVE (v1x:A)
+  seasons: {
+    klass: "PRESERVE",
+    reason: "temporadas (039): nombre, tipo, estado y reglas; no dependen de las batallas",
+  },
+  championships: { klass: "PRESERVE", reason: "campeonatos (039): configuración; se quedan sin los torneos borrados" },
+  // v1x:B · reglamento
+  tournament_rules: { klass: "RESET", reason: "reglas de puntos de torneos borrados (040, FK CASCADE)" },
+  // v1x:A · historial que sólo crece: ni siquiera el reset recibe permiso para borrar en él.
+  tournament_champion_events: {
+    klass: "RESET",
+    reason: "historial del campeón de torneos borrados (045, FK CASCADE)",
+    cascadeFrom: "tournaments",
+  },
+  // v1x:D · alineaciones (042)
+  tournament_roster_policies: { klass: "RESET", reason: "política de plantilla de torneos borrados (FK CASCADE)" },
+  tournament_reserves: { klass: "RESET", reason: "suplentes inscritos en torneos borrados (FK CASCADE)" },
+  tournament_bot_versions: { klass: "RESET", reason: "versiones admitidas en torneos borrados (FK CASCADE)" },
+  match_lineup_windows: { klass: "RESET", reason: "plazos de enfrentamientos borrados (FK CASCADE)" },
+  team_lineups: { klass: "RESET", reason: "alineaciones de torneos borrados (FK CASCADE)" },
+  battle_lineups: { klass: "RESET", reason: "quién jugó cada batalla borrada (FK CASCADE)" },
+  lineup_history: { klass: "RESET", reason: "historial de alineaciones de torneos borrados (FK CASCADE)" },
+  // v1x:E · mapas y despliegue (043)
+  tournament_map_policies: { klass: "RESET", reason: "política de mapas de torneos borrados (043, FK CASCADE)" },
+  tournament_setups: { klass: "RESET", reason: "preferencias y formaciones por torneo borrado (043, FK CASCADE)" },
+  map_decisions: { klass: "RESET", reason: "mapa y bando por enfrentamiento borrado (043, FK CASCADE)" },
+  battle_deployments: { klass: "RESET", reason: "salida de cada batalla borrada (043, FK CASCADE)" },
+  formations: { klass: "PRESERVE", reason: "formaciones guardadas de personas y equipos (043)" },
+  // v1x:F · memoria (044): lo aprendido y su registro son de su dueño y se conservan más abajo.
+  memory_battles: { klass: "RESET", reason: "de qué memoria partió cada batalla borrada (044, FK CASCADE)" },
+  memory_tournament_policies: { klass: "RESET", reason: "política de memoria de torneos borrados (044, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -137,6 +177,7 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     klass: "PRESERVE",
     reason: "invitaciones a equipos sin aceptar (038, sólo la huella del código)",
   },
+  team_lineup_presets: { klass: "PRESERVE", reason: "configuraciones de alineación del equipo (042, v1x:D)" },
   catalog_versions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   module_definitions: { klass: "PRESERVE", reason: "catálogo de módulos" },
   rulesets: { klass: "PRESERVE", reason: "rulesets" },
@@ -183,6 +224,17 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
     reason: "estado publicado por el ejecutor de copias (031)",
     volatile: true,
   },
+  // v1x:B · reglamento
+  rule_templates: { klass: "PRESERVE", reason: "plantillas de reglamento (040)" },
+  rule_template_versions: { klass: "PRESERVE", reason: "versiones inmutables de las plantillas (040)" },
+  // v1x:C · 041
+  rating_profiles: { klass: "PRESERVE", reason: "perfiles de Elo (041): configuración" },
+  rating_season_profiles: { klass: "PRESERVE", reason: "perfil de Elo de cada temporada (041): configuración" },
+  // v1x:F · memoria (044): sin FK a batallas ni a torneos.
+  memory_settings: { klass: "PRESERVE", reason: "memoria de prácticas y cuota por cuenta (044)" },
+  memory_spaces: { klass: "PRESERVE", reason: "espacios de memoria de cada cuenta (044)" },
+  memory_snapshots: { klass: "PRESERVE", reason: "instantáneas de memoria (044)" },
+  memory_journal: { klass: "PRESERVE", reason: "registro legible de aprendizaje (044)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -200,15 +252,32 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
     sql: `DELETE FROM streaming_sessions WHERE ${INVENTORY.streaming_sessions.resetWhere}`,
   },
   { table: "rating_events", sql: "DELETE FROM rating_events" },
+  { table: "scoped_rating_events", sql: "DELETE FROM scoped_rating_events" },
   { table: "battle_stats", sql: "DELETE FROM battle_stats" },
   { table: "participants", sql: "DELETE FROM participants" },
+  { table: "battle_lineups", sql: "DELETE FROM battle_lineups" },
+  { table: "lineup_history", sql: "DELETE FROM lineup_history" },
+  { table: "team_lineups", sql: "DELETE FROM team_lineups" },
+  { table: "match_lineup_windows", sql: "DELETE FROM match_lineup_windows" },
+  { table: "battle_deployments", sql: "DELETE FROM battle_deployments" },
+  { table: "memory_battles", sql: "DELETE FROM memory_battles" },
   { table: "battles", sql: "DELETE FROM battles" },
+  { table: "map_decisions", sql: "DELETE FROM map_decisions" },
   { table: "matches", sql: "DELETE FROM matches" },
+  { table: "tournament_bot_versions", sql: "DELETE FROM tournament_bot_versions" },
+  { table: "tournament_reserves", sql: "DELETE FROM tournament_reserves" },
+  { table: "tournament_roster_policies", sql: "DELETE FROM tournament_roster_policies" },
   { table: "team_entry_consents", sql: "DELETE FROM team_entry_consents" },
   { table: "tournament_invitations", sql: "DELETE FROM tournament_invitations" },
+  { table: "tournament_setups", sql: "DELETE FROM tournament_setups" },
+  { table: "tournament_map_policies", sql: "DELETE FROM tournament_map_policies" },
   { table: "entries", sql: "DELETE FROM entries" },
+  // v1x:B · reglamento
+  { table: "tournament_rules", sql: "DELETE FROM tournament_rules" },
+  { table: "memory_tournament_policies", sql: "DELETE FROM memory_tournament_policies" },
   { table: "tournaments", sql: "DELETE FROM tournaments" },
   { table: "ratings", sql: "DELETE FROM ratings" },
+  { table: "scoped_ratings", sql: "DELETE FROM scoped_ratings" },
   { table: "standings", sql: "DELETE FROM standings" },
 ]);
 
@@ -318,6 +387,8 @@ export interface ResetReport {
   battles?: { total: number; withReplayRef: number; idsSha256: string };
   postCommit?: { failures: string[]; changedVolatile: string[] };
   error?: string;
+  /** El motivo de `error` en llano, sin SQL: lo que puede ver quien lo ha pedido. */
+  errorReason?: string;
 }
 
 export interface ResetOptions {
@@ -651,7 +722,14 @@ async function guards(
       .filter(([, s]) => s.klass === "REVIEW_EMPTY")
       .map(([t]) => t),
   );
-  for (const fk of await foreignKeys(trx)) {
+  const fks = await foreignKeys(trx);
+  for (const [table, { cascadeFrom }] of Object.entries(INVENTORY)) {
+    if (!cascadeFrom || !tables.includes(table)) continue;
+    if (!fks.some((fk) => fk.child === table && fk.parent === cascadeFrom && fk.onDelete === "c")) {
+      fails.push(`${table} no cae con ${cascadeFrom} (se esperaba una FK ON DELETE CASCADE)`);
+    }
+  }
+  for (const fk of fks) {
     if (resetSet.has(fk.parent) && !resetSet.has(fk.child) && !reviewSet.has(fk.child)) {
       fails.push(`FK ${fk.child}.${fk.conname} → ${fk.parent} (on delete '${fk.onDelete}') sale de una tabla NO-RESET`);
     }
@@ -760,6 +838,20 @@ export function planFingerprintOf(
   );
 }
 
+/** Por qué falló, en llano. El mensaje original lleva el SQL y queda en `error`. */
+function plainReason(err: unknown): string {
+  const { code, message } = err as { code?: string; message: string };
+  if (code === "42501") {
+    const table = /permission denied for \w+ (\w+)/.exec(message)?.[1];
+    return (
+      `al servicio le falta permiso en la base de datos${table ? ` sobre «${table}»` : ""}: ` +
+      "quien mantiene la plataforma tiene que volver a aplicar los permisos"
+    );
+  }
+  if (code === "55P03") return "otra operación tiene ocupados esos datos: espera a que termine y repite";
+  return `fallo interno${code ? ` de la base de datos (código ${code})` : ""}: quien mantiene la plataforma tiene el detalle en el registro de la API`;
+}
+
 /** Ejecuta el reset (dry-run = todo dentro de la transacción y ROLLBACK). */
 export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetReport> {
   const log = opts.log ?? (() => {});
@@ -783,7 +875,7 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
   ).rows.map((r: { t: string }) => r.t);
   const lockable = [
     ...Object.entries(INVENTORY)
-      .filter(([t, s]) => s.klass !== "PRESERVE" && existing.includes(t))
+      .filter(([t, s]) => s.klass !== "PRESERVE" && !s.cascadeFrom && existing.includes(t))
       .map(([t]) => t),
     ...(opts.lockTables ?? []).filter((t) => existing.includes(t) && t in INVENTORY),
   ];
@@ -958,6 +1050,7 @@ export async function runReset(db: Knex, opts: ResetOptions): Promise<ResetRepor
     report.status = "ERROR";
     report.exitCode = 1;
     report.error = (err as Error).message;
+    report.errorReason = plainReason(err);
     return report;
   }
 

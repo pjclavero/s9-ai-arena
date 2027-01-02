@@ -1,0 +1,16 @@
+{
+  "name": "memory-only-team",
+  "kind": "valid",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "MEMORY",
+    "seq": 1,
+    "payload": {
+      "team": {
+        "set": {
+          "lider": "v_2"
+        }
+      }
+    }
+  }
+}

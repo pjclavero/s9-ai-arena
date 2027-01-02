@@ -91,9 +91,14 @@ describe("[ROLES-MATRIZ] lo declarado", () => {
   it("las tablas que alcanza cada servicio expuesto son exactamente estas", () => {
     const tables = (role: ServiceRole) => [...new Set(privilegesOf(role).map((p) => p.table))].sort().join(" ");
     expect(tables("s9_worker")).toBe(
-      "app_runtime_settings artifacts audit_log battle_stats battles bot_loadouts bot_versions bots builds " +
-        "catalog_versions entries jobs maintenance_state map_versions matches module_definitions participants " +
-        "rating_events ratings replay_artifacts rulesets service_heartbeats standings system_settings tournaments",
+      "app_runtime_settings artifacts audit_log battle_deployments battle_lineups battle_stats battles " +
+        "bot_loadouts bot_versions bots builds catalog_versions entries formations jobs lineup_history " +
+        "maintenance_state map_decisions map_versions maps match_lineup_windows matches memory_battles " +
+        "memory_journal memory_settings memory_snapshots memory_spaces memory_tournament_policies " +
+        "module_definitions participants rating_events rating_season_profiles ratings replay_artifacts " +
+        "rulesets scoped_rating_events scoped_ratings seasons service_heartbeats standings system_settings " +
+        "team_lineups teams tournament_bot_versions tournament_map_policies tournament_reserves " +
+        "tournament_roster_policies tournament_rules tournament_setups tournaments",
     );
     expect(tables("s9_builder")).toBe(
       "artifacts audit_log bot_loadouts bot_versions bots builds jobs maintenance_state service_heartbeats",
@@ -221,12 +226,32 @@ describe("[ROLES-NEGATIVOS] lo que PostgreSQL le niega a cada servicio, intentad
     ["s9_api", "UPDATE ratings SET rating = 9999 WHERE false"],
     ["s9_api", "INSERT INTO battle_stats DEFAULT VALUES"],
     ["s9_api", "INSERT INTO replay_artifacts DEFAULT VALUES"],
+    // v1x:A · las temporadas no se borran, y el worker sólo las lee.
+    ["s9_api", "DELETE FROM seasons WHERE false"],
+    ["s9_api", "DELETE FROM championships WHERE false"],
+    ["s9_worker", "INSERT INTO seasons DEFAULT VALUES"],
+    ["s9_worker", "UPDATE seasons SET state = state WHERE false"],
+    ["s9_worker", "DELETE FROM seasons WHERE false"],
+    ["s9_worker", "UPDATE championships SET state = state WHERE false"],
+    ["s9_builder", "SELECT 1 FROM seasons LIMIT 1"],
+    ["s9_replay", "SELECT 1 FROM seasons LIMIT 1"],
     ["s9_worker", "UPDATE battles SET reverted_at = now() WHERE false"],
+    // v1x:A · la API marca la batalla anulada y el worker devuelve su Elo; nadie toca el historial del campeón.
+    ["s9_api", "UPDATE rating_events SET reverted = true WHERE false"],
+    ["s9_api", "UPDATE scoped_ratings SET rating = 9999 WHERE false"],
+    ["s9_worker", "UPDATE rating_events SET delta = 0 WHERE false"],
+    ["s9_worker", "UPDATE scoped_rating_events SET delta = 0 WHERE false"],
+    ["s9_api", "UPDATE tournament_champion_events SET reason = 'x' WHERE false"],
+    ["s9_api", "DELETE FROM tournament_champion_events WHERE false"],
+    ["s9_worker", "SELECT 1 FROM tournament_champion_events LIMIT 1"],
     ["s9_worker", "UPDATE bot_versions SET source = source WHERE false"],
     ["s9_worker", "UPDATE artifacts SET bytes = bytes WHERE false"],
     ["s9_worker", "UPDATE system_settings SET value = value WHERE false"],
     ["s9_worker", "UPDATE ratings SET bot_id = bot_id WHERE false"],
     ["s9_worker", "DELETE FROM battles WHERE false"],
+    ["s9_worker", "UPDATE map_versions SET content = content WHERE false"],
+    ["s9_worker", "UPDATE map_decisions SET decision = decision WHERE false"],
+    ["s9_api", "UPDATE map_decisions SET decision = decision WHERE false"],
     ["s9_worker", "INSERT INTO audit_log (action, target, actor_id) SELECT 'x', 'x', NULL WHERE false"],
     ["s9_builder", "INSERT INTO audit_log (action, target, actor_id) SELECT 'x', 'x', NULL WHERE false"],
     ["s9_builder", "UPDATE bot_versions SET source = source WHERE false"],

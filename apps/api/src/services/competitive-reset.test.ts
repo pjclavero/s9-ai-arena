@@ -87,6 +87,7 @@ async function seed(db: Db): Promise<void> {
     invited_by: U1,
     expires_at: new Date(Date.now() + 86400e3),
   });
+  await db("championships").insert({ season_id: "season-1", name: "Copa", participant_kind: "bot" });
   await db("catalog_versions").insert({ catalog_version: "c1", module_count: 1 });
   await db("module_definitions").insert({
     catalog_version: "c1",
@@ -215,6 +216,31 @@ async function seed(db: Db): Promise<void> {
   });
   await db("ratings").insert({ bot_id: B1, season_id: "season-1", mode: "deathmatch", rating: 1512, wins: 1 });
   await db("standings").insert({ season_id: "season-1", mode: "deathmatch", bot_id: B1, rank: 1, rating: 1512 });
+  // v1x:C · 041
+  const version = { scope: "bot_version", subject_id: `${B1}@1`, season_id: "season-1", mode: "deathmatch" };
+  await db("scoped_ratings").insert({
+    ...version,
+    bot_id: B1,
+    bot_version: 1,
+    base: 1000,
+    base_policy: "reset",
+    rating: 1012,
+    wins: 1,
+  });
+  await db("scoped_rating_events").insert({
+    ...version,
+    battle_id: BA1,
+    bot_id: B1,
+    bot_version: 1,
+    score: 1,
+    k: 24,
+    rating_before: 1000,
+    delta: 12,
+    rating_after: 1012,
+  });
+  const profile = JSON.stringify({ initial: 1000, k: 24, carry: { policy: "reset" }, formula: "elo_v1" });
+  const [{ id: profileId }] = await db("rating_profiles").insert({ name: "Perfil", body: profile }).returning("id");
+  await db("rating_season_profiles").insert({ season_id: "season-1", profile_id: profileId, body: profile });
   await db("jobs").insert([
     { kind: "run_battle", status: "done", payload: JSON.stringify({ battleId: BA1 }), dedupe_key: `run_battle:${BA1}` },
     { kind: "update_standings", status: "done", payload: JSON.stringify({ battleId: BA1 }) },
@@ -239,8 +265,38 @@ async function seed(db: Db): Promise<void> {
   await db("streaming_ingests").insert({ platform: "youtube", primary_ingest_url: "rtmps://a.example.test/live2" });
   await db("streaming_settings").where({ id: 1 }).update({ enabled: true, version: 3 });
   await db("app_runtime_settings").insert({ id: 1, public_spectate_enabled: true, public_replays_enabled: true });
+  // v1x:D · alineaciones (042): una fila en cada tabla.
+  const LINEUP = { starters: JSON.stringify([{ slot: 1, bot: { botId: B1, version: 1 } }]) };
+  await db("tournament_roster_policies").insert({ tournament_id: T1, policy: JSON.stringify({ policy: "closed" }) });
+  await db("tournament_reserves").insert({ tournament_id: T1, team_id: TEAM, bot_id: B3, version: 1, position: 1 });
+  await db("tournament_bot_versions").insert({ tournament_id: T1, team_id: TEAM, bot_id: B2, version: 2 });
+  await db("match_lineup_windows").insert({
+    match_id: M1,
+    tournament_id: T1,
+    starts_at: new Date(0),
+    lock_at: new Date(0),
+  });
+  await db("team_lineups").insert({ tournament_id: T1, team_id: TEAM, match_id: M1, ...LINEUP });
+  await db("battle_lineups").insert({ battle_id: BA1, team_id: TEAM, ...LINEUP });
+  await db("team_lineup_presets").insert({ team_id: TEAM, name: "Defensiva", starters: JSON.stringify([B1]) });
+  await db("lineup_history").insert({ tournament_id: T1, team_id: TEAM, actor_id: U1, action: "default_saved" });
   // 023-035 (V1): una fila en cada tabla nueva (las de una fila ya las crea su migración).
   await db("tournament_invitations").insert({ tournament_id: T2, token_sha256: "ab".repeat(32), created_by: U1 });
+  // v1x:B · reglas de puntos de un torneo (las plantillas las siembra la 040).
+  const rules = await db("rule_template_versions").first();
+  await db("tournament_rules").insert({
+    tournament_id: T2,
+    template_id: rules.template_id,
+    template_version: rules.version,
+    scoring: JSON.stringify(rules.scoring),
+  });
+  await db("tournament_champion_events").insert({
+    tournament_id: T2,
+    status: "ratified",
+    previous_id: B1,
+    champion_id: B1,
+    reason: "x",
+  });
   await db("system_settings").insert({ key: "replays.janitor.enabled", value: JSON.stringify(false), updated_by: U1 });
   const [op] = await db("admin_operations").insert({ kind: "system.noop", status: "pending" }).returning("id");
   await db("admin_operations").where({ id: op.id }).update({ status: "cancelled", finished_at: db.fn.now() });
@@ -255,8 +311,58 @@ async function seed(db: Db): Promise<void> {
     total: 1,
     bytes: 10,
   });
+  // v1x:F · memoria (044): lo aprendido en BA1 sobrevive al reset aunque su batalla se borre.
+  await db("memory_tournament_policies").insert({ tournament_id: T2, policy: JSON.stringify({ enabled: true }) });
+  await db("memory_battles").insert({
+    battle_id: BA1,
+    context: `official:${T1}`,
+    policy: JSON.stringify({}),
+    bots: JSON.stringify([]),
+  });
+  const [space] = await db("memory_spaces")
+    .insert({
+      scope: "bot_version",
+      subject_id: `${B1}@1`,
+      context: `official:${T1}`,
+      owner_id: U1,
+      bot_id: B1,
+      bot_version: 1,
+      last_n: 1,
+    })
+    .returning("id");
+  await db("memory_snapshots").insert({
+    space_id: space.id,
+    n: 1,
+    kind: "battle",
+    memory_schema: "v1",
+    data: Buffer.from("x"),
+    ops: Buffer.from("x"),
+    bytes: 2,
+    stored_bytes: 2,
+    sha256: "0".repeat(64),
+    battle_id: BA1,
+  });
+  await db("memory_journal").insert({
+    battle_id: BA1,
+    bot_id: B1,
+    version: 1,
+    owner_id: U1,
+    context: `official:${T1}`,
+    individual: "saved",
+  });
   await db("backup_executor_state").update({ executor: "backup-executor:test:1", heartbeat_at: db.fn.now() });
   await db("service_heartbeats").insert({ service: "tournament-worker" });
+  // v1x:E (043) · mapas y despliegue.
+  await db("formations").insert({ owner_id: U1, name: "F", shape: "line", slots: "[]" });
+  await db("tournament_map_policies").insert({
+    tournament_id: T1,
+    config: "{}",
+    nonce: "12".repeat(32),
+    commitment: "34".repeat(32),
+  });
+  await db("tournament_setups").insert({ tournament_id: T1, participant_id: B1, preferences: "{}", formations: "{}" });
+  await db("map_decisions").insert({ match_id: M1, game_index: 1, decision: "{}" });
+  await db("battle_deployments").insert({ battle_id: BA1, deployment: "{}" });
   await db("streaming_sessions").insert([
     {
       state: "stopped",
@@ -347,18 +453,40 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "jobs",
       "streaming_sessions",
       "rating_events",
+      "scoped_rating_events",
       "battle_stats",
       "participants",
+      // v1x:D · alineaciones (042): antes que sus batallas, enfrentamientos y torneos.
+      "battle_lineups",
+      // v1x:E (043)
+      "lineup_history",
+      "team_lineups",
+      "match_lineup_windows",
+      "battle_deployments",
+      "memory_battles",
       "battles",
+      "map_decisions",
       "matches",
+      "tournament_bot_versions",
+      "tournament_reserves",
+      "tournament_roster_policies",
       "team_entry_consents",
       "tournament_invitations",
+      "tournament_setups",
+      "tournament_map_policies",
       "entries",
+      "tournament_rules",
+      "memory_tournament_policies",
       "tournaments",
       "ratings",
+      "scoped_ratings",
       "standings",
     ]);
     for (const step of RESET_STEPS) expect(["RESET", "PARTIAL"]).toContain(INVENTORY[step.table].klass);
+    // Toda tabla RESET se borra con su paso o declara con qué tabla cae.
+    const own = new Set(RESET_STEPS.map((x) => x.table));
+    expect(RESET_TABLES.filter((t) => own.has(t) === (INVENTORY[t].cascadeFrom !== undefined))).toEqual([]);
+    for (const t of RESET_TABLES) if (INVENTORY[t].cascadeFrom) expect(own).toContain(INVENTORY[t].cascadeFrom);
     // Las tablas derivadas del historial competitivo están TODAS en RESET.
     for (const t of ["battles", "participants", "battle_stats", "rating_events", "ratings", "standings", "matches"]) {
       expect(INVENTORY[t].klass).toBe("RESET");
@@ -517,6 +645,62 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
     expect(await h.db("jobs").where({ kind: "bot_build" }).count({ n: "*" })).toEqual([{ n: "2" }]);
   });
 
+  it("[RESET_PERMISOS] con el rol de la API: puede bloquear lo que bloquea, y el historial del campeón espera a su torneo", async () => {
+    const api = await h.as("s9_api");
+    const locked = Object.entries(INVENTORY)
+      .filter(([, s]) => s.klass !== "PRESERVE" && !s.cascadeFrom)
+      .map(([t]) => t);
+    const { rows } = await api.raw(
+      "SELECT t FROM unnest(?::text[]) AS t WHERE NOT has_table_privilege(quote_ident(t), 'UPDATE, DELETE')",
+      [locked],
+    );
+    expect(rows).toEqual([]);
+
+    let inserted: string | undefined;
+    const before = await dbHash();
+    const r = await runReset(api, {
+      mode: "dry-run",
+      testHooks: {
+        afterLock: async () => {
+          const event = { status: "ratified", previous_id: B1, champion_id: B1, reason: "a la vez" };
+          inserted = await api
+            .transaction(async (t) => {
+              await t.raw("SET LOCAL lock_timeout = '300ms'");
+              await t("tournament_champion_events").insert({ tournament_id: T2, ...event });
+            })
+            .then(
+              () => "admitido",
+              (e: { code?: string }) => e.code,
+            );
+        },
+      },
+    });
+    expect(r.status, r.error).toBe("DRY_RUN_OK");
+    expect(inserted).toBe("55P03");
+    expect([r.before!.tournament_champion_events.count, r.after!.tournament_champion_events.count]).toEqual([1, 0]);
+    expect(await dbHash()).toEqual(before);
+  });
+
+  it("[RESET_MOTIVO] sin permiso o con las tablas ocupadas, el motivo se dice en llano y sin SQL", async () => {
+    const api = await h.as("s9_api");
+    const reason = async () => {
+      const r = await runReset(api, { mode: "dry-run" });
+      expect(r.status).toBe("ERROR");
+      expect(r.errorReason).not.toMatch(/LOCK|SELECT|DELETE/);
+      return r.errorReason;
+    };
+    await h.db.raw("REVOKE DELETE ON battle_stats FROM s9_api");
+    try {
+      expect(await reason()).toMatch(/falta permiso en la base de datos sobre «battle_stats»/);
+    } finally {
+      await h.db.raw("GRANT DELETE ON battle_stats TO s9_api");
+    }
+    await h.db.transaction(async (t) => {
+      await t.raw("LOCK TABLE battles IN ROW EXCLUSIVE MODE");
+      expect(await reason()).toMatch(/otra operación tiene ocupados/);
+    });
+  }, 60_000);
+
   it("[RESET_CONFIRMACION] apply sin confirmación, o con la huella del esquema o del PLAN distinta, se rechaza sin tocar nada", async () => {
     const before = await dbHash();
     for (const confirm of [undefined, "", "s9fp-00000000000000000000000000000000"]) {
@@ -631,6 +815,14 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
       expect: /security_findings.*→ battles/,
     },
     {
+      name: "el historial del campeón deja de caer con su torneo",
+      on: `ALTER TABLE tournament_champion_events DROP CONSTRAINT tournament_champion_events_tournament_id_fkey,
+             ADD CONSTRAINT tournament_champion_events_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES tournaments(id)`,
+      off: `ALTER TABLE tournament_champion_events DROP CONSTRAINT tournament_champion_events_tournament_id_fkey,
+             ADD CONSTRAINT tournament_champion_events_tournament_id_fkey FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE`,
+      expect: /tournament_champion_events no cae con tournaments/,
+    },
+    {
       name: "tipo de job desconocido",
       on: `INSERT INTO jobs (kind, status) VALUES ('replay_reindex', 'done')`,
       off: `DELETE FROM jobs WHERE kind = 'replay_reindex'`,
@@ -664,7 +856,7 @@ describe("pre-0.5 competitive reset · dry-run y guardas", () => {
   it("[RESET_GUARDAS] guarda: el código espera un esquema anterior al de la BD → aborta", async () => {
     const r = await runReset(h.db, { mode: "dry-run", expectedMigrations: EXPECTED_MIGRATIONS.slice(0, -1) });
     expect(r.status).toBe("GUARD_FAILED");
-    expect(r.guardFailures.join()).toMatch(/sobran \[038_team_invitations\]/);
+    expect(r.guardFailures.join()).toContain(`sobran [${EXPECTED_MIGRATIONS.at(-1)}]`);
   });
 });
 
@@ -673,6 +865,11 @@ describe("pre-0.5 competitive reset · mutantes del plan (deben morir con ROLLBA
   const mutants: { name: string; steps?: ReturnType<typeof without>; extraSql?: string[]; expect: RegExp }[] = [
     { name: "olvida standings (derivada)", steps: without("standings"), expect: /standings: quedan 1/ },
     { name: "olvida ratings (derivada)", steps: without("ratings"), expect: /ratings: quedan 1/ },
+    {
+      name: "olvida el Elo de versión y de equipo",
+      steps: without("scoped_ratings"),
+      expect: /scoped_ratings: quedan 1/,
+    },
     { name: "olvida los jobs competitivos", steps: without("jobs"), expect: /jobs: quedan 5|huérfanos lógicos jobs/ },
     {
       name: "olvida las emisiones con objetivo",
@@ -773,7 +970,8 @@ describe("pre-0.5 competitive reset · apply y repetición", () => {
       .where({ state: "frozen" })
       .orderBy(["bot_id", "version"])
       .select("bot_id", "version");
-    applied = await runReset(h.db, { mode: "apply", confirm: await fingerprint() });
+    // Con el rol con el que corre de verdad: el historial del campeón cae en cascada sin permiso para borrarlo.
+    applied = await runReset(await h.as("s9_api"), { mode: "apply", confirm: await fingerprint() });
     expect(applied.status, JSON.stringify(applied.verifyFailures.concat(applied.postCommit?.failures ?? []))).toBe(
       "APPLIED",
     );

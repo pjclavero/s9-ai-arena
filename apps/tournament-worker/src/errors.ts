@@ -66,6 +66,20 @@ export class InfrastructureFailure extends Error {
 }
 
 /**
+ * v1x:D · A la batalla aún no le toca: no ha llegado su hora o espera a un juego anterior de su serie. No es un fallo: el
+ * trabajo vuelve a la cola para entonces y no gasta un intento.
+ */
+export class BattleNotDue extends InfrastructureFailure {
+  constructor(
+    battleId: string,
+    readonly waitMs: number,
+    why = "aún no ha llegado a su hora",
+  ) {
+    super("battle_busy", `la batalla ${battleId} ${why}`);
+  }
+}
+
+/**
  * Fallo deportivo detectado durante la ejecución (p. ej. el contenedor del bot
  * se cuelga y hay que abortar la batalla). NO es un error de la cola: el handler
  * lo convierte en derrota del bot culpable y el trabajo termina en `done`.

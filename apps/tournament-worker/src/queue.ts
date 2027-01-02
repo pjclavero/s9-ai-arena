@@ -127,11 +127,10 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
     WHERE id = (
       SELECT id FROM jobs
       WHERE kind = ANY(:kinds)
-        -- GREATEST: run_after se escribe con la hora del SERVIDOR (db.fn.now())
-        -- y el parametro de reloj llega del cliente; se acepta la mas avanzada
-        -- de las dos para que ni un desfase de milisegundos ni los relojes
-        -- simulados de los tests dejen trabajos elegibles sin reclamar.
-        AND run_after <= GREATEST(CAST(:now AS timestamptz), now())
+        -- Manda la hora del SERVIDOR. Un reloj dado a proposito (los simulados
+        -- de los tests) cuenta si va por delante; el de este proceso, no: si
+        -- fuera adelantado reclamaria una y otra vez lo que aun no toca.
+        AND run_after <= GREATEST(CAST(:givenNow AS timestamptz), now())
         AND (
           status = 'queued'
           OR (status = 'running' AND locked_at < :staleBefore AND attempts < max_attempts)
@@ -154,6 +153,7 @@ export async function claimJob(db: Knex, opts: ClaimOptions): Promise<JobRow | n
     {
       workerId: opts.workerId,
       now,
+      givenNow: opts.now ?? null,
       kinds,
       staleBefore,
       parkMsg: PARK_MESSAGE,
@@ -329,6 +329,9 @@ export function fenceOf(job: Pick<JobRow, "locked_by" | "attempts">): JobFence |
   return job.locked_by ? { lockedBy: job.locked_by, attempts: job.attempts } : undefined;
 }
 
+/** Dentro de `ms`, según el reloj de la BASE. */
+const dbClock = (db: Knex, ms: number): Knex.Raw => db.raw("clock_timestamp() + (? * interval '1 millisecond')", [ms]);
+
 function fenced(q: Knex.QueryBuilder, fence: JobFence | undefined): Knex.QueryBuilder {
   if (!fence) return q;
   return q.where({ status: "running", locked_by: fence.lockedBy, attempts: fence.attempts });
@@ -412,7 +415,8 @@ export async function failJobInfrastructure(
     status: parked ? "needs_review" : "queued",
     locked_by: null,
     locked_at: null,
-    run_after: parked ? now : new Date(now.getTime() + backoffMs),
+    // Con la hora de la BASE, que es la que mira `claimJob`: un reloj adelantado no alarga la espera.
+    run_after: dbClock(db, parked ? 0 : backoffMs),
     last_error: `[${code}] ${message}`,
     error_class: "infrastructure",
     payload: JSON.stringify({ ...job.payload, [FAILURE_COUNTS_KEY]: { ...counts, [code]: classFailures } }),
@@ -420,6 +424,22 @@ export async function failJobInfrastructure(
   });
   if (n !== 1) return { parked: false, fenced: true };
   return { parked };
+}
+
+/**
+ * v1x:D · Al trabajo aún no le toca: vuelve a la cola sin contar como intento. La espera se suma a la hora de la BASE,
+ * la misma con la que se calculó: un proceso con el reloj torcido no retrasa ni adelanta a los demás.
+ */
+export async function deferJob(db: Knex, job: JobRow, waitMs: number, now: Date = new Date()): Promise<boolean> {
+  const n = await fenced(db("jobs").where({ id: job.id }), fenceOf(job)).update({
+    status: "queued",
+    locked_by: null,
+    locked_at: null,
+    attempts: Math.max(0, job.attempts - 1),
+    run_after: dbClock(db, waitMs),
+    updated_at: now,
+  });
+  return n === 1;
 }
 
 /**

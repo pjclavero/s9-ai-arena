@@ -5,7 +5,8 @@ equipa con módulos (chasis, armas, sensores, radio…) y lo enfrenta a otros en
 simulación 2D determinista. Las batallas se ven en directo o se repiten después como replay, y los
 torneos generan clasificaciones Elo.
 
-> **Versión V1 0.5.0** (motor 0.5.0, contrato de API 0.25.0, migraciones 001–022). La lista de lo
+> **Versión V1 0.5.0** (motor 0.6.0, contrato de API 0.50.0, migraciones 001–038). En desarrollo, sin desplegar: temporadas, campeonatos, reglas de puntos, tres Elo,
+> alineaciones, mapas secretos, memoria de los bots y anulación de resultados (migraciones 039–045). La lista de lo
 > que funciona está más abajo y cada línea dice con qué se comprobó. El estado detallado, separado en
 > implementado, integrado, probado, validado en laboratorio, desplegado y verificado en producción, está en
 > [docs/roadmap/current-status.md](docs/roadmap/current-status.md).

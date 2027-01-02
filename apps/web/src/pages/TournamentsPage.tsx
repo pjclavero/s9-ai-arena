@@ -16,9 +16,23 @@ import {
 } from "./TournamentOptions.js";
 import type { CreationLimits } from "./TournamentSizePreview.js";
 import { TOURNAMENT_FORMAT_NAME, TOURNAMENT_STATE_NAME, labelOf, modeName } from "../battle-result.js";
+// v1x:A · temporada y propósito
+import {
+  CompetitionFields,
+  DEFAULT_COMPETITION,
+  competitionBody,
+  type TournamentCompetitionInfo,
+} from "./competition/TournamentCompetition.js";
+import { PURPOSE_NAME, type TournamentPurpose } from "./competition/seasons.js";
 
 export interface Tournament {
   id: string;
+  /** v1x:A · para qué es y dónde cuenta (los nombres, sólo en el detalle). */
+  purpose?: TournamentPurpose;
+  season?: TournamentCompetitionInfo["season"];
+  championship?: TournamentCompetitionInfo["championship"];
+  stage?: number | null;
+  seasonLocked?: boolean;
   name: string;
   format: string;
   mode: string;
@@ -78,6 +92,7 @@ export function TournamentsPage(props: { me: Me | null }) {
   const [broadcast, setBroadcast] = useState(false);
   // V1 · INVITACIÓN · modalidad de inscripción (por defecto, abierta como hasta ahora).
   const [enrollment, setEnrollment] = useState<"open" | "invitation">("open");
+  const [competition, setCompetition] = useState(DEFAULT_COMPETITION); // v1x:A
   // #287 · tamaño de equipo de un torneo por equipos de Team Deathmatch (preset `team_deathmatch`).
   const [teamSize, setTeamSize] = useState("4");
   const teamRules = format === "teams" && mode === TEAM_TOURNAMENT_MODE;
@@ -105,6 +120,7 @@ export function TournamentsPage(props: { me: Me | null }) {
     setRulesetId("mvp-default");
     setBroadcast(false);
     setEnrollment("open");
+    setCompetition(DEFAULT_COMPETITION);
     setOptions(EMPTY_TOURNAMENT_OPTIONS);
     setOptionsError(null);
     setError("");
@@ -133,6 +149,7 @@ export function TournamentsPage(props: { me: Me | null }) {
         ...(enrollment === "invitation" ? { enrollment } : {}),
         ...(teamRules ? { rules: { preset: "team_deathmatch", teamSize: Number(teamSize) } } : {}),
         ...checked.body,
+        ...competitionBody(competition), // v1x:A
       });
       setName("");
       reload();
@@ -150,6 +167,9 @@ export function TournamentsPage(props: { me: Me | null }) {
     <div>
       <div className="card">
         <h2>Torneos</h2>
+        <p>
+          <a href="#/championships">Ver los campeonatos</a>
+        </p>
         <ResourceView resource={list} label="los torneos" onRetry={reload}>
           {(page) =>
             page.items.length === 0 ? (
@@ -174,6 +194,7 @@ export function TournamentsPage(props: { me: Me | null }) {
                       <td>{modeName(t.mode)}</td>
                       <td>
                         {labelOf(TOURNAMENT_STATE_NAME, t.state)}
+                        {t.purpose && t.purpose !== "official" ? ` · ${PURPOSE_NAME[t.purpose].toLowerCase()}` : ""}
                         {t.broadcast ? " · retransmisión pública" : ""}
                         {t.enrollment === "invitation" ? " · por invitación" : ""}
                       </td>
@@ -189,6 +210,10 @@ export function TournamentsPage(props: { me: Me | null }) {
       {props.me && (
         <div className="card">
           <h3>Crear torneo</h3>
+          {/* v1x:B */}
+          <p>
+            <a href="#/rule-templates">Ver las plantillas de reglas de puntos</a>
+          </p>
           {/* La UI no oculta el formulario por rol: la autorización real es de la API (cap. 16). */}
           <form onSubmit={onCreate}>
             <p>
@@ -276,6 +301,7 @@ export function TournamentsPage(props: { me: Me | null }) {
                 abierto.
               </small>
             </p>
+            <CompetitionFields value={competition} onChange={setCompetition} />
             <TournamentOptionsFields
               value={options}
               mode={mode}

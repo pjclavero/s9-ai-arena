@@ -11,6 +11,7 @@ import type {
   EventPayload,
   HelloPayload,
   ObservationPayload,
+  MemoryPayload,
   ShutdownPayload,
   WelcomePayload,
 } from "./types.js";
@@ -18,9 +19,17 @@ import type {
 export * from "./types.js";
 
 const PROTO = "arena/1" as const;
+const MEMORY_SCHEMA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 /** Comando parcial: el bot no tiene por qué rellenar forTick, el SDK lo calcula. */
 export type CommandIntent = Omit<CommandPayload, "forTick">;
+
+/** NaN e infinito no existen en JSON: un MEMORY con ellos falla aquí, igual que en Python. */
+function rejectNonFinite(_key: string, value: unknown): unknown {
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw new RangeError("La memoria no admite NaN ni infinito");
+  return value;
+}
 
 export abstract class ArenaBot {
   readonly botId: string;
@@ -28,10 +37,16 @@ export abstract class ArenaBot {
   readonly sdkName: HelloPayload["sdk"]["name"];
   readonly sdkVersion = "0.1.0";
   welcome: WelcomePayload | null = null;
+  /**
+   * Ponle una etiqueta (p. ej. "tactica-1") para usar memoria entre batallas. Dos versiones de tu bot con la misma
+   * etiqueta comparten formato de datos. Con null, el bot no usa memoria.
+   */
+  memorySchema: string | null = null;
 
   private ws: WebSocket | null = null;
   private seq = 0;
   private decisionEveryNTicks = 3;
+  private canSaveMemory = false;
 
   constructor(botId: string, botVersion = "0.1.0", sdkName: HelloPayload["sdk"]["name"] = "arena-sdk-js") {
     this.botId = botId;
@@ -50,10 +65,26 @@ export abstract class ArenaBot {
 
   onShutdown(_shutdown: ShutdownPayload): void {}
 
+  /**
+   * Pide guardar cambios para la próxima batalla. Sólo dentro de onShutdown (antes de que retorne).
+   *
+   * Devuelve false, sin enviar nada, si en esta batalla no hay memoria. true = enviado: el servidor comprueba los
+   * topes y puede rechazarlo; el motivo sale en el registro de la memoria.
+   */
+  saveMemory(changes: MemoryPayload): boolean {
+    if (!this.canSaveMemory) return false;
+    this.send("MEMORY", changes);
+    return true;
+  }
+
   // ------------------------------------------------------------------- run()
   /** Conecta, hace el handshake y corre hasta SHUTDOWN o hasta que el transporte
    * caiga. Sin reconexión: relanzar el proceso es cosa de quien opera el bot. */
   run(url: string, battleToken: string): Promise<void> {
+    // Una etiqueta mal escrita haría que el servidor descartase el HELLO sin decir por qué.
+    if (this.memorySchema !== null && !MEMORY_SCHEMA_RE.test(this.memorySchema)) {
+      throw new Error(`memorySchema no válido: «${this.memorySchema}» (letras sin tilde, números, . _ -)`);
+    }
     return new Promise((resolve) => {
       const ws = new WebSocket(url);
       this.ws = ws;
@@ -64,6 +95,7 @@ export abstract class ArenaBot {
           botVersion: this.botVersion,
           sdk: { name: this.sdkName, version: this.sdkVersion },
           battleToken,
+          ...(this.memorySchema === null ? {} : { memorySchema: this.memorySchema }),
         } as HelloPayload);
       });
 
@@ -99,8 +131,12 @@ export abstract class ArenaBot {
         this.onEvent(payload as EventPayload);
         break;
       case "SHUTDOWN":
+        this.canSaveMemory = this.welcome?.memory !== undefined;
         this.onShutdown(payload as ShutdownPayload);
-        done();
+        // Con memoria, run() acaba al cerrarse el socket: antes, lo enviado podría no haber salido todavía.
+        if (this.canSaveMemory) this.ws?.close();
+        else done();
+        this.canSaveMemory = false;
         break;
       // Cualquier otro type: se ignora sin más.
     }
@@ -118,7 +154,7 @@ export abstract class ArenaBot {
     const msg: any = { proto: PROTO, type, seq: this.seq++, payload };
     if (tick !== undefined) msg.tick = tick;
     this.debugOnSend(msg as Envelope);
-    this.ws.send(JSON.stringify(msg));
+    this.ws.send(JSON.stringify(msg, type === "MEMORY" ? rejectNonFinite : undefined));
   }
 
   // ---------------------------------------------------------- hooks de prueba

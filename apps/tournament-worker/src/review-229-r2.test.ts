@@ -27,9 +27,9 @@ import {
   DEFAULT_K,
   type RatedSide,
 } from "./ratings.js";
-import { resolveSeasonId } from "./season.js";
+import { V1_SEASON_ID } from "./season.js";
 import { leagueTableDetailed, sortTable, type TableRow } from "./results.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 import type { JobRow } from "./queue.js";
 
 let h: TestDbHandle;
@@ -64,7 +64,7 @@ async function tournament(o: {
       ruleset_id: DEFAULT_RULESET_ID,
       state: o.state ?? "running",
       created_by: adminId,
-      season_id: o.season,
+      season_id: await registerSeason(h.db, o.season),
       ...(o.eloK ? { elo_k: o.eloK } : {}),
     })
     .returning("id");
@@ -242,7 +242,7 @@ async function applyBattleRatingMain(db: Knex, battleId: string): Promise<boolea
   if (!battle.official) return false;
   if (resultOfMain(battle)?.endReason === "technical_limit") return false;
   const tournament = battle.tournament_id ? await db("tournaments").where({ id: battle.tournament_id }).first() : null;
-  const seasonId = resolveSeasonId(tournament?.season_id);
+  const seasonId = (tournament?.season_id as string | undefined) ?? V1_SEASON_ID;
   const mode = battle.mode as string;
   const k = (tournament?.elo_k as number) ?? DEFAULT_K;
   return db.transaction(async (trx) => {

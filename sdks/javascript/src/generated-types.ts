@@ -14,7 +14,7 @@ export type EnvelopeArena1 = {
    * Identificador de versión del protocolo. Una versión desconocida se rechaza con SHUTDOWN.
    */
   proto: "arena/1";
-  type: "HELLO" | "WELCOME" | "OBSERVATION" | "COMMAND" | "EVENT" | "SHUTDOWN";
+  type: "HELLO" | "WELCOME" | "OBSERVATION" | "COMMAND" | "EVENT" | "SHUTDOWN" | "MEMORY";
   /**
    * Tick de simulación al que se refiere el mensaje.
    */
@@ -49,6 +49,10 @@ export interface HELLOBotMotor {
    * @minItems 1
    */
   encodings?: ["json", ..."json"[]];
+  /**
+   * Opcional. Sólo lo envía un bot que usa memoria entre batallas: la etiqueta con la que su autor distingue formatos de datos. Dos versiones con la misma etiqueta se entienden. Sin este campo, el bot no recibe memoria ni puede guardarla.
+   */
+  memorySchema?: string;
 }
 
 /**
@@ -166,6 +170,32 @@ export interface WELCOMEMotorBot {
    * Ids de los compañeros de equipo. Conocer quién es aliado no revela dónde está.
    */
   teammates?: string[];
+  /**
+   * Sólo si HELLO declaró memorySchema y la memoria está permitida en esta batalla. Es una copia: cambiarla no cambia nada fuera del bot.
+   */
+  memory?: {
+    memorySchema: string;
+    /**
+     * Lo que guardó esta versión del bot. null si no hay nada o si es de otro memorySchema.
+     */
+    individual: {
+      [k: string]: unknown;
+    } | null;
+    /**
+     * Lo que guardó el equipo. Ausente si en esta batalla no hay memoria de equipo.
+     */
+    team?: {
+      [k: string]: unknown;
+    } | null;
+    /**
+     * Tamaño máximo de cada memoria, en bytes de JSON, y de todo lo que se envía al acabar.
+     */
+    maxBytes: number;
+    /**
+     * Cuántos mensajes MEMORY cuentan.
+     */
+    maxWrites: number;
+  };
   /**
    * Versiones exactas de los artefactos de esta batalla (cap. 8, 'versión fija').
    */
@@ -1863,4 +1893,64 @@ export interface SHUTDOWNMotorBot {
     ticks?: number;
   };
   gracePeriodMs?: number;
+}
+
+/**
+ * Lo que el bot quiere recordar. Sólo se admite después de SHUTDOWN, dentro de su gracePeriodMs, y sólo si WELCOME trajo el campo memory. Antes o después se ignora. El servidor lo vuelve a validar entero antes de guardarlo.
+ */
+export interface MEMORYBotMotor {
+  individual?: Changes;
+  team?: Changes1;
+  /**
+   * Líneas para que las lea el dueño del bot. Ningún bot las recibe.
+   *
+   * @maxItems 50
+   */
+  log?: string[];
+}
+/**
+ * Cambios en la memoria de esta versión del bot.
+ */
+export interface Changes {
+  /**
+   * Claves que se escriben, con cualquier valor JSON.
+   */
+  set?: {
+    [k: string]: unknown;
+  };
+  /**
+   * Contadores a los que se suma. Una clave que no existe parte de 0.
+   */
+  add?: {
+    [k: string]: number;
+  };
+  /**
+   * Claves que se borran.
+   *
+   * @maxItems 1000
+   */
+  remove?: string[];
+}
+/**
+ * Cambios en la memoria del equipo. Se funden con los de los compañeros en un orden fijo: no influye quién los envía antes. Sin memoria de equipo en esta batalla, se ignoran.
+ */
+export interface Changes1 {
+  /**
+   * Claves que se escriben, con cualquier valor JSON.
+   */
+  set?: {
+    [k: string]: unknown;
+  };
+  /**
+   * Contadores a los que se suma. Una clave que no existe parte de 0.
+   */
+  add?: {
+    [k: string]: number;
+  };
+  /**
+   * Claves que se borran.
+   *
+   * @maxItems 1000
+   */
+  remove?: string[];
 }

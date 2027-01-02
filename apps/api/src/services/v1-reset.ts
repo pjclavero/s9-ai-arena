@@ -256,6 +256,14 @@ function summary(rep: ResetReport) {
   };
 }
 
+/** Por qué no se hizo, para quien lo pidió. Si lo impidió un error, el original va al registro de la API. */
+function rejection(rep: ResetReport): string {
+  if (rep.error)
+    console.error(JSON.stringify({ level: "error", service: "api", msg: "reset_rejected", error: rep.error }));
+  const why = rep.errorReason ?? [...rep.guardFailures, ...rep.verifyFailures].join(". ");
+  return `El reset no se ha hecho y no se ha borrado nada: ${why}`;
+}
+
 /** Plan de borrado tal cual se ejecuta (orden por FK), para la pantalla. */
 export const RESET_PLAN = RESET_STEPS.map((s) => s.table);
 
@@ -319,7 +327,7 @@ export async function previewReset(db: Db, ctx: Ctx, deps: V1ResetDeps = {}) {
   if (busy) throw conflict("operation_in_progress", "Ya hay un reset en ejecución", { operationId: busy.id });
   const rep = await runReset(db, { mode: "dry-run", ...libOptions(), testHooks: deps.testHooks });
   if (rep.status !== "DRY_RUN_OK") {
-    throw new ApiError(409, "reset_rejected", "El dry-run del reset no ha pasado sus guardas: no se ha tocado nada", {
+    throw new ApiError(409, "reset_rejected", rejection(rep), {
       status: rep.status,
       guardFailures: rep.guardFailures,
       verifyFailures: rep.verifyFailures,
@@ -537,7 +545,7 @@ export async function confirmReset(db: Db, ctx: Ctx, id: string, rawBody: unknow
     "reset_rejected",
     rep.status === "CONFIRM_MISSING"
       ? "Los datos cambiaron desde el dry-run (huella distinta): no se ha tocado nada; repite el dry-run"
-      : "El reset no ha pasado sus comprobaciones: no se ha tocado nada",
+      : rejection(rep),
     { operationId: id, status: rep.status, guardFailures: rep.guardFailures, verifyFailures: rep.verifyFailures },
   );
 }

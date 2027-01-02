@@ -32,7 +32,7 @@ import { existsSync, readFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const FASES = ["golden", "fase1", "fase2", "fase3"];
+export const FASES = ["golden", "fase1", "escenario", "fase2", "fase3"];
 
 function leerJson(path) {
   if (!existsSync(path)) return { error: `falta ${path}` };

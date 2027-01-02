@@ -10,8 +10,8 @@
  *
  * `s9_api` escribe sólo con las órdenes (INSERT, UPDATE, DELETE) que su código usa en cada tabla, sin bajar a columnas.
  * Un SELECT … FOR UPDATE o FOR SHARE exige UPDATE en cada tabla que bloquea, aunque no la cambie (`user_roles`).
- * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. Lo que nadie llama
- * en marcha no tiene permiso: `revertOfficialBattle` (tournament-worker) exige el rol dueño.
+ * Donde sólo el reset previo a V1 borra, su DELETE sirve también para el LOCK TABLE que toma antes. El
+ * worker no puede anular una batalla: sólo devolver el Elo de una ya anulada.
  *
  * Los roles son globales del servidor y no viajan en `pg_dump`; por eso no es una migración. Se aplica al terminar
  * `cli.ts migrate|bootstrap` cuando los roles existen o hay contraseñas para crearlos.
@@ -57,13 +57,14 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   streaming_ingests: { s9_api: RIU },
   streaming_sessions: { s9_api: RW },
   // ── Equipos, mapas y catálogo ──
-  teams: { s9_api: RW },
+  // v1x:F · el worker sólo lee quién es el capitán: a su cuenta le cuenta la memoria del equipo.
+  teams: { s9_api: RW, s9_worker: "SELECT (id, captain_id)" },
   team_members: { s9_api: RW },
   team_entry_consents: { s9_api: RW },
   team_invitations: { s9_api: RW },
   tournament_invitations: { s9_api: RW },
-  maps: { s9_api: RIU },
-  map_versions: { s9_api: RIU, s9_worker: R },
+  maps: { s9_api: RIU, s9_worker: RI },
+  map_versions: { s9_api: RIU, s9_worker: RI },
   catalog_versions: { s9_api: RIU, s9_worker: R },
   module_definitions: { s9_api: RI, s9_worker: R },
   loadout_modules: { s9_api: RI },
@@ -79,13 +80,13 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   builds: { s9_api: RIU, s9_worker: R, s9_builder: "SELECT, UPDATE (status, stages, artifact_hash, updated_at)" },
   artifacts: { s9_api: RI, s9_worker: R, s9_builder: "INSERT" },
   // ── Competición ──
-  tournaments: { s9_api: RW, s9_worker: "SELECT, UPDATE (state, catalog_version, champion_bot_id)" },
+  tournaments: { s9_api: RW, s9_worker: "SELECT, UPDATE (state, catalog_version, champion_bot_id, champion_team_id)" },
   entries: { s9_api: RW, s9_worker: R },
   matches: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (state, pairing, winner_bot_id, winner_team_id)" },
   battles: {
     s9_api: RW,
     s9_worker:
-      "SELECT, INSERT, UPDATE (status, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
+      "SELECT, INSERT, UPDATE (status, map_id, map_version, started_at, finished_at, claimed_by, lease_expires_at, run_attempts, " +
       "failure_kind, result, final_state_hash, engine_versions, replay_ref, replay_hash)",
     s9_replay: "SELECT, UPDATE (replay_ref, replay_hash)",
   },
@@ -95,8 +96,9 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_replay: "SELECT, UPDATE (diagnostics)",
   },
   battle_stats: { s9_api: RD, s9_worker: "SELECT, INSERT, DELETE" },
+  // La API no escribe en el Elo: al anular una batalla sólo la marca, y quien lo devuelve es el worker.
   ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
-  rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT" },
+  rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (reverted)" },
   standings: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, DELETE" },
   // Sin escritores en el código. DELETE: el reset de V1 la bloquea en exclusiva (LOCK TABLE lo exige).
   achievements: { s9_api: RD },
@@ -135,6 +137,49 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
     s9_builder: "INSERT (action, target, detail)",
     s9_replay: "INSERT (actor_id, action, target, detail, correlation_id)",
   },
+  // v1x:A · temporadas
+  // El worker sólo las LEE: el cierre se coordina con un cerrojo consultivo (tournament-worker/src/season.ts).
+  seasons: { s9_api: RIU, s9_worker: R },
+  championships: { s9_api: RIU },
+  // Historial: sólo crece. El reset previo a V1 lo vacía por la clave ajena, sin permiso propio.
+  tournament_champion_events: { s9_api: RI },
+  // v1x:B · reglamento
+  rule_templates: { s9_api: RIU },
+  rule_template_versions: { s9_api: RI },
+  tournament_rules: { s9_api: RW, s9_worker: R },
+  // v1x:C · Elo
+  // El worker devuelve el Elo de una batalla anulada, pero no ve los perfiles editables: sólo la copia congelada.
+  scoped_ratings: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (rating, wins, losses, draws, updated_at)" },
+  scoped_rating_events: { s9_api: RD, s9_worker: "SELECT, INSERT, UPDATE (reverted)" },
+  rating_profiles: { s9_api: RW },
+  rating_season_profiles: { s9_api: RW, s9_worker: R },
+  // v1x:D · alineaciones. El worker bloquea y fija quién juega; no cambia políticas ni plantillas. El DELETE de la API en
+  // las tablas que no borra es para el LOCK TABLE del reset previo a V1.
+  tournament_roster_policies: { s9_api: RW, s9_worker: R },
+  tournament_reserves: { s9_api: RW, s9_worker: R },
+  tournament_bot_versions: { s9_api: "SELECT, INSERT, DELETE", s9_worker: R },
+  match_lineup_windows: {
+    s9_api: "SELECT, UPDATE, DELETE",
+    s9_worker: "SELECT, INSERT, UPDATE (locked_at, started_at)",
+  },
+  team_lineups: { s9_api: RW, s9_worker: RIU },
+  battle_lineups: { s9_api: RD, s9_worker: RI },
+  team_lineup_presets: { s9_api: RW },
+  lineup_history: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "INSERT" },
+  // v1x:E · mapas y despliegue
+  formations: { s9_api: RW, s9_worker: R },
+  tournament_map_policies: { s9_api: RW, s9_worker: R },
+  tournament_setups: { s9_api: RW, s9_worker: R },
+  map_decisions: { s9_api: RD, s9_worker: RI },
+  battle_deployments: { s9_api: RD, s9_worker: RIU },
+  // v1x:F · memoria
+  memory_settings: { s9_api: "SELECT, UPDATE", s9_worker: R },
+  memory_tournament_policies: { s9_api: RW, s9_worker: R },
+  memory_spaces: { s9_api: RW, s9_worker: "SELECT, INSERT, UPDATE (last_n, owner_id)" },
+  memory_snapshots: { s9_api: RW, s9_worker: "SELECT, INSERT" },
+  // El DELETE de la API es el del reset previo a V1.
+  memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },
+  memory_journal: { s9_api: "SELECT, UPDATE (lines, bytes)", s9_worker: "SELECT, INSERT, UPDATE (individual, team)" },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });

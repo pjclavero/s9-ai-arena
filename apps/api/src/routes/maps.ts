@@ -261,6 +261,8 @@ export function mapRoutes(db: Db): Router {
         { column: "map_versions.version", order: "desc" },
       ])
       .limit(limit + 1);
+    // Un mapa generado para un torneo se abre por su enlace; no se ofrece en el catálogo de mapas.
+    q = q.whereRaw("map_versions.generation->>'tournamentId' IS NULL");
     // FC-C · los borradores solo los ve su dueño (o un admin): el listado es público.
     if (!auth) {
       q = q.whereNot("map_versions.state", "draft");

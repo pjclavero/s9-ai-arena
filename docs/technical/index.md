@@ -140,7 +140,8 @@ por qué la plataforma solo expone 4.
 El código del usuario de principio a fin: versiones, los estados reales del pipeline de build, el
 sandbox, los artefactos firmados, la publicación y la ejecución.
 
-→ [bots.md](bots.md)
+→ [bots.md](bots.md) · versiones: [bot-versioning.md](bot-versioning.md)
+→ Memoria entre batallas, en desarrollo: [bot-memory.md](bot-memory.md)
 
 ### Equipamiento
 
@@ -154,14 +155,21 @@ qué efecto tiene de verdad cada campo en el motor (algunos no lo tienen).
 Formato, versionado, validación, generador procedural e importación Tiled. Dónde se guardan (en la
 API) y cómo guarda y reabre el editor visual.
 
-→ [maps.md](maps.md)
+→ [maps.md](maps.md) · mapa, bando y salida de cada batalla de torneo: [deployment.md](deployment.md)
 
 ### Torneos
 
 Inscripción, congelación de versiones, formatos, calendario, cuadro, series, rating Elo y
 clasificación.
 
-→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md)
+→ [tournaments.md](tournaments.md) · torneos por invitación: [tournament-invitations.md](tournament-invitations.md) · suplentes y alineaciones: [lineups.md](lineups.md)
+→ Temporadas y campeonatos, en desarrollo: [seasons.md](seasons.md) · [championships.md](championships.md)
+→ Contratos de la etapa siguiente (temporadas, Elo, alineaciones, memoria), en desarrollo: [competition-contracts.md](competition-contracts.md)
+→ Elo de versión y de equipo, en desarrollo: [rating-scopes.md](rating-scopes.md)
+
+→ Plantillas y puntos deportivos, en desarrollo: [competition-scoring.md](competition-scoring.md)
+
+→ Anular un resultado y revisar al campeón, en desarrollo: [champion-review.md](champion-review.md)
 
 ### Replays
 

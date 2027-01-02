@@ -81,7 +81,7 @@ rootful del runner). Corre en paralelo con el resto de `ci.yml`.
 
 | Job | Qué ejecuta | Veredicto |
 |---|---|---|
-| `golden` | `npm run test:browser` completo (`tests/browser/run.sh`): fase golden (registro → bot A con build REAL en el sandbox → `published` → bot B → `published` → equipo → mapa → batalla → ejecución con los artefactos firmados en contenedores → visor en directo → `finished` → ganador → stats → replay reproducido por la API autorizada), fases 1-3 y sonda TD-028 | rc de `run.sh` **y** `scripts/ci/assert-functional-e2e.mjs browser`: cada fase con ≥1 test y 0 `skipped`/`flaky`/fallidos; `agents=container`, gana `red`, el Artillero dispara y el Pacifista no; el replay se leyó por `/api/v1/replays/<id>/index` y `/segment` (200) y **ninguna** petición fue a `/replays*` del gateway (TD-004); sonda 4404/4401 |
+| `golden` | `npm run test:browser` completo (`tests/browser/run.sh`): fase golden (registro → bot A con build REAL en el sandbox → `published` → bot B → `published` → equipo → mapa → batalla → ejecución con los artefactos firmados en contenedores → visor en directo → `finished` → ganador → stats → replay reproducido por la API autorizada), fases 1-3, [escenario de competición](../testing/v1x-aceptacion.md#escenario-integral-de-cierre) (`@escenario`) y sonda TD-028 | rc de `run.sh` **y** `scripts/ci/assert-functional-e2e.mjs browser`: cada fase con ≥1 test y 0 `skipped`/`flaky`/fallidos; `agents=container`, gana `red`, el Artillero dispara y el Pacifista no; el replay se leyó por `/api/v1/replays/<id>/index` y `/segment` (200) y **ninguna** petición fue a `/replays*` del gateway (TD-004); sonda 4404/4401 |
 | `docker-e2e` | `vitest run --maxWorkers=1` de `build-sandbox-docker.test.ts`, `build-sandbox-timing-docker.test.ts` (TD-034), `docker-proxy-docker.test.ts` (RC2, proxy endurecido contra Docker real), `seccomp-bot-dns.test.ts` (RC2, el bot resuelve por nombre con su seccomp), `fc-a-bot-pipeline-e2e.test.ts`, `container-battle-e2e.test.ts` e `infrastructure/gateway/tests/replay-gateway.test.ts` (TD-004, nginx real fijado por digest) con `S9_RUN_DOCKER_SANDBOX_E2E=1`, `S9_RUN_REAL_DOCKER_E2E=1` y `S9_RUN_GATEWAY_SECURITY_E2E=1` | `assert-functional-e2e.mjs vitest`: los 7 ficheros presentes, `passed`, todos sus tests `passed` (un `describe.skipIf` sin opt-in ⇒ FALLA) |
 
 Entorno del job `golden` (todo en el runner, `127.0.0.1`, `$RUNNER_TEMP`):
@@ -101,8 +101,8 @@ Entorno del job `golden` (todo en el runner, `127.0.0.1`, `$RUNNER_TEMP`):
   cadena TLS→gateway → heartbeat y `battleExecution=container` del worker → docker-proxy escuchando
   → bot-build-worker con `sandbox=container`.
 
-Relojes (CI-7): cada paso tiene su `timeout-minutes` (deps 10, imágenes 15, E2E 45, veredicto 2,
-evidencia 3, limpieza 3; job 60) y Playwright conserva los suyos por fase (build 240 s por bot,
+Relojes (CI-7): cada paso tiene su `timeout-minutes` (deps 10, imágenes 15, E2E 75, veredicto 2,
+evidencia 3, limpieza 3; job 90) y Playwright conserva los suyos por fase (build 240 s por bot,
 golden 900 s). Las imágenes de runtime se descargan en un paso propio **antes** del E2E: el límite de
 arranque del bot (TD-034, código de DEV-SANDBOX) nunca mide un `docker pull`. No se ha subido ningún
 límite del código: `run.sh` fija `SANDBOX_STARTUP_TIMEOUT_MS=30000` y `BOT_EXECUTION_TIMEOUT_MS=5000`

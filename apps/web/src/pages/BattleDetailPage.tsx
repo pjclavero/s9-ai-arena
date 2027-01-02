@@ -49,6 +49,7 @@ import {
   type ParticipantLike,
 } from "../battle-result.js";
 import { LiveStatus, StatusBadge } from "../ui/primitives.js";
+import { AnnulBattlePanel, RatingReturnPanel } from "./competition/AnnulBattlePanel.js"; // v1x:A
 
 interface DetailParticipant extends ParticipantLike {
   cpuMs?: number | null;
@@ -58,11 +59,16 @@ interface DetailParticipant extends ParticipantLike {
 interface BattleDetail extends BattleLike {
   mode: string;
   rulesetId?: string;
-  mapId: string;
+  /** Sin mapa: es secreto hasta que empiece. */
+  mapId?: string;
   mapName?: string;
-  mapVersion: number;
+  mapVersion?: number;
   tournamentId?: string;
   official?: boolean;
+  /** v1x:A · un administrador anuló el resultado. */
+  annulled?: boolean;
+  /** v1x:A · sólo le llega a un administrador. */
+  ratingReturnPending?: boolean;
   createdAt?: string;
   participants: DetailParticipant[];
   /** R-RULES · copia de las reglas con que se jugó (ausente en batallas anteriores). */
@@ -281,6 +287,17 @@ export function BattleDetailPage(props: { id: string; me?: Me | null }) {
             {stats.status === "ready" && Object.keys(stats.data.diagnostics ?? {}).length > 0 && (
               <DiagnosticsSection b={b} diagnostics={stats.data.diagnostics} />
             )}
+            {b.ratingReturnPending && (
+              <RatingReturnPanel battleId={props.id} onDone={() => reloadBattle({ silent: true })} />
+            )}
+            {/* v1x:A · la API decide si se puede; aquí sólo se ofrece donde tiene sentido. */}
+            {props.me?.roles.includes("admin") &&
+              b.status === "finished" &&
+              b.official &&
+              b.tournamentId &&
+              !b.annulled && (
+                <AnnulBattlePanel battleId={props.id} me={props.me} onDone={() => reloadBattle({ silent: true })} />
+              )}
           </>
         )}
       </ResourceView>
@@ -302,6 +319,11 @@ function BattleHeader({ b }: { b: BattleDetail }) {
           {v.score && <> · marcador {v.score}</>}
           {v.endReason && <> · {v.endReason}</>}
           {v.agentsNote && <StatusBadge variant="warn"> · {v.agentsNote}</StatusBadge>}
+        </p>
+      )}
+      {b.annulled && (
+        <p className="warn" data-testid="battle-annulled">
+          Resultado anulado: la batalla se jugó, pero no cuenta para el rating ni para ninguna tabla.
         </p>
       )}
       {b.status === "failed" && (
@@ -371,7 +393,11 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
         )}
         <dt>Mapa</dt>
         <dd>
-          {b.mapName ?? b.mapId} (versión {b.mapVersion})
+          {b.mapId
+            ? `${b.mapName ?? b.mapId} (versión ${b.mapVersion})`
+            : b.status === "failed"
+              ? "Era secreto, y la batalla no llegó a empezar"
+              : "Secreto hasta que empiece la batalla"}
         </dd>
         <dt>Duración</dt>
         <dd data-testid="battle-duration">
@@ -382,7 +408,13 @@ function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null })
         {b.official !== undefined && (
           <>
             <dt>Tipo</dt>
-            <dd>{b.official ? "oficial (cuenta para el rating)" : "práctica (no cuenta para el rating)"}</dd>
+            <dd>
+              {!b.official
+                ? "práctica (no cuenta para el rating)"
+                : b.annulled
+                  ? "oficial, anulada (no cuenta para el rating)"
+                  : "oficial (cuenta para el rating)"}
+            </dd>
           </>
         )}
         {b.tournamentId && (

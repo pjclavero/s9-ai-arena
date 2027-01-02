@@ -10,12 +10,17 @@
  * liga se registra como empate (draw) para ambos.
  */
 import type { Knex } from "knex";
+import type { FrozenRules, ScoringRules } from "../../../packages/competition/contracts.js";
+import { V1_RULES } from "../../../packages/competition/templates.js";
 import { isNoSportingResultEndReason } from "./battle-end-reasons.js";
 import { generateSwissRound, recommendedSwissRounds, type Pairing, type SwissStanding } from "./formats.js";
+import { homeTeamOf, type SidedBattle } from "../../../packages/competition/sides.js";
 import { buildMaterializeContext, materializeBattles, type MaterializeContext } from "./scheduler.js";
 import { enqueueJob, type JobRow } from "./queue.js";
 import type { HandlerContext } from "./worker.js";
 import { maintenanceActive } from "./maintenance.js";
+import { frozenRules, tableWithRules } from "./frozen-rules.js";
+import { loadTournamentMatches } from "./match-outcomes.js";
 
 interface MatchRow {
   id: string;
@@ -43,8 +48,7 @@ interface SeriesOutcome {
 
 /**
  * Resuelve la serie de un match cuyos juegos han terminado todos. El lado
- * (home/away) de cada juego se recupera del intercambio de lados de T9.4:
- * juego impar → home era el equipo A del motor; juego par → el B.
+ * (home/away) de cada juego lo dice `homeTeamOf`: el intercambio de T9.4 o la política de mapas.
  */
 async function resolveSeries(db: Knex, match: MatchRow, p: Pairing): Promise<SeriesOutcome> {
   const battles = await db("battles").where({ match_id: match.id }).orderBy("game_index", "asc");
@@ -74,11 +78,12 @@ export function seriesOutcome(
   for (const b of battles) {
     // B (ciclo de vida) · un juego `failed` (agotado por infraestructura) no tiene resultado:
     // no cuenta ni como victoria ni como puntuación; la serie se resuelve con los demás.
-    if (b.status === "failed") continue;
+    // Una anulada, tampoco.
+    if (b.status === "failed" || b.reverted_at) continue;
     const result = typeof b.result === "string" ? JSON.parse(b.result) : (b.result ?? {});
     if (isTechnicalLimit(result)) continue; // ADR-022 · sin resultado deportivo
-    const homeTeam = b.game_index % 2 === 1 ? "A" : "B";
-    const awayTeam = b.game_index % 2 === 1 ? "B" : "A";
+    const homeTeam = homeTeamOf(b as SidedBattle);
+    const awayTeam = homeTeam === "A" ? "B" : "A";
     if (result.winner === homeTeam) homeWins++;
     else if (result.winner === awayTeam) awayWins++;
     homeScore += Number(result.score?.[homeTeam] ?? 0);
@@ -97,6 +102,55 @@ export function seriesOutcome(
   // (orden de inscripción; documentado). En liga/RR/suizo, empate real.
   if (p.bracket !== "main" && (o.closed ?? true)) return { winner: p.home, loser: p.away, draw: false, ...scores };
   return { winner: null, loser: null, draw: true, ...scores };
+}
+
+interface CountedMatch {
+  games: Record<string, any>[];
+  annulled: boolean;
+  noResult: boolean;
+  winner: string | null;
+}
+
+/**
+ * Lo que cuenta HOY de un match cerrado. Su ganador guardado dice quién siguió adelante y no se reescribe; si después se
+ * anuló alguna de sus batallas, la serie se vuelve a decidir con las válidas y, sin ninguna, queda sin resultado.
+ */
+export function countedMatch(
+  m: { state: string; winner_bot_id: string | null; winner_team_id: string | null },
+  p: Pairing,
+  battles: Record<string, any>[],
+  isTeams: boolean,
+): CountedMatch {
+  const games = battles.filter((b) => b.status !== "failed" && !b.reverted_at);
+  const annulled = battles.some((b) => b.reverted_at);
+  // ADR-022 · sin ninguna batalla con resultado deportivo no hay ganador ni empate.
+  const noResult =
+    m.state === "failed" || ((games.length > 0 || annulled) && games.every((b) => isTechnicalLimit(b.result)));
+  const closedWith = isTeams ? m.winner_team_id : m.winner_bot_id;
+  return {
+    games,
+    annulled,
+    noResult,
+    winner: noResult ? null : annulled ? seriesOutcome(games, p).winner : closedWith,
+  };
+}
+
+/**
+ * `countedMatch` sabiendo además de qué match depende. La segunda gran final que se cerró sin jugarse (el invicto ganó la
+ * primera) sólo vale mientras la primera la siga ganando él: si se anula, queda sin resultado.
+ */
+export function countedInTournament(
+  m: MatchRow,
+  matches: MatchRow[],
+  byMatch: Map<string, Record<string, any>[]>,
+  isTeams: boolean,
+): CountedMatch {
+  const of = (x: MatchRow) => countedMatch(x, pairingOf(x), byMatch.get(x.id) ?? [], isTeams);
+  const counted = of(m);
+  const p = pairingOf(m);
+  if (!p.conditionalOn || !p.home || !p.away || (byMatch.get(m.id) ?? []).length > 0) return counted;
+  const first = matches.find((x) => x.slot === "GF");
+  return first && of(first).winner !== counted.winner ? { ...counted, noResult: true, winner: null } : counted;
 }
 
 // -------------------------------------------------- avance de brackets (T9.2)
@@ -197,6 +251,17 @@ export async function resolveDependents(mctx: MaterializeContext, finishedSlot: 
 
 // ------------------------------------------------------- suizo: ronda siguiente
 
+/** Batallas de un torneo, por enfrentamiento. */
+async function battlesByMatch(db: Knex, tournamentId: string): Promise<Map<string, Record<string, any>[]>> {
+  const out = new Map<string, Record<string, any>[]>();
+  for (const b of await db("battles").where({ tournament_id: tournamentId }).whereNotNull("match_id")) {
+    const list = out.get(b.match_id);
+    if (list) list.push(b);
+    else out.set(b.match_id, [b]);
+  }
+  return out;
+}
+
 /**
  * Puntos de liga: victoria 3, empate 1 (documentado en formats.ts). Bye (D-OP-24) = descanso
  * administrativo: 0 puntos, ni victoria ni derrota ni empate; sólo marca `hadBye` para repartir
@@ -205,6 +270,8 @@ export async function resolveDependents(mctx: MaterializeContext, finishedSlot: 
 export async function swissStandings(
   db: Knex,
   tournamentId: string,
+  /** v1x:B · puntos de las reglas congeladas del torneo; sin ellas, los de V1. */
+  perMatch: ScoringRules["perMatch"] = V1_RULES.perMatch,
 ): Promise<{ standings: SwissStanding[]; played: Set<string>; rounds: number }> {
   const matches = (await db("matches").where({ tournament_id: tournamentId })) as MatchRow[];
   const points = new Map<string, number>();
@@ -215,20 +282,27 @@ export async function swissStandings(
     entries.map((e: Record<string, unknown>, i: number) => [e.bot_id as string, i + 1]),
   );
   for (const e of entries) points.set(e.bot_id as string, 0);
+  const byMatch = await battlesByMatch(db, tournamentId);
   let rounds = 0;
   for (const m of matches) {
     const p = pairingOf(m);
     rounds = Math.max(rounds, m.round);
     if (p.bye && p.home) {
       byeCount.set(p.home, (byeCount.get(p.home) ?? 0) + 1);
+      points.set(p.home, (points.get(p.home) ?? 0) + perMatch.bye);
       continue;
     }
     if (p.home && p.away) played.add(p.home < p.away ? `${p.home}|${p.away}` : `${p.away}|${p.home}`);
     if (m.state !== "finished") continue;
-    if (m.winner_bot_id) points.set(m.winner_bot_id, (points.get(m.winner_bot_id) ?? 0) + 3);
-    else if (p.home && p.away) {
-      points.set(p.home, (points.get(p.home) ?? 0) + 1);
-      points.set(p.away, (points.get(p.away) ?? 0) + 1);
+    const { annulled, noResult, winner } = countedMatch(m, p, byMatch.get(m.id) ?? [], false);
+    if (annulled && noResult) continue;
+    if (winner) {
+      points.set(winner, (points.get(winner) ?? 0) + perMatch.win);
+      const loser = winner === p.home ? p.away : p.home;
+      if (loser) points.set(loser, (points.get(loser) ?? 0) + perMatch.loss);
+    } else if (p.home && p.away) {
+      points.set(p.home, (points.get(p.home) ?? 0) + perMatch.draw);
+      points.set(p.away, (points.get(p.away) ?? 0) + perMatch.draw);
     }
   }
   const standings: SwissStanding[] = [...points.entries()].map(([id, pts]) => ({
@@ -249,7 +323,8 @@ async function maybeScheduleNextSwissRound(mctx: MaterializeContext): Promise<bo
     .whereNotIn("state", [...CLOSED_MATCH_STATES])
     .first();
   if (unfinished) return false; // la ronda actual no ha terminado
-  const { standings, played, rounds } = await swissStandings(db, t.id);
+  const frozen = await frozenRules(db, t.id);
+  const { standings, played, rounds } = await swissStandings(db, t.id, frozen?.scoring.perMatch);
   const total = recommendedSwissRounds(standings.length);
   if (rounds >= total) return false; // torneo suizo completo
   const pairings = generateSwissRound(standings, played, rounds + 1);
@@ -280,18 +355,50 @@ async function maybeScheduleNextSwissRound(mctx: MaterializeContext): Promise<bo
  * (liga/RR/suizo/equipos) con los desempates documentados en formats.ts
  * (puntos → enfrentamiento directo → diferencia de puntuación → seed).
  */
-async function computeChampion(db: Knex, tournamentId: string, isTeams: boolean): Promise<string | null> {
-  const finalMatch = (await db("matches").where({ tournament_id: tournamentId, final: true }).first()) as
-    MatchRow | undefined;
-  if (finalMatch?.state === "finished") return isTeams ? finalMatch.winner_team_id : finalMatch.winner_bot_id;
+async function computeChampion(
+  db: Knex,
+  tournament: { id: string; format: string; state: string },
+  frozen: FrozenRules | null,
+): Promise<string | null> {
+  const tournamentId = tournament.id;
+  const isTeams = tournament.format === "teams";
+  const matches = (await db("matches").where({ tournament_id: tournamentId })) as MatchRow[];
+  const finalMatch = matches.find((m) => m.final);
+  if (finalMatch?.state === "finished")
+    return countedInTournament(finalMatch, matches, await battlesByMatch(db, tournamentId), isTeams).winner;
   // B · una final SIN RESULTADO (todas sus batallas `failed`) no corona a nadie: el torneo
   // termina sin campeón antes que coronar por una partida que no se jugó.
   if (finalMatch?.state === "failed") return null;
 
-  const table = await leagueTable(db, tournamentId, isTeams);
+  const table = await tableWithRules(db, tournament, frozen);
   // B · si ningún enfrentamiento llegó a puntuar (todo `failed`), no hay campeón.
   if (!table[0] || table[0].wins + table[0].draws + table[0].losses === 0) return null;
   return table[0].id;
+}
+
+export interface ChampionCheck {
+  /** El que se guardó al terminar (bot o equipo). `null`: no hubo, el torneo sigue o, por equipos, es anterior a la 040. */
+  stored: string | null;
+  /** El que sale hoy, sin las batallas anuladas. */
+  computed: string | null;
+  /** Hay uno guardado y ya no es el que sale. Se conserva hasta que alguien lo ratifique o lo rectifique. */
+  differs: boolean;
+}
+
+/** Campeón de un torneo TERMINADO, guardado y recalculado. No escribe nada. */
+export async function tournamentChampion(
+  db: Knex,
+  t: {
+    id: string;
+    format: string;
+    state: string;
+    champion_bot_id: string | null;
+    champion_team_id: string | null;
+  },
+): Promise<ChampionCheck> {
+  const stored = t.format === "teams" ? t.champion_team_id : t.champion_bot_id;
+  const computed = t.state === "finished" ? await computeChampion(db, t, await frozenRules(db, t.id)) : null;
+  return { stored, computed, differs: stored !== null && stored !== computed };
 }
 
 export interface TableRow {
@@ -391,6 +498,7 @@ export async function leagueTableDetailed(
   );
 
   const headToHead = new Map<string, number>(); // "a|b" → victorias de a sobre b
+  const byMatch = await battlesByMatch(db, tournamentId);
   for (const m of matches) {
     const p = pairingOf(m);
     // D-OP-24 · un `failed` es un resultado técnico (sin resultado deportivo): se cuenta aparte.
@@ -404,7 +512,6 @@ export async function leagueTableDetailed(
       continue;
     }
     if (m.state !== "finished") continue;
-    const winner = isTeams ? m.winner_team_id : m.winner_bot_id;
     if (p.bye && p.home) {
       // D-OP-24 · el bye NO puntúa ni es victoria jugada: sólo su propia columna.
       const r = rows.get(p.home);
@@ -415,13 +522,10 @@ export async function leagueTableDetailed(
     const home = rows.get(p.home);
     const away = rows.get(p.away);
     if (!home || !away) continue;
-    // B · los juegos `failed` no cuentan: la serie se resuelve sólo con los que se jugaron.
-    const battles = (await db("battles").where({ match_id: m.id })).filter(
-      (b: Record<string, unknown>) => b.status !== "failed",
-    );
-    // ADR-022 · un enfrentamiento cuyas batallas JUGADAS terminaron TODAS por la salvaguarda
-    // técnica no tiene resultado deportivo: no puntúa ni cuenta como empate en V-D-E.
-    if (battles.length > 0 && battles.every((b: Record<string, unknown>) => isTechnicalLimit(b.result))) {
+    // Ni los juegos `failed` ni los anulados cuentan. Sin ninguno con resultado deportivo, el enfrentamiento no
+    // puntúa ni cuenta como empate en V-D-E.
+    const { games, noResult, winner } = countedInTournament(m, matches, byMatch, isTeams);
+    if (noResult) {
       home.technical++;
       away.technical++;
       continue;
@@ -443,12 +547,12 @@ export async function leagueTableDetailed(
       away.draws++;
     }
     // diferencia de puntuación agregada de la serie
-    for (const b of battles) {
+    for (const b of games) {
       const result = typeof b.result === "string" ? JSON.parse(b.result) : (b.result ?? {});
       // Coherente con `seriesOutcome`: un juego sin resultado deportivo no aporta puntuación (ni parcial).
       if (isTechnicalLimit(result)) continue;
-      const homeTeam = b.game_index % 2 === 1 ? "A" : "B";
-      const awayTeam = b.game_index % 2 === 1 ? "B" : "A";
+      const homeTeam = homeTeamOf(b as SidedBattle);
+      const awayTeam = homeTeam === "A" ? "B" : "A";
       home.scoreDiff += Number(result.score?.[homeTeam] ?? 0) - Number(result.score?.[awayTeam] ?? 0);
       away.scoreDiff += Number(result.score?.[awayTeam] ?? 0) - Number(result.score?.[homeTeam] ?? 0);
     }
@@ -494,7 +598,11 @@ async function settleMatch(mctx: MaterializeContext, match: MatchRow): Promise<b
   // V1 REPLAYS PR-5 · una serie en la que NINGÚN juego tiene resultado deportivo (todos `failed`, o con un final de la
   // lista única `NO_SPORTING_RESULT_END_REASONS`: `technical_limit`, `recording_limit`) no se resuelve por seed ni por
   // puntos: queda «sin resultado» como un `failed` (no hay ganador, ni empate con punto, ni campeón).
-  if (games.every((g) => g.status === "failed" || (g.status === "finished" && isTechnicalLimit(g.result)))) {
+  if (
+    games.every(
+      (g) => g.status === "failed" || (g.status === "finished" && (g.reverted_at || isTechnicalLimit(g.result))),
+    )
+  ) {
     const advances = p.bracket !== "main" ? p.home : null; // eliminatoria: mejor seed
     await db("matches")
       .where({ id: match.id })
@@ -517,6 +625,20 @@ async function settleMatch(mctx: MaterializeContext, match: MatchRow): Promise<b
   return true;
 }
 
+/** v1x:B · Cuánto se esperan las estadísticas de la última batalla: después se termina con lo que haya. */
+export const BONUS_STATS_WAIT_MS = 10 * 60_000;
+
+/**
+ * v1x:B · Con bonificaciones, el campeón depende de las estadísticas, que otro servicio calcula poco después de la
+ * batalla. Terminar antes podría coronar a otro. Sólo mira torneos cuyas reglas las usan.
+ */
+async function bonusStatsPending(db: Knex, t: { id: string; format: string }, frozen: FrozenRules): Promise<boolean> {
+  if (frozen.scoring.bonuses.length === 0) return false;
+  const last = await db("battles").where({ tournament_id: t.id }).max("finished_at as at").first();
+  if (!last?.at || Date.now() - new Date(last.at).getTime() > BONUS_STATS_WAIT_MS) return false;
+  return (await loadTournamentMatches(db, t, { detail: true })).battlesWithoutStats > 0;
+}
+
 /** ¿Torneo completo? (todo match y toda batalla en estado terminal) → `finished`. */
 async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
   const db = mctx.db;
@@ -531,11 +653,18 @@ async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
     .whereNotIn("status", CLOSED_BATTLE_STATES)
     .first();
   if (openMatch || openBattle) return;
-  const champion = await computeChampion(db, tournamentId, isTeams);
+  const t = await db("tournaments").where({ id: tournamentId }).first("id", "format", "state");
+  const frozen = await frozenRules(db, tournamentId);
+  if (frozen && (await bonusStatsPending(db, t, frozen))) return; // lo termina la pasada periódica de rescate
+  const champion = await computeChampion(db, t, frozen);
   // Idempotente y sólo desde `running`: un torneo cancelado no resucita.
   await db("tournaments")
     .where({ id: tournamentId, state: "running" })
-    .update({ state: "finished", champion_bot_id: isTeams ? null : champion });
+    .update({
+      state: "finished",
+      champion_bot_id: isTeams ? null : champion,
+      champion_team_id: isTeams ? champion : null,
+    });
 }
 
 /**
@@ -546,7 +675,7 @@ async function finishTournamentIfDone(mctx: MaterializeContext): Promise<void> {
 export const settleHooks: { beforeFinishCheck?: (tournamentId: string) => Promise<void> } = {};
 
 /** Cerrojo por torneo: serializa «último resultado» y «otra batalla que falla». */
-async function lockTournament(trx: Knex, tournamentId: string): Promise<void> {
+export async function lockTournament(trx: Knex, tournamentId: string): Promise<void> {
   await trx.raw("SELECT pg_advisory_xact_lock(hashtext(?))", [`tournament-settle:${tournamentId}`]);
 }
 

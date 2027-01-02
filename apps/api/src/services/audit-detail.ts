@@ -45,13 +45,13 @@ const kinds = (kind: Kind, names: string): [string, Kind][] =>
 export const AUDIT_DETAIL_FIELDS: ReadonlyMap<string, Kind> = new Map([
   ...kinds(
     "code",
-    `activeSession battleId battlePreviousStatus botId buildId by category cause class consumer delegatedTo
+    `access activeSession battleId battlePreviousStatus botId buildId by category cause class consumer delegatedTo
      emittingSession enrollment entryId failureKind family forbiddenCategories id impactClass invitationId issuedBy
      issues jobId jobPreviousStatus kind lastErrorCode memberId method mode op operationId outcome phase planId
-     platform preset previousStatus reauth requestedBy roles scheduleJobStatus severity startedBy state streamerState teamId
+     platform preset previousStatus purpose reauth requestedBy roles scheduleJobStatus seasonId severity startedBy state streamerState teamId
      tournamentId trigger vector via`,
   ),
-  ...kinds("text", "note previousReason reason summary"),
+  ...kinds("text", "newName note previousName previousReason reason summary"),
   ...kinds("texts", "failures guardFailures overwritten"),
   ...kinds("members", "members"),
   ...kinds("short", "snapshotId"),

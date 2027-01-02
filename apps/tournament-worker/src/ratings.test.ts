@@ -21,7 +21,7 @@ import {
   INITIAL_RATING,
   type RatedSide,
 } from "./ratings.js";
-import { createBots, type TestBot } from "./testing/fixtures.js";
+import { createBots, registerSeason, type TestBot } from "./testing/fixtures.js";
 
 let h: TestDbHandle;
 let bots: TestBot[];
@@ -181,7 +181,7 @@ describe("T9.3 · pipeline sobre la BD (libro mayor)", () => {
         mode: "team_deathmatch",
         ruleset_id: DEFAULT_RULESET_ID,
         state: "running",
-        season_id: "season-2027",
+        season_id: await registerSeason(h.db, "season-2027"),
         elo_k: 40,
       })
       .returning("id");

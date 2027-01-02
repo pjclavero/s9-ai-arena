@@ -1,0 +1,18 @@
+{
+  "name": "memory-set-list",
+  "kind": "invalid",
+  "why": "set es un objeto de claves, no una lista",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "MEMORY",
+    "seq": 1,
+    "payload": {
+      "individual": {
+        "set": [
+          1,
+          2
+        ]
+      }
+    }
+  }
+}

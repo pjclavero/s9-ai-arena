@@ -15,7 +15,7 @@ Las batallas de un torneo las juega el `tournament-worker` con el ruleset elegid
 - sus batallas las ejecuta el worker con el código de cada bot en contenedores ([TD-002](../roadmap/technical-debt.md#td-002), cerrada);
 - sin pool de mapas se juega en `mvp-arena-01`: la API y el scheduler soportan el `mapPool` (`apps/tournament-worker/src/scheduler.ts`) y la web lo envía si se marcan mapas al crear el torneo (`apps/web/src/pages/TournamentOptions.tsx`);
 - `entries_close_at` es informativo: se guarda y se enseña, pero nada cierra las inscripciones al llegar esa fecha. Al crear exige una fecha y hora ISO 8601 que exista, con zona horaria y año de cuatro cifras (400 si no);
-- la temporada de la clasificación tiene ya una sola fuente (`STAT_SEASON`, ver [abajo](#clasificación-y-rating)).
+- la temporada de la clasificación tiene una sola fuente, la tabla `seasons` (ver [abajo](#clasificación-y-rating)).
 
 ## Índice
 
@@ -45,7 +45,7 @@ Datos principales de `tournaments`:
 | `budget_credits` | 200–5000 |
 | Otros | `catalog_version`, `map_pool` (jsonb), `rounds_per_pairing`, `entries_close_at`, `seed_commitment`, `seeds_revealed` |
 | Rating | `season_id` (por defecto `season-1`), `elo_k` (por defecto 24) |
-| Resultado | `champion_bot_id` |
+| Resultado | `champion_bot_id` y, en los de equipos, `champion_team_id` |
 | `state` | `draft`, `open`, `closed`, `running`, `finished`, `cancelled` |
 
 ## Ciclo de vida
@@ -150,9 +150,9 @@ La ejecución de cada batalla es la descrita en [battles.md](battles.md). El loa
 
 ## Clasificación y rating
 
-- **STAT_SEASON** (TD-029): la temporada activa es `ACTIVE_SEASON_ID = "season-1"` en `apps/tournament-worker/src/season.ts`, única fuente que usan API y worker; coincide con el `DEFAULT` de `tournaments.season_id` (un test lo compara).
-- `GET /standings?mode=&seasonId=` es anónimo, con caché de 60 s. `seasonId` ausente, vacío o `"current"` ⇒ la temporada activa; la respuesta la indica en la cabecera `X-S9-Season`. La web `#/ranking` no envía `seasonId` y ya ve lo que escribe el worker.
-- El worker puntúa en `tournaments.season_id` resuelto con la misma función (`ratings.ts`).
+- **STAT_SEASON** (TD-029): la temporada vigente es la oficial abierta de la tabla `seasons`, que API y worker leen con `apps/tournament-worker/src/season.ts`. Ver [seasons.md](seasons.md).
+- `GET /standings?mode=&seasonId=` es anónimo, con caché de 60 s. `seasonId` ausente, vacío o `"current"` ⇒ la temporada vigente (lista vacía si no hay ninguna); la respuesta la indica en la cabecera `X-S9-Season`. Una temporada que no existe responde 404. La web `#/ranking` envía la temporada elegida.
+- El worker puntúa en `tournaments.season_id` (`ratings.ts`), salvo que la temporada esté cerrada o el torneo sea amistoso o de prueba (`purpose`).
 
 ### Bye (D-OP-24)
 
@@ -200,13 +200,13 @@ El bye (descanso del round robin/liga/suizo con n impar, o hueco del cuadro inic
 
 - **Unidad de V-D-E:** el enfrentamiento, resuelto con `seriesOutcome` (`results.ts`, el mismo criterio que el cierre del match); 3/1/0 puntos. Un **bye no suma V-D-E** (decisión del operador) y, desde D-OP-24, **tampoco lo cuenta la tabla interna del torneo** (ver «Bye»).
 - **Orden:** puntos, enfrentamientos directos, diferencia de puntuación, mejor seed de inscripción, id. Si los directos forman un círculo, ver [Empates en círculo](#empates-en-círculo).
-- **Reversión:** `revertOfficialBattle(db, battleId)` (transacción con la batalla bloqueada) pone `battles.reverted_at` y devuelve el Elo si lo tenía. No depende del Elo: si el job `update_standings` llega después, `applyBattleRating` ve la marca y no aplica Elo. Devuelve `reverted`, `already_reverted` o `nothing_to_revert` (no existe, no es oficial, no ha terminado o es técnica). Hoy ningún endpoint ni job la invoca; sólo los tests. Exige el rol dueño de la base: ningún servicio tiene permiso ([database.md](database.md#roles-de-postgresql)).
+- **Reversión:** `revertOfficialBattle(db, battleId)` (transacción con la batalla bloqueada) pone `battles.reverted_at` y devuelve el Elo si lo tenía. No depende del Elo: si el job `update_standings` llega después, `applyBattleRating` ve la marca y no aplica Elo. Devuelve `reverted`, `already_reverted`, `season_closed` o `nothing_to_revert` (no existe, no es oficial, no ha terminado o es técnica). Exige el rol dueño de la base. Desde la web se hace con las mismas piezas en dos pasos, la marca en la API y el Elo en el worker ([resultados anulados](champion-review.md)).
 - **Concurrencia del Elo:** `applyBattleRating` bloquea la batalla y luego las filas de `ratings` (por `bot_id`); la reversión sigue el mismo orden de cerrojos.
 - Despliegue y vuelta atrás de la migración 018: [upgrades.md](../operations/upgrades.md).
 
 Es un hallazgo nuevo de esta consolidación: [TD-029](../roadmap/technical-debt.md#td-029). La auditoría vio la clasificación vacía, pero no encontró la causa.
 
-`GET /bots/{id}/rating-history?seasonId=&mode=` usa la temporada activa por defecto. Devuelve los eventos Elo y el rating actual; para un bot **no público** sólo al dueño, a un miembro de su equipo (`team`) o a un admin; al resto, `404` ([TD-005](../roadmap/technical-debt.md#td-005)).
+`GET /bots/{id}/rating-history?seasonId=&mode=` usa la temporada vigente por defecto, y da el nombre, el tipo y el estado de cada una en `seasonDetails`. Devuelve los eventos Elo y el rating actual; para un bot **no público** sólo al dueño, a un miembro de su equipo (`team`) o a un admin; al resto, `404` ([TD-005](../roadmap/technical-debt.md#td-005)).
 
 ## API
 
@@ -274,7 +274,7 @@ Verificado contra `27f70bb`.
 | Elo y `updateStandings` con `t.season_id` | CODE_VERIFIED | `apps/tournament-worker/src/standings.ts:16-45` |
 | `season_id` por defecto `season-1` | CODE_VERIFIED | `apps/api/src/db/migrations.ts:543` |
 | `GET /standings` resuelve la temporada con STAT_SEASON | CODE_VERIFIED + test | `apps/api/src/routes/standings.ts:22`; `apps/tournament-worker/src/season.ts:24`; `apps/api/src/stat-season.test.ts` |
-| La web no envía `seasonId` | CODE_VERIFIED | `apps/web/src/pages/RankingPage.tsx:38` |
+| La web envía la temporada elegida | CODE_VERIFIED + test | `apps/web/src/pages/RankingPage.tsx`; `apps/web/tests/v1x-competition-pages.test.tsx` |
 | Torneo `round_robin` completo desde la UI (organizer) | RUNTIME_VERIFIED | Auditoría 2026-10-15, B pasada 2 §1b (entorno aislado, versiones forzadas) |
 | La clasificación sale vacía en la web | RUNTIME_VERIFIED (síntoma) / CODE_VERIFIED (causa propuesta) | Auditoría B p2 §1b («Todavía no hay clasificación»); causa por los ficheros anteriores |
 | Versiones `frozen` reinscribibles tal cual (FROZEN-REUSE) | CODE_VERIFIED + test | `services/version-eligibility.ts` (`assertTournamentEligible`); `apps/api/src/frozen-reuse.test.ts` |

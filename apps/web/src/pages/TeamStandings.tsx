@@ -84,8 +84,8 @@ export function TeamStandings(props: { tournamentId: string }) {
               <p>
                 <small>
                   V-D-E: enfrentamientos ganados, perdidos y empatados. Descansos: rondas sin rival. Sin resultado:
-                  enfrentamientos que terminaron por un problema técnico; no puntúan. Diferencia: puntuación a favor
-                  menos en contra.
+                  enfrentamientos que terminaron por un problema técnico o cuyas batallas se anularon; no puntúan.
+                  Diferencia: puntuación a favor menos en contra.
                 </small>
               </p>
             </>

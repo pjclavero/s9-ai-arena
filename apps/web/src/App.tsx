@@ -32,11 +32,14 @@ import { AdminPage } from "./pages/AdminPage.js";
 import { AdminSubnav, isAdminRoute, visibleAdminSections } from "./admin-nav.js";
 import { ViewerPage } from "./pages/ViewerPage.js";
 import { LivePage } from "./pages/LivePage.js";
+import { RatingsPage } from "./pages/competition/RatingsPage.js"; // v1x:C · #/ratings, los tres Elo
+import { RatingProfilesPage } from "./pages/competition/RatingProfilesPage.js"; // v1x:C · Administración → Perfiles de Elo
 import { RankingPage } from "./pages/RankingPage.js"; // N6 · #/ranking, solo lectura (GET /standings, público)
 import { ReplayPage } from "./pages/ReplayPage.js";
 import { TournamentsPage } from "./pages/TournamentsPage.js";
 import { AccountPage } from "./pages/AccountPage.js"; // V1-B · #/account (cambio de contraseña)
 import { TournamentDetailPage } from "./pages/TournamentDetailPage.js";
+import { RuleTemplatesPage } from "./pages/competition/RuleTemplatesPage.js"; // v1x:B · plantillas de puntos
 import { BracketPage } from "./pages/BracketPage.js"; // R12 (slice 1, solo lectura): #/tournaments/:id/bracket
 import { BattlesPage } from "./pages/BattlesPage.js";
 // R9 · crear batalla de práctica desde la UI (usa POST /battles seguro; ver BattleNewPage).
@@ -54,7 +57,11 @@ import { TeamInvitationsNotice } from "./pages/TeamInvitations.js"; // TD-041 ·
 import { StatusPage } from "./pages/admin/StatusPage.js"; // ADM-8 · Administración → Estado y avisos
 import { ModerationPage } from "./pages/admin/ModerationPage.js"; // V1 MOD-WEB · Administración → Moderación
 import { ContentPage } from "./pages/admin/ContentPage.js"; // V1 MOD-WEB · Administración → Catálogo y mapas
+import { ChampionshipsPage } from "./pages/competition/ChampionshipsPage.js"; // v1x:A · #/championships, también sin sesión
+import { SeasonsPage } from "./pages/competition/SeasonsPage.js"; // v1x:A · Administración → Temporadas
 import { BattleDetailPage } from "./pages/BattleDetailPage.js"; // UX-D · #/battles/<uuid>
+import { FormationsPage } from "./pages/competition/FormationsPage.js";
+import { TournamentMapsPage } from "./pages/competition/TournamentMapsPage.js";
 import { MapsPage } from "./pages/MapsPage.js";
 import { MapEditorPage } from "./pages/MapEditorPage.js";
 import { ReplaysPage } from "./pages/ReplaysPage.js"; // R7-A · listado global de replays
@@ -76,6 +83,8 @@ import { captureInvitationFromLocation, clearAllInvitations, pendingInvitation }
 // V1 ADM-SETUP (D-OP-44) · asistente de primer arranque y kit de recuperación del admin.
 import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
+import { LineupsPage } from "./pages/competition/LineupsPage.js"; // v1x:D · #/lineups
+import { MemoryPage } from "./pages/competition/MemoryPage.js";
 
 /** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
 const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
@@ -130,6 +139,7 @@ export function matchPanelRoute(
   route: string,
 ):
   | { kind: "tournamentBracket"; id: string }
+  | { kind: "tournamentMaps"; id: string }
   | { kind: "tournament"; id: string }
   | { kind: "battles"; botFilter?: string }
   | { kind: "battle-new" }
@@ -139,6 +149,8 @@ export function matchPanelRoute(
   // lo captura el patrón de detalle (que solo mira el primer segmento tras el id).
   const bracket = /^#\/tournaments\/([^/?]+)\/bracket(?:[/?]|$)/.exec(route);
   if (bracket) return { kind: "tournamentBracket", id: decodeURIComponent(bracket[1]) };
+  const maps = /^#\/tournaments\/([^/?]+)\/maps(?:[/?]|$)/.exec(route);
+  if (maps) return { kind: "tournamentMaps", id: decodeURIComponent(maps[1]) };
   const detail = /^#\/tournaments\/([^/?]+)/.exec(route);
   if (detail) return { kind: "tournament", id: decodeURIComponent(detail[1]) };
   if (/^#\/battles\/new/.test(route)) return { kind: "battle-new" }; // R9 (antes del match general de #/battles)
@@ -188,6 +200,20 @@ export type StaticPanelRoute =
   | "checks"
   | "content"
   | "maintenance"
+  // v1x:A · temporadas
+  | "seasons"
+  | "championships"
+  // v1x:B · reglamento
+  | "ruleTemplates"
+  // v1x:C · Elo
+  | "ratings"
+  | "ratingProfiles"
+  // v1x:D · alineaciones
+  | "lineups"
+  // v1x:E · mapas y despliegue
+  | "formations"
+  // v1x:F · memoria
+  | "memory"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -225,6 +251,20 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "content", pattern: /^#\/content(?:[/?].*)?$/ },
   // ADM-7 · Administración → Mantenimiento (modo mantenimiento con caducidad y reset previo a V1).
   { name: "maintenance", pattern: /^#\/maintenance(?:[/?].*)?$/ },
+  // v1x:A · temporadas
+  { name: "seasons", pattern: /^#\/seasons\/?(?:\?.*)?$/ },
+  { name: "championships", pattern: /^#\/championships\/?(?:\?.*)?$/ },
+  // v1x:B · reglamento
+  { name: "ruleTemplates", pattern: /^#\/rule-templates\/?(?:\?.*)?$/ },
+  // v1x:C · Elo
+  { name: "ratings", pattern: /^#\/ratings\/?(?:\?.*)?$/ },
+  { name: "ratingProfiles", pattern: /^#\/rating-profiles\/?(?:\?.*)?$/ },
+  // v1x:D · alineaciones
+  { name: "lineups", pattern: /^#\/lineups\/?(?:\?.*)?$/ },
+  // v1x:E · mapas y despliegue
+  { name: "formations", pattern: /^#\/formations(?:[/?].*)?$/ },
+  // v1x:F · memoria
+  { name: "memory", pattern: /^#\/memory(?:[/?].*)?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -468,6 +508,7 @@ export function App() {
         "los torneos",
       );
     }
+    if (staticRoute === "championships") return shell(<ChampionshipsPage me={null} />, "los campeonatos"); // v1x:A
     if (staticRoute === "replays" && publicReplays !== false) {
       return shell(
         <>
@@ -553,6 +594,28 @@ export function App() {
         return admin(<ContentPage me={me!} />);
       case "maintenance":
         return admin(<MaintenancePage me={me!} />);
+      // v1x:A · temporadas
+      case "seasons":
+        return admin(<SeasonsPage me={me!} />);
+      case "championships":
+        return <ChampionshipsPage me={me} />;
+      // v1x:B · reglamento
+      case "ruleTemplates":
+        return <RuleTemplatesPage />;
+      // v1x:C · Elo
+      case "ratings":
+        return <RatingsPage route={route} />;
+      case "ratingProfiles":
+        return admin(<RatingProfilesPage />);
+      // v1x:D · alineaciones
+      case "lineups":
+        return <LineupsPage route={route} />;
+      // v1x:E · mapas y despliegue
+      case "formations":
+        return <FormationsPage />;
+      // v1x:F · memoria
+      case "memory":
+        return <MemoryPage me={me!} route={route} />;
       case "account":
         return (
           <AccountPage
@@ -587,6 +650,8 @@ export function App() {
   return shell(
     panelRoute?.kind === "tournamentBracket" ? (
       <BracketPage id={panelRoute.id} />
+    ) : panelRoute?.kind === "tournamentMaps" ? (
+      <TournamentMapsPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "tournament" ? (
       <TournamentDetailPage key={panelRoute.id} id={panelRoute.id} me={me} />
     ) : panelRoute?.kind === "battle-new" ? ( // R9
@@ -690,7 +755,10 @@ function ShellNav(props: {
               </span>
               {link("#/bots", "Mis bots")}
               {link("#/teams", "Equipos")}
+              {/* v1x:D */}
+              {link("#/lineups", "Alineaciones")}
             </span>
+            {link("#/memory", "Memoria")}
             {link("#/tournaments", "Torneos")}
             {link("#/battles", "Batallas")}
             {link("#/replays", "Replays")}

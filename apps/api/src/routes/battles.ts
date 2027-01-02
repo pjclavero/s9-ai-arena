@@ -40,10 +40,12 @@ import {
   type BattleVisibility,
 } from "../battle-access.js";
 import { loadRuleset } from "../../../../packages/game-rules/index.js";
+import { ratingReturnPending } from "../services/battle-annulment.js"; // v1x:A
 import { resolveBattleRuleset } from "../services/battle-ruleset-resolver.js";
 import { buildBattleRules, compositionViewer, rulesOf, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
 import { battleSeedFields } from "../seed-disclosure.js";
+import { freezePracticeMemory } from "../services/memory-battles.js";
 import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfEnabled } from "../ctf-practice.js";
 import type { Request } from "express";
 
@@ -180,9 +182,9 @@ export function battleToJson(
     official: b.official,
     mode: b.mode,
     rulesetId: b.ruleset_id ?? undefined,
-    mapId: b.map_id,
+    mapId: b.map_id ?? undefined, // mapa secreto sin empezar
     mapName: b.map_name ?? undefined,
-    mapVersion: b.map_version,
+    mapVersion: b.map_version ?? undefined,
     participants: participants.map((p) => {
       const mine = viewer !== undefined && canSeeBotDiagnostics(viewer ?? undefined, p.bot_owner_id as string | null);
       return {
@@ -197,6 +199,8 @@ export function battleToJson(
       };
     }),
     result: b.result ?? undefined,
+    // v1x:A · anulada por un administrador: se jugó, pero no cuenta.
+    ...(b.reverted_at ? { annulled: true } : {}),
     failureKind: b.failure_kind,
     createdAt: b.created_at ? new Date(b.created_at as string).toISOString() : undefined,
     startedAt: b.started_at ? new Date(b.started_at as string).toISOString() : undefined,
@@ -634,7 +638,13 @@ export function battleRoutes(
   defineOperation(router, "getBattle", async (req, res) => {
     const battle = await withMapName(db, await getReadableBattleOr404(db, pathParam(req, "battleId"), req.auth, vis()));
     res.setHeader("Cache-Control", NO_STORE);
-    res.json(battleToJson(battle, await loadParticipants(db, battle.id), req.auth ?? null));
+    res.json({
+      ...battleToJson(battle, await loadParticipants(db, battle.id), req.auth ?? null),
+      // v1x:A · sólo para un administrador, que es quien puede reintentarlo.
+      ...(battle.reverted_at && (req.auth?.rank ?? 0) >= ROLE_RANK.admin
+        ? { ratingReturnPending: await ratingReturnPending(db, battle.id) }
+        : {}),
+    });
   });
 
   defineOperation(router, "createPracticeBattle", async (req, res) => {
@@ -708,6 +718,8 @@ export function battleRoutes(
           team: p.team,
         })),
       );
+      // v1x:F · qué bots aprenden en esta práctica y de qué rama parten (apagado por defecto: no hace nada).
+      await freezePracticeMemory(trx, row.id, req.auth!.userId);
       // AUTORIDAD ÚNICA (TD-002): la batalla la ejecuta el tournament-worker. El
       // dedupe_key hace idempotente el encolado (mismo convenio que el scheduler).
       await enqueueRunBattle(trx, row.id, req.auth!.userId);
@@ -788,7 +800,11 @@ export function battleRoutes(
       // #264 · semilla y prueba, sólo cuando ya no queda nada en juego (seed-disclosure.ts).
       ...battleSeedFields(battle, tournament),
       versions: battle.engine_versions ?? {},
-      map: { mapId: battle.map_id, version: battle.map_version, checksum: map?.checksum ?? undefined },
+      map: {
+        mapId: battle.map_id ?? undefined,
+        version: battle.map_version ?? undefined,
+        checksum: map?.checksum ?? undefined,
+      },
       artifacts,
       finalStateHash: battle.final_state_hash ?? undefined,
     });

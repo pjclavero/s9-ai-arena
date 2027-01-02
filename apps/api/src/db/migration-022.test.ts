@@ -78,11 +78,15 @@ describe("migración 022_entries_team", () => {
 
     expect(NAMED_ROLLBACK_ALLOWED).toContain(NAME);
     const before = (await entryColumns()).filter((c) => c !== "team_id");
+    // v1x:D · la 042 depende de `team_entry_consents`: con ella aplicada, la 022 se niega y no toca nada.
+    await expect(rollbackNamed(h.db, NAME)).rejects.toThrow(/mientras esté aplicada 042_lineups/);
+    await rollbackNamed(h.db, "042_lineups");
     await rollbackNamed(h.db, NAME);
     expect(await entryColumns()).toEqual(before);
     expect(await hasConsentsTable()).toBe(false);
     expect(await h.db("entries").where({ id: legacy.id }).first()).toBeTruthy();
     await migrateNamed(h.db, NAME);
+    await migrateNamed(h.db, "042_lineups");
     expect(await entryColumns()).toContain("team_id");
     expect(await hasConsentsTable()).toBe(true);
     expect((await h.db("entries").where({ id: legacy.id }).first()).team_id).toBeNull();

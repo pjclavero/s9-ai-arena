@@ -1,7 +1,7 @@
 {
   "name": "env-unknown-type",
   "kind": "invalid",
-  "why": "type no pertenece a los seis mensajes del contrato",
+  "why": "type no pertenece a los siete mensajes del contrato",
   "envelope": {
     "proto": "arena/1",
     "type": "PING",

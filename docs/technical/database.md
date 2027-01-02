@@ -48,6 +48,13 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `036_build_worker_heartbeat` | amplía el CHECK de `service_heartbeats` (latidos de los workers) para admitir `bot-build-worker`; no toca filas |
 | `037_pending_accounts` | `pending_accounts`: cuentas creadas por un administrador y sin activar (sólo la huella del enlace; sin huella = revocado). No toca `users` ([ADR-030](../adr/ADR-030-cuentas-creadas-por-un-administrador.md)) |
 | `038_team_invitations` | `team_invitations`: invitaciones a equipos sin aceptar, por correo y sin mirar si tiene cuenta (sólo la huella del código; `declined_at` no lo ve quien invita). No toca `users` ni `team_members` ([ADR-035](../adr/ADR-035-invitaciones-a-equipos.md)) |
+| `039_seasons` | `seasons` (una sola oficial abierta; registra `season-1`) y `championships`; en `tournaments`, `purpose`, `championship_id`, `stage` y la clave ajena de `season_id`. Ver [seasons.md](seasons.md) |
+| `040_rule_templates` | `rule_templates`, `rule_template_versions` (inmutables) y `tournament_rules` (reglas de puntos de un torneo, congeladas al cerrar inscripciones). Añade `tournaments.champion_team_id`, el campeón por equipos. En `championships`, la clave ajena a la plantilla y el trigger que congela las reglas al abrir. No toca filas: un torneo sin reglas propias puntúa como siempre ([competition-scoring.md](competition-scoring.md)) |
+| `041_scoped_ratings` | `scoped_ratings`, `scoped_rating_events`, `rating_profiles` y `rating_season_profiles`: Elo de versión y de equipo, y el perfil de cada temporada. No rellena el pasado ni toca el Elo individual ([rating-scopes.md](rating-scopes.md)) |
+| `042_lineups` | plantilla inscrita y alineaciones: política por torneo, suplentes, versiones admitidas, plazo por enfrentamiento, alineaciones, con copia de su formación, quién jugó cada batalla, configuraciones del equipo e historial privado. Un torneo sin política funciona como en V1. Se puede revertir por nombre. Ver [lineups.md](lineups.md) |
+| `043_deployment` | `formations`, `tournament_map_policies`, `tournament_setups`, `map_decisions` y `battle_deployments`; en `battles`, `home_team`, y el mapa puede faltar en una batalla sin empezar ([mapas, bandos y despliegue](deployment.md)) |
+| `044_bot_memory` | memoria de los bots: configuración, política por torneo, espacios, instantáneas, memoria con la que empieza cada batalla y registro legible. Apagada al nacer. Ver [bot-memory.md](bot-memory.md) |
+| `045_champion_review` | `tournaments.champion_status` (`firm` en los que ya había) y `tournament_champion_events`, el historial del campeón, que sólo crece ([champion-review.md](champion-review.md)) |
 
 ## Cómo se aplican
 
@@ -148,8 +155,10 @@ Ningún rol de servicio es superusuario, crea roles ni bases, ni es dueño de na
 temporales. (En `postgres`, la base vacía que trae el servidor, sí puede conectarse y crear temporales: no hay datos.) Los tres
 workers no pueden leer ni escribir `users`, `user_roles`, `sessions`, `session_refresh_tokens`, `password_resets`,
 `pending_accounts`, `admin_recovery_kits`, `team_invitations` ni las tablas `streaming_*`. En `audit_log` los cuatro roles
-sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. `revertOfficialBattle` exige el rol dueño: hoy no la
-llama ningún servicio. `bot-manager`,
+sólo añaden, sin elegir número ni fecha, y los workers tampoco leen. Al anular un resultado, la API
+sólo marca la batalla y el worker devuelve su Elo: ni ella escribe en el Elo ni él puede anular. En
+`tournament_champion_events` ningún servicio puede cambiar ni borrar: el reset previo a V1 lo vacía al borrar sus torneos
+(`cascadeFrom` en `competitive-reset.ts`). `bot-manager`,
 `arena-engine`, `web` y `streamer` no tienen credenciales de la base. **No existe el rol `postgres`**: un
 comando con `-U postgres` falla.
 

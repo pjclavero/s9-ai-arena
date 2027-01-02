@@ -148,12 +148,12 @@ Directorio canónico `tests/browser/`, comando **`npm run test:browser`** (= `ba
 
 | Pieza | Qué es |
 |---|---|
-| `run.sh` | Orquesta el entorno aislado (también el `bot-build-worker`, el s9-docker-proxy LOCAL del repo y el `tournament-worker` con ejecución en contenedores), la fase **golden**, la sonda TD-028 y tres fases de Playwright; rc 0 sólo si todo pasa; resumen en `$S9_E2E_STATE/out/summary.txt` |
+| `run.sh` | Orquesta el entorno aislado (también el `bot-build-worker`, el s9-docker-proxy LOCAL del repo y el `tournament-worker` con ejecución en contenedores), la fase **golden**, la sonda TD-028, tres fases de Playwright y el escenario de competición; rc 0 sólo si todo pasa; resumen en `$S9_E2E_STATE/out/summary.txt` |
 | `env/api-env.ts` | API real (`createApp`) sobre PostgreSQL embebido con `seedDev`+`seedContent` |
 | `env/gen-nginx-confs.mjs` | Genera las confs del gateway (`infrastructure/gateway/nginx-behind-proxy.conf`) y del web (`infrastructure/docker/web/nginx.conf`) **reales**, sustituyendo sólo nombres de servicio y `listen`; añade un proxy TLS delante. Falla si la conf real deja de casar |
 | `env/ticket-probe.ts` | Sonda TD-028: ticket firmado → TLS → gateway → worker |
 | `specs/golden-path.spec.ts` | `@golden`: registro → 2 bots con build REAL → equipo → mapa → batalla REAL (contenedores) → visor en directo → stats → replay. Su batalla es la que usan la fase 1 (replay) y la sonda: ya no hay atajo `seed-replay` |
-| `playwright.config.ts`, `specs/*.spec.ts` | Specs `@golden`, `@fase1` (todo vivo), `@fase2` (replay-service parado), `@fase3` (API parada) |
+| `playwright.config.ts`, `specs/*.spec.ts` | Specs `@golden`, `@fase1` (todo vivo), `@escenario` (competición completa, la última con todo vivo), `@fase2` (replay-service parado), `@fase3` (API parada) |
 
 Navegador: `mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479b…` (Chromium 130), `@playwright/test` 1.48.2 instalado en el contenedor desde `tests/browser/package-lock.json`. Todo escucha en `127.0.0.1`; los secretos son ficheros 0600 efímeros. Variables: `S9_E2E_STATE`, `S9_E2E_PORT_BASE` (38080), `S9_E2E_GREP`, `S9_E2E_KEEP=1`, `S9_E2E_SKIP_GOLDEN=1` (sin Docker para bots: la fase 1 de replay falla, no hay atajo), `S9_SANDBOX_ADVERTISE_HOST` (IP del host alcanzable desde los contenedores). La red Docker `arena` es compartida: se crea si falta y nunca se borra.
 

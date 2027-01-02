@@ -93,3 +93,12 @@ export async function insertScheduledBattle(
   ]);
   return battle.id as string;
 }
+
+/** v1x:A · Registra una temporada de pruebas abierta: `tournaments.season_id` tiene que existir en `seasons`. */
+export async function registerSeason(db: Knex, id: string): Promise<string> {
+  await db("seasons")
+    .insert({ id, name: id, kind: "test", state: "active", starts_at: new Date() })
+    .onConflict("id")
+    .ignore();
+  return id;
+}

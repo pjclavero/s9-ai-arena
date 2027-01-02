@@ -5,6 +5,7 @@
  * refresca en silencio cada 5 s y los cambios se anuncian (aria-live).
  */
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { plural } from "../format.js";
 import { api, type Me } from "../api.js";
 import { BroadcastButton } from "../broadcast/BroadcastButton.js";
 import { useResource, ResourceView, type Resource } from "../resource.js";
@@ -17,6 +18,7 @@ import {
   labelOf,
   modeName,
   sidesTitle,
+  emptySidesText,
   type ParticipantLike,
 } from "../battle-result.js";
 import {
@@ -27,11 +29,15 @@ import {
   type EntryVersion,
 } from "../tournament-entry.js";
 import { TeamStandings } from "./TeamStandings.js";
+import { TournamentRulesPanel } from "./competition/TournamentRulesPanel.js";
+import { TournamentMemory } from "./competition/TournamentMemory.js";
 import { TournamentDryRun } from "./TournamentDryRun.js";
 import { TournamentSettings } from "./TournamentOptions.js";
 import { TournamentTeamEntry } from "./TournamentTeamEntry.js";
 import { TournamentBlockedEntries, isBlockedEntriesError } from "./TournamentBlockedEntries.js";
 import { ENROLLMENT_NAME, TournamentInvitationPanel } from "./TournamentInvitationPanel.js";
+import { TournamentCompetitionLine } from "./competition/TournamentCompetition.js"; // v1x:A
+import { ChampionLine, ChampionReviewPanel, type PublicChampion } from "./competition/ChampionReview.js"; // v1x:A
 import { clearInvitation, pendingInvitation } from "../tournament-invitation.js";
 
 export interface TournamentBattle {
@@ -41,6 +47,7 @@ export interface TournamentBattle {
   mode: string;
   participants: ParticipantLike[];
   result?: unknown;
+  annulled?: boolean;
 }
 
 interface OwnBot {
@@ -108,7 +115,7 @@ export const CLOSE_CONFIRM_TEXT =
 
 /** UX-D · por NOMBRE de bot y versión exacta (antes: UUID recortado). Con varios bots por equipo, agrupados. */
 function battleLabel(b: TournamentBattle): string {
-  return sidesTitle(b.participants, botVersionLabel) || "batalla sin participantes";
+  return sidesTitle(b.participants, botVersionLabel) || emptySidesText(b.status, true);
 }
 
 export function BattleLink({ battle }: { battle: TournamentBattle }) {
@@ -131,7 +138,11 @@ export function BattleLink({ battle }: { battle: TournamentBattle }) {
  */
 export function TournamentDetailPage(props: { id: string; me: Me | null }) {
   const [detail, reloadDetail] = useResource(
-    () => api<Tournament>("GET", `/tournaments/${encodeURIComponent(props.id)}`),
+    () =>
+      api<Tournament & { championReview?: PublicChampion | null }>(
+        "GET",
+        `/tournaments/${encodeURIComponent(props.id)}`,
+      ),
     [props.id],
   );
 
@@ -370,6 +381,13 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
           <>
             {" · "}
             <a href={`#/tournaments/${encodeURIComponent(props.id)}/bracket`}>Ver cuadro</a>
+            {/* v1x:D · sólo los torneos por equipos con tamaño fijado admiten alineaciones. */}
+            {detail.status === "ready" && teamSizeOfTournament(detail.data) !== null && (
+              <>
+                {" · "}
+                <a href={`#/lineups?tournament=${encodeURIComponent(props.id)}`}>Alineaciones</a>
+              </>
+            )}
           </>
         )}
       </p>
@@ -399,7 +417,12 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
                   </>
                 )}
               </p>
+              <TournamentCompetitionLine tournament={t} onChanged={reloadDetail} />
+              <ChampionLine review={t.championReview} />
               <TournamentSettings tournament={t} />
+              <p>
+                <a href={`#/tournaments/${encodeURIComponent(props.id)}/maps`}>Mapas, bandos y salida</a>
+              </p>
               {/* V1 · INVITACIÓN · el organizador gestiona la modalidad y el enlace (la API autoriza). */}
               {t.viewerCanManage && (t.state === "draft" || t.state === "open") && (
                 <TournamentInvitationPanel
@@ -578,7 +601,23 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
 
       {detail.status === "ready" && detail.data.viewerCanManage && <TournamentDryRun tournamentId={props.id} />}
 
+      {detail.status === "ready" && <TournamentMemory tournamentId={props.id} />}
+
       {detail.status === "ready" && detail.data.format === "teams" && <TeamStandings tournamentId={props.id} />}
+
+      {/* v1x:A · sólo si se ha anulado alguna batalla que lo ponga en duda. */}
+      {detail.status === "ready" && detail.data.championReview && props.me?.roles.includes("admin") && (
+        <ChampionReviewPanel tournamentId={props.id} me={props.me} onDone={() => reloadDetail({ silent: true })} />
+      )}
+
+      {/* v1x:B · con qué reglas puntúa y la tabla explicada. */}
+      {detail.status === "ready" && (
+        <TournamentRulesPanel
+          tournamentId={props.id}
+          canManage={detail.data.viewerCanManage === true}
+          isAdmin={(props.me?.roles ?? []).includes("admin")}
+        />
+      )}
 
       <div className="card">
         <h3>Batallas</h3>
@@ -595,14 +634,16 @@ export function TournamentDetailPage(props: { id: string; me: Me | null }) {
             </button>
           </div>
         )}
-        {battles.status === "ready" && <BattlesBoard battles={battles.data} />}
+        {battles.status === "ready" && (
+          <BattlesBoard battles={battles.data} ended={detail.status === "ready" && detail.data.state === "finished"} />
+        )}
       </div>
     </div>
   );
 }
 
 /** Cola + en curso + cuadro por rondas + historial, todo con enlaces. */
-export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
+export function BattlesBoard({ battles, ended = false }: { battles: TournamentBattle[]; ended?: boolean }) {
   const queued = battles.filter((b) => b.status === "scheduled" || b.status === "queued");
   const running = battles.filter((b) => b.status === "running");
   const finished = battles.filter((b) => b.status === "finished");
@@ -614,7 +655,7 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
       {/* Los cambios de estado (nueva batalla en curso, resultado…) se anuncian. */}
       <div aria-live="polite" data-testid="battle-feed">
         <p>
-          {running.length} en curso · {queued.length} en cola · {finished.length} terminadas
+          {running.length} en curso · {queued.length} en cola · {plural(finished.length, "terminada", "terminadas")}
           {failed.length > 0 ? ` · ${failed.length} con incidencias` : ""}
         </p>
         {running.length > 0 && (
@@ -629,7 +670,9 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
       </div>
 
       {battles.length === 0 ? (
-        <p>Aún no hay batallas: se generan al cerrar las inscripciones.</p>
+        <p>
+          {ended ? "No hay batallas que puedas ver." : "Aún no hay batallas: se generan al cerrar las inscripciones."}
+        </p>
       ) : (
         <>
           <h4>Cuadro</h4>
@@ -645,7 +688,8 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
                         {battleLabel(b)}
                         <br />
                         <small>
-                          {labelOf(BATTLE_STATUS_NAME, b.status)} — <BattleLink battle={b} />
+                          {labelOf(BATTLE_STATUS_NAME, b.status)}
+                          {b.annulled && ", anulada"} — <BattleLink battle={b} />
                         </small>
                       </li>
                     ))}
@@ -660,7 +704,8 @@ export function BattlesBoard({ battles }: { battles: TournamentBattle[] }) {
               <ul data-testid="finished-battles">
                 {finished.map((b) => (
                   <li key={b.id}>
-                    {battleLabel(b)} — <BattleLink battle={b} />
+                    {battleLabel(b)}
+                    {b.annulled && " (anulada)"} — <BattleLink battle={b} />
                   </li>
                 ))}
               </ul>

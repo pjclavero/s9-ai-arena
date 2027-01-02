@@ -9,7 +9,7 @@
   "properties": {
     "proto": { "$ref": "common.schema.json#/$defs/protoId" },
     "type": {
-      "enum": ["HELLO", "WELCOME", "OBSERVATION", "COMMAND", "EVENT", "SHUTDOWN"]
+      "enum": ["HELLO", "WELCOME", "OBSERVATION", "COMMAND", "EVENT", "SHUTDOWN", "MEMORY"]
     },
     "tick": { "$ref": "common.schema.json#/$defs/tick" },
     "seq": { "$ref": "common.schema.json#/$defs/seq" },
@@ -49,6 +49,10 @@
     {
       "if": { "properties": { "type": { "const": "SHUTDOWN" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "$ref": "shutdown.schema.json" } } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "MEMORY" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "$ref": "memory.schema.json" } } }
     }
   ]
 }

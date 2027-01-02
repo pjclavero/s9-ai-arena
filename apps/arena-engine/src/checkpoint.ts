@@ -27,9 +27,9 @@
 import { Battle, type BotAgent } from "./sim/battle.js";
 import {
   ReplayAgent,
-  REPLAY_FORMAT_VERSION,
   buildHeaderV2,
   configFromHeader,
+  headerFormatProblem,
   resumeIncompatibility,
   runningVersions,
   type Replay,
@@ -254,9 +254,8 @@ export function checkpointFromJsonl(jsonl: string): BattleCheckpoint {
   }
   if (!meta) throw new Error("Checkpoint sin registro ckpt: archivo corrupto");
   if (!header) throw new Error("Checkpoint sin cabecera: archivo corrupto");
-  if (header.formatVersion !== REPLAY_FORMAT_VERSION) {
-    throw new Error(`Checkpoint: cabecera con formatVersion ${JSON.stringify(header.formatVersion)} (soportada: 2)`);
-  }
+  const format = headerFormatProblem(header);
+  if (format) throw new Error(`Checkpoint: ${format}`);
   return {
     formatVersion: meta.formatVersion,
     header,

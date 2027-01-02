@@ -1,0 +1,37 @@
+{
+  "name": "memory-full",
+  "kind": "valid",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "MEMORY",
+    "seq": 1,
+    "payload": {
+      "individual": {
+        "remove": [
+          "rutas"
+        ],
+        "set": {
+          "plan": {
+            "fase": 2,
+            "zonas": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        "add": {
+          "batallas": 1
+        }
+      },
+      "team": {
+        "add": {
+          "victorias": 1,
+          "distancia": 12.5
+        }
+      },
+      "log": [
+        "He cambiado de plan: la ruta norte falla."
+      ]
+    }
+  }
+}

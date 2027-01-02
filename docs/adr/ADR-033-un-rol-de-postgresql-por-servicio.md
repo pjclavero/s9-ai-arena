@@ -26,7 +26,7 @@ Todos los servicios entraban en PostgreSQL como `arena`, dueño y superusuario. 
 
 - Quien añade una tabla, o una columna que escribe un worker, la declara en `GRANTS`.
 - `migrate`, `bootstrap` y `rollback:*` ya no funcionan desde el contenedor de la API: se niegan con rc 2 y dan la orden correcta.
-- `revertOfficialBattle`, que hoy no llama ningún servicio, exige el rol dueño: quien la conecte a un endpoint o a un trabajo tiene que ampliar `GRANTS`.
+- `revertOfficialBattle`, que hoy no llama ningún servicio, exige el rol dueño: quien la conecte a un endpoint o a un trabajo tiene que ampliar `GRANTS`. *(Nota 2027-01-01: hecho. La API marca la batalla anulada y el worker, con `UPDATE (reverted)` en los dos libros de Elo, lo devuelve; ver [resultados anulados](../technical/champion-review.md).)*
 - Los E2E de batalla, espectador, build y limpieza de replays entran en la base con el rol de cada servicio.
 - **No cierra TD-033.** El proceso que habla con los bots sigue teniendo una credencial de la base: puede falsear resultados y puntuaciones, y leer el código de los bots. Falta separar ese anfitrión en un proceso sin credenciales, así que ejecutar código de terceros no está plenamente asegurado.
 - `postgres-exporter`, opcional, sigue entrando como `arena`. Con una base externa y un solo `DATABASE_URL` no hay separación.

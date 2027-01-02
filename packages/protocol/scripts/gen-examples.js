@@ -32,6 +32,13 @@ const valid = {
     battleToken: "btl_aaaabbbbccccdddd",
     encodings: ["json"],
   }),
+  "hello-with-memory": env("HELLO", {
+    botId: "bot_scout01",
+    botVersion: "1.5.0",
+    sdk: { name: "arena-sdk-python", version: "0.1.0" },
+    battleToken: "btl_9f2c4a7e1b8d3506",
+    memorySchema: "tactica-1",
+  }),
   "hello-custom-sdk": env("HELLO", {
     botId: "bot_x9",
     botVersion: "0.0.1-dev",
@@ -335,7 +342,7 @@ const invalid = {
     },
   },
   "env-unknown-type": {
-    _why: "type no pertenece a los seis mensajes del contrato",
+    _why: "type no pertenece a los siete mensajes del contrato",
     doc: { proto: "arena/1", type: "PING", seq: 1, payload: {} },
   },
   "env-observation-without-tick": {
@@ -379,6 +386,21 @@ const invalid = {
         botVersion: "1.0.0",
         sdk: { name: "custom", version: "1" },
         battleToken: "btl_0123456789abcdef",
+      },
+    },
+  },
+  "hello-bad-memory-schema": {
+    _why: "memorySchema es una etiqueta corta, no un texto libre",
+    doc: {
+      proto: "arena/1",
+      type: "HELLO",
+      seq: 1,
+      payload: {
+        botId: "bot_a",
+        botVersion: "1.0.0",
+        sdk: { name: "custom", version: "1" },
+        battleToken: "btl_0123456789abcdef",
+        memorySchema: "../otra cosa",
       },
     },
   },
@@ -615,6 +637,52 @@ const invalid = {
     },
   },
 };
+
+// ---------------- MEMORY y el campo memory de WELCOME
+const withMemory = (memory) => {
+  const doc = structuredClone(valid["welcome-deathmatch-minimal"]);
+  doc.payload.memory = memory;
+  return doc;
+};
+Object.assign(valid, {
+  "welcome-memory-empty": withMemory({
+    memorySchema: "tactica-1",
+    individual: null,
+    maxBytes: 65536,
+    maxWrites: 1,
+  }),
+  "welcome-memory-team": withMemory({
+    memorySchema: "tactica-1",
+    individual: { batallas: 3, rutas: { norte: 0.4 } },
+    team: null,
+    maxBytes: 65536,
+    maxWrites: 1,
+  }),
+  "memory-full": env("MEMORY", {
+    individual: { remove: ["rutas"], set: { plan: { fase: 2, zonas: ["a", "b"] } }, add: { batallas: 1 } },
+    team: { add: { victorias: 1, distancia: 12.5 } },
+    log: ["He cambiado de plan: la ruta norte falla."],
+  }),
+  "memory-only-team": env("MEMORY", { team: { set: { lider: "v_2" } } }),
+});
+Object.assign(invalid, {
+  "welcome-memory-of-rival": {
+    _why: "memory sólo lleva lo propio y lo del equipo: nada de otros",
+    doc: withMemory({ memorySchema: "a", individual: null, rival: {}, maxBytes: 65536, maxWrites: 1 }),
+  },
+  "memory-add-text": {
+    _why: "add suma números: un texto no es un contador",
+    doc: env("MEMORY", { individual: { add: { batallas: "1" } } }),
+  },
+  "memory-unknown-target": {
+    _why: "un bot sólo escribe en su memoria o en la de su equipo",
+    doc: env("MEMORY", { rival: { set: { plan: 1 } } }),
+  },
+  "memory-set-list": {
+    _why: "set es un objeto de claves, no una lista",
+    doc: env("MEMORY", { individual: { set: [1, 2] } }),
+  },
+});
 
 for (const [name, doc] of Object.entries(valid)) {
   fs.writeFileSync(path.join(V, name + ".json"), JSON.stringify(doc, null, 2) + "\n");

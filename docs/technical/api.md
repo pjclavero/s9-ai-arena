@@ -206,7 +206,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 ## Rutas del contrato no recogidas en las tablas anteriores
 
-Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 187 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento.
+Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 266 operaciones (versión 0.50.0, 2027-01-01); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md), [Elo](rating-scopes.md), [resultados anulados](champion-review.md), [alineaciones](lineups.md), [mapas, bandos y salida](deployment.md) y [memoria](bot-memory.md).
 
 | operationId | Método y ruta | Rol mínimo |
 |---|---|---|
@@ -297,6 +297,85 @@ Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 
 | `cancelAdminTournament` | `POST /admin/tournaments/{tournamentId}/cancel` | admin |
 | `getAdminOverview` | `GET /admin/overview` | admin |
 | `getStreamingAdmin` y las demás de `/admin/streaming…` | ver la tabla «Administración» | admin |
+| `listSeasons` | `GET /seasons` | visitor |
+| `listAdminSeasons` | `GET /admin/seasons` | admin |
+| `createSeason` | `POST /admin/seasons` | admin |
+| `updateSeason` | `PATCH /admin/seasons/{seasonId}` | admin |
+| `previewSeasonAction` | `POST /admin/seasons/{seasonId}/preview` | admin |
+| `activateSeason` | `POST /admin/seasons/{seasonId}/activate` | admin |
+| `closeSeason` | `POST /admin/seasons/{seasonId}/close` | admin |
+| `convertSeason` | `POST /admin/seasons/{seasonId}/convert` | admin |
+| `setTournamentSeason` | `PUT /tournaments/{tournamentId}/season` | organizer |
+| `previewBattleAnnulment` | `POST /admin/battles/{battleId}/annul/preview` | admin |
+| `annulBattle` | `POST /admin/battles/{battleId}/annul` | admin |
+| `retryRatingReturn` | `POST /admin/battles/{battleId}/annul/retry` | admin |
+| `getChampionReview` | `GET /admin/tournaments/{tournamentId}/champion` | admin |
+| `decideChampion` | `POST /admin/tournaments/{tournamentId}/champion` | admin |
+| `listChampionships` | `GET /championships` | visitor |
+| `createChampionship` | `POST /championships` | admin |
+| `getChampionship` | `GET /championships/{championshipId}` | visitor |
+| `updateChampionship` | `PATCH /championships/{championshipId}` | admin |
+| `setChampionshipState` | `POST /championships/{championshipId}/state` | admin |
+| `setChampionshipTournaments` | `PUT /championships/{championshipId}/tournaments` | admin |
+| `setChampionshipRules` | `PUT /championships/{championshipId}/rules` | admin |
+| `getChampionshipTable` | `GET /championships/{championshipId}/table` | visitor |
+| `listRuleTemplates` | `GET /rule-templates` | organizer |
+| `previewRuleTemplate` | `POST /rule-templates/preview` | organizer |
+| `importRuleTemplate` | `POST /rule-templates/import` | organizer |
+| `getRuleTemplate` | `GET /rule-templates/{templateId}` | organizer |
+| `duplicateRuleTemplate` | `POST /rule-templates/{templateId}/duplicate` | organizer |
+| `createRuleTemplateVersion` | `POST /rule-templates/{templateId}/versions` | organizer |
+| `setRuleTemplateArchived` | `PUT /rule-templates/{templateId}/archive` | organizer |
+| `exportRuleTemplate` | `GET /rule-templates/{templateId}/export` | organizer |
+| `getTournamentRules` | `GET /tournaments/{tournamentId}/rules` | visitor |
+| `setTournamentRules` | `PUT /tournaments/{tournamentId}/rules` | organizer |
+| `getTournamentPointsTable` | `GET /tournaments/{tournamentId}/points-table` | visitor |
+| `listRatings` | `GET /ratings` | visitor |
+| `getRatingHistory` | `GET /ratings/history` | visitor |
+| `listRatingProfiles` | `GET /admin/rating-profiles` | admin |
+| `createRatingProfile` | `POST /admin/rating-profiles` | admin |
+| `updateRatingProfile` | `PUT /admin/rating-profiles/{profileId}` | admin |
+| `deleteRatingProfile` | `DELETE /admin/rating-profiles/{profileId}` | admin |
+| `assignRatingProfile` | `PUT /admin/rating-seasons/{seasonId}` | admin |
+| `compareRatings` | `GET /admin/ratings/compare` | admin |
+| `getRosterPolicy` | `GET /tournaments/{tournamentId}/roster-policy` | visitor |
+| `putRosterPolicy` | `PUT /tournaments/{tournamentId}/roster-policy` | organizer |
+| `getMatchLineups` | `GET /tournaments/{tournamentId}/matches/{matchId}/lineups` | visitor |
+| `getTeamLineups` | `GET /tournaments/{tournamentId}/teams/{teamId}/lineups` | user |
+| `putTeamReserves` | `PUT /tournaments/{tournamentId}/teams/{teamId}/roster` | team_captain |
+| `addRosterBotVersion` | `POST /tournaments/{tournamentId}/teams/{teamId}/roster/{botId}/versions` | user |
+| `putDefaultLineup` | `PUT /tournaments/{tournamentId}/teams/{teamId}/lineups/default` | team_captain |
+| `putMatchLineup` | `PUT /tournaments/{tournamentId}/teams/{teamId}/lineups/{matchId}` | team_captain |
+| `deleteMatchLineup` | `DELETE /tournaments/{tournamentId}/teams/{teamId}/lineups/{matchId}` | team_captain |
+| `listLineupPresets` | `GET /teams/{teamId}/lineup-presets` | user |
+| `putLineupPreset` | `PUT /teams/{teamId}/lineup-presets` | team_captain |
+| `deleteLineupPreset` | `DELETE /teams/{teamId}/lineup-presets/{presetId}` | team_captain |
+| `listFormations` | `GET /formations` | user |
+| `createFormation` | `POST /formations` | user |
+| `updateFormation` | `PUT /formations/{formationId}` | user |
+| `deleteFormation` | `DELETE /formations/{formationId}` | user |
+| `getTournamentMapPolicy` | `GET /tournaments/{tournamentId}/map-policy` | visitor |
+| `setTournamentMapPolicy` | `PUT /tournaments/{tournamentId}/map-policy` | organizer |
+| `listTournamentSetups` | `GET /tournaments/{tournamentId}/setups` | user |
+| `saveTournamentSetup` | `PUT /tournaments/{tournamentId}/setups/{participantId}` | user |
+| `listTournamentMapDecisions` | `GET /tournaments/{tournamentId}/map-decisions` | visitor |
+| `getBattleDeployment` | `GET /battles/{battleId}/deployment` | visitor |
+| `getMemorySettings` | `GET /memory/settings` | user |
+| `updateMemorySettings` | `PUT /memory/settings` | admin |
+| `getTournamentMemoryPolicy` | `GET /tournaments/{tournamentId}/memory-policy` | user |
+| `setTournamentMemoryPolicy` | `PUT /tournaments/{tournamentId}/memory-policy` | organizer |
+| `listMemorySpaces` | `GET /memory/spaces` | user |
+| `getMemorySpace` | `GET /memory/spaces/{spaceId}` | user |
+| `deleteMemorySpace` | `DELETE /memory/spaces/{spaceId}` | user |
+| `useMemoryBranch` | `PUT /memory/spaces/{spaceId}/practice` | user |
+| `updateMemorySnapshot` | `PATCH /memory/snapshots/{snapshotId}` | user |
+| `deleteMemorySnapshot` | `DELETE /memory/snapshots/{snapshotId}` | user |
+| `exportMemory` | `GET /memory/snapshots/{snapshotId}/export` | user |
+| `branchMemory` | `POST /memory/snapshots/{snapshotId}/branches` | user |
+| `importMemory` | `POST /memory/import` | user |
+| `compareMemory` | `GET /memory/compare` | user |
+| `listMemoryJournal` | `GET /memory/journal` | user |
+| `clearMemoryJournal` | `DELETE /memory/journal` | user |
 
 ## Extensiones fuera del contrato
 
@@ -353,7 +432,7 @@ Verificado contra `27f70bb`.
 |---|---|---|
 | Rutas y roles del contrato (tablas anteriores) | CODE_VERIFIED | `apps/api/openapi.yaml` (operaciones con `x-min-role` volcadas con un script) |
 | El rol mínimo sale del contrato | CODE_VERIFIED | `apps/api/src/registry.ts:20-60` |
-| Rutas del contrato que faltan en las tablas (0.50.0, 187 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
+| Rutas del contrato que faltan en las tablas (0.50.0, 266 operaciones) | CODE_VERIFIED (2027-01-01) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
 | 8 extensiones con `defineExtension` | CODE_VERIFIED | `grep -rn "defineExtension(" apps/api/src/routes` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |

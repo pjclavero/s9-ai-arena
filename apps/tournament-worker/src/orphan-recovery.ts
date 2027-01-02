@@ -127,7 +127,7 @@ export async function sweepExpiredBattles(db: Knex, opts: SweepOptions = {}): Pr
             status: "queued",
             locked_by: null,
             locked_at: null,
-            run_after: now,
+            run_after: trx.fn.now(),
             last_error: `[worker_died] ${ORPHAN_REQUEUED_REASON}`,
             error_class: "infrastructure",
             updated_at: now,
@@ -139,7 +139,7 @@ export async function sweepExpiredBattles(db: Knex, opts: SweepOptions = {}): Pr
             payload: JSON.stringify({ battleId: id }),
             dedupe_key: `run_battle:${id}`,
             max_attempts: maxAttempts,
-            run_after: now,
+            run_after: trx.fn.now(),
           })
           .onConflict("dedupe_key")
           .ignore();

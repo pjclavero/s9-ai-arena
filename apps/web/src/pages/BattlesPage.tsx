@@ -20,6 +20,7 @@ import {
   summarizeBattle,
   winnerText,
   sidesTitle,
+  emptySidesText,
   type BattleLike,
   type ParticipantLike,
 } from "../battle-result.js";
@@ -28,7 +29,8 @@ import { BattleLink } from "./TournamentDetailPage.js";
 interface Battle extends BattleLike {
   tournamentId?: string;
   mode: string;
-  mapId: string;
+  /** Sin mapa: es secreto hasta que empiece. */
+  mapId?: string;
   mapName?: string;
   participants: ParticipantLike[];
 }
@@ -110,11 +112,11 @@ export function BattlesPage(props: { botFilter?: string }) {
                       <td>
                         <a href={`#/battles/${encodeURIComponent(b.id)}`} data-testid="battle-detail-link">
                           {sidesTitle(b.participants, botVersionLabel, { withSide: true }) ||
-                            "batalla sin participantes"}
+                            emptySidesText(b.status, !!b.tournamentId)}
                         </a>
                       </td>
                       <td>{MODE_TEXT[b.mode] ?? b.mode}</td>
-                      <td>{b.mapName ?? b.mapId}</td>
+                      <td>{b.mapName ?? b.mapId ?? (b.status === "failed" ? "—" : "secreto")}</td>
                       <td>
                         {STATUS_TEXT[b.status] ?? b.status}
                         {v.failure ? <span className="error"> ({v.failure})</span> : null}

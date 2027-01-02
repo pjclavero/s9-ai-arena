@@ -5,12 +5,14 @@ import { badRequest, notFound } from "../errors.js";
 import { defineOperation } from "../registry.js";
 import { pathParam } from "../params.js";
 import { ROLE_RANK } from "../openapi.js";
-import { getStandings } from "../services/standings.js";
+import { getStandings, type StandingRow } from "../services/standings.js";
 import { PRIVATE_BOT_LABEL, hiddenBotIds } from "../battle-access.js";
 // H6 (issue #10) · Se expone el libro mayor REAL de E9, no una reimplementación.
 import { INITIAL_RATING, ratingAt, ratingHistory } from "../../../tournament-worker/src/ratings.js";
 // TD-029 · STAT_SEASON: ÚNICA fuente de la temporada activa (la comparte el worker).
-import { ACTIVE_SEASON_ID, resolveSeasonId } from "../../../tournament-worker/src/season.js";
+import { V1_SEASON_ID, activeSeasonId } from "../../../tournament-worker/src/season.js";
+
+import { seasonForQuery } from "../services/seasons.js"; // v1x:A
 
 const MODES = ["deathmatch", "team_deathmatch", "capture_the_flag", "zone_control"];
 
@@ -20,9 +22,10 @@ export function standingsRoutes(db: Db): Router {
   defineOperation(router, "getStandings", async (req, res) => {
     // Antes: `?? "current"`, una temporada que nadie escribe ⇒ clasificación SIEMPRE
     // vacía. Ahora ausente/"current" ⇒ la temporada activa real.
-    const seasonId = resolveSeasonId(req.query.seasonId);
+    const seasonId = await seasonForQuery(db, req.query.seasonId);
     const mode = typeof req.query.mode === "string" ? req.query.mode : undefined;
-    const { standings } = await getStandings(db, seasonId, mode);
+    // Sin temporada oficial abierta no hay clasificación vigente: lista vacía y sin cabecera.
+    const standings: StandingRow[] = seasonId ? (await getStandings(db, seasonId, mode)).standings : [];
     // UX-F (DEF-R3) · un bot privado ajeno conserva su puesto (el ranking no se
     // reordena ni salta posiciones) pero no se identifica: sin botId y «Bot privado».
     const hidden = await hiddenBotIds(
@@ -35,7 +38,7 @@ export function standingsRoutes(db: Db): Router {
     );
     // Depende de quién pregunta si hay bots no públicos: nunca en una caché compartida.
     res.setHeader("Cache-Control", hidden.size > 0 || req.auth ? "private, no-store" : "public, max-age=60");
-    res.setHeader("X-S9-Season", seasonId);
+    if (seasonId) res.setHeader("X-S9-Season", seasonId);
     res.json(projected);
   });
 
@@ -62,18 +65,24 @@ export function standingsRoutes(db: Db): Router {
       }
       if (!allowed) throw notFound();
     }
-    const seasonId = resolveSeasonId(req.query.seasonId);
     const mode = typeof req.query.mode === "string" ? req.query.mode : "deathmatch";
     if (!MODES.includes(mode)) throw badRequest(`mode debe ser uno de: ${MODES.join(", ")}`);
 
+    // W-06 · temporadas que la ficha del bot puede ofrecer: la vigente y las que tienen algo de este bot.
+    const played = await db("rating_events").where({ bot_id: botId }).distinct("season_id");
+    const active = await activeSeasonId(db);
+    // v1x:A · la vigente primero y, detrás, de la más reciente a la más antigua.
+    const details = (
+      await db("seasons")
+        .whereIn("id", [...(active ? [active] : []), ...played.map((r) => String(r.season_id))])
+        .orderBy([{ column: "starts_at", order: "desc" }, { column: "id" }])
+        .select("id", "name", "kind", "state")
+    ).sort((a, b) => Number(b.id === active) - Number(a.id === active));
+    const seasons = details.map((d) => d.id as string);
+    // Sin temporada oficial abierta, la más reciente de las suyas (o la primera de la plataforma, si no ha jugado).
+    const seasonId = (await seasonForQuery(db, req.query.seasonId)) ?? seasons[0] ?? V1_SEASON_ID;
     const events = await ratingHistory(db, botId, seasonId, mode);
     const current = await db("ratings").where({ bot_id: botId, season_id: seasonId, mode }).first();
-    // W-06 · temporadas que la ficha del bot puede ofrecer: la vigente y las que tienen algo de este bot.
-    const played = await db("rating_events")
-      .where({ bot_id: botId })
-      .distinct("season_id")
-      .orderBy("season_id", "desc");
-    const seasons = [...new Set([ACTIVE_SEASON_ID, ...played.map((r) => String(r.season_id))])];
     const body: Record<string, unknown> = {
       botId,
       seasonId,
@@ -81,6 +90,7 @@ export function standingsRoutes(db: Db): Router {
       rating: current ? Number(current.rating) : INITIAL_RATING,
       events,
       seasons,
+      seasonDetails: details,
     };
     if (req.query.at !== undefined) {
       const at = new Date(String(req.query.at));

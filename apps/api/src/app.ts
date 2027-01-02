@@ -54,6 +54,20 @@ import type { PlatformCheckDeps } from "./services/platform-checks.js";
 import { SYSTEM_SETTINGS_REGISTRY, type SettingsRegistry } from "../../../packages/system-settings/registry.js";
 import { MetricsRegistry, metricsEnabledFromEnv, metricsMiddleware } from "./metrics.js";
 import { standingsRoutes } from "./routes/standings.js";
+// v1x:A · temporadas
+import { seasonRoutes } from "./routes/seasons.js";
+import { championshipRoutes } from "./routes/championships.js";
+import { championReviewRoutes } from "./routes/champion-review.js";
+// v1x:B · reglamento
+import { ruleTemplateRoutes } from "./routes/rule-templates.js";
+// v1x:C · Elo
+import { ratingRoutes } from "./routes/ratings.js";
+// v1x:D · alineaciones
+import { lineupRoutes } from "./routes/lineups.js";
+// v1x:E · mapas y despliegue
+import { deploymentRoutes } from "./routes/deployment.js";
+// v1x:F · memoria
+import { memoryRoutes } from "./routes/memory.js";
 import { tournamentRoutes } from "./routes/tournaments.js";
 import { mapRoutes } from "./routes/maps.js";
 import { systemRoutes } from "./routes/system.js";
@@ -380,6 +394,20 @@ export function createApp(cfg: AppConfig): express.Express {
     }),
   );
   app.use(mapRoutes(cfg.db));
+  // v1x:A · temporadas
+  app.use(seasonRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
+  app.use(championshipRoutes(cfg.db));
+  app.use(championReviewRoutes(cfg.db, { actionLimiter: adminUsersLimiter }));
+  // v1x:B · reglamento
+  app.use(ruleTemplateRoutes(cfg.db));
+  // v1x:C · Elo
+  app.use(ratingRoutes(cfg.db));
+  // v1x:D · alineaciones
+  app.use(lineupRoutes(cfg.db));
+  // v1x:E · mapas y despliegue
+  app.use(deploymentRoutes(cfg.db, visibility));
+  // v1x:F · memoria
+  app.use(memoryRoutes(cfg.db));
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 
   app.use((req: Request, res: Response) => {
@@ -396,6 +424,15 @@ export function createApp(cfg: AppConfig): express.Express {
     }
     if (err && typeof err === "object" && (err as { type?: string }).type === "entity.parse.failed") {
       res.status(400).json({ error: "bad_request", message: "JSON inválido", correlationId: req.correlationId });
+      return;
+    }
+    // v1x:F · una importación de memoria enorme es un error de quien la manda, no del servidor.
+    if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+      res.status(413).json({
+        error: "payload_too_large",
+        message: "Lo que envías ocupa más de 1 MB y no se admite",
+        correlationId: req.correlationId,
+      });
       return;
     }
     // El `detail` de PostgreSQL copia la fila rechazada, con sus datos: no va al registro. Quedan código y regla.

@@ -472,11 +472,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts` y `038_team_invitations`, las que sólo crean o quitan sus propias tablas o
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory` y `045_champion_review`, las que sólo crean o quitan sus propias tablas o
 columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (038 → 037 → … → 023). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -960,7 +960,11 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Vuelta atrás** (`rollback:name 021_runtime_settings`): se pierde lo guardado. Con la tabla ausente, el proceso arranca con ambos flags **cerrados** (nunca con el entorno) hasta que la tabla vuelva.
 - **Equipos completos en torneos (migración 022, `022_entries_team`):**
   - **Migración 022:** añade `entries.team_id` (nullable, sin rellenar: las inscripciones anteriores siguen deduciendo el equipo de `bots.team_id`) y crea `team_entry_consents` (autorizaciones de los dueños de bots). Probada en `apps/api/src/db/migration-022.test.ts`.
-  - **Vuelta atrás** (`rollback:name 022_entries_team`): se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
+  - **Vuelta atrás** (`rollback:name 022_entries_team`): con la `042_lineups` aplicada se rechaza; hay que revertir antes ésa. Se pierde a qué equipo se inscribió cada entrada (vuelve a deducirse del bot) y las autorizaciones de los dueños.
+- **Plantilla y alineaciones (migración 042, `042_lineups`):**
+  - **Migración 042:** sólo crea tablas propias y dos disparadores. Un torneo sin reglas de alineación no cambia. Probada en `apps/api/src/db/migration-042.test.ts`.
+  - **Antes de volver atrás**, también si sólo se cambia la imagen y la base se queda como está: **no puede quedar ningún torneo con alineaciones en marcha**. Sus batallas por jugar aún no tienen participantes, y una versión anterior del worker las cerraría como **empates oficiales**. Espera a que terminen: un torneo en marcha no se puede cancelar. Para ver si queda alguna: `SELECT b.tournament_id, count(*) FROM battles b JOIN match_lineup_windows w ON w.match_id = b.match_id JOIN tournaments t ON t.id = b.tournament_id WHERE b.status <> 'finished' AND t.state NOT IN ('finished', 'cancelled') AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.battle_id = b.id) GROUP BY 1;`
+  - **Vuelta atrás** (`rollback:name 042_lineups`): se niega mientras queden batallas así. Se pierden reglas, suplentes, alineaciones, configuraciones e historial; inscripciones, batallas y resultados siguen. Con esta versión del worker, una batalla de torneo sin participantes es un fallo técnico y va a revisión, nunca un empate.
 - **Orden de aplicación:** las migraciones 016 a 022 se aplican en ese orden con `migrate`; ninguna reescribe filas. Para una instalación nueva basta `bootstrap` (migraciones y contenido base, sin usuarios; [installation.md](installation.md)).
 - **Salto a 0.5.0 (migraciones 023 a 035):** una sola orden `migrate` (contenedor efímero, ver [Migraciones](#migraciones)) aplica las **doce** en orden (023-031 y 033-035), cada una en su transacción; la **032 no existe** (hueco permanente: ADM-2/ADM-4b no necesitó migración) y nunca aparece en `knex_migrations`, que pasa de 22 a 34 filas. Sobre una copia de una instalación real con PostgreSQL 16 tardó unos 3 s de migraciones (4,4 s en total). Vuelta atrás por nombre o en orden según la tabla de abajo; la vía recomendada con datos nuevos es restaurar la copia previa ([Actualizar una instalación 0.4.x a 0.5.0](#actualizar-una-instalación-04x-a-050)).
 
@@ -1033,6 +1037,36 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **Orden:** la 038 antes de recrear la API; `api` y `web` juntos. Con la API nueva y sin la 038, fallan las invitaciones y nada más. Con la API nueva y la web anterior, «Añadir miembro» responde 404. Los demás servicios no cambian.
   - **Después, una copia nueva**, por lo mismo que con la 036.
   - **Vuelta atrás:** el código anterior funciona con la 038 aplicada: **no hace falta deshacerla**. Las invitaciones quedan guardadas sin efecto y **vuelve el alta directa por correo**. Mientras siga aplicada, **el reset previo a V1 del código anterior se niega**, porque no conoce esa tabla: para usarlo, deshaz antes la 038. Quien ya aceptó sigue en su equipo, y las inscripciones retiradas al salir alguien no vuelven solas. `rollback:name 038_team_invitations` borra las pendientes.
+- **Temporadas (migración 039, `039_seasons`):** ver [seasons.md](../technical/seasons.md).
+  - **Migración 039:** crea `seasons` y `championships`, añade tres columnas y dos claves ajenas a `tournaments` y registra `season-1` como oficial abierta. El ranking no cambia. **Bloquea `tournaments` mientras se aplica:** hazlo sin actividad. Probada en `apps/api/src/db/migration-039.test.ts`.
+  - **Orden:** la migración y los roles, antes que nada; después `api`, `tournament-worker` y `web`, juntos. Con la API o el worker nuevos y sin la 039 fallan el ranking, los torneos y la puntuación.
+  - **Después, una copia nueva**, por lo mismo que con la 036.
+  - **Vuelta atrás:** mientras sólo exista `season-1`, el código anterior funciona con la 039 aplicada y no hace falta deshacerla. **Si ya se abrió otra temporada, no vuelvas sólo a las imágenes anteriores:** tienen `season-1` fija, así que los torneos nuevos nacerían en ella, y puntuarían los amistosos y las temporadas cerradas. Mientras siga aplicada, el reset previo a V1 del código anterior se niega. **Deshacer la 039** exige deshacer antes la 045, la 041 y la 040, que sólo se deshacen si no tienen datos: con ellas aplicadas, pide primero `rollback:name 039_seasons`: no toca nada y dice si ya no es posible o cuáles faltan. Sólo lo es mientras `season-1` siga oficial y abierta y no haya otra temporada, ningún torneo amistoso o de prueba ni campeonatos. Con cualquiera de ellos, `rollback:name 039_seasons` y `rollback:1` se niegan: al reaplicarla, las temporadas cerradas se reabrirían y los amistosos contarían. Entonces la única vuelta atrás es **restaurar la copia** previa a la migración, con la versión anterior.
+- **Reglas de puntos y campeonatos (migración 040, `040_rule_templates`):** ver [competition-scoring.md](../technical/competition-scoring.md).
+  - **Orden:** después de la 039 y antes de los servicios nuevos, que se recrean juntos. Lleva permisos nuevos: aplica los roles. Probada en `apps/api/src/db/migration-040.test.ts`.
+  - **Vuelta atrás:** `rollback:name 040_rule_templates` sólo es posible mientras ningún torneo ni campeonato tenga reglas elegidas, las plantillas sean las de fábrica sin cambios y no haya campeones por equipos guardados. Con algo de eso se niega y dice qué hay: no volvería al reaplicarla. Entonces, **restaura la copia** previa.
+- **Elo de versiones y de equipos (migración 041, `041_scoped_ratings`):** ver [rating-scopes.md](../technical/rating-scopes.md).
+  - **Orden:** después de la 039, con los mismos roles y servicios. Empieza vacío: no recalcula el pasado. Probada en `apps/api/src/db/migration-041.test.ts`.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada. `rollback:name 041_scoped_ratings` sólo es posible si aún no hay ningún Elo de versión o de equipo ni perfiles: no se pueden reconstruir, así que con datos se niega. Entonces déjala aplicada o **restaura la copia** previa. `rollback:1` se niega igual en las tres. Antes hay que deshacer la 045.
+- **Anular un resultado y revisar al campeón (migración 045, `045_champion_review`):** ver [champion-review.md](../technical/champion-review.md).
+  - **Orden:** después de la 040. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos: con el worker anterior, una batalla anulada no devuelve su Elo. Probada en `apps/api/src/db/migration-045.test.ts`.
+  - **Vuelta atrás:** el código anterior funciona con ella aplicada, pero no devuelve el Elo de lo que se acabe de anular: espera a que no queden trabajos `update_standings`. `rollback:name 045_champion_review` se niega si ya hay historial, porque lo borraría.
+  - **En las cuatro:** el reset previo a V1 del código anterior se niega mientras sigan aplicadas, y después de aplicarlas conviene una copia nueva.
+- **Competición completa (migraciones 039 a 045):** se aplican juntas, en un solo despliegue y sin actividad: `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory` y `045_champion_review`. Después los roles, y por último `api`, `tournament-worker` y `web` a la vez. No rellenan ni cambian resultados anteriores, y la memoria nace apagada.
+  - **Vuelta atrás:** en orden inverso, de la 045 a la 039, con `rollback:1`. Cada una se niega, sin tocar nada, en estos casos:
+
+    | Migración | Se niega si |
+    |---|---|
+    | `045_champion_review` | Hay historial de campeones revisados |
+    | `044_bot_memory` | Algún bot ha aprendido algo o se ha importado memoria |
+    | `043_deployment` | Hubo un reparto de bandos distinto del de la V1, o queda una secreta por jugar con mapa generado |
+    | `042_lineups` | Quedan por jugar batallas de un torneo con alineaciones |
+    | `041_scoped_ratings` | Hay Elo de versión o de equipo, o perfiles |
+    | `040_rule_templates` | Hay reglas elegidas, plantillas cambiadas o campeones por equipos |
+    | `039_seasons` | Hay otra temporada, campeonatos, o torneos amistosos o de prueba |
+
+  - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
+  - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

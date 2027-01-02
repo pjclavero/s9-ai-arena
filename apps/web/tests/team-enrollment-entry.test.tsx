@@ -173,6 +173,24 @@ describe("#287 · detalle de un torneo por equipos", () => {
     expect(screen.queryByRole("option", { name: "Ajeno" })).toBeNull();
   });
 
+  it("v1x:D · la ficha enlaza a las alineaciones sólo si el torneo es por equipos y hay sesión", async () => {
+    mock();
+    const page = render(<TournamentDetailPage id="t1" me={ME} />);
+    const link = await screen.findByRole("link", { name: "Alineaciones" });
+    expect(link.getAttribute("href")).toBe("#/lineups?tournament=t1");
+    page.unmount();
+
+    const anonymous = render(<TournamentDetailPage id="t1" me={null} />);
+    await screen.findByText("Copa Equipos");
+    expect(screen.queryByRole("link", { name: "Alineaciones" })).toBeNull();
+    anonymous.unmount();
+
+    tournament = { ...TEAMS_4V4, format: "round_robin" };
+    render(<TournamentDetailPage id="t1" me={ME} />);
+    await screen.findByText("Copa Equipos");
+    expect(screen.queryByRole("link", { name: "Alineaciones" })).toBeNull();
+  });
+
   it("W287_SUBMIT · roster completo y válido: UNA petición con los 4 bots y su versión exacta", async () => {
     mock();
     const user = await pickTeam();

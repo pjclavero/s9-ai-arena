@@ -293,15 +293,18 @@ tags:
   - name: bots
   - name: builds
   - name: maps
+  - name: deployment
   - name: catalog
   - name: tournaments
   - name: battles
   - name: replays
   - name: standings
+  - name: seasons # v1x:A
   - name: admin
   - name: streaming
   - name: system
   - name: setup
+  - name: memory
 
 security:
   - bearerAuth: []
@@ -2732,7 +2735,7 @@ paths:
       parameters:
         - name: seasonId
           in: query
-          description: 'STAT_SEASON (TD-029) · ausente o "current" = temporada activa (season.ts); la respuesta la indica en X-S9-Season.'
+          description: 'Ausente o "current" = la oficial abierta (lista vacía si no hay); la respuesta la indica en X-S9-Season. Si no existe, 404.'
           schema: { type: string }
         - name: mode
           in: query
@@ -2743,6 +2746,7 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Standing' } }
+        '404': { description: 'season_not_found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /bots/{botId}/rating-history:
     get:
@@ -4267,6 +4271,1535 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/RbacMatrix' }
 
+  # v1x:A · temporadas
+  /seasons:
+    get:
+      tags: [seasons]
+      operationId: listSeasons
+      summary: 'Temporadas oficiales, abiertas o cerradas, de la más reciente a la más antigua. Un organizador ve también las de pruebas. Nunca los borradores.'
+      x-min-role: visitor
+      security: []
+      responses:
+        '200':
+          description: Temporadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currentSeasonId, items]
+                properties:
+                  currentSeasonId: { type: string, nullable: true, description: 'La oficial abierta; null si no hay ninguna' }
+                  items: { type: array, items: { $ref: '#/components/schemas/Season' } }
+
+  /admin/seasons:
+    get:
+      tags: [seasons, admin]
+      operationId: listAdminSeasons
+      summary: 'Todas las temporadas, con borradores y uso.'
+      x-min-role: admin
+      responses:
+        '200':
+          description: Temporadas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [currentSeasonId, items]
+                properties:
+                  currentSeasonId: { type: string, nullable: true }
+                  items: { type: array, items: { $ref: '#/components/schemas/AdminSeason' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [seasons, admin]
+      operationId: createSeason
+      summary: 'Crea un borrador. No cambia nada hasta que se activa.'
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              properties:
+                name: { type: string, maxLength: 64 }
+                kind: { enum: [official, test] }
+                startsAt: { type: string, format: date-time, nullable: true, description: 'Fecha prevista. Informativa: se abre a mano' }
+      responses:
+        '201': { description: Borrador creado, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /admin/seasons/{seasonId}:
+    patch:
+      tags: [seasons, admin]
+      operationId: updateSeason
+      summary: 'Cambia el nombre. En borrador, también el tipo y la fecha prevista.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer }
+                name: { type: string, maxLength: 64 }
+                kind: { enum: [official, test] }
+                startsAt: { type: string, format: date-time, nullable: true }
+      responses:
+        '200': { description: Temporada, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_not_empty', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/preview:
+    post:
+      tags: [seasons, admin]
+      operationId: previewSeasonAction
+      summary: 'Qué pasaría al activarla, cerrarla o pasarla a pruebas, y qué lo impide. No cambia nada.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { enum: [activate, close, convert] }
+      responses:
+        '200': { description: Vista previa, content: { application/json: { schema: { $ref: '#/components/schemas/SeasonPlan' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/seasons/{seasonId}/activate:
+    post:
+      tags: [seasons, admin]
+      operationId: activateSeason
+      summary: 'Abre un borrador. Si es oficial, cierra a la vez la oficial que hubiera.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                closesSeasonId: { type: string, nullable: true, description: 'La oficial que se cierra, según la vista previa; null si ninguna. Si ya es otra, 409' }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/close:
+    post:
+      tags: [seasons, admin]
+      operationId: closeSeason
+      summary: 'Cierra una temporada sin torneos por terminar. No se puede volver a abrir y su clasificación no cambia más.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/seasons/{seasonId}/convert:
+    post:
+      tags: [seasons, admin]
+      operationId: convertSeason
+      summary: 'Pasa a pruebas una temporada oficial, una sola vez y sin vuelta. No toca torneos, Elo ni clasificación.'
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/SeasonId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, reason, confirmPhrase, password]
+              properties:
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 season_version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                name: { type: string, maxLength: 64, description: 'Nombre nuevo, opcional' }
+                confirmPhrase: { type: string, description: 'La de previewSeasonAction' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Estado resultante, content: { application/json: { schema: { $ref: '#/components/schemas/AdminSeason' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_version_conflict · season_closed · season_not_empty · season_has_live_tournaments (con `blockers`). No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/season:
+    put:
+      tags: [seasons, tournaments]
+      operationId: setTournamentSeason
+      summary: 'Cambia de temporada un torneo que no ha jugado ninguna batalla. Sólo quien lo creó o el personal.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seasonId]
+              properties:
+                seasonId: { type: string }
+      responses:
+        '200': { description: Torneo, content: { application/json: { schema: { $ref: '#/components/schemas/Tournament' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'tournament_season_locked · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # v1x:A · anular un resultado y revisar al campeón
+  /admin/battles/{battleId}/annul/preview:
+    post:
+      tags: [admin]
+      operationId: previewBattleAnnulment
+      summary: >-
+        Qué pasaría al anular el resultado de una batalla oficial terminada: Elo que se devuelve, tabla, campeón,
+        campeonato y cruces que ya salieron de él. Lo calcula anulando en una transacción que se deshace: no cambia nada.
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '200': { description: Vista previa, content: { application/json: { schema: { $ref: '#/components/schemas/AnnulmentPlan' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'battle_already_annulled · battle_not_annullable · season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/battles/{battleId}/annul:
+    post:
+      tags: [admin]
+      operationId: annulBattle
+      summary: >-
+        Anula el resultado de una batalla oficial terminada. Deja de contar en el acto y, si el torneo había terminado y su
+        campeón ya no es el que sale, lo deja provisional. El worker devuelve los tres Elo y recalcula la clasificación
+        poco después (`update_standings`). No rehace cruces ni borra nada. No se puede deshacer. Queda en la auditoría
+        (`battle.annulled`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, confirmPhrase, password]
+              properties:
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de previewBattleAnnulment' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200':
+          description: Resultado anulado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [battleId, annulled, championStatus]
+                properties:
+                  battleId: { type: string }
+                  annulled: { type: boolean }
+                  championStatus:
+                    description: 'null si el torneo no ha terminado'
+                    oneOf: [{ $ref: '#/components/schemas/ChampionStatus' }, { type: 'null' }]
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'battle_already_annulled · battle_not_annullable · season_closed. No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/battles/{battleId}/annul/retry:
+    post:
+      tags: [admin]
+      operationId: retryRatingReturn
+      summary: >-
+        Vuelve a encargar la devolución del Elo de una batalla ya anulada, si su trabajo se descartó. No anula nada nuevo.
+        Queda en la auditoría (`battle.rating_return_retried`).
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '202':
+          description: Encargado
+          content:
+            application/json:
+              schema: { type: object, required: [battleId, queued], properties: { battleId: { type: string }, queued: { type: boolean } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rating_already_returned · rating_return_queued · battle_not_annullable', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/tournaments/{tournamentId}/champion:
+    get:
+      tags: [admin, tournaments]
+      operationId: getChampionReview
+      summary: 'Campeón de un torneo, el que sale hoy de sus resultados, su historial y lo que aporta a su campeonato.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Revisión del campeón, content: { application/json: { schema: { $ref: '#/components/schemas/ChampionReview' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [admin, tournaments]
+      operationId: decideChampion
+      summary: >-
+        Ratifica a un campeón provisional o lo rectifica hacia otro participante del torneo. Sólo cambia quién consta como
+        campeón: ni puntos, ni Elo, ni clasificación; por eso vale con la temporada cerrada. Queda en el historial y en la
+        auditoría (`tournament.champion_ratified`, `tournament.champion_rectified`).
+      x-min-role: admin
+      x-reauth: true
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, version, reason, confirmPhrase, password]
+              properties:
+                decision: { enum: [ratify, rectify] }
+                championId: { type: string, description: 'Sólo al rectificar: bot o equipo del torneo' }
+                version: { type: integer, description: 'La que se leyó; si cambió, 409 version_conflict' }
+                reason: { type: string, maxLength: 256 }
+                confirmPhrase: { type: string, description: 'La de getChampionReview' }
+                password: { type: string, x-private: true }
+                totp: { type: string, x-private: true }
+      responses:
+        '200': { description: Cómo queda, content: { application/json: { schema: { $ref: '#/components/schemas/ChampionReview' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · champion_not_in_doubt. No cambia nada.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '429': { description: Demasiados intentos, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships:
+    get:
+      tags: [seasons]
+      operationId: listChampionships
+      summary: 'Campeonatos, del más reciente al más antiguo, con sus torneos en orden. Los borradores, sólo a un administrador; los de temporadas de pruebas, sólo a quien organiza.'
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { name: seasonId, in: query, schema: { type: string }, description: 'Sólo los de esa temporada; `current`, la vigente. 404 si no existe o es un borrador' }
+      responses:
+        '200':
+          description: Campeonatos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { items: { type: array, items: { $ref: '#/components/schemas/Championship' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [seasons, admin]
+      operationId: createChampionship
+      summary: 'Crea un borrador en una temporada abierta.'
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, participantKind]
+              properties:
+                name: { type: string, maxLength: 64 }
+                participantKind: { enum: [bot, team] }
+                seasonId: { type: string, description: 'Si se omite, la oficial abierta' }
+      responses:
+        '201': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'season_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}:
+    get:
+      tags: [seasons]
+      operationId: getChampionship
+      summary: 'Un campeonato con sus torneos.'
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [seasons, admin]
+      operationId: updateChampionship
+      summary: 'Cambia el nombre.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, name]
+              properties:
+                version: { type: integer }
+                name: { type: string, maxLength: 64 }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/state:
+    post:
+      tags: [seasons, admin]
+      operationId: setChampionshipState
+      summary: 'Abre, cierra o cancela. Cerrado o cancelado ya no cambia. Cancelarlo suelta los torneos que no han jugado y no borra nada.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, state]
+              properties:
+                version: { type: integer }
+                state: { enum: [active, closed, cancelled] }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed · season_closed · season_has_live_tournaments (con `blockers`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/tournaments:
+    put:
+      tags: [seasons, admin]
+      operationId: setChampionshipTournaments
+      summary: 'Fija sus torneos, en orden. Oficiales, de la misma temporada y de ningún otro campeonato. El que ya ha jugado ni entra, ni sale, ni cambia de puesto.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, tournamentIds]
+              properties:
+                version: { type: integer }
+                tournamentIds: { type: array, maxItems: 100, items: { type: string, format: uuid } }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict · championship_closed · season_closed · tournament_season_locked', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/rules:
+    put:
+      tags: [seasons, admin]
+      operationId: setChampionshipRules
+      summary: 'Elige con qué plantilla de campeonato suma. Sólo en un borrador: al abrirlo se guarda una copia que ya no cambia.'
+      x-min-role: admin
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, templateId]
+              properties:
+                version: { type: integer }
+                templateId: { type: [string, 'null'], description: 'null = las de siempre' }
+                templateVersion: { type: integer, description: 'La versión de la plantilla que se leyó' }
+      responses:
+        '200': { description: Campeonato, content: { application/json: { schema: { $ref: '#/components/schemas/Championship' } } } }
+        '400': { description: 'template_invalid', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: 'championship_not_found · template_not_found', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'version_conflict · template_version_conflict · rules_frozen · championship_closed', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /championships/{championshipId}/table:
+    get:
+      tags: [seasons]
+      operationId: getChampionshipTable
+      summary: >-
+        Clasificación explicada del campeonato: lo que aportó cada torneo, lo descartado, el desempate y los torneos que
+        aún no cuentan. Un bot privado ajeno sale como «Bot privado», sin identificador ni cuenta.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/ChampionshipId' }]
+      responses:
+        '200':
+          description: Clasificación
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, unit, frozen, scoring, rows, skipped, battlesWithoutStats]
+                properties:
+                  state: { enum: [draft, active, closed, cancelled] }
+                  unit: { enum: [bot, team] }
+                  frozen: { type: boolean, description: 'false = borrador: las reglas todavía pueden cambiar' }
+                  scoring: { $ref: '#/components/schemas/ScoringRules' }
+                  rows:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: '#/components/schemas/PointsTableRow' }
+                        - type: object
+                          required: [participations, classified]
+                          properties:
+                            participations: { type: integer, description: 'Torneos en los que ha jugado' }
+                            classified: { type: boolean, description: 'false = no llega a la participación mínima' }
+                  skipped:
+                    type: array
+                    description: Torneos que no aportan
+                    items:
+                      type: object
+                      required: [tournamentId, label, reason, state]
+                      properties:
+                        tournamentId: { type: string }
+                        label: { type: string }
+                        reason: { enum: [not_official, not_finished] }
+                        state: { type: string }
+                  battlesWithoutStats: { type: integer }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # v1x:B · reglamento
+  /rule-templates:
+    get:
+      tags: [tournaments]
+      operationId: listRuleTemplates
+      summary: Plantillas de reglamento de la plataforma y las propias, con su versión vigente. Un administrador ve todas.
+      x-min-role: organizer
+      responses:
+        '200':
+          description: Plantillas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/RuleTemplate' } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /rule-templates/preview:
+    post:
+      tags: [tournaments]
+      operationId: previewRuleTemplate
+      summary: Calcula una tabla de ejemplo con unas reglas. No guarda nada.
+      x-min-role: organizer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, scoring]
+              properties:
+                kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+      responses:
+        '200':
+          description: Tabla de ejemplo, con participantes inventados
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [kind, rows]
+                properties:
+                  kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+                  rows: { type: array, items: { $ref: '#/components/schemas/PointsTableRow' } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /rule-templates/import:
+    post:
+      tags: [tournaments]
+      operationId: importRuleTemplate
+      summary: Crea una plantilla a partir de un fichero exportado. Los límites de la administración se aplican igual.
+      x-min-role: organizer
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplateFile' } } }
+      responses:
+        '201':
+          description: Plantilla creada
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+
+  /rule-templates/{templateId}:
+    get:
+      tags: [tournaments]
+      operationId: getRuleTemplate
+      summary: Una plantilla con todas sus versiones.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      responses:
+        '200':
+          description: Plantilla y versiones, la más nueva primero
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RuleTemplate'
+                  - type: object
+                    required: [versions]
+                    properties:
+                      versions:
+                        type: array
+                        items:
+                          type: object
+                          required: [version, scoring, createdAt]
+                          properties:
+                            version: { type: integer }
+                            scoring: { $ref: '#/components/schemas/ScoringRules' }
+                            createdAt: { type: string, format: date-time }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/duplicate:
+    post:
+      tags: [tournaments]
+      operationId: duplicateRuleTemplate
+      summary: Copia una plantilla. La copia de un administrador es de plataforma; la de quien organiza, suya.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 64 } } }
+      responses:
+        '201':
+          description: Plantilla creada
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/versions:
+    post:
+      tags: [tournaments]
+      operationId: createRuleTemplateVersion
+      summary: Guarda los cambios como versión nueva. Las versiones anteriores y los torneos que las usan no cambian.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, scoring]
+              properties:
+                expectedVersion: { type: integer, minimum: 1, description: La versión que se estaba editando }
+                name: { type: string, minLength: 1, maxLength: 64 }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+                organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+      responses:
+        '201':
+          description: Plantilla con la versión nueva
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /rule-templates/{templateId}/archive:
+    put:
+      tags: [tournaments]
+      operationId: setRuleTemplateArchived
+      summary: Archiva una plantilla o la recupera. Archivada no se puede elegir; los torneos que ya la usan siguen igual.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [archived], properties: { archived: { type: boolean } } }
+      responses:
+        '200':
+          description: Plantilla
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplate' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /rule-templates/{templateId}/export:
+    get:
+      tags: [tournaments]
+      operationId: exportRuleTemplate
+      summary: Fichero con las reglas de la versión vigente. Sin dueño ni identificadores.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TemplateId' }]
+      responses:
+        '200':
+          description: Fichero de plantilla
+          content: { application/json: { schema: { $ref: '#/components/schemas/RuleTemplateFile' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/rules:
+    get:
+      tags: [tournaments]
+      operationId: getTournamentRules
+      summary: Reglas de puntos de un torneo. Sin plantilla (`default`) son las de siempre.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200':
+          description: Reglas del torneo
+          content: { application/json: { schema: { $ref: '#/components/schemas/TournamentRules' } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [tournaments]
+      operationId: setTournamentRules
+      summary: >-
+        Elige la plantilla de un torneo, con ajustes opcionales, hasta que se cierran las inscripciones. `templateId`
+        null vuelve a las reglas de siempre. Sólo quien creó el torneo o el staff.
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [templateId, expectedVersion]
+              properties:
+                templateId: { type: [string, 'null'], format: uuid }
+                templateVersion: { type: integer, minimum: 1, description: La versión vigente que se ha visto }
+                scoring: { $ref: '#/components/schemas/ScoringRules' }
+                expectedVersion: { type: integer, minimum: 0, description: 0 si el torneo no tenía reglas propias }
+      responses:
+        '200':
+          description: Reglas del torneo
+          content: { application/json: { schema: { $ref: '#/components/schemas/TournamentRules' } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /tournaments/{tournamentId}/points-table:
+    get:
+      tags: [tournaments, standings]
+      operationId: getTournamentPointsTable
+      summary: >-
+        Tabla de un torneo con cada sumando, cada penalización y el desempate que decidió la posición. Un bot privado
+        ajeno sale como «Bot privado», sin identificador.
+      x-min-role: visitor
+      security: []
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200':
+          description: Tabla explicada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, unit, rows, champion, championDiffers, championStatus, battlesWithoutStats]
+                properties:
+                  state: { type: string }
+                  unit: { enum: [bot, team] }
+                  rows: { type: array, items: { $ref: '#/components/schemas/PointsTableRow' } }
+                  champion:
+                    type: [object, 'null']
+                    properties: { id: { type: [string, 'null'] }, name: { type: string } }
+                  championDiffers:
+                    type: boolean
+                    description: >-
+                      El campeón guardado al terminar ya no es el primero de la tabla, normalmente porque se anuló alguna
+                      batalla. Se conserva.
+                  championStatus: { $ref: '#/components/schemas/ChampionStatus' }
+                  battlesWithoutStats:
+                    type: integer
+                    description: Batallas cuyas bonificaciones todavía no se han podido contar
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # v1x:C · Elo
+  /ratings:
+    get:
+      tags: [standings]
+      operationId: listRatings
+      summary: >-
+        Elo de bots, de versiones de bot o de equipos en una temporada y modo, de mayor a menor. Son tres valoraciones
+        independientes entre sí y de los puntos deportivos (`getStandings`). Provisionales e inactivos van al final, sin
+        puesto. Un bot privado ajeno sale sin identificar.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema: { enum: [bot, bot_version, team] }
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Lista por Elo (200 filas como mucho), content: { application/json: { schema: { $ref: '#/components/schemas/RatingLadder' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: '`season_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /ratings/history:
+    get:
+      tags: [standings]
+      operationId: getRatingHistory
+      summary: >-
+        Historial de Elo de un bot, de una versión (`<bot>@<versión>`) o de un equipo, batalla a batalla, con la base de
+        la que partió. En el de equipo, el rival y quién jugó.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - name: scope
+          in: query
+          required: true
+          schema: { enum: [bot, bot_version, team] }
+        - name: subjectId
+          in: query
+          required: true
+          schema: { type: string, maxLength: 64 }
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/ScopedRatingHistory' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /admin/rating-profiles:
+    get:
+      tags: [standings]
+      operationId: listRatingProfiles
+      summary: Perfiles de Elo y cuál usa cada temporada (sin perfil, reglas de V1)
+      x-min-role: admin
+      responses:
+        '200': { description: Perfiles y temporadas, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfiles' } } } }
+    post:
+      tags: [standings]
+      operationId: createRatingProfile
+      summary: Crea un perfil de Elo. No cambia ninguna temporada. Auditado.
+      x-min-role: admin
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfileInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfile' } } } }
+        '400': { description: '`rating_profile_invalid`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/rating-profiles/{profileId}:
+    parameters:
+      - { name: profileId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [standings]
+      operationId: updateRatingProfile
+      summary: Cambia un perfil. Las temporadas que ya lo usan conservan su copia. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: '#/components/schemas/RatingProfileInput' }
+                - type: object
+                  required: [version]
+                  properties: { version: { type: integer, description: La versión que se leyó } }
+      responses:
+        '200': { description: Guardado, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfile' } } } }
+        '400': { description: '`rating_profile_invalid`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: '`rating_profile_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`version_conflict`: cambió entretanto; no se guarda nada', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [standings]
+      operationId: deleteRatingProfile
+      summary: Borra un perfil que ninguna temporada usa. Auditado.
+      x-min-role: admin
+      responses:
+        '204': { description: Borrado }
+        '404': { description: '`rating_profile_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`rules_frozen`: lo usa una temporada', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/rating-seasons/{seasonId}:
+    parameters:
+      - { name: seasonId, in: path, required: true, schema: { type: string, maxLength: 64 } }
+    put:
+      tags: [standings]
+      operationId: assignRatingProfile
+      summary: >-
+        Guarda en la temporada una copia del perfil, o la devuelve a las reglas de V1. Sólo mientras no tenga batallas
+        puntuadas en el Elo de versión o de equipo. El Elo individual no cambia. Auditado.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [profileId]
+              properties:
+                profileId: { type: [string, 'null'], description: '`null` = reglas de V1' }
+                profileVersion: { type: integer, description: La versión del perfil que se leyó }
+      responses:
+        '200': { description: Perfiles y temporadas, content: { application/json: { schema: { $ref: '#/components/schemas/RatingProfiles' } } } }
+        '400': { description: '`rating_profile_invalid`, también con herencia parcial (pendiente de revisión deportiva)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: '`rating_profile_not_found` o `season_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: '`rules_frozen`, `season_closed` o `version_conflict`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /admin/ratings/compare:
+    get:
+      tags: [standings]
+      operationId: compareRatings
+      summary: MB-004 · Compara los tres Elo y la clasificación guardados con su recálculo. SÓLO LECTURA, no corrige nada.
+      x-min-role: admin
+      parameters:
+        - name: seasonId
+          in: query
+          description: 'Ausente o "current" = temporada activa.'
+          schema: { type: string, default: current }
+        - name: mode
+          in: query
+          schema: { enum: [deathmatch, team_deathmatch, capture_the_flag, zone_control], default: deathmatch }
+      responses:
+        '200': { description: Diferencias, content: { application/json: { schema: { $ref: '#/components/schemas/RatingComparison' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: '`season_not_found`', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  # v1x:D · alineaciones
+  /tournaments/{tournamentId}/roster-policy:
+    get:
+      tags: [tournaments]
+      operationId: getRosterPolicy
+      summary: >-
+        Política de plantilla del torneo. `policy` nulo: juega quien está inscrito, como en V1.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+      responses:
+        '200': { description: Política y versión, content: { application/json: { schema: { $ref: '#/components/schemas/RosterPolicyState' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [tournaments]
+      operationId: putRosterPolicy
+      summary: >-
+        Fija la política, o la quita con `policy` nulo. Sólo quien gestiona el torneo y antes de que se inscriba ningún equipo.
+      x-min-role: organizer
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RosterPolicyInput' }
+      responses:
+        '200': { description: Política guardada, content: { application/json: { schema: { $ref: '#/components/schemas/RosterPolicyState' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rules_frozen · version_conflict · not_a_team_tournament', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/matches/{matchId}/lineups:
+    get:
+      tags: [tournaments]
+      operationId: getMatchLineups
+      summary: >-
+        Plazos de un enfrentamiento y, cuando la política lo permite (`at_lock` o `at_start`), quién juega. Antes no dice ni si alguien ha preparado algo. 404 si el torneo no tiene política.
+      x-min-role: visitor
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Plazos y alineaciones reveladas, content: { application/json: { schema: { $ref: '#/components/schemas/MatchLineups' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups:
+    get:
+      tags: [tournaments]
+      operationId: getTeamLineups
+      summary: >-
+        Plantilla, alineaciones, plazos e historial del PROPIO equipo. Para cualquier otra persona, 404 siempre igual (`lineup_not_visible`), también para quien organiza.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      responses:
+        '200': { description: Estado del equipo, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /tournaments/{tournamentId}/teams/{teamId}/roster:
+    put:
+      tags: [tournaments]
+      operationId: putTeamReserves
+      summary: >-
+        El capitán registra los suplentes, en orden, con las inscripciones abiertas. Los de otros dueños necesitan su autorización (`putTeamEntryConsent`).
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reserves, version], properties: { reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }, version: { type: integer, minimum: 0, description: '`reservesVersion` leída' } } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'entries_closed · version_conflict · team_bot_not_member · team_consent_required · already_entered · bot_retired · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/roster/{botId}/versions:
+    post:
+      tags: [tournaments]
+      operationId: addRosterBotVersion
+      summary: >-
+        El dueño de un bot de la plantilla añade otra versión publicada. Sólo vale si cambia únicamente las partes (código, chasis, armas, equipamiento) que la política admite hoy.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { $ref: '#/components/parameters/BotId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [version], properties: { version: { type: integer, minimum: 1 } } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'rules_frozen · lineup_locked · bot_not_published · bot_version_not_eligible', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups/default:
+    put:
+      tags: [tournaments]
+      operationId: putDefaultLineup
+      summary: >-
+        Guarda la alineación por defecto. Con límite de cambios, o si sólo se prepara ésta, queda fija al cerrar inscripciones.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupInput' }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /tournaments/{tournamentId}/teams/{teamId}/lineups/{matchId}:
+    put:
+      tags: [tournaments]
+      operationId: putMatchLineup
+      summary: >-
+        Guarda la alineación de un enfrentamiento antes de su plazo.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupInput' }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · lineup_change_limit · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [tournaments]
+      operationId: deleteMatchLineup
+      summary: >-
+        Quita la alineación de un enfrentamiento antes de su plazo; vuelve a valer la de por defecto.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TournamentId' }
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: matchId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: query, required: true, description: 'Versión leída de la alineación, o 0 si no había', schema: { type: integer, minimum: 0 } }
+      responses:
+        '200': { description: Estado actualizado, content: { application/json: { schema: { $ref: '#/components/schemas/TeamLineups' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'lineup_locked · version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /teams/{teamId}/lineup-presets:
+    get:
+      tags: [teams]
+      operationId: listLineupPresets
+      summary: >-
+        Configuraciones reutilizables del propio equipo.
+      x-min-role: user
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+      responses:
+        '200': { description: Configuraciones por nombre, content: { application/json: { schema: { $ref: '#/components/schemas/LineupPresets' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [teams]
+      operationId: putLineupPreset
+      summary: >-
+        Crea o sustituye la configuración con ese nombre (hasta 20). Guarda bots, no versiones.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LineupPreset' }
+      responses:
+        '200': { description: Configuraciones por nombre, content: { application/json: { schema: { $ref: '#/components/schemas/LineupPresets' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'team_bot_not_member · lineup_presets_limit', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /teams/{teamId}/lineup-presets/{presetId}:
+    delete:
+      tags: [teams]
+      operationId: deleteLineupPreset
+      summary: >-
+        Borra una configuración.
+      x-min-role: team_captain
+      parameters:
+        - { $ref: '#/components/parameters/TeamId' }
+        - { name: presetId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # v1x:E · mapas y despliegue
+  /formations:
+    get:
+      tags: [deployment]
+      operationId: listFormations
+      summary: 'Formaciones propias y de tus equipos.'
+      x-min-role: user
+      responses:
+        '200': { description: Formaciones, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/Formation' } } } } } } }
+        '401': { description: 'Sin sesión', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    post:
+      tags: [deployment]
+      operationId: createFormation
+      summary: 'Guarda una formación propia o, con `teamId`, de un equipo del que eres miembro.'
+      x-min-role: user
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FormationInput' } } } }
+      responses:
+        '201': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/Formation' } } } }
+        '400': { description: 'formation_invalid: puestos, tamaños o mapa no válidos (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'No eres miembro de ese equipo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /formations/{formationId}:
+    put:
+      tags: [deployment]
+      operationId: updateFormation
+      summary: 'Cambia una formación. Los torneos que ya la usan conservan su copia.'
+      x-min-role: user
+      parameters: [{ name: formationId, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/FormationInput' } } } }
+      responses:
+        '200': { description: Cambiada, content: { application/json: { schema: { $ref: '#/components/schemas/Formation' } } } }
+        '400': { description: 'formation_invalid: puestos, tamaños o mapa no válidos (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'formation_not_found: no existe o es ajena', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'version_conflict: alguien la cambió antes', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    delete:
+      tags: [deployment]
+      operationId: deleteFormation
+      summary: 'Borra una formación. Los torneos que ya la usan conservan su copia.'
+      x-min-role: user
+      parameters: [{ name: formationId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '204': { description: Borrada }
+        '404': { description: 'formation_not_found: no existe o es ajena', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/map-policy:
+    get:
+      tags: [deployment]
+      operationId: getTournamentMapPolicy
+      summary: 'Cómo se eligen mapas y bandos. Con mapa secreto, el mapa fijo y los de cada jornada sólo los ve quien organiza. `nonce` se publica al terminar.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Política; `config` nula si el torneo juega como siempre, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMapPolicy' } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    put:
+      tags: [deployment]
+      operationId: setTournamentMapPolicy
+      summary: 'Fija la política de mapas y bandos, o la quita con `config: null`. Sólo quien creó el torneo o el staff, y con las inscripciones sin cerrar.'
+      x-min-role: organizer
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version, config], properties: { version: { type: integer, minimum: 0 }, config: { nullable: true, allOf: [{ $ref: '#/components/schemas/MapPolicyConfig' }] } } } } } }
+      responses:
+        '200': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMapPolicy' } } } }
+        '400': { description: 'map_policy_invalid (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'Ni quien creó el torneo ni staff', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'deployment_locked o version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/setups:
+    get:
+      tags: [deployment]
+      operationId: listTournamentSetups
+      summary: 'Preparación de tus participantes en el torneo. La de un rival no aparece nunca.'
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Tus participantes, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/TournamentSetup' } } } } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/setups/{participantId}:
+    put:
+      tags: [deployment]
+      operationId: saveTournamentSetup
+      summary: 'Guarda preferencias de mapa y formaciones de un participante tuyo, con las inscripciones sin cerrar.'
+      x-min-role: user
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }, { name: participantId, in: path, required: true, schema: { type: string } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentSetupInput' } } } }
+      responses:
+        '200': { description: Guardada, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentSetup' } } } }
+        '400': { description: 'formation_invalid o map_policy_invalid (`problems`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '403': { description: 'Del equipo decide su capitán', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '404': { description: 'No existe o no es tuyo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '409': { description: 'deployment_locked o version_conflict', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /tournaments/{tournamentId}/map-decisions:
+    get:
+      tags: [deployment]
+      operationId: listTournamentMapDecisions
+      summary: 'Mapa y bando de cada juego. Un mapa secreto sale como `map: null` hasta que empieza su batalla.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/TournamentId' }]
+      responses:
+        '200': { description: Juegos ya programados que puedes ver, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/MapDecisionView' } } } } } } }
+        '404': { description: 'No existe', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /battles/{battleId}/deployment:
+    get:
+      tags: [deployment]
+      operationId: getBattleDeployment
+      summary: 'Salida real de cada bot, con lo que hubo que adaptar. Sólo con la batalla terminada y si llevó formaciones.'
+      x-min-role: visitor
+      parameters: [{ $ref: '#/components/parameters/BattleId' }]
+      responses:
+        '200': { description: Salida, content: { application/json: { schema: { $ref: '#/components/schemas/BattleDeployment' } } } }
+        '404': { description: 'No existe, no es visible, no ha terminado o salió como siempre', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  # v1x:F · memoria
+  /memory/settings:
+    get:
+      tags: [memory]
+      operationId: getMemorySettings
+      summary: MB-201 · Memoria en las prácticas y espacio por cuenta
+      x-min-role: user
+      responses:
+        '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } } }
+    put:
+      tags: [memory]
+      operationId: updateMemorySettings
+      summary: MB-201 · Cambia la memoria de las prácticas y el espacio por cuenta
+      x-min-role: admin
+      description: |
+        `version` es la que se leyó: si otra persona la cambió, 409 `version_conflict`. No afecta a las prácticas ya creadas.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } }
+      responses:
+        '200': { description: Configuración, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySettings' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /tournaments/{tournamentId}/memory-policy:
+    parameters:
+      - { $ref: '#/components/parameters/TournamentId' }
+    get:
+      tags: [memory]
+      operationId: getTournamentMemoryPolicy
+      summary: MB-201 · Qué memoria permite un torneo
+      x-min-role: user
+      description: |
+        Un torneo sin política propia tiene la memoria apagada, `version` 0.
+      responses:
+        '200': { description: Política, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMemoryPolicy' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [memory]
+      operationId: setTournamentMemoryPolicy
+      summary: MB-201 · Fija la memoria de un torneo
+      x-min-role: organizer
+      description: |
+        Sólo quien gestiona el torneo y con las inscripciones sin cerrar (409 `rules_frozen`).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [policy, version], properties: { policy: { $ref: '#/components/schemas/MemoryPolicy' }, version: { type: integer, minimum: 0 } } } } }
+      responses:
+        '200': { description: Política, content: { application/json: { schema: { $ref: '#/components/schemas/TournamentMemoryPolicy' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/spaces:
+    get:
+      tags: [memory]
+      operationId: listMemorySpaces
+      summary: MB-201 · Mis memorias y el espacio que ocupan
+      x-min-role: user
+      description: |
+        Las de mis bots y mis ramas, y las oficiales de los equipos de los que soy miembro. Nunca las de otra persona.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '200': { description: Memorias, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceList' } } } }
+
+  /memory/spaces/{spaceId}:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySpaceId' }
+    get:
+      tags: [memory]
+      operationId: getMemorySpace
+      summary: MB-201 · Historial de una memoria
+      x-min-role: user
+      description: De la instantánea más nueva a la más antigua, por páginas. `nextBefore` es el `before` de la siguiente.
+      parameters:
+        - { name: before, in: query, schema: { type: integer, minimum: 1 } }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [memory]
+      operationId: deleteMemorySpace
+      summary: MB-201 · Borra una memoria entera
+      x-min-role: user
+      description: |
+        409 `memory_protected` si tiene instantáneas protegidas, si la usa una batalla pendiente o si es la oficial de un torneo sin terminar.
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/spaces/{spaceId}/practice:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySpaceId' }
+    put:
+      tags: [memory]
+      operationId: useMemoryBranch
+      summary: MB-201 · Usa una rama en mis próximas prácticas, o deja de usarla
+      x-min-role: user
+      description: |
+        Las prácticas que ya están en la cola no cambian.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [active], properties: { active: { type: boolean } } } } }
+      responses:
+        '200': { description: Historial, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/snapshots/{snapshotId}:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    patch:
+      tags: [memory]
+      operationId: updateMemorySnapshot
+      summary: MB-201 · Protege una instantánea o le pone una nota
+      x-min-role: user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { protected: { type: boolean }, note: { type: [string, 'null'], maxLength: 200 } } } } }
+      responses:
+        '200': { description: Instantánea, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySnapshot' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [memory]
+      operationId: deleteMemorySnapshot
+      summary: MB-201 · Borra una instantánea
+      x-min-role: user
+      description: |
+        Mismas protecciones que al borrar la memoria entera; de la oficial de un torneo sin terminar sólo se protege la última.
+      responses:
+        '204': { description: Borrada }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /memory/snapshots/{snapshotId}/export:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    get:
+      tags: [memory]
+      operationId: exportMemory
+      summary: MB-201 · Descarga una instantánea
+      x-min-role: user
+      responses:
+        '200': { description: Fichero de intercambio, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryExchange' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: La instantánea está dañada (`memory_damaged`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/snapshots/{snapshotId}/branches:
+    parameters:
+      - { $ref: '#/components/parameters/MemorySnapshotId' }
+    post:
+      tags: [memory]
+      operationId: branchMemory
+      summary: MB-201 · Copia una instantánea a una rama de pruebas nueva
+      x-min-role: user
+      description: |
+        La original no cambia. `version` la copia para otra versión del mismo bot.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 64 }, version: { type: integer, minimum: 1 } } } } }
+      responses:
+        '201': { description: Rama nueva, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { description: No cabe (`memory_quota_exceeded`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/import:
+    post:
+      tags: [memory]
+      operationId: importMemory
+      summary: MB-201 · Importa un fichero de memoria
+      x-min-role: user
+      description: |
+        Sin `tournamentId`, a una rama nueva (`name`). Con él, a la memoria oficial del torneo: sólo con las inscripciones
+        abiertas, si su política lo permite y el bot o el equipo está inscrito. Una memoria de bot pide `botId` y `version`;
+        una de equipo, `teamId`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [file], properties: { file: { $ref: '#/components/schemas/MemoryExchange' }, name: { type: string, maxLength: 64 }, tournamentId: { type: string }, botId: { type: string }, version: { type: integer, minimum: 1 }, teamId: { type: string } } } } }
+      responses:
+        '201': { description: Memoria importada, content: { application/json: { schema: { $ref: '#/components/schemas/MemorySpaceDetail' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { description: 'No cabe (`memory_quota_exceeded`) o la petición supera 1 MB (`payload_too_large`)', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/compare:
+    get:
+      tags: [memory]
+      operationId: compareMemory
+      summary: MB-201 · Compara dos instantáneas
+      x-min-role: user
+      description: |
+        `environmentDifferences` vacío = mismas condiciones: las pruebas son comparables, no garantiza el mismo resultado.
+      parameters:
+        - { name: a, in: query, required: true, schema: { type: string } }
+        - { name: b, in: query, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Diferencias, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryComparison' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: Una de las dos está dañada (`memory_damaged`), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /memory/journal:
+    get:
+      tags: [memory]
+      operationId: listMemoryJournal
+      summary: MB-201 · Registro legible de lo que aprendieron mis bots
+      x-min-role: user
+      description: |
+        Por batalla: si se guardó o por qué no, y las líneas que escribió el bot. Sin los datos guardados.
+      parameters:
+        - { $ref: '#/components/parameters/Cursor' }
+        - { $ref: '#/components/parameters/Limit' }
+      responses:
+        '200': { description: Registro, content: { application/json: { schema: { $ref: '#/components/schemas/MemoryJournal' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+    delete:
+      tags: [memory]
+      operationId: clearMemoryJournal
+      summary: MB-201 · Borra las líneas que escribieron mis bots en el registro
+      x-min-role: user
+      description: Libera lo que ocupan en la cuota. Se conserva qué pasó en cada batalla. No toca ninguna memoria.
+      responses:
+        '204': { description: Líneas borradas }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4285,10 +5818,15 @@ components:
     BuildId: { name: buildId, in: path, required: true, schema: { type: string } }
     MapId: { name: mapId, in: path, required: true, schema: { type: string } }
     BattleId: { name: battleId, in: path, required: true, schema: { type: string } }
+    TemplateId: { name: templateId, in: path, required: true, schema: { type: string } }
     TournamentId: { name: tournamentId, in: path, required: true, schema: { type: string } }
     JobId: { name: jobId, in: path, required: true, schema: { type: string } }
     SessionId: { name: sessionId, in: path, required: true, schema: { type: string } }
     Version: { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    SeasonId: { name: seasonId, in: path, required: true, schema: { type: string } } # v1x:A
+    ChampionshipId: { name: championshipId, in: path, required: true, schema: { type: string } } # v1x:A
+    MemorySpaceId: { name: spaceId, in: path, required: true, schema: { type: string } }
+    MemorySnapshotId: { name: snapshotId, in: path, required: true, schema: { type: string } }
 
   responses:
     Unauthorized:
@@ -4363,6 +5901,1010 @@ components:
       content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
 
   schemas:
+    # v1x:A · temporadas
+    Season:
+      type: object
+      required: [id, name, kind, state, startsAt, closedAt, rulesSummary, ratingProfileId, version]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { enum: [official, test] }
+        state: { enum: [draft, active, closed] }
+        startsAt: { type: string, format: date-time, nullable: true, description: 'En borrador, la prevista' }
+        closedAt: { type: string, format: date-time, nullable: true }
+        rulesSummary: { type: object, nullable: true, description: 'Con qué reglas puntúa: se copian al abrirla (`initial`, `k`, `points`, `tiebreakers`)' }
+        ratingProfileId: { type: string, nullable: true, description: 'Perfil de Elo de versiones y equipos (`assignRatingProfile`); null = reglas de V1' }
+        version: { type: integer, description: 'Se envía al modificarla' }
+    SeasonRef:
+      type: object
+      required: [id, name, kind, state]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        kind: { enum: [official, test] }
+        state: { enum: [draft, active, closed] }
+    Championship:
+      type: object
+      required: [id, seasonId, seasonKind, name, state, participantKind, template, templateName, rules, version, tournaments]
+      properties:
+        id: { type: string }
+        seasonId: { type: string }
+        seasonKind: { enum: [official, test], description: '`test`: de una temporada de pruebas; no es oficial' }
+        name: { type: string }
+        state: { enum: [draft, active, closed, cancelled] }
+        participantKind: { enum: [bot, team] }
+        template:
+          type: [object, 'null']
+          description: 'Plantilla elegida; null = las de siempre: se suman los puntos de cada torneo'
+          properties: { templateId: { type: string }, version: { type: integer } }
+        templateName: { type: [string, 'null'] }
+        rules:
+          type: [object, 'null']
+          description: 'Copia congelada al abrirlo, con su huella; null en un borrador'
+          properties:
+            scoring: { $ref: '#/components/schemas/ScoringRules' }
+            frozenAt: { type: string, format: date-time }
+            hash: { type: string }
+        version: { type: integer, description: 'Se envía al modificarlo' }
+        tournaments:
+          type: array
+          items:
+            type: object
+            required: [tournamentId, name, state, stage]
+            properties:
+              tournamentId: { type: string }
+              name: { type: string }
+              state: { type: string }
+              stage: { type: integer, description: 'Orden, desde 1' }
+        annulledAfterClose:
+          type: array
+          description: >-
+            Sólo para un administrador y con el campeonato cerrado: batallas anuladas después del cierre. Su clasificación
+            puede no ser la que tenía entonces.
+          items:
+            type: object
+            required: [battleId, tournamentId, at]
+            properties: { battleId: { type: string }, tournamentId: { type: string }, at: { type: string, format: date-time } }
+    AdminSeason:
+      allOf:
+        - $ref: '#/components/schemas/Season'
+        - type: object
+          required: [tournaments, battles, rankedBots, convertedAt, closeReason]
+          properties:
+            tournaments: { type: integer }
+            battles: { type: integer }
+            rankedBots: { type: integer }
+            convertedAt: { type: string, format: date-time, nullable: true, description: 'Cuándo pasó de oficial a pruebas' }
+            closeReason: { type: string, nullable: true }
+    ChampionStatus:
+      enum: [firm, provisional, ratified, rectified]
+      description: >-
+        `provisional`: se anuló una batalla y el campeón está por confirmar. Se conserva hasta que un administrador lo
+        ratifica o lo rectifica.
+    NamedParticipant:
+      type: object
+      required: [id, name]
+      properties: { id: { type: string }, name: { type: string } }
+    NamedParticipantOrNull:
+      oneOf: [{ $ref: '#/components/schemas/NamedParticipant' }, { type: 'null' }]
+    TableChange:
+      type: object
+      required: [id, name, before, after]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        before: { type: object, description: 'Puesto 0: no estaba', properties: { rank: { type: integer }, total: { type: number } } }
+        after: { type: object, properties: { rank: { type: integer }, total: { type: number } } }
+    AnnulmentPlan:
+      type: object
+      required: [battleId, tournament, ratings, table, champion, championship, laterMatches, confirmPhrase]
+      properties:
+        battleId: { type: string }
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        ratings:
+          type: array
+          description: 'Elo que se devuelve. Vacío: no había movido ninguno, y ya no lo moverá.'
+          items:
+            type: object
+            required: [scope, name, from, to]
+            properties: { scope: { enum: [bot, bot_version, team] }, name: { type: string }, from: { type: number }, to: { type: number } }
+        table: { type: array, description: 'Filas que cambian en la tabla del torneo', items: { $ref: '#/components/schemas/TableChange' } }
+        champion:
+          type: [object, 'null']
+          description: 'Sólo si el torneo ha terminado. `status` es el estado en que queda.'
+          properties:
+            current: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+            computed: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+            status: { $ref: '#/components/schemas/ChampionStatus' }
+        championship:
+          type: [object, 'null']
+          description: 'El campeonato del torneo, recalculado con sus reglas fijadas'
+          properties:
+            id: { type: string }
+            name: { type: string }
+            state: { type: string }
+            changes: { type: array, items: { $ref: '#/components/schemas/TableChange' } }
+        laterMatches:
+          type: array
+          description: 'Cruces emparejados a partir de este resultado. No se rehacen.'
+          items:
+            type: object
+            required: [id, round, home, away, played]
+            properties: { id: { type: string }, round: { type: integer }, home: { type: string }, away: { type: string }, played: { type: boolean } }
+        confirmPhrase: { type: string }
+    ChampionReview:
+      type: object
+      required: [tournament, status, version, champion, computed, participants, canRatify, canRectify, seasonClosed, championship, history, confirmPhrases]
+      properties:
+        tournament: { type: object, properties: { id: { type: string }, name: { type: string }, state: { type: string } } }
+        status: { $ref: '#/components/schemas/ChampionStatus' }
+        version: { type: integer }
+        champion: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+        computed: { allOf: [{ $ref: '#/components/schemas/NamedParticipantOrNull' }], description: 'El que sale hoy, sin las batallas anuladas' }
+        participants: { type: array, items: { $ref: '#/components/schemas/NamedParticipant' } }
+        canRatify: { type: boolean }
+        canRectify: { type: boolean }
+        seasonClosed: { type: boolean }
+        championship:
+          type: [object, 'null']
+          description: 'Lo que aporta hoy este torneo a su campeonato. Ratificar o rectificar no lo cambia.'
+          properties:
+            id: { type: string }
+            name: { type: string }
+            state: { type: string }
+            rows:
+              type: array
+              items:
+                type: object
+                properties: { id: { type: string }, name: { type: string }, rank: { type: integer }, total: { type: number }, fromTournament: { type: number } }
+        history:
+          type: array
+          description: 'De lo último a lo primero. No se borra.'
+          items:
+            type: object
+            required: [id, status, at, by, reason, battleId, previous, champion, computed]
+            properties:
+              id: { type: string }
+              status: { $ref: '#/components/schemas/ChampionStatus' }
+              at: { type: string, format: date-time }
+              by: { type: string, nullable: true }
+              reason: { type: string }
+              battleId: { type: string, nullable: true }
+              previous: { $ref: '#/components/schemas/NamedParticipant' }
+              champion: { $ref: '#/components/schemas/NamedParticipant' }
+              computed: { $ref: '#/components/schemas/NamedParticipantOrNull' }
+        confirmPhrases: { type: object, properties: { ratify: { type: string }, rectify: { type: string } } }
+    SeasonPlan:
+      type: object
+      required: [action, season, allowed, problem, blockers, unfinished, closes, tournaments, battles, rankedBots, leavesNoOfficial, confirmPhrase]
+      properties:
+        action: { enum: [activate, close, convert] }
+        season: { $ref: '#/components/schemas/Season' }
+        allowed: { type: boolean }
+        problem:
+          type: object
+          nullable: true
+          properties: { error: { type: string }, message: { type: string } }
+        blockers:
+          type: array
+          description: 'Torneos sin terminar (`tournament`), resultados aún sin aplicar (`result`), batallas anuladas con su Elo sin devolver (`annulment`) y campeonatos en juego (`championship`)'
+          items:
+            type: object
+            required: [kind, id, name, state, battles]
+            properties:
+              kind: { enum: [tournament, result, annulment, championship] }
+              id: { type: string, description: 'Del torneo, de la batalla anulada o del campeonato' }
+              name: { type: string }
+              state: { type: string }
+              battles: { type: integer }
+        unfinished:
+          type: array
+          description: 'Al pasar a pruebas: torneos y campeonatos sin terminar, que siguen en ella. Informativo: no lo impiden'
+          items: { type: object, required: [kind, id, name, state, battles], properties: { kind: { enum: [tournament, championship] }, id: { type: string }, name: { type: string }, state: { type: string }, battles: { type: integer } } }
+        closes: { allOf: [{ $ref: '#/components/schemas/Season' }], nullable: true }
+        tournaments: { type: integer }
+        battles: { type: integer }
+        rankedBots: { type: integer }
+        leavesNoOfficial: { type: boolean, description: 'El ranking público se queda sin temporada vigente' }
+        confirmPhrase: { type: string }
+    # v1x:B · reglamento
+    RuleTemplateKind: { enum: [league, championship, cup, friendly, training, teams] }
+    ScoringRules:
+      type: object
+      required: [perMatch, byPosition, multiplier, bonuses, penalties, bestResults, minParticipation, tiebreakers]
+      additionalProperties: false
+      properties:
+        perMatch:
+          type: object
+          required: [win, draw, loss, bye]
+          properties: { win: { type: number }, draw: { type: number }, loss: { type: number }, bye: { type: number } }
+        byPosition: { type: array, maxItems: 64, items: { type: number }, description: 'Puntos por puesto; sólo en campeonatos' }
+        multiplier: { type: number, description: Factor del torneo en su campeonato. Se aplica antes de elegir los mejores resultados }
+        bonuses:
+          type: array
+          items:
+            type: object
+            required: [objective, points]
+            properties:
+              objective: { enum: [enemy_kills, survivors] }
+              points: { type: number }
+              max: { type: number }
+        penalties:
+          type: array
+          items:
+            type: object
+            required: [reason, points]
+            properties: { reason: { enum: [disqualification] }, points: { type: number } }
+        bestResults: { type: [integer, 'null'], description: 'null = cuentan todos' }
+        minParticipation: { type: integer }
+        tiebreakers:
+          type: array
+          items: { enum: [points, wins, score_difference, score_for, head_to_head, best_position, fewer_penalties, seed] }
+    RuleLimits:
+      type: object
+      description: 'Campo → límite para quien organiza. Un campo que no está no se puede cambiar.'
+      additionalProperties:
+        type: object
+        properties:
+          min: { type: number }
+          max: { type: number }
+          allowed: { type: array, items: { type: string } }
+    RuleTemplate:
+      type: object
+      required: [templateId, version, kind, name, scope, mine, ownerName, editable, archived, formats, scoring, organizerLimits, updatedAt]
+      properties:
+        templateId: { type: string, format: uuid }
+        version: { type: integer }
+        kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        name: { type: string }
+        scope: { enum: [platform, organizer] }
+        mine: { type: boolean }
+        ownerName: { type: [string, 'null'] }
+        editable: { type: boolean, description: Quien pregunta puede guardar versiones nuevas }
+        archived: { type: boolean }
+        formats: { type: array, items: { type: string }, description: Formatos de torneo que la admiten }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+        updatedAt: { type: string, format: date-time }
+    RuleTemplateFile:
+      type: object
+      required: [format, formatVersion, kind, name, scoring]
+      additionalProperties: false
+      properties:
+        format: { const: s9-arena-rule-template }
+        formatVersion: { const: 1 }
+        kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        name: { type: string, minLength: 1, maxLength: 64 }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        organizerLimits: { $ref: '#/components/schemas/RuleLimits' }
+    TournamentRules:
+      type: object
+      required: [state, version, template, customized, scoring, availableKinds, canChange]
+      properties:
+        state: { enum: [default, chosen, frozen] }
+        version: { type: integer }
+        template:
+          type: [object, 'null']
+          properties:
+            templateId: { type: [string, 'null'], format: uuid, description: null si es de un organizador y quien pregunta no puede verla }
+            version: { type: integer }
+            name: { type: [string, 'null'], description: null en el mismo caso }
+            kind: { $ref: '#/components/schemas/RuleTemplateKind' }
+        customized: { type: boolean, description: Con ajustes sobre la plantilla }
+        scoring: { $ref: '#/components/schemas/ScoringRules' }
+        availableKinds: { type: array, items: { $ref: '#/components/schemas/RuleTemplateKind' } }
+        canChange: { type: boolean, description: Las inscripciones siguen abiertas }
+        frozenAt: { type: string, format: date-time }
+        hash: { type: string, description: Huella SHA-256 de las reglas fijadas }
+    PointsTableRow:
+      type: object
+      required: [rank, name, participantId, total, contributions, tiebreak]
+      properties:
+        rank: { type: integer }
+        name: { type: string }
+        participantId: { type: [string, 'null'] }
+        total: { type: number }
+        wins: { type: integer }
+        draws: { type: integer }
+        losses: { type: integer }
+        scoreDiff: { type: number }
+        contributions:
+          type: array
+          items:
+            type: object
+            required: [ref, label, raw, multiplied, counted]
+            properties:
+              ref: { type: string }
+              label: { type: string }
+              raw: { type: number }
+              multiplied: { type: number }
+              counted: { type: boolean, description: 'false = descartado por no estar entre los mejores' }
+        tiebreak:
+          type: [object, 'null']
+          properties: { rule: { type: string }, value: { type: [number, string] } }
+    # v1x:C · Elo
+    RatingLadderRow:
+      type: object
+      required: [rank, subjectId, name, botId, version, rating, wins, losses, draws, status]
+      properties:
+        rank: { type: [integer, 'null'], description: 'null si es provisional o está inactivo' }
+        subjectId: { type: [string, 'null'], description: 'null = bot privado' }
+        name: { type: string }
+        botId: { type: [string, 'null'] }
+        version: { type: [integer, 'null'] }
+        rating: { type: number }
+        wins: { type: integer }
+        losses: { type: integer }
+        draws: { type: integer }
+        status: { enum: [ranked, provisional, inactive] }
+    RatingLadder:
+      type: object
+      required: [scope, seasonId, mode, profile, total, rows]
+      properties:
+        scope: { enum: [bot, bot_version, team] }
+        seasonId: { type: [string, 'null'], description: 'null = se pidió la vigente y no hay ninguna oficial abierta' }
+        mode: { type: string }
+        profile:
+          type: [object, 'null']
+          description: Reglas de la temporada en este ámbito (null = las de V1)
+          properties:
+            name: { type: string }
+            initial: { type: number }
+            k: { type: number }
+            modes: { type: array, items: { type: string } }
+            teamSizes: { type: array, items: { type: integer } }
+            minBattles: { type: integer }
+            inactivityDays: { type: [integer, 'null'] }
+        total: { type: integer }
+        rows: { type: array, items: { $ref: '#/components/schemas/RatingLadderRow' } }
+    ScopedRatingEvent:
+      type: object
+      required: [battleId, before, delta, after, reverted, at, botVersion, rival, members]
+      properties:
+        battleId: { type: string }
+        before: { type: number }
+        delta: { type: number }
+        after: { type: number }
+        reverted: { type: boolean }
+        at: { type: string, format: date-time }
+        botVersion: { type: [integer, 'null'], description: Sólo en el Elo individual }
+        rival:
+          type: [object, 'null']
+          description: Sólo en el de equipo
+          properties: { teamId: { type: string }, name: { type: string } }
+        members:
+          type: [array, 'null']
+          description: Sólo en el de equipo, quién jugó
+          items:
+            type: object
+            required: [botId, name, version]
+            properties:
+              botId: { type: [string, 'null'], description: 'null = bot privado' }
+              name: { type: string }
+              version: { type: [integer, 'null'] }
+    ScopedRatingHistory:
+      type: object
+      required: [scope, seasonId, mode, subjectId, subject, rating, base, events]
+      properties:
+        scope: { enum: [bot, bot_version, team] }
+        seasonId: { type: [string, 'null'], description: 'null = se pidió la vigente y no hay ninguna oficial abierta' }
+        mode: { type: string }
+        subjectId: { type: string }
+        subject:
+          type: object
+          required: [subjectId, name, version]
+          properties:
+            subjectId: { type: string }
+            name: { type: string }
+            version: { type: [integer, 'null'] }
+        rating: { type: [number, 'null'], description: 'null si aún no ha puntuado' }
+        base:
+          type: [object, 'null']
+          description: De dónde partió; con los cambios no anulados basta para reconstruir la valoración
+          properties:
+            value: { type: number }
+            fromSeasonId: { type: [string, 'null'] }
+            inherited: { type: [number, 'null'] }
+        events: { type: array, items: { $ref: '#/components/schemas/ScopedRatingEvent' } }
+    RatingProfileInput:
+      type: object
+      required: [name, initial, k, modes, teamSizes, minBattles, carry]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 64 }
+        initial: { type: number, minimum: 100, maximum: 3000 }
+        k: { type: number, minimum: 1, maximum: 100 }
+        modes: { type: array, minItems: 1, items: { enum: [deathmatch, team_deathmatch] } }
+        teamSizes: { type: array, minItems: 1, items: { type: integer, minimum: 1, maximum: 4 } }
+        minBattles: { type: integer, minimum: 0, maximum: 1000 }
+        inactivityDays: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        carry:
+          type: object
+          required: [policy]
+          properties:
+            policy: { enum: [reset, keep, partial], description: '`partial` se guarda pero no se puede asignar' }
+            fraction: { type: number, minimum: 0.05, maximum: 0.95 }
+            fromSeasonId: { type: string }
+    RatingProfile:
+      allOf:
+        - { $ref: '#/components/schemas/RatingProfileInput' }
+        - type: object
+          required: [id, version, formula, assignable, examples]
+          properties:
+            id: { type: string }
+            version: { type: integer }
+            formula: { enum: [elo_v1] }
+            assignable: { type: boolean, description: 'false: pendiente de revisión deportiva' }
+            examples:
+              type: object
+              required: [evenWin, previous, opensAt]
+              properties:
+                evenWin: { type: number, description: Lo que sube quien gana a un rival con su mismo Elo }
+                previous: { type: number }
+                opensAt: { type: number, description: Con cuánto empezaría quien acabó con `previous` }
+    RatingProfiles:
+      type: object
+      required: [profiles, seasons, limits, defaults]
+      properties:
+        profiles: { type: array, items: { $ref: '#/components/schemas/RatingProfile' } }
+        seasons:
+          type: array
+          items:
+            type: object
+            required: [seasonId, name, kind, state, active, locked, profile, assignedAt]
+            properties:
+              seasonId: { type: string }
+              name: { type: string }
+              kind: { enum: [official, test] }
+              state: { enum: [draft, active, closed] }
+              active: { type: boolean, description: 'La oficial abierta' }
+              locked: { type: boolean, description: 'Cerrada, o ya con batallas puntuadas: sus reglas no cambian' }
+              profile:
+                anyOf: [{ $ref: '#/components/schemas/RatingProfile' }, { type: 'null' }]
+                description: Copia congelada; null = reglas de V1
+              assignedAt: { type: [string, 'null'], format: date-time }
+        limits: { type: object }
+        defaults: { type: object, properties: { initial: { type: number }, k: { type: number } } }
+    RatingComparison:
+      type: object
+      required: [seasonId, mode, ok, beforeScopes, outsideProfile, scopes]
+      properties:
+        seasonId: { type: string }
+        mode: { type: string }
+        ok: { type: boolean, description: Ninguna diferencia }
+        beforeScopes: { type: integer, description: 'Batallas jugadas antes de que existieran el Elo de versión y el de equipo. No es una diferencia' }
+        outsideProfile: { type: integer, description: 'Batallas que el perfil de la temporada deja fuera de esos dos Elo. No es una diferencia' }
+        scopes:
+          type: array
+          items:
+            type: object
+            required: [scope, battles, subjects, total, differences]
+            properties:
+              scope: { enum: [bot, bot_version, team] }
+              battles: { type: integer }
+              subjects: { type: integer }
+              total: { type: integer }
+              differences:
+                type: array
+                description: Las 100 primeras
+                items:
+                  type: object
+                  required: [kind, subjectId, name, battleId, stored, recomputed]
+                  properties:
+                    kind: { enum: [delta, chain, rating, record, missing_battle, unexpected_battle, standings] }
+                    subjectId: { type: [string, 'null'] }
+                    name: { type: [string, 'null'] }
+                    battleId: { type: [string, 'null'] }
+                    stored: { type: [string, 'null'] }
+                    recomputed: { type: [string, 'null'] }
+    # v1x:D · alineaciones
+    RosterPolicy:
+      type: object
+      required: [policy, starters, maxReserves, lockMinutesBefore, maxChanges, allow, reveal, scope, windows, firstMatchAt, roundIntervalMinutes]
+      properties:
+        policy: { type: string, enum: [closed, evolving, per_round, strategic, custom] }
+        starters: { type: integer, description: Lo fijan las reglas del torneo }
+        maxReserves: { type: integer, minimum: 0, maximum: 12 }
+        lockMinutesBefore: { type: integer, minimum: 0, maximum: 10080 }
+        maxChanges: { type: [integer, 'null'], minimum: 0, maximum: 16 }
+        allow:
+          type: object
+          properties:
+            code: { type: boolean }
+            chassis: { type: boolean }
+            weapons: { type: boolean }
+            equipment: { type: boolean }
+        reveal: { type: string, enum: [at_lock, at_start] }
+        scope: { type: string, enum: [default_only, next_round, any_match] }
+        windows:
+          type: object
+          description: Periodo por parte (code, chassis, weapons, equipment); ausente = siempre que esté permitida
+          additionalProperties:
+            type: object
+            properties:
+              from: { type: [string, 'null'], format: date-time }
+              until: { type: [string, 'null'], format: date-time }
+        firstMatchAt: { type: [string, 'null'], format: date-time }
+        roundIntervalMinutes: { type: integer, minimum: 0, maximum: 43200 }
+    RosterPolicyInput:
+      type: object
+      required: [policy, version]
+      properties:
+        policy:
+          type: [object, 'null']
+          description: Los campos de RosterPolicy; `starters` se ignora. Nulo = sin política (V1)
+          additionalProperties: true
+        version: { type: integer, minimum: 0, description: 'La que se leyó; 0 si no había política' }
+    RosterPolicyState:
+      type: object
+      required: [tournamentId, teamSize, policy, version, editable]
+      properties:
+        tournamentId: { type: string }
+        teamSize: { type: [integer, 'null'] }
+        policy: { anyOf: [{ $ref: '#/components/schemas/RosterPolicy' }, { type: 'null' }] }
+        version: { type: integer }
+        editable: { type: boolean, description: 'Aún no hay equipos inscritos' }
+    LineupBotRef:
+      type: object
+      required: [botId, version]
+      properties:
+        botId: { type: string }
+        version: { type: integer, minimum: 1 }
+    LineupInput:
+      type: object
+      required: [starters, version]
+      properties:
+        starters:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            required: [slot, botId, version]
+            properties:
+              slot: { type: integer, minimum: 1 }
+              botId: { type: string }
+              version: { type: integer, minimum: 1 }
+        reserves: { type: array, maxItems: 16, items: { $ref: '#/components/schemas/LineupBotRef' } }
+        formationId: { type: [string, 'null'], description: 'Del equipo y para cualquier mapa. Se guarda una copia' }
+        version: { type: integer, minimum: 0, description: 'La que se leyó; 0 si no había nada guardado' }
+    LineupChoice:
+      type: object
+      required: [starters, reserves]
+      properties:
+        starters:
+          type: array
+          items:
+            type: object
+            required: [slot, bot]
+            properties:
+              slot: { type: integer }
+              bot: { $ref: '#/components/schemas/LineupBotRef' }
+        reserves: { type: array, items: { $ref: '#/components/schemas/LineupBotRef' } }
+    TeamLineup:
+      allOf:
+        - { $ref: '#/components/schemas/LineupChoice' }
+        - type: object
+          properties:
+            formationId: { type: [string, 'null'] }
+            formation: { $ref: '#/components/schemas/ChosenFormation', description: 'Copia que se usará, aunque la formación se borre' }
+            state: { type: string, enum: [draft, locked] }
+            lockedAt: { type: [string, 'null'], format: date-time }
+            resolution: { type: [object, 'null'], additionalProperties: true }
+            version: { type: integer }
+            issues: { type: array, items: { type: object, additionalProperties: true } }
+    TeamLineups:
+      type: object
+      description: Sólo para miembros del equipo y administradores
+      required: [tournament, team, serverTime, policy, canEdit, roster, reservesEditable, reservesVersion, default, matches, history]
+      properties:
+        tournament: { type: object, additionalProperties: true }
+        team: { type: object, additionalProperties: true }
+        serverTime: { type: string, format: date-time }
+        policy: { $ref: '#/components/schemas/RosterPolicy' }
+        canEdit: { type: boolean }
+        reservesEditable: { type: boolean }
+        reservesVersion: { type: integer }
+        roster:
+          type: array
+          items:
+            type: object
+            properties:
+              botId: { type: string }
+              name: { type: string }
+              reserve: { type: boolean }
+              own: { type: boolean }
+              versions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    version: { type: integer }
+                    unavailable: { type: [string, 'null'] }
+        default:
+          type: object
+          properties:
+            editable: { type: boolean }
+            lineup: { anyOf: [{ $ref: '#/components/schemas/TeamLineup' }, { type: 'null' }] }
+            fallback: { $ref: '#/components/schemas/LineupChoice' }
+        matches:
+          type: array
+          items:
+            type: object
+            properties:
+              matchId: { type: string }
+              round: { type: integer }
+              side: { type: string, enum: [home, away] }
+              opponent: { type: [string, 'null'] }
+              startsAt: { type: string, format: date-time }
+              lockAt: { type: string, format: date-time }
+              locked: { type: boolean }
+              started: { type: boolean }
+              editable: { type: boolean }
+              lineup: { anyOf: [{ $ref: '#/components/schemas/TeamLineup' }, { type: 'null' }] }
+        history: { type: array, items: { type: object, additionalProperties: true } }
+    MatchLineups:
+      type: object
+      required: [matchId, startsAt, lockAt, reveal, revealed, teams]
+      properties:
+        matchId: { type: string }
+        startsAt: { type: string, format: date-time }
+        lockAt: { type: string, format: date-time }
+        reveal: { type: string, enum: [at_lock, at_start] }
+        revealed: { type: boolean }
+        teams:
+          type: array
+          description: Vacía hasta que se revela
+          items:
+            type: object
+            properties:
+              teamId: { type: string }
+              name: { type: [string, 'null'] }
+              starters:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    slot: { type: integer }
+                    botId: { type: [string, 'null'] }
+                    name: { type: [string, 'null'] }
+                    version: { type: [integer, 'null'] }
+    LineupPreset:
+      type: object
+      required: [name, starters]
+      properties:
+        id: { type: string, readOnly: true }
+        name: { type: string, minLength: 1, maxLength: 48 }
+        mode: { type: [string, 'null'] }
+        mapId: { type: [string, 'null'] }
+        side: { type: [string, 'null'], enum: [home, away, null] }
+        starters: { type: array, maxItems: 16, items: { type: string } }
+        reserves: { type: array, maxItems: 16, items: { type: string } }
+    LineupPresets:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/LineupPreset' } }
+    # v1x:E · mapas y despliegue
+    FormationSlot:
+      type: object
+      description: 'Metros y radianes desde el centro de la zona de salida; `forward` apunta al rival.'
+      required: [slot, forward, right, heading, turretHeading]
+      properties:
+        slot: { type: integer, minimum: 1, maximum: 8 }
+        forward: { type: number }
+        right: { type: number }
+        heading: { type: number }
+        turretHeading: { type: number }
+    FormationMap:
+      type: object
+      nullable: true
+      required: [mapId, mapVersion]
+      properties:
+        mapId: { type: string }
+        mapVersion: { type: integer, minimum: 1 }
+    Formation:
+      type: object
+      required: [id, ownerTeamId, name, shape, slots, map, version]
+      properties:
+        id: { type: string }
+        ownerTeamId: { type: string, nullable: true }
+        name: { type: string, maxLength: 64 }
+        shape: { enum: [line, column, wedge, custom] }
+        slots: { type: array, items: { $ref: '#/components/schemas/FormationSlot' } }
+        map: { $ref: '#/components/schemas/FormationMap' }
+        version: { type: integer }
+    FormationInput:
+      type: object
+      required: [name, shape, slots]
+      properties:
+        name: { type: string, maxLength: 64 }
+        shape: { enum: [line, column, wedge, custom] }
+        slots: { type: array, minItems: 1, maxItems: 8, items: { $ref: '#/components/schemas/FormationSlot' } }
+        map: { $ref: '#/components/schemas/FormationMap' }
+        teamId: { type: string, nullable: true, description: Sólo al crear }
+        version: { type: integer, description: 'Obligatoria al cambiar: la que leíste' }
+    MapPolicyConfig:
+      type: object
+      required: [schema, policy, sidePolicy, secret]
+      properties:
+        schema: { enum: [1] }
+        policy: { enum: [fixed, draw, rotation, per_round, home_choice, veto, generated] }
+        sidePolicy: { enum: [fixed, draw, swap, home_away, opponent_of_map_choice] }
+        secret: { type: boolean }
+        fixedMapId: { type: string }
+        byRound: { type: array, maxItems: 64, items: { type: string } }
+        chooser: { enum: [home, alternate] }
+        generated:
+          type: object
+          required: [widthM, heightM, wallDensity]
+          properties:
+            widthM: { type: number, minimum: 60, maximum: 200 }
+            heightM: { type: number, minimum: 50, maximum: 150 }
+            wallDensity: { type: number, minimum: 0, maximum: 1 }
+    TournamentMapPolicy:
+      type: object
+      required: [config, version, pool, games, editable]
+      properties:
+        config: { nullable: true, allOf: [{ $ref: '#/components/schemas/MapPolicyConfig' }] }
+        version: { type: integer, description: '0 = sin política' }
+        pool: { type: array, items: { type: string } }
+        games: { type: integer, description: Juegos por enfrentamiento }
+        commitment: { type: string, description: 'SHA-256 de `nonce`, público desde el principio' }
+        nonce: { type: string, description: 'Semilla de los sorteos; sólo con el torneo terminado o cancelado' }
+        editable: { type: boolean }
+    MapPreferences:
+      type: object
+      required: [favourites, vetoes, side]
+      properties:
+        favourites: { type: array, items: { type: string } }
+        vetoes: { type: array, items: { type: string } }
+        side: { type: string, nullable: true, enum: [red, blue, null] }
+    ChosenFormation:
+      type: object
+      nullable: true
+      required: [formationId, name, version]
+      properties:
+        formationId: { type: string }
+        name: { type: string }
+        version: { type: integer }
+    TournamentSetup:
+      type: object
+      required: [participantId, name, bots, preferences, formation, formationByMap, mapWarnings, editable, captainOnly, version]
+      properties:
+        participantId: { type: string, description: Bot o equipo }
+        name: { type: string }
+        bots:
+          type: array
+          items:
+            type: object
+            required: [slot, botId, name, radiusM]
+            properties:
+              slot: { type: integer }
+              botId: { type: string }
+              name: { type: string }
+              radiusM: { type: number, nullable: true }
+        preferences: { $ref: '#/components/schemas/MapPreferences' }
+        formation: { $ref: '#/components/schemas/ChosenFormation' }
+        formationByMap: { type: object, additionalProperties: { $ref: '#/components/schemas/ChosenFormation' } }
+        mapWarnings:
+          type: array
+          nullable: true
+          description: 'Lo que se adaptará en cada mapa conocido. Nulo con mapa secreto o generado: no se ha mirado ninguno.'
+          items:
+            type: object
+            required: [mapId, side, message]
+            properties:
+              mapId: { type: string }
+              side: { type: string }
+              message: { type: string }
+        editable: { type: boolean }
+        captainOnly: { type: boolean, description: 'Es de un equipo tuyo que capitanea otra persona: se ve, pero no se cambia' }
+        version: { type: integer, description: '0 = sin guardar' }
+    TournamentSetupInput:
+      type: object
+      required: [version, preferences]
+      properties:
+        version: { type: integer, minimum: 0 }
+        preferences: { $ref: '#/components/schemas/MapPreferences' }
+        formationId: { type: string, nullable: true }
+        formationByMap: { type: object, additionalProperties: { type: string } }
+        botOrder: { type: array, items: { type: string }, description: 'Bots inscritos en el orden de sus puestos. Sin él, se conserva el guardado.' }
+    MapDecisionView:
+      type: object
+      required: [battleId, matchId, round, gameIndex, homeTeam, map, trace]
+      properties:
+        battleId: { type: string }
+        matchId: { type: string }
+        round: { type: integer }
+        gameIndex: { type: integer }
+        homeTeam: { enum: [A, B], description: 'Bando del local: A = rojo, B = azul' }
+        map:
+          type: object
+          nullable: true
+          properties:
+            mapId: { type: string }
+            mapVersion: { type: integer }
+            name: { type: string }
+        trace:
+          type: array
+          nullable: true
+          description: 'Pasos de la elección. Nulo mientras quede por jugar un juego del enfrentamiento con mapa secreto.'
+          items:
+            type: object
+            required: [step, by]
+            properties:
+              step: { type: string }
+              by: { enum: [home, away, system] }
+              mapId: { type: string }
+    BattleDeployment:
+      type: object
+      required: [schema, poses, adjustments, hash]
+      properties:
+        schema: { enum: [1] }
+        poses:
+          type: array
+          items:
+            type: object
+            required: [botId, x, y, heading, turretHeading]
+            properties:
+              botId: { type: string }
+              x: { type: number }
+              y: { type: number }
+              heading: { type: number }
+              turretHeading: { type: number }
+        adjustments:
+          type: array
+          items:
+            type: object
+            required: [botId, reason, fallback]
+            properties:
+              botId: { type: string }
+              reason: { type: string }
+              fallback: { enum: [nearest_valid, map_spawn] }
+        hash: { type: string }
+    # v1x:F · memoria
+    MemoryPolicy:
+      type: object
+      required: [enabled, start, inherit, allowImport, allowExport, maxBytes, maxWritesPerBattle, keepSnapshots]
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        start: { enum: [empty, previous] }
+        inherit: { type: boolean }
+        allowImport: { type: boolean }
+        allowExport: { type: boolean }
+        maxBytes: { type: integer }
+        maxWritesPerBattle: { type: integer }
+        keepSnapshots: { type: integer }
+    MemorySettings:
+      type: object
+      required: [practice, accountMaxBytes, version]
+      properties:
+        practice: { $ref: '#/components/schemas/MemoryPolicy' }
+        accountMaxBytes: { type: integer, minimum: 0, maximum: 33554432 }
+        version: { type: integer }
+    TournamentMemoryPolicy:
+      type: object
+      properties:
+        policy: { $ref: '#/components/schemas/MemoryPolicy' }
+        version: { type: integer }
+        canEdit: { type: boolean }
+    MemorySpace:
+      type: object
+      properties:
+        id: { type: string }
+        scope: { enum: [bot_version, team] }
+        kind: { enum: [official, practice, branch] }
+        botId: { type: [string, 'null'] }
+        botName: { type: [string, 'null'] }
+        version: { type: [integer, 'null'] }
+        teamId: { type: [string, 'null'] }
+        teamName: { type: [string, 'null'] }
+        tournamentId: { type: [string, 'null'] }
+        tournamentName: { type: [string, 'null'] }
+        name: { type: [string, 'null'], description: Nombre de la rama }
+        inPractice: { type: boolean }
+        canManage: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    MemorySpaceList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/MemorySpace'
+              - type: object
+                properties:
+                  snapshots: { type: integer }
+                  bytes: { type: integer }
+                  lastSavedAt: { type: [string, 'null'], format: date-time }
+        nextCursor: { type: string }
+        usedBytes: { type: integer, description: 'Lo que ocupa mi cuenta, sin comprimir: datos, cambios de cada batalla y registro' }
+        journalBytes: { type: integer, description: 'Parte de `usedBytes` que es del registro' }
+        maxBytes: { type: integer }
+        practiceEnabled: { type: boolean }
+    MemorySnapshot:
+      type: object
+      properties:
+        id: { type: string }
+        n: { type: integer }
+        parentId: { type: [string, 'null'] }
+        kind: { enum: [battle, inherit, import, copy] }
+        memorySchema: { type: string }
+        bytes: { type: integer, description: Tamaño de los datos }
+        countedBytes: { type: integer, description: 'Lo que cuenta para la cuota: datos y cambios que aportó la batalla' }
+        storedBytes: { type: integer }
+        sha256: { type: string }
+        environment: { type: [object, 'null'] }
+        battleId: { type: [string, 'null'] }
+        protected: { type: boolean }
+        note: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    MemorySpaceDetail:
+      allOf:
+        - $ref: '#/components/schemas/MemorySpace'
+        - type: object
+          properties:
+            canExport: { type: boolean }
+            keepSnapshots: { type: integer }
+            snapshotCount: { type: integer }
+            nextBefore: { type: integer }
+            snapshots: { type: array, items: { $ref: '#/components/schemas/MemorySnapshot' } }
+    MemoryExchange:
+      type: object
+      description: 'Sólo datos JSON. `sha256` es la huella del fichero entero sin ese campo.'
+      required: [format, formatVersion, exportedAt, space, bot, memorySchema, environment, data, sha256]
+      properties:
+        format: { const: s9-arena-memory }
+        formatVersion: { const: 1 }
+        exportedAt: { type: string, format: date-time }
+        space: { type: object }
+        bot: { type: [object, 'null'] }
+        memorySchema: { type: string }
+        environment: { type: object }
+        data: { type: object }
+        sha256: { type: string }
+    MemoryComparison:
+      type: object
+      properties:
+        a: { $ref: '#/components/schemas/MemorySnapshot' }
+        b: { $ref: '#/components/schemas/MemorySnapshot' }
+        sameSchema: { type: boolean }
+        environmentDifferences: { type: array, items: { enum: [engineVersion, rulesHash, mapChecksum, seed] } }
+        equalKeys: { type: integer }
+        differentKeys: { type: integer }
+        changes:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              a: { type: [string, 'null'] }
+              b: { type: [string, 'null'] }
+    MemoryJournal:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              battleId: { type: string }
+              botId: { type: string }
+              botName: { type: string }
+              version: { type: integer }
+              kind: { enum: [official, practice] }
+              individual: { $ref: '#/components/schemas/MemoryOutcome' }
+              team:
+                oneOf:
+                  - $ref: '#/components/schemas/MemoryOutcome'
+                  - type: 'null'
+              lines: { type: array, items: { type: string } }
+              createdAt: { type: string, format: date-time }
+        nextCursor: { type: string }
+    MemoryOutcome:
+      enum: [saved, displaced, nothing, invalid, incompatible, too_big, space_full, account_full, branch_deleted, disqualified, not_counted, storage_failed]
     Error:
       type: object
       required: [error, message]
@@ -4915,6 +7457,9 @@ components:
         mapPool: { type: array, items: { type: string } }
         roundsPerPairing: { type: integer, minimum: 1, description: 'Con intercambio de lados (cap. 19.2). Si se omite, 1. Máximo configurable (TD-085): el vigente está en `creationLimits` de listTournaments.' }
         entriesCloseAt: { type: string, format: date-time }
+        # v1x:A · temporadas
+        seasonId: { type: string, description: 'Temporada en la que cuenta. Si se omite, la oficial abierta; sin ninguna, 409 season_closed' }
+        purpose: { enum: [official, friendly, test], default: official, description: 'Sólo `official` mueve el Elo y la clasificación de su temporada' }
         seedCommitment:
           type: string
           description: 'Hash del lote de semillas, publicado ANTES del cierre (commit-reveal, E9/T9.4).'
@@ -4956,6 +7501,19 @@ components:
             state: { enum: [draft, open, closed, running, finished, cancelled] }
             seedsRevealed: { type: array, items: { type: string }, description: '#264 · lote de semillas; sólo con el torneo `finished` o `cancelled`. Antes sale su compromiso (`seedCommitment`), que se fija como muy tarde al cerrar inscripciones.' }
             rules: { $ref: '#/components/schemas/BattleRules' }
+            # v1x:A · temporadas (`seasonId` y `purpose` están en TournamentInput)
+            championshipId: { type: string, nullable: true, description: 'null también si el campeonato es un borrador y quien pregunta no es administrador' }
+            stage: { type: integer, nullable: true, description: 'Orden dentro del campeonato, desde 1' }
+            season: { allOf: [{ $ref: '#/components/schemas/SeasonRef' }], description: 'Sólo en getTournament' }
+            championship: { type: object, nullable: true, description: 'Sólo en getTournament', properties: { id: { type: string }, name: { type: string } } }
+            seasonLocked: { type: boolean, description: 'Sólo en getTournament: ya no puede cambiar de temporada' }
+            championReview:
+              type: object
+              nullable: true
+              description: 'Sólo en getTournament. null mientras el campeón sea firme. Sin motivo ni quién lo decidió.'
+              properties:
+                status: { enum: [provisional, ratified, rectified] }
+                champion: { type: object, properties: { id: { type: string, nullable: true }, name: { type: string } } }
             battlePlan:
               type: object
               description: 'TD-085 · sólo en getTournament: batallas del torneo completo con lo inscrito ahora.'
@@ -5047,10 +7605,12 @@ components:
         status: { enum: [scheduled, running, finished, failed] }
         official: { type: boolean, description: 'Las no oficiales no afectan al rating.' }
         mode: { type: string }
-        mapId: { type: string }
+        mapId: { type: string, description: 'Falta en una batalla con mapa secreto que no ha empezado.' }
         mapVersion: { type: integer }
         rulesetId: { type: string }
         mapName: { type: string, description: 'UX-D · nombre del mapa para la UI.' }
+        annulled: { type: boolean, description: 'Presente y true si un administrador anuló el resultado: no cuenta en ningún sitio' }
+        ratingReturnPending: { type: boolean, description: 'Sólo en getBattle, a un administrador y si está anulada: su Elo aún no se ha devuelto' }
         createdAt: { type: string, format: date-time }
         participants:
           type: array
@@ -5405,7 +7965,7 @@ components:
 
     RatingHistory:
       type: object
-      required: [botId, seasonId, mode, rating, events, seasons]
+      required: [botId, seasonId, mode, rating, events, seasons, seasonDetails]
       properties:
         botId: { type: string }
         seasonId: { type: string }
@@ -5414,6 +7974,7 @@ components:
         ratingAt: { type: number, description: 'Solo si se pidió ?at=: rating reconstruido a esa fecha' }
         events: { type: array, items: { $ref: '#/components/schemas/RatingEvent' } }
         seasons: { type: array, items: { type: string }, description: 'Temporadas que se pueden consultar: la vigente, primero, y las que tienen eventos de este bot en cualquier modo' }
+        seasonDetails: { type: array, items: { $ref: '#/components/schemas/SeasonRef' }, description: 'Nombre, tipo y estado de las de `seasons`, en el mismo orden' }
 
     # W-19 · reglas de plataforma. Sin `chassis`: sin chasis no hay bot.
     ForbiddableCategory: { enum: [movement, power, sensor, weapon, ammo, mine, armor, radio, utility] }
