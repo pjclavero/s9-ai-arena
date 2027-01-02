@@ -229,13 +229,19 @@ async function play(kind: Kind, heavy: boolean, ticks: number, proxyUrl: string,
 
   const shots: Snapshot[] = [];
   let sampling = true;
-  let sampleError: unknown;
+  // Al cerrar, `docker stats` falla si un contenedor ya no está. Una lectura perdida no importa; demasiadas, sí (abajo).
+  let lostSamples = 0;
   const sampler = (async () => {
     while (sampling) {
-      if (battle.tick > 0) shots.push(await snapshot());
+      if (battle.tick > 0) {
+        await snapshot().then(
+          (s) => shots.push(s),
+          () => lostSamples++,
+        );
+      }
       await new Promise((r) => setTimeout(r, SAMPLE_MS));
     }
-  })().catch((e) => (sampleError = e));
+  })();
   const moved = activity(battle, ticks);
   const loop = monitorEventLoopDelay({ resolution: 5 });
   const mark = () => ({ cpu: process.cpuUsage(), at: performance.now() });
@@ -277,14 +283,14 @@ async function play(kind: Kind, heavy: boolean, ticks: number, proxyUrl: string,
     const processMs = (end.cpu.user + end.cpu.system - start!.cpu.user - start!.cpu.system) / 1000;
     sampling = false;
     await sampler;
-    if (sampleError) throw sampleError;
 
     if (out.result.ticks < ticks) throw new Error(`${kind}: acabó en el tick ${out.result.ticks}`);
     // Con bots pesados, un descalificado es un resultado; con los normales, una medida que no vale.
     if (!heavy && out.result.disqualified.length > 0)
       throw new Error(`${kind}: descalificados ${out.result.disqualified}`);
     const full = shots.filter((s) => s.memMiB.length === bots.length);
-    if (full.length < (ticks / TICK_HZ / (SAMPLE_MS / 1000)) * 0.3) throw new Error(`${kind}: faltan lecturas`);
+    if (full.length < (ticks / TICK_HZ / (SAMPLE_MS / 1000)) * 0.3)
+      throw new Error(`${kind}: ${lostSamples} lecturas perdidas`);
     const startup = new Map(await startupMs!);
     const cpuMs = bots.map((id) => (out.cpuMsByBot![id] ?? NaN) - (startup.get(id) ?? NaN));
     if (cpuMs.some((x) => !(x > 0))) throw new Error(`${kind}: contenedor sin CPU medida: ${cpuMs}`);
@@ -300,6 +306,7 @@ async function play(kind: Kind, heavy: boolean, ticks: number, proxyUrl: string,
       kind,
       heavy,
       disqualified: out.result.disqualified.length,
+      lostSamples,
       startupCpuMs: bots.map((id) => startup.get(id)!),
       ticks: out.result.ticks,
       seconds,
@@ -365,7 +372,14 @@ if (only) {
     console.error(`${name}: medida`);
     return JSON.parse(line.slice(MARK.length));
   };
-  const all = RUNS.map(alone);
+  const out = option("--out");
+  if (out) mkdirSync(out, { recursive: true });
+  const all: Sample[] = [];
+  for (const name of RUNS) {
+    all.push(alone(name));
+    // Tras cada batalla: si otra falla, lo medido no se pierde.
+    if (out) writeFileSync(join(out, "containers.json"), JSON.stringify(all, null, 1));
+  }
   const columns = [all[0], all[3], all[1], all[2], all[4], all[5]];
   const f = (x: number, digits = 2) => x.toFixed(digits);
   const ms = (x: object) =>
@@ -398,10 +412,5 @@ if (only) {
     "",
   ].join("\n");
   console.log(text);
-  const out = option("--out");
-  if (out) {
-    mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, "containers.json"), JSON.stringify(all, null, 1));
-    writeFileSync(join(out, "containers.md"), text);
-  }
+  if (out) writeFileSync(join(out, "containers.md"), text);
 }
