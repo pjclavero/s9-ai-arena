@@ -261,7 +261,7 @@ describe("validateCatalog", () => {
     ],
     [
       "montura de más de una vuelta",
-      (c) => (part(c, "mount.trial_ring").mount!.turretArcRad = 7),
+      (c) => (part(c, "mount.trial_ring").mount = { turretRateRads: 1, turretArcRad: 7, maxLinked: 2 }),
       "invalid_number mount.turretArcRad",
     ],
     ["generación sin combustible", (c) => delete part(c, generator).converter, "free_energy generationEUs"],

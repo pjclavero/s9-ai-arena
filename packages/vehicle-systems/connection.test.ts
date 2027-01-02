@@ -283,7 +283,7 @@ describe("ninguna entrada de un bot lanza ni cambia nada", () => {
       expect(results.map((r) => r.ok)).toEqual([false]);
       expect(contents(state)).toEqual(contents(b.inventory));
       expect(state.reservations).toEqual([]);
-      for (const r of results) if (!r.ok) expect(typeof errorForBot(r, HIT)).toBe("string");
+      for (const r of results) if (r.ok === false) expect(typeof errorForBot(r, HIT)).toBe("string");
     }
   });
 

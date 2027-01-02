@@ -376,11 +376,12 @@ describe("daño por zona", () => {
         moduleId: "armor.trial@1",
         category: "armor",
         massKg: 1,
+        costCredits: 0,
         hp: 100,
         sector: "front",
         reduction: 0.5,
       },
-      { slot: "tank", moduleId: "storage.trial@1", category: "utility", massKg: 1, hp: 100 },
+      { slot: "tank", moduleId: "storage.trial@1", category: "utility", massKg: 1, costCredits: 0, hp: 100 },
     ],
   };
   const hit = (v: Vehicle, from: { x: number; y: number }, penetration = 0, heading = 0) =>
