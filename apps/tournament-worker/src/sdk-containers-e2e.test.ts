@@ -10,7 +10,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { lookup } from "node:dns/promises";
 import { once } from "node:events";
-import { connect, createServer, type AddressInfo } from "node:net";
+import { createServer, type AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -167,9 +167,9 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
   it("la red de los bots no llega a Internet, y al motor sí", async () => {
     const engine = createServer((s) => s.end()).listen(0, "0.0.0.0");
     await once(engine, "listening");
-    const fromBot = (host: string, port: number) =>
+    const connects = (network: string, host: string, port: number) =>
       run("docker", [
-        ...["run", "--rm", "--network", NETWORK, fresh.python, "-c"],
+        ...["run", "--rm", "--network", network, fresh.python, "-c"],
         `import socket; socket.create_connection(("${host}", ${port}), 4).close()`,
       ]).then(
         () => true,
@@ -178,12 +178,10 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
     try {
       // La dirección se busca aquí: así se prueba la red, y no si el contenedor sabe resolver nombres.
       const { address } = await lookup("github.com", { family: 4 });
-      const fromHere = connect({ host: address, port: 443 });
-      await once(fromHere, "connect");
-      fromHere.destroy();
-      expect(await fromBot(address, 443)).toBe(false);
-      // Y «no llega» no es un fallo del contenedor: al motor sí llega.
-      expect(await fromBot(env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
+      expect(await connects(NETWORK, address, 443)).toBe(false);
+      // «No llega» es cosa de esta red: el mismo contenedor, en una normal, sí llega. Y en ésta alcanza el motor.
+      expect(await connects("bridge", address, 443)).toBe(true);
+      expect(await connects(NETWORK, env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
     } finally {
       engine.close();
     }
