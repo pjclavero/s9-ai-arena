@@ -42,6 +42,8 @@ export function exampleStation(): HolderState {
     destroyed: false,
     fixed: [],
     maxMassMg: null,
+    maxConcurrent: 2,
+    parts: [],
     externalLimits: [],
     carriers: [{ id: "patio", zone: "center", exposure: "internal", acceptsContainers: [jerry.id], ...room }],
     containers: [
@@ -76,6 +78,10 @@ export const REJECTED_HOLDERS: readonly { why: string; code: string; holder: Hol
     { why: "un miligramo sobre el máximo", code: "mass_limit", holder: edit((h) => (h.maxMassMg = kgToMg(3370) - 1)) },
     { why: "repuestos en el depósito", code: "incompatible", holder: edit((_, t) => (t.resource = PARTS_REF)) },
     { why: "recurso sin ficha", code: "unknown_resource", holder: edit((_, t) => (t.resource = "x@1")) },
-    { why: "identificador repetido", code: "invalid_op", holder: edit((_, t) => (t.id = "magazine")) },
+    { why: "identificador repetido", code: "id_taken", holder: edit((_, t) => (t.id = "magazine")) },
+    { why: "identificador de una pieza", code: "id_taken", holder: edit((_, t) => (t.id = "cannon")) },
+    { why: "identificador mal escrito", code: "invalid_id", holder: edit((_, t) => (t.id = "JERRY 1")) },
+    { why: "dos operaciones a la vez", code: "invalid_op", holder: edit((h) => (h.maxConcurrent = 2)) },
+    { why: "nombre reservado al motor", code: "invalid_id", holder: edit((h) => (h.id = "engine")) },
   ];
 })();
