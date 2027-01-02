@@ -12,6 +12,7 @@ import { splitVersioned } from "../module-catalog/types.js";
 import {
   applyInventoryTick,
   auditInventory,
+  auditInventoryShape,
   availableUnits,
   ENGINE_ACTOR,
   type InventoryOp,
@@ -618,11 +619,21 @@ export function normalizeBattleSystems(s: BattleSystemsState): BattleSystemsStat
 }
 export const serializeBattleSystems = (s: BattleSystemsState): string => canonicalHashInput(normalizeBattleSystems(s));
 
-/** Lee el estado de la batalla y comprueba existencias, límites y contabilidad. Falla con `SystemsStateError`. */
-export function restoreBattleSystems(text: string, rules: InventoryRules): BattleSystemsState {
+/**
+ * Lee el estado de la batalla y comprueba existencias, límites, contabilidad y operaciones pendientes. Con `initial` (el
+ * inventario de salida, rehecho desde la versión congelada) comprueba además que es el de ESTA batalla. Falla con
+ * `SystemsStateError`: `invalid_state` si no tiene forma de estado y `state_mismatch` si no cuadra.
+ */
+export function restoreBattleSystems(
+  text: string,
+  rules: InventoryRules,
+  initial?: InventoryState,
+): BattleSystemsState {
   const { s, problems } = readState(() => {
     const s = normalizeBattleSystems(JSON.parse(text));
-    return { s, problems: auditInventory(rules, s.inventory) };
+    const [shape] = auditInventoryShape(rules, s.inventory);
+    if (shape) fail(shape);
+    return { s, problems: auditInventory(rules, s.inventory, { initial, pendingOps: s.pendingOps }) };
   });
   if (problems.length > 0) mismatch(problems[0]);
   return s;
