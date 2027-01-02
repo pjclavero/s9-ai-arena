@@ -53,6 +53,7 @@ import { PhysicsWorld, finite, finiteClamped, initPhysics, type ImpactSurface, t
 import { captureInternalFrame } from "./internal-frame.js";
 import { buildObservation, radioRangeOf, validateRadio, type RadioMessage } from "./sensors.js";
 import { Vehicle, type VehicleSpec } from "./vehicle.js";
+import { BattleSystems } from "./vehicle-systems.js";
 import { resolveDamage, type EngineDamageRecord, type EnginePacket } from "./damage.js";
 import {
   DEFAULT_DIRECT_DAMAGE_TYPE,
@@ -264,6 +265,8 @@ export class Battle {
    */
   private observedSounds: { position: Vec2; kind: "gunshot" | "engine" | "explosion"; intensity: number }[] = [];
   private destructibleHp = new Map<string, number>();
+  /** Bloques 26 y 27 · sólo si la batalla trae `systems`. */
+  private systems: BattleSystems | undefined;
 
   private entitySeq = 0;
   /**
@@ -363,8 +366,6 @@ export class Battle {
     if (badPoses) throw new Error(`despliegue no válido: ${badPoses}`);
     const badSystems = systemsProblem(config);
     if (badSystems) throw new Error(`sistemas de vehículo no válidos: ${badSystems}`);
-    // Provisional: hasta que el bucle los use, jugar sin ellos daría un resultado falso.
-    if (config.systems) throw new Error("sistemas de vehículo: el motor aún no los aplica");
     this.config = config;
     this.frames = new WindowLog<any>(config.frameWindow ?? DEFAULT_FRAME_WINDOW);
     this.events = new WindowLog<any>(DEFAULT_EVENT_WINDOW);
@@ -411,14 +412,17 @@ export class Battle {
     // --- Vehículos. Orden estable: por id, siempre.
     const sorted = [...config.participants].sort((a, b) => a.id.localeCompare(b.id));
     const poses = config.initialPoses && new Map(config.initialPoses.map((p) => [p.botId, p]));
-    for (const p of sorted) {
-      const v = new Vehicle(p.id, p.team, p.botId, p.spec);
+    const built = sorted.map((p) => new Vehicle(p.id, p.team, p.botId, p.spec));
+    if (config.systems) this.systems = new BattleSystems(config.systems, config.seed, built);
+    for (const [i, p] of sorted.entries()) {
+      const v = built[i];
       this.vehicles.push(v);
       const pose = poses?.get(p.botId);
       const spawn = pose ? { position: { x: pose.x, y: pose.y }, heading: pose.heading } : this.spawnFor(v);
-      this.physics.addVehicle(p.id, spawn.position, spawn.heading, p.spec.radiusM, p.spec.massKg);
+      this.physics.addVehicle(p.id, spawn.position, spawn.heading, p.spec.radiusM, v.massKg());
       v.heading = spawn.heading;
       v.turretHeading = pose ? pose.turretHeading : spawn.heading;
+      this.systems?.placed(v);
       this.pendingEvents.set(p.id, []);
     }
   }
@@ -591,6 +595,10 @@ export class Battle {
           objectives,
           this.rng.stream("sensors"),
         );
+        if (this.systems) {
+          obs.systems = this.systems.observe(v, poses.get(v.id), this.tick);
+          this.systems.delivered(v);
+        }
 
         // Los eventos pendientes de ESTE bot se le entregan y se vacían.
         const evs = this.pendingEvents.get(v.id) ?? [];
@@ -655,7 +663,7 @@ export class Battle {
 
     // --- PASO 3 · Validar y aplicar órdenes (energía, munición, cooldown, arco)
     for (const v of this.vehicles) {
-      v.tickEnergy(TICK_DT);
+      if (!this.systems) v.tickEnergy(TICK_DT);
       if (!v.alive || v.disqualified) continue;
       const cmd = commands.get(v.id);
       if (!cmd) continue;
@@ -685,6 +693,8 @@ export class Battle {
           }
         }
       }
+
+      this.systems?.orders(v, cmd, poses.get(v.id), this.tick);
 
       // Encender/apagar módulos.
       for (const m of cmd.modules ?? []) {
@@ -726,6 +736,10 @@ export class Battle {
       }
     }
 
+    // Fases `energy`, `heat` e `inventory` (docs/technical/vehicle-systems-tick.md): con las órdenes de este tick y antes de
+    // mover nada, para que la masa y la falta de combustible cuenten ya en este paso de física.
+    this.systems?.supply(this.tick, commands, this.physics);
+
     // --- PASO 4 · Física (timestep fijo)
     for (const v of this.vehicles) {
       if (!v.alive || v.disqualified) {
@@ -745,7 +759,8 @@ export class Battle {
       }
 
       // Giro de torreta hacia el objetivo: tasa y arco de la MONTURA (D-B2), en vehicle.ts.
-      v.stepTurret(TICK_DT);
+      if (this.systems) this.systems.turnMounts(v, poses.get(v.id), this.tick);
+      else v.stepTurret(TICK_DT);
     }
     this.physics.step();
     // Perímetro DURO (UX-07): el muro implícito para el movimiento; esta corrección
@@ -769,6 +784,7 @@ export class Battle {
     this.resolveProjectiles(posesAfter);
     this.resolveMines(posesAfter);
     this.resolveZoneDamage(posesAfter);
+    this.systems?.close(this.tick);
 
     // --- PASO 6 · Reglas del modo (banderas, zonas, puntuación)
     const ctx = {
@@ -805,6 +821,7 @@ export class Battle {
           });
           v.respawn(sp);
           v.respawnAtTick = 0;
+          this.systems?.respawned(v, this.tick);
           const body = this.physics.get(v.id);
           body?.rb.setTranslation(sp, true);
           body?.rb.setLinvel({ x: 0, y: 0 }, true);
@@ -888,16 +905,20 @@ export class Battle {
         : [...new Set<string>(cmd.fire.filter((s: unknown): s is string => typeof s === "string"))];
 
       for (const slot of slots) {
-        const rejection = canFire(v, slot, this.tick, this.rng.stream("combat"));
+        // Con sistemas, las mismas reglas leen munición, energía y dirección de donde corresponde; sin ellos, es `v`.
+        const shooter = this.systems?.actingView(v, slot, pose, this.tick) ?? v;
+        const rejection = canFire(shooter, slot, this.tick, this.rng.stream("combat"));
         if (rejection) {
+          this.systems?.acted(v, slot, false);
           this.emit({ kind: "rejected_action", slot, reason: rejection }, v.id);
           continue;
         }
         const muzzle = {
-          x: pose.position.x + Math.cos(v.turretHeading) * (v.spec.radiusM + 0.3),
-          y: pose.position.y + Math.sin(v.turretHeading) * (v.spec.radiusM + 0.3),
+          x: pose.position.x + Math.cos(shooter.turretHeading) * (v.spec.radiusM + 0.3),
+          y: pose.position.y + Math.sin(shooter.turretHeading) * (v.spec.radiusM + 0.3),
         };
-        const p = fire(v, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);
+        const p = fire(shooter, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);
+        this.systems?.acted(v, slot, p !== null);
         if (p) {
           this.projectiles.push(p);
           this.sounds.push({ position: muzzle, kind: "gunshot", intensity: 1 });
@@ -907,8 +928,10 @@ export class Battle {
       // Minas
       if (cmd.deployMine) {
         const mineCount = this.mines.filter((m) => m.ownerId === v.id).length;
+        const mineSlot = cmd.deployMine.slot;
+        const layer = this.systems?.actingView(v, mineSlot, pose, this.tick) ?? v;
         const rej = canDeployMine(
-          v,
+          layer,
           cmd.deployMine.slot,
           this.tick,
           pose.position,
@@ -916,11 +939,12 @@ export class Battle {
           mineCount,
           MAX_MINES_PER_VEHICLE,
         );
+        this.systems?.acted(v, mineSlot, !rej);
         if (rej) {
           this.emit({ kind: "rejected_action", slot: cmd.deployMine.slot, reason: rej }, v.id);
         } else {
           const m = deployMine(
-            v,
+            layer,
             cmd.deployMine.slot,
             this.tick,
             pose.position,
@@ -1135,6 +1159,7 @@ export class Battle {
     // (el mismo que usaba applyDamage en MD).
     const res = resolveDamage(packet, target, tp, this.rng.stream("combat"), this.tick);
     this.tickDamage.push(res);
+    this.systems?.damaged(target, res);
 
     // Daño ambiental (sin atacante): sin hit_taken ni hit_dealt, como siempre.
     if (ownerId !== null) {
@@ -1277,7 +1302,13 @@ export class Battle {
       },
       pendingCommands: this.pendingLatencyCommands,
       botRefs: {},
-      mode: { state: this.mode, objectives: this.mode.objectives(), teamKills: this.teamKills },
+      mode: {
+        state: this.mode,
+        objectives: this.mode.objectives(),
+        teamKills: this.teamKills,
+        // `undefined` sin sistemas: se omite y el hash es el de siempre.
+        systems: this.systems?.battle,
+      },
     };
   }
 
@@ -1353,7 +1384,7 @@ export class Battle {
     }
     const v = this.vehicles.find((x) => x.id === vehicleId);
     if (!v) throw new Error(`Vehículo desconocido: ${vehicleId}`);
-    return buildObservation(
+    const obs: any = buildObservation(
       v,
       this.tick,
       {
@@ -1372,6 +1403,9 @@ export class Battle {
       // avanza el RNG de la simulación (cierra R1). Ver residual en el informe MD.
       this.rng.stream("sensors").clone(),
     );
+    // Consultar no entrega: las respuestas pendientes siguen esperando al bucle.
+    if (this.systems) obs.systems = this.systems.observe(v, this.physics.pose(v.id), this.tick);
+    return obs;
   }
 
   getVehicle(id: string): Vehicle | undefined {
