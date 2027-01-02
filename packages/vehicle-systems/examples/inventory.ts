@@ -34,7 +34,7 @@ export function exampleStation(): HolderState {
     units: 30_000,
     ...over,
   });
-  const size = { massMg: kgToMg(jerry.massKg), outerVolumeMl: jerry.outerVolumeMl };
+  const size = { massMg: kgToMg(jerry.massKg), outerVolumeMl: jerry.outerVolumeMl, handlingTicks: jerry.handlingTicks };
   const room = { maxMassMg: kgToMg(1000), capacityMl: 1_000_000 };
   return {
     id: "posta",

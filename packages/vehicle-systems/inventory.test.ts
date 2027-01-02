@@ -231,7 +231,7 @@ describe("inventario · una manipulación a la vez", () => {
     for (const who of ["alfa", "bravo"]) {
       fails(s, 0, { id: id(who), op: "use", from: at(who, "repair_kit"), units: 1, ticks: 9 }, "busy");
       const to = { holder: who, carrier: "hold", as: "otro" };
-      fails(s, 0, { id: id(who), op: "haul", from: at("posta", "bidon"), to, ticks: 9 }, "busy");
+      fails(s, 0, { id: id(who), op: "haul", from: at("posta", "bidon"), to }, "busy");
       ok(s, 0, { id: id(who), op: "consume", from: at(who, "magazine"), units: 1 });
     }
     const repairing = ok(exampleInventory(), 0, {
@@ -276,6 +276,9 @@ describe("inventario · entradas malformadas", () => {
     ["origen nulo", { op: "consume", from: null, units: 1, id: { actor: "veh_1", seq: 1 } }],
     ["indefinida", undefined],
     ["campo de más", { id: { actor: "alfa", seq: 9005 }, op: "consume", from: TANK_A, units: 1, extra: 1n }],
+    ["campo de más en el origen", { ...give(), from: { ...TANK_A, spec: 1 } }],
+    ["decimal de más en el destino", { ...give(), to: { ...TANK_B, x: 0.5 } }],
+    ["campo de más en la identidad", { ...give(), id: { actor: "alfa", seq: 9008, spec: 1 } }],
     ["despliegue vacío", { id: { actor: "engine", seq: 9006 }, op: "deploy", holder: {} }],
     ["despliegue nulo", { id: { actor: "engine", seq: 9007 }, op: "deploy", holder: null }],
   ];
@@ -302,6 +305,24 @@ describe("inventario · entradas malformadas", () => {
         if (bad.includes(op)) expect(r.results[i]).toMatchObject({ ok: false, code: "invalid_op" });
       });
     }
+  });
+
+  it("lo que entra en el estado siempre se puede guardar", () => {
+    const extra = { spec: 1, x: 0.5 };
+    const dirty = { ...exampleHolder("alfa"), ...extra } as HolderState;
+    dirty.containers = dirty.containers.map((c) => ({
+      ...c,
+      ...extra,
+      portable: c.portable && { ...c.portable, ...extra },
+    }));
+    dirty.carriers = dirty.carriers.map((k) => ({ ...k, ...extra }));
+    dirty.fixed = dirty.fixed.map((f) => ({ ...f, ...extra }));
+    dirty.externalLimits = dirty.externalLimits.map((z) => ({ ...z, ...extra }));
+    expect(createInventory(rules, [dirty])).toEqual(createInventory(rules, [exampleHolder("alfa")]));
+    const s = createInventory(rules, [exampleHolder("bravo"), exampleStation()]);
+    const deployed = ok(s, 0, { id: { actor: "engine", seq: 1 }, op: "deploy", holder: exampleHolder("alfa") });
+    const cleaned = applyInventoryOp(rules, s, 0, { id: { actor: "engine", seq: 1 }, op: "deploy", holder: dirty });
+    expect(cleaned.state.holders).toEqual(deployed.holders);
   });
 
   it("un tick pasado se rechaza entero", () => {
@@ -473,7 +494,6 @@ describe("inventario · masa y carga", () => {
     op: "haul",
     from,
     to: { holder: "bravo", carrier, as },
-    ticks: 90,
   });
   const CAN = at("posta", "bidon");
 
@@ -505,6 +525,15 @@ describe("inventario · masa y carga", () => {
     const stowed = settleInventory(ok(outside, 91, haul(at("bravo", "nuevo"), "hold")), 181);
     expect(externallyLoadedZones(holder(stowed, "bravo"))).toEqual([]);
     expect(kg(stowed, "bravo")).toBe(3370);
+  });
+
+  it("pasar un bidón entre bots son dos operaciones: el doble que recogerlo", () => {
+    const op = { ...haul(at("alfa", "jerry_1"), "rack"), acceptedBy: "alfa" } as InventoryOp;
+    const s = ok(exampleInventory(), 0, op);
+    expect(units(settleInventory(s, 179), "alfa", "jerry_1")).toBe(50_000);
+    const done = settleInventory(s, 180);
+    expect([units(done, "alfa", "jerry_1"), units(done, "bravo", "nuevo")]).toEqual([undefined, 50_000]);
+    expect(auditInventory(rules, done)).toEqual([]);
   });
 
   it("sin soporte, sin hueco o por encima del máximo no se carga nada; en el límite justo, sí", () => {
@@ -669,7 +698,7 @@ describe("inventario · conservación en secuencias generadas", () => {
               { id: opId, op: "lose", from, units: qty },
               { id: opId, op: "supply", to, resource, units: qty },
               { id: opId, op: "cancel", reservation: pick(s.reservations)?.id ?? "nada" },
-              { id: opId, op: "haul", from, to: { holder: who, carrier: "hold", as: `b${seq}` }, ticks: 30, ...agreed },
+              { id: opId, op: "haul", from, to: { holder: who, carrier: "hold", as: `b${seq}` }, ...agreed },
               next(4) === 0
                 ? { id: opId, op: "destroy", holder: who, wreckId: `resto_${seq}`, storagePermille: next(1001) }
                 : { id: opId, op: "deploy", holder: exampleHolder(who === "alfa" ? "alfa" : "bravo") },
