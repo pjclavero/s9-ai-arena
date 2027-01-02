@@ -30,11 +30,13 @@ import {
 import type { VehicleConfig, VehicleZone } from "../../../../packages/vehicle-systems/catalog.js";
 import {
   mountHeading,
+  mountedParts,
   ownComponents,
   stepMount,
   type AimTarget,
   type HandlingOrder,
   type MountState,
+  type MountedPart,
   type OrderResult,
 } from "../../../../packages/vehicle-systems/control.js";
 import {
@@ -138,6 +140,8 @@ interface Car {
   /** Zona de cada ranura. */
   readonly zoneAt: ReadonlyMap<string, VehicleZone>;
   readonly hasKit: boolean;
+  /** Parte fija de las piezas propias, leída de sus fichas una sola vez. */
+  readonly fixedParts: readonly MountedPart[];
   /** Ranura de cada parte de la movilidad; `null` si una sola pieza lo hace todo. */
   readonly driveAt: Readonly<Record<keyof DriveHealth, string>> | null;
   /** Fichas de montura ya calculadas para la carga `key`. */
@@ -238,6 +242,7 @@ export class BattleSystems {
         mountAt: new Map(config.modules.map((m) => [m.slot, m.linkedTo ?? m.instanceId])),
         zoneAt: new Map(this.chassisOf(config).slots.map((x) => [x.id, x.zone])),
         hasKit: config.modules.some((m) => findComponent(catalog, m.moduleId)!.repairKit !== undefined),
+        fixedParts: mountedParts(config, catalog),
         driveAt: this.drivePartsOf(config),
         fixedMounts: { key: null, list: [] },
       };
@@ -346,7 +351,7 @@ export class BattleSystems {
         ...(car.hasKit ? { repairLeft: repairLeftOf(this.input.catalog, config, handling, id, m.spec.hp) } : {}),
       };
     }
-    return botSelf(config, this.input.catalog, this.battle.inventory, v.id, {
+    const runtime = {
       alive: v.alive,
       position: pose.position,
       headingRad: pose.heading,
@@ -359,7 +364,8 @@ export class BattleSystems {
       activeOrders: activeOrdersOf(handling, this.battle.inventory, tick),
       motion: { ...motionReading(pose.velocity, pose.heading), fuelUnits: v.systems.burnedUnits },
       parts,
-    });
+    };
+    return botSelf(config, this.input.catalog, this.battle.inventory, v.id, runtime, car.fixedParts);
   }
 
   /** Prepara una ronda de observaciones. Se llama una vez por ciclo, antes de la primera. */
