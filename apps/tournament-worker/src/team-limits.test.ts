@@ -242,13 +242,13 @@ describe("después de inscribir", () => {
         (light) => 3 * light + one.kg,
         async (t) => {
           // Con el torneo cogido, los dos llegan a la vez al mismo punto; al soltarlo siguen.
-          // Se filtra por consulta: las dos peticiones son de la misma sesión y también se esperan al renovarla.
+          // Se mira desde fuera de la transacción: dentro, PostgreSQL congela el texto de las consultas.
           const hold = await f.h.db.transaction();
           await hold("tournaments").where({ id: t }).forUpdate().first("id");
           const both = Promise.all(pair().map((b) => swap(t, b)));
           const waiting = async () =>
             (
-              await hold.raw(`SELECT count(*)::int AS n FROM pg_stat_activity
+              await f.h.db.raw(`SELECT count(*)::int AS n FROM pg_stat_activity
               WHERE datname = current_database() AND wait_event_type = 'Lock'
                 AND query ~ 'tournaments|team_entry_consents'`)
             ).rows[0].n;
