@@ -26,7 +26,8 @@ export class SentinelBot extends ArenaBot {
 
   onObservation(observation) {
     const me = observation.self;
-    const contacts = (observation.sensors?.radar ?? []).flatMap((r) => r.contacts);
+    // El radar también ve a los compañeros: son los únicos contactos que llevan `team`.
+    const contacts = (observation.sensors?.radar ?? []).flatMap((r) => r.contacts).filter((c) => !c.team);
     let target = null;
     for (const c of contacts) {
       if (!target || distance(me.position, c.position) < distance(me.position, target.position)) target = c;
