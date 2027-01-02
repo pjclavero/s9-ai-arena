@@ -7,10 +7,8 @@
  * 360 px y en escritorio. En cada una: sin desplazamiento lateral, sin textos internos, sin errores en la consola, y una
  * captura en `shots/escenario-*`.
  *
- * Lleva la etiqueta `@escenario`, que ninguna fase de run.sh elige: necesita a la vez temporadas, reglas, Elo,
- * alineaciones, mapas, memoria y revisión del campeón, y el veredicto de la CI no admite pruebas saltadas. Cuando estén
- * juntos hay que darle una fase propia en run.sh, la ÚLTIMA antes de parar servicios: cambia la temporada de la base que
- * comparten las demás.
+ * Lleva la etiqueta `@escenario` y su fase de run.sh es la ÚLTIMA antes de parar servicios: cambia la temporada de la base
+ * que comparten las demás.
  */
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { go, login, registerNewUser, shot, watchProblems } from "./helpers.js";

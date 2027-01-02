@@ -1,5 +1,5 @@
 /**
- * Equipo G · ESCENARIO INTEGRAL de cierre, los pasos de docs/testing/v1x-aceptacion.md sobre UNA instalación:
+ * Equipo G · ESCENARIO INTEGRAL de cierre, los 18 pasos de docs/testing/v1x-aceptacion.md, en orden y sobre UNA instalación:
  * la V1 ficticia, migrada. Son de verdad PostgreSQL, la API y el worker (cada uno con su rol), la cola, el motor, el
  * protocolo WebSocket de los bots y los replays. Son de mentira dos cosas: el contenedor (un cliente que habla el protocolo)
  * y quién gana cada batalla, que lo fija la prueba para poder calcular los puntos a mano.
@@ -89,7 +89,7 @@ afterAll(async () => {
 });
 
 let broken: string | null = null;
-function paso(n: number | string, title: string, needs: string[], run: () => Promise<unknown>) {
+function paso(n: number, title: string, needs: string[], run: () => Promise<unknown>) {
   it(`paso ${n} · ${title}`, async (ctx) => {
     const missing = needs.filter((m) => !PRESENT.has(m));
     if (missing.length > 0) return ctx.skip(`faltan las migraciones ${missing.join(", ")}`);
@@ -182,14 +182,14 @@ async function startWorker() {
 }
 async function drain() {
   for (let i = 0; i < 60; i++) {
-    const done = await worker.drain();
-    // Un juego que espera al anterior de su serie aguarda unos segundos en la cola: aquí no se espera.
+    const n = await worker.drain();
+    // Con memoria, cada juego de una serie espera unos segundos al anterior: aquí no se espera.
     const waiting = await h
       .db("jobs")
       .where({ status: "queued" })
       .whereRaw("run_after > now() AND run_after <= now() + interval '1 minute'")
       .update({ run_after: h.db.fn.now() });
-    if (done === 0 && waiting === 0) return;
+    if (n === 0 && waiting === 0) return;
   }
   throw new Error("la cola no se vacía");
 }
@@ -757,102 +757,126 @@ describe("escenario integral de competición", () => {
     return out;
   });
 
-  paso("15b", "anular un resultado y decidir al campeón", [...UNION, "045"], async () => {
+  // Antes del 16: con la temporada cerrada ya no se puede anular.
+  paso(19, "anular un resultado y ratificar al campeón provisional", [...UNION, "045"], async () => {
+    const [final] = await battlesOf(t2);
+    const before = await published();
+    const plan = await ok("post", `/admin/battles/${final!.id}/annul/preview`, "admin");
+    expect(await published()).toEqual(before);
+    const decide = { reason: "escenario", password: DEV_PASSWORD };
+    const annul = { ...decide, confirmPhrase: plan.confirmPhrase };
+    expect((await refused(call("post", `/admin/battles/${final!.id}/annul`, "organizer", annul)))[0]).toBe(403);
+    const learned = (await effects()).memory_snapshots;
+    expect(await ok("post", `/admin/battles/${final!.id}/annul`, "admin", annul)).toMatchObject({
+      annulled: true,
+      championStatus: "provisional",
+    });
+    await drain();
+    // Lo que queda es lo que se anunció: la tabla del campeonato y el Elo.
+    const after = await published();
+    const row = (rows: Row[], id: string) => rows.find((r) => r.participantId === id)!;
+    expect(plan.championship.changes.length).toBeGreaterThan(0);
+    for (const c of plan.championship.changes) expect(row(after.table.rows, c.id).total).toBe(c.after.total);
+    const ladder = after.elo[2]!.rows as Row[];
+    for (const r of plan.ratings.filter((x: Row) => x.scope === "team"))
+      expect(ladder.some((x) => Math.abs(x.rating - r.to) < 1e-6)).toBe(true);
+    expect((await effects()).memory_snapshots).toEqual(learned);
+
+    const path = `/admin/tournaments/${t2}/champion`;
+    const review = await ok("get", path, "admin");
+    expect(review).toMatchObject({ status: "provisional", champion: { id: team.azul }, computed: null });
+    await ok("post", path, "admin", {
+      ...decide,
+      decision: "ratify",
+      version: review.version,
+      confirmPhrase: review.confirmPhrases.ratify,
+    });
+    const shown = (await ok("get", `/tournaments/${t2}`, null)).championReview;
+    expect(shown).toMatchObject({ status: "ratified", champion: { id: team.azul } });
+    // Ratificar no da puntos.
+    expect((await published()).table).toEqual(after.table);
+    return { plan, shown };
+  });
+
+  paso(20, "rectificar al campeón y anular un juego que no lo cambia", [...UNION, "045"], async () => {
+    const reserved = { reason: "motivo reservado", password: DEV_PASSWORD };
     const totals = async () => (await cupTable()).rows.map((r: Row) => [r.participantId, r.total]);
     const redElo = async () => {
       const { rows } = await ok("get", `/ratings?scope=team&seasonId=${season.id}&mode=${MODE}`, null);
-      const of = (id: string) => rows.find((r: Row) => r.subjectId === id).rating as number;
-      expect(of(team.rojo) + of(team.azul)).toBeCloseTo(2000, 6);
-      return of(team.rojo);
+      return rows.find((r: Row) => r.subjectId === team.rojo).rating as number;
     };
-    const final = (await battlesOf(t2))[0]!.id as string;
-    const annul = (id: string) => `/admin/battles/${id}/annul`;
-    const review = `/admin/tournaments/${t2}/champion`;
-    const publicChampion = async () => (await ok("get", `/tournaments/${t2}`, null)).championReview;
-    expect(await publicChampion()).toBeNull();
-
-    // La vista previa enseña lo que pasará y no cambia nada; tampoco un intento sin permiso, frase, motivo o contraseña.
-    const before = await effects();
-    const plan = await ok("post", `${annul(final)}/preview`, "admin");
-    expect(plan.champion).toMatchObject({ current: { id: team.azul }, computed: null, status: "provisional" });
-    const body = { reason: "motivo reservado", confirmPhrase: plan.confirmPhrase, password: DEV_PASSWORD };
-    for (const [who, status] of [
-      [null, 401],
-      ["rojo", 403],
-      ["organizer", 403],
-      ["moderator", 403],
-    ] as const)
-      for (const path of [annul(final), `${annul(final)}/preview`, review])
-        expect([who, path, (await call("post", path, who, body)).status]).toEqual([who, path, status]);
-    for (const wrong of [{ confirmPhrase: "ANULAR" }, { reason: " " }, { password: "otra" }]) {
-      const { status } = await call("post", annul(final), "admin", { ...body, ...wrong });
-      expect([wrong, status >= 400 && status < 500]).toEqual([wrong, true]);
-    }
-    expect(await effects()).toEqual(before);
-
-    // Dos veces a la vez: vale una. Deja de contar en el acto y el worker devuelve los tres Elo, una sola vez.
-    const both = await Promise.all([1, 2].map(() => call("post", annul(final), "admin", body)));
-    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
-    expect(both.find((r) => r.status === 200)!.body).toMatchObject({ championStatus: "provisional" });
-    // La final ya no aporta: quedan los 25 y 18 de la jornada.
-    expect(await totals()).toEqual([
+    // Sin la final quedan los 25 y 18 puntos de la jornada, y Rojo recupera lo que perdió en ella.
+    const cupPoints = [
       [team.rojo, 25],
       [team.azul, 18],
-    ]);
-    await drain();
+    ];
+    expect(await totals()).toEqual(cupPoints);
     expect(await redElo()).toBeCloseTo(RED_ELO_WITHOUT_FINAL, 6);
-    for (const table of ["rating_events", "scoped_rating_events"])
-      expect(await h.db(table).where({ battle_id: final, reverted: false }), table).toEqual([]);
-    const returned = await effects();
-    for (const job of await h
-      .db("jobs")
-      .where({ kind: "update_standings" })
-      .whereRaw("payload->>'battleId' = ?", [final]))
-      await Promise.all(
-        [1, 2].map(() => handlers.update_standings!(job, { db: workerDb, workerId: "repetido" } as never)),
-      );
-    expect(await effects()).toEqual(returned);
 
-    // Azul sigue constando, provisional. Lo decide el administrador, y decidir no mueve puntos ni Elo.
-    expect(await publicChampion()).toMatchObject({ status: "provisional", champion: { id: team.azul } });
-    const decide = async (decision: "ratify" | "rectify", extra: object = {}) => {
-      const r = await ok("get", review, "admin");
-      const choice = { decision, version: r.version, reason: body.reason, password: DEV_PASSWORD, ...extra };
-      return call("post", review, "admin", { confirmPhrase: r.confirmPhrases[decision], ...choice });
+    // Ratificado Azul, se corrige a favor de Rojo: sólo hacia un participante y con la última versión leída.
+    const before = await effects();
+    const review = `/admin/tournaments/${t2}/champion`;
+    const read = await ok("get", review, "admin");
+    const rectify = {
+      ...reserved,
+      decision: "rectify",
+      confirmPhrase: read.confirmPhrases.rectify,
+      version: read.version,
     };
-    expect((await decide("rectify", { championId: V1_TEAMS.verde })).status).toBe(400);
-    expect((await decide("ratify")).status).toBe(200);
-    expect(await publicChampion()).toMatchObject({ status: "ratified", champion: { id: team.azul } });
-    expect(await refused(decide("rectify", { championId: team.rojo, version: 1 }) as never)).toEqual([
+    const choose = (extra: object) => call("post", review, "admin", { ...rectify, ...extra });
+    expect((await choose({ championId: V1_TEAMS.verde })).status).toBe(400);
+    expect(await refused(choose({ championId: team.rojo, version: read.version - 1 }))).toEqual([
       409,
       "version_conflict",
     ]);
-    const decided = await decide("rectify", { championId: team.rojo });
-    expect(decided.body.history.map((e: Row) => [e.status, e.previous.id, e.champion.id])).toEqual([
+    const { history: steps } = (await choose({ championId: team.rojo })).body;
+    expect(steps.map((e: Row) => [e.status, e.previous.id, e.champion.id])).toEqual([
       ["rectified", team.azul, team.rojo],
       ["ratified", team.azul, team.azul],
       ["provisional", team.azul, team.azul],
     ]);
-    expect(await publicChampion()).toMatchObject({ status: "rectified", champion: { id: team.rojo } });
-    for (const who of [null, "rojo", "organizer"])
-      expect((await call("get", `/tournaments/${t2}`, who)).text, String(who)).not.toContain(body.reason);
-    const after = await effects();
+    for (const who of [null, "rojo", "organizer"]) {
+      const shown = await call("get", `/tournaments/${t2}`, who);
+      expect(shown.body.championReview).toMatchObject({ status: "rectified", champion: { id: team.rojo } });
+      expect(shown.text).not.toContain(reserved.reason);
+    }
+    const decided = await effects();
     for (const t of ["ratings", "rating_events", "standings", "scoped_ratings", "scoped_rating_events", "battles"])
-      expect(after[t], t).toEqual(returned[t]);
+      expect(decided[t], t).toEqual(before[t]);
 
-    // Anulado un juego de la jornada, Rojo la sigue ganando 2 a 0: campeón firme y los mismos puntos, con otro Elo.
+    // Un juego de la jornada: ni sin permiso, ni sin frase, motivo o contraseña.
     const first = (await battlesOf(t1))[0]!.id as string;
-    const { confirmPhrase } = await ok("post", `${annul(first)}/preview`, "admin");
-    expect(await ok("post", annul(first), "admin", { ...body, confirmPhrase })).toMatchObject({
-      championStatus: "firm",
-    });
+    const path = `/admin/battles/${first}/annul`;
+    const { confirmPhrase } = await ok("post", `${path}/preview`, "admin");
+    const annul = { ...reserved, confirmPhrase };
+    for (const [who, status] of [
+      [null, 401],
+      ["rojo", 403],
+      ["moderator", 403],
+    ] as const)
+      for (const to of [path, `${path}/preview`, review])
+        expect([who, to, (await call("post", to, who, annul)).status]).toEqual([who, to, status]);
+    for (const wrong of [{ confirmPhrase: "ANULAR" }, { reason: " " }, { password: "otra" }]) {
+      const { status } = await call("post", path, "admin", { ...annul, ...wrong });
+      expect([wrong, status >= 400 && status < 500]).toEqual([wrong, true]);
+    }
+    expect(await effects()).toEqual(decided);
+
+    // Dos veces a la vez: vale una. Rojo sigue ganando la serie 2 a 0: campeón firme y los mismos puntos, con otro Elo.
+    const both = await Promise.all([1, 2].map(() => call("post", path, "admin", annul)));
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(both.find((r) => r.status === 200)!.body.championStatus).toBe("firm");
     await drain();
+    expect(await totals()).toEqual(cupPoints);
     expect(await redElo()).toBeCloseTo(RED_ELO_WITHOUT_BOTH, 6);
-    expect(await totals()).toEqual([
-      [team.rojo, 25],
-      [team.azul, 18],
-    ]);
-    return { plan, history: decided.body.history, tabla: await totals(), elo: await redElo() };
+    // Devolver el Elo dos veces, también a la vez, lo devuelve una.
+    const returned = await effects();
+    for (const job of await h.db("jobs").where({ kind: "update_standings" })) {
+      const again = () => handlers.update_standings!(job, { db: workerDb, workerId: "repetido" } as never);
+      await Promise.all([again(), again()]);
+    }
+    expect(await effects()).toEqual(returned);
+    return { steps, elo: await redElo() };
   });
 
   paso(16, "editar las plantillas y cerrar la temporada no cambia el histórico", UNION, async () => {
