@@ -1068,7 +1068,7 @@ No hay datos que recuperar: el servicio no guardaba nada.
   - **En la práctica, en cuanto se juegue una batalla oficial** la 041 se niega, y con ella la 039. Entonces la vuelta atrás es restaurar la copia previa.
   - **Lo que no se niega y se pierde:** en la 044, la configuración, las políticas de los torneos y el registro de aprendizaje, si ya no queda ninguna memoria guardada (por ejemplo, porque sus dueños las borraron); en la 042, reglas, suplentes, alineaciones e historial; en la 043, formaciones, preferencias y salidas guardadas. Haz una copia antes.
 - **Catálogo de ensayo (migración 046, `046_trial_catalog`):** ver [trial-catalog.md](../technical/trial-catalog.md). Nace apagado: sin encenderlo en Ajustes, todo sigue como antes.
-  - **⚠ Sin la 046 o sin sus permisos, el `tournament-worker` nuevo no juega ninguna batalla, tampoco las de siempre.** Antes de cada una mira si es de ensayo: si falta la tabla (`42P01`) o el permiso (`42501`), la batalla falla con `engine_start_failure`. Compruébalo **antes** de cambiar los servicios; tiene que salir `t`:
+  - **⚠ Sin la 046 o sin sus permisos, el `tournament-worker` nuevo no juega ninguna batalla, tampoco las de siempre.** Antes de cada una mira si es de ensayo. Si falta la tabla, arranca, pero cada batalla falla con `engine_start_failure` (`42P01`). Si falta el permiso, termina al arrancar con «faltan permisos de PostgreSQL en battle_systems»; si se retira con el worker en marcha, falla cada batalla (`42501`). Compruébalo **antes** de cambiar los servicios; tiene que salir `t`:
 
     ```sql
     SELECT to_regclass('public.battle_systems') IS NOT NULL

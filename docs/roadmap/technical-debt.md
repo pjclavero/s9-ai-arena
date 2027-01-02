@@ -1879,7 +1879,7 @@ Estados posibles:
 - **Condición de cierre:** regla decidida y probada en los dos casos.
 
 <a id="td-089"></a>
-## TD-089 — La imagen de runtime de Python no se puede volver a publicar
+## TD-089 — La imagen de runtime de Python está corregida, pero sin publicar
 
 - **Estado:** ABIERTA
 - **Auditoría 2027-01-01 (main `9c37f683`):** Sí. Los dos intentos del 31 de diciembre fallaron en la parte de Python, porque la huella fijada del SDK es de julio. Lo que había cambiado en el SDK es texto de ayuda y un comentario: no hay diferencia de funcionamiento. Dónde: `runtimes/python/sdk-wheel.lock`; `.github/workflows/runtimes-publish.yml`; cambios en `sdks/python/README.md` y `sdks/python/arena_sdk/types.py`.
