@@ -21,6 +21,7 @@
 #               atajo seed-replay de DEV-D).
 #   1 · @fase1  todo vivo: UX, navegación, 404, replay, visor
 #   E · @escenario  competición completa a 360 px y en escritorio. Va la última con todo vivo: cambia la temporada
+#   R · @grabaciones  vídeos MP4 sintéticos con el servidor de control del streamer en marcha (en las demás no hay)
 #   2 · @fase2  replay-service PARADO de verdad ⇒ 502 real del gateway
 #   3 · @fase3  API PARADA de verdad ⇒ arranque con la API caída
 # Además, sonda TD-028 (ticket → TLS → gateway → worker): 4404 con el secreto
@@ -167,7 +168,7 @@ log "postgres: $PG_MODE · redis: $([ -n "${S9_E2E_REDIS_URL:-}" ] && echo 'sí 
 # fila de ajustes de runtime). Los casos con el espectador apagado van en tests de componente.
 PIDS+=("$(start api env "${API_DB[@]}" S9_PUBLIC_SPECTATE_ENABLED=true PORT=$P_API DBURL_FILE="$STATE/db.url" \
   JWT_SECRET_FILE="$STATE/secrets/jwt_secret" SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" \
-  SPECTATE_WS_URL=/ws/spectate \
+  SPECTATE_WS_URL=/ws/spectate RECORDINGS_DIR="$STATE/recordings" RECORDINGS_STREAMER_FLAG="$STATE/streamer-on" \
   "$TSX" tests/browser/env/api-env.ts)")
 for _ in $(seq 1 120); do [ -s "$STATE/db.url" ] && break; sleep 1; done
 [ -s "$STATE/db.url" ] || { log "la API no arrancó (ver logs/api.log)"; exit 1; }
@@ -305,6 +306,11 @@ log "PLAYWRIGHT_FASE1_RC=$RC1 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)'
 RCE=$(pw escenario "@escenario")
 log "PLAYWRIGHT_ESCENARIO_RC=$RCE ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/escenario/playwright.log" | tr '\n' ' '))"
 
+touch "$STATE/streamer-on"
+RCR=$(pw grabaciones "@grabaciones")
+rm -f "$STATE/streamer-on"
+log "PLAYWRIGHT_GRABACIONES_RC=$RCR ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/grabaciones/playwright.log" | tr '\n' ' '))"
+
 kill -TERM -- "-$REPLAY_PID" 2>/dev/null
 for _ in $(seq 1 20); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_REPLAY/replays/" || break; sleep 0.5; done
 RC2=$(pw fase2 "@fase2")
@@ -317,6 +323,6 @@ log "PLAYWRIGHT_FASE3_RC=$RC3 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)'
 
 docker logs "$TAG-gw" >"$STATE/logs/gw.log" 2>&1
 docker logs "$TAG-tls" >"$STATE/logs/tls.log" 2>&1
-TOTAL=$((RCG | RC1 | RCE | RC2 | RC3 | PROBE_RC))
-log "BROWSER_E2E_RC=$TOTAL (golden=$RCG fase1=$RC1 escenario=$RCE fase2=$RC2 fase3=$RC3 sonda=$PROBE_RC) · capturas en $OUT/shots"
+TOTAL=$((RCG | RC1 | RCE | RCR | RC2 | RC3 | PROBE_RC))
+log "BROWSER_E2E_RC=$TOTAL (golden=$RCG fase1=$RC1 escenario=$RCE grabaciones=$RCR fase2=$RC2 fase3=$RC3 sonda=$PROBE_RC) · capturas en $OUT/shots"
 exit $TOTAL

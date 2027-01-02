@@ -9,6 +9,7 @@
  * Entorno (lo fija tests/browser/run.sh):
  *  - PORT, DBURL_FILE (dónde dejar la URL de la BD para el worker);
  *  - JWT_SECRET_FILE: fichero 0600 COMPARTIDO con el tournament-worker (TD-028);
+ *  - RECORDINGS_DIR y RECORDINGS_STREAMER_FLAG: grabaciones sintéticas (recordings-env.ts);
  *  - SPECTATE_WS_URL relativo (`/ws/spectate`): el cliente lo ancla al origen.
  * Nunca toca producción: BD en un directorio temporal, escucha sólo 127.0.0.1.
  */
@@ -18,6 +19,7 @@ import { startTestDb } from "../../../apps/api/src/testing/test-db.js";
 import { seedDev, seedContent } from "../../../apps/api/src/db/seeds/dev.js";
 import { createApp } from "../../../apps/api/src/app.js";
 import { RuntimeSettingsStore } from "../../../apps/api/src/runtime-settings.js";
+import { startRecordingsEnv } from "./recordings-env.js";
 
 const h = await startTestDb();
 await seedDev(h.db);
@@ -33,7 +35,13 @@ root.get("/healthz", (_q, r) => r.json({ status: "ok", service: "api" }));
 const runtimeSettings = new RuntimeSettingsStore(h.db, { bootstrap: true });
 await runtimeSettings.refresh();
 runtimeSettings.start();
-root.use(createApp({ db: h.db, trustProxyHops: 2, runtimeSettings }));
+// MB-045 · la carpeta la lee la API por RECORDINGS_DIR; RECORDINGS_STREAMER_FLAG dice si «hay» streamer.
+const { RECORDINGS_DIR, RECORDINGS_STREAMER_FLAG } = process.env;
+const streamer =
+  RECORDINGS_DIR && RECORDINGS_STREAMER_FLAG
+    ? await startRecordingsEnv(RECORDINGS_DIR, RECORDINGS_STREAMER_FLAG)
+    : undefined;
+root.use(createApp({ db: h.db, trustProxyHops: 2, runtimeSettings, streamer }));
 
 const port = Number(process.env.PORT ?? 38080);
 const server = root.listen(port, "127.0.0.1", () => {

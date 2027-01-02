@@ -7,7 +7,8 @@
 #                      con los artefactos firmados → visor en directo → finished →
 #                      ganador → stats → replay reproducido en Chromium; después las
 #                      fases 1-3 (UX/replay/visor, replay-service caído, API caída), el
-#                      escenario de competición completa (`@escenario`) y
+#                      escenario de competición completa (`@escenario`), las
+#                      grabaciones MP4 (`@grabaciones`) y
 #                      la sonda TD-028.
 #                      Piezas: PostgreSQL 16.14 y Redis 7.4.9 (las MISMAS imágenes
 #                      fijadas por digest que infrastructure/docker-compose.yml) como
