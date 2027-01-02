@@ -34,7 +34,7 @@ const RULES = { preset: "duel", teamSize: 1 };
 export function PracticeForm({ variant, me }: { variant: Variant; me: Me }) {
   const [res, reload] = useResource(async () => {
     const [bots, maps, rulesets] = await Promise.all([
-      api<{ items: OwnBot[] }>("GET", "/bots?limit=100"),
+      api<{ items: OwnBot[] }>("GET", `/bots?limit=100&ownerId=${me.id}`),
       api<{ items: MapVersion[] }>("GET", "/maps?limit=100"),
       api<{ items: { id: string; mode: string | null }[] }>("GET", "/rulesets"),
     ]);
@@ -54,7 +54,7 @@ export function PracticeForm({ variant, me }: { variant: Variant; me: Me }) {
       maps: maps.items.filter((m) => m.state === "published" && !m.retired && m.modeCompatibility?.[MODE]?.ok),
       rulesetId: rulesets.items.find((r) => r.mode === MODE)?.id,
     };
-  }, [variant.id, variant.version]);
+  }, [variant.id, variant.version, me.id]);
   return (
     <Panel data-testid="trial-practice">
       <h3>Jugar una práctica</h3>

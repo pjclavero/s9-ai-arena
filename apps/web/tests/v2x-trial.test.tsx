@@ -276,7 +276,9 @@ describe("[WEB_ENS_JUGAR] lanzar la práctica", () => {
       ownerId: "u1",
       latestPublishedVersion,
     });
-    routes["GET /bots?limit=100"] = { items: [bot("b1", "Zorro"), bot("b2", "Lince"), bot("b3", "Nuevo", null)] };
+    routes["GET /bots?limit=100&ownerId=u1"] = {
+      items: [bot("b1", "Zorro"), bot("b2", "Lince"), bot("b3", "Nuevo", null)],
+    };
     routes["GET /bots/b1/vehicles"] = { items: [vehicle(2), vehicle(1)] };
     routes["GET /bots/b2/vehicles"] = { items: [vehicle(4, 9), vehicle(3)] };
     routes["GET /maps?limit=100"] = {
