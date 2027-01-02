@@ -1,0 +1,13 @@
+[
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-config credencial (no vuelve), RTMPS personalizado y bitrate desde la web",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-liveux STOP siempre visible en escritorio y en móvil, sin scroll lateral",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-record grabar desde la web",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-restart cambiar bitrate con emisión activa: aviso y «Reiniciar»",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-retention retención 7 días aplicada desde la web y auditada",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-start iniciar desde la web SIN escribir ningún UUID: EN DIRECTO",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-stop detener desde la web",
+  "eq5b-streaming-admin.spec.ts › @streaming-e2e EQ5b cadena real › @streaming-e2e-test probar ingesta (sin emitir)",
+  "rules-battles.spec.ts › @rules R-RULES · batallas reales por conjunto de reglas › 10 batallas reales: presets 1v1/4v4, personalizadas con créditos y masa, CTF y prórroga",
+  "vis-broadcast.spec.ts › @vis-e2e retransmisión pública con un bot privado › /broadcast anónima: nombres, directo y cero datos privados",
+  "vis-broadcast.spec.ts › @vis-e2e retransmisión pública con un bot privado › la ficha y el código siguen protegidos para el mismo visitante"
+]

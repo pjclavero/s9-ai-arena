@@ -35,7 +35,7 @@ await runtimeSettings.refresh();
 runtimeSettings.start();
 root.use(createApp({ db: h.db, trustProxyHops: 2, runtimeSettings }));
 
-const port = Number(process.env.PORT ?? 38080);
+const port = Number(process.env.PORT ?? 28080);
 const server = root.listen(port, "127.0.0.1", () => {
   if (process.env.DBURL_FILE) writeFileSync(process.env.DBURL_FILE, h.url, { mode: 0o600 });
   console.log(JSON.stringify({ msg: "api-env ready", port }));

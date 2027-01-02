@@ -40,6 +40,7 @@ comprobó su contenido.
 | [repository.md](repository.md) | estructura real del monorepo |
 | [workflow.md](workflow.md) | el ciclo completo de un cambio |
 | [testing.md](testing.md) | suites, cómo ejecutarlas, flags, límites conocidos |
+| [lab.md](lab.md) | turnos de prueba en una máquina compartida |
 | [ci.md](ci.md) | workflows de GitHub Actions, jobs, semáforo, rojos conocidos |
 | [releases.md](releases.md) | imágenes, etiquetas, `BUILD_COMMIT`, runtimes en GHCR |
 | [contributing.md](contributing.md) | cómo proponer cambios (PR, review, CODEOWNERS) |

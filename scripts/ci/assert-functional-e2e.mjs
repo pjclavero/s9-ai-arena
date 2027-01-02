@@ -24,11 +24,26 @@
  * `describe.skipIf` que se quedara sin la variable opt-in deja el fichero en
  * skipped y aquí FALLA.
  *
+ * Modo `partes` (job golden): la CI reparte las fases en tres ejecutores (S9_E2E_PARTE). Junta las tres
+ * salidas, les aplica las MISMAS reglas que a una ejecución entera y, además, exige que cada prueba del
+ * inventario de Playwright (`--list`) se haya ejecutado exactamente una vez.
+ *
  * Uso:    node scripts/ci/assert-functional-e2e.mjs browser <dir-out-del-E2E>
+ *         node scripts/ci/assert-functional-e2e.mjs partes <dir con recorrido/ perimetro/ escenario/>
  *         node scripts/ci/assert-functional-e2e.mjs vitest <vitest.json> <fichero.test.ts>...
  * Tests:  infrastructure/tests/functional-e2e-gate.test.ts
  */
-import { existsSync, readFileSync, appendFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  appendFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -115,6 +130,109 @@ export function evaluarE2E(outDir) {
   return { ok: filas.every((f) => f.ok), filas };
 }
 
+/** Qué fases ejecuta cada parte de run.sh. Entre todas, las de FASES. */
+export const PARTES = {
+  recorrido: ["golden", "fase1", "fase2", "fase3"],
+  perimetro: ["golden"],
+  escenario: ["escenario"],
+};
+
+/**
+ * Pruebas de navegador con entorno propio, que `npm run test:browser` nunca ha ejecutado: emisión
+ * (tests/streaming-e2e), retransmisión pública (tests/visibility-e2e) y batallas por reglas (a mano). Es una
+ * lista CERRADA de identidades: una de más, de menos o reetiquetada pone el trabajo en rojo.
+ */
+export const APARTE = JSON.parse(readFileSync(new URL("./browser-aparte.json", import.meta.url), "utf8"));
+
+/** «fichero › título» de cada prueba de un report.json de Playwright. */
+function pruebasDe(report) {
+  const out = [];
+  const walk = (suite, path) => {
+    for (const s of suite.specs ?? []) out.push([s.file, ...path, s.title].join(" › "));
+    for (const c of suite.suites ?? []) walk(c, c.title === c.file ? path : [...path, c.title]);
+  };
+  for (const s of report?.suites ?? []) walk(s, []);
+  return out;
+}
+
+/** Modo partes: une las salidas de los tres ejecutores y las juzga como una sola. */
+export function evaluarPartes(dir) {
+  const filas = [];
+  const add = (comprobacion, ok, detalle) => filas.push({ comprobacion, ok, detalle });
+  const veces = new Map();
+  const inventarios = [];
+  const golden = { expected: 0, unexpected: 0, flaky: 0, skipped: 0 };
+  const junto = mkdtempSync(join(tmpdir(), "fe2e-partes-"));
+  try {
+    let enVerde = true;
+    for (const [parte, fases] of Object.entries(PARTES)) {
+      const out = join(dir, parte);
+      const summary = existsSync(join(out, "summary.txt")) ? readFileSync(join(out, "summary.txt"), "utf8") : "";
+      const rc = summary.match(/BROWSER_E2E_RC=(\d+)/)?.[1];
+      const ok = rc === "0" && summary.includes(`PARTE=${parte} `);
+      enVerde &&= ok;
+      add(
+        `parte ${parte}`,
+        ok,
+        ok ? "BROWSER_E2E_RC=0" : `rc=${rc ?? "sin rc"}: la parte falló, no llegó al final o no es la suya`,
+      );
+      const lista = leerJson(join(out, "listado", "report.json"));
+      inventarios.push(lista.error ? [] : pruebasDe(lista.value).sort());
+      for (const fase of fases) {
+        const r = leerJson(join(out, fase, "report.json"));
+        if (r.error) {
+          add(`${parte} · ${fase}`, false, r.error);
+          continue;
+        }
+        for (const p of pruebasDe(r.value)) veces.set(p, (veces.get(p) ?? 0) + 1);
+        mkdirSync(join(junto, fase), { recursive: true });
+        if (fase === "golden") {
+          const s = r.value.stats ?? {};
+          // Una parte vacía no se puede esconder detrás de la otra.
+          if (!(Number(s.expected) >= 1)) add(`${parte} · golden`, false, "no pasó ningún test");
+          for (const k of Object.keys(golden)) golden[k] += Number(s[k] ?? 0);
+        } else cpSync(join(out, fase, "report.json"), join(junto, fase, "report.json"));
+      }
+    }
+    mkdirSync(join(junto, "golden"), { recursive: true });
+    writeFileSync(join(junto, "golden", "report.json"), JSON.stringify({ stats: golden }));
+    for (const f of ["golden/evidence.json", "ticket-probe.json"])
+      if (existsSync(join(dir, "recorrido", f))) cpSync(join(dir, "recorrido", f), join(junto, f));
+    writeFileSync(join(junto, "summary.txt"), `BROWSER_E2E_RC=${enVerde ? 0 : 1} (conjunto de las partes)\n`);
+
+    const todas = inventarios[0] ?? [];
+    const inventario = todas.filter((p) => !APARTE.includes(p));
+    const iguales = inventarios.every((i) => i.length > 0 && JSON.stringify(i) === JSON.stringify(todas));
+    add(
+      "inventario de Playwright",
+      iguales,
+      iguales
+        ? `${inventario.length} pruebas; otras ${todas.length - inventario.length} NO se ejecutan aquí (suites con entorno propio)`
+        : "falta o difiere entre partes",
+    );
+    const faltan = inventario.filter((p) => !veces.has(p));
+    const repetidas = [...veces].filter(([, n]) => n > 1).map(([p]) => p);
+    const ajenas = [...veces.keys()].filter((p) => !inventario.includes(p));
+    const perdidas = APARTE.filter((p) => !todas.includes(p));
+    add(
+      "suites con entorno propio: las declaradas, ni una menos",
+      perdidas.length === 0,
+      perdidas.length === 0
+        ? `${APARTE.length} en browser-aparte.json`
+        : `ya no están en el inventario (¿renombradas o borradas?): [${perdidas.join("; ")}]`,
+    );
+    add(
+      "cada prueba, exactamente una vez",
+      inventario.length > 0 && faltan.length + repetidas.length + ajenas.length === 0,
+      `ejecutadas=${veces.size} faltan=[${faltan.join("; ")}] repetidas=[${repetidas.join("; ")}] ajenas=[${ajenas.join("; ")}]`,
+    );
+    filas.push(...evaluarE2E(junto).filas);
+  } finally {
+    rmSync(junto, { recursive: true, force: true });
+  }
+  return { ok: filas.every((f) => f.ok), filas };
+}
+
 /** Modo vitest: cada fichero exigido ejecutado, en passed, sin un solo test saltado. */
 export function evaluarVitest(reportPath, ficheros) {
   const filas = [];
@@ -167,11 +285,18 @@ export function resumenMarkdown({ ok, filas }) {
 
 function main() {
   const [modo, objetivo, ...ficheros] = process.argv.slice(2);
-  if (!objetivo || (modo !== "browser" && modo !== "vitest")) {
-    console.error("uso: assert-functional-e2e.mjs browser <dir-out> | vitest <vitest.json> <fichero>...");
+  if (!objetivo || !["browser", "partes", "vitest"].includes(modo)) {
+    console.error(
+      "uso: assert-functional-e2e.mjs browser <dir-out> | partes <dir> | vitest <vitest.json> <fichero>...",
+    );
     process.exit(2);
   }
-  const v = modo === "browser" ? evaluarE2E(objetivo) : evaluarVitest(objetivo, ficheros);
+  const v =
+    modo === "browser"
+      ? evaluarE2E(objetivo)
+      : modo === "partes"
+        ? evaluarPartes(objetivo)
+        : evaluarVitest(objetivo, ficheros);
   const md = resumenMarkdown(v);
   console.log(md);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");

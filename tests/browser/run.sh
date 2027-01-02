@@ -28,7 +28,7 @@
 #
 # Variables opcionales:
 #   S9_E2E_STATE      directorio de estado (por defecto mktemp en /tmp); logs, capturas, informe
-#   S9_E2E_PORT_BASE  primer puerto (por defecto 38080; usa base..base+8 y base+363)
+#   S9_E2E_PORT_BASE  primer puerto (por defecto 28080; usa base..base+8 y base+363)
 #   S9_E2E_GREP       filtro extra de Playwright para la fase 1
 #   S9_E2E_SKIP_GOLDEN=1  no ejecutar la fase golden (sin Docker para bots); la fase 1
 #                     de replay fallará por falta de batalla (no hay atajo)
@@ -38,6 +38,8 @@
 #   S9_E2E_PG_URL     servidor PostgreSQL EXTERNO (p. ej. el service de la CI) en vez del
 #                     embebido; la API crea en él una BD efímera de nombre único (CREATEDB)
 #   S9_E2E_REDIS_URL  Redis del tournament-worker (aviso de trabajos); sin ella, polling de BD
+#   S9_E2E_PARTE      todo (def.) | recorrido | perimetro | escenario: la CI reparte las fases en tres
+#                     ejecutores, cada uno con su entorno entero. Un spec @golden nuevo cae en «recorrido»
 #   DOCKER_SOCKET     socket de Docker (def. el rootless del usuario; la CI: /var/run/docker.sock)
 # Las imágenes de runtime de bots (runtimes/DIGESTS.lock) se descargan ANTES de arrancar
 # nada si faltan: el reloj de arranque del sandbox nunca incluye un `docker pull`.
@@ -49,9 +51,20 @@ PW_IMAGE="mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479be9a603227faf
 NGINX_IMAGE="${S9_E2E_NGINX_IMAGE:-nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
 STATE="${S9_E2E_STATE:-$(mktemp -d /tmp/s9-browser-e2e.XXXXXX)}"
 OUT="$STATE/out"
-B="${S9_E2E_PORT_BASE:-38080}"
+B="${S9_E2E_PORT_BASE:-28080}"
 P_API=$B P_WS=$((B + 1)) P_REPLAY=$((B + 2)) P_WEB=$((B + 3)) P_PROXY=$((B + 4)) P_GW=$((B + 8)) P_TLS=$((B + 363))
 TAG="${S9_E2E_TAG:-s9e2e-$$}"
+PARTE="${S9_E2E_PARTE:-todo}"
+# Specs @golden que no usan nada de los demás: van en «perimetro» para repartir el tiempo.
+SUELTOS='(review-h3-perimeter|tournament-exclude|review-h1-golden|published-old-version-remains-usable)\.spec'
+case "$PARTE" in
+  todo) FASES="golden fase1 escenario fase2 fase3" GOLDEN='@golden' ;;
+  recorrido) FASES="golden fase1 fase2 fase3" GOLDEN="^(?!.*$SUELTOS).*@golden" ;;
+  perimetro) FASES="golden" GOLDEN="^(?=.*$SUELTOS).*@golden" ;;
+  escenario) FASES="escenario" GOLDEN="" ;;
+  *) echo "S9_E2E_PARTE no válida: $PARTE" >&2; exit 2 ;;
+esac
+toca() { [[ " $FASES " == *" $1 "* ]]; }
 CACHE="${HOME}/.cache/s9-browser-e2e/$(sha256sum "$REPO/tests/browser/package-lock.json" | cut -c1-16)"
 TSX="$REPO/node_modules/.bin/tsx"
 
@@ -99,6 +112,17 @@ wait_http() { # wait_http <url> <segundos>
 
 log "estado: $STATE · puertos api=$P_API ws=$P_WS replay=$P_REPLAY web=$P_WEB gw=$P_GW tls=$P_TLS"
 log "HEAD $(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo '?') · imagen $PW_IMAGE"
+
+# Puertos por debajo de 32768: ninguna conexión saliente los coge (ip_local_port_range). Si aun así hay alguno
+# ocupado, es de otro proceso: se dice ahora, no tras un minuto esperando al servicio.
+[ $((P_TLS)) -lt 32768 ] || { log "S9_E2E_PORT_BASE=$B cae en el rango efímero (máximo 32404)"; exit 2; }
+OCUPADOS=$(node -e '
+  const net = require("net");
+  Promise.all(process.argv.slice(1).map((p) => new Promise((ok) => {
+    const s = net.createServer().once("error", () => ok(p)).listen(Number(p), "127.0.0.1", () => s.close(() => ok("")));
+  }))).then((r) => console.log(r.filter(Boolean).join(" ")));
+' $P_API $P_WS $P_REPLAY $P_WEB $P_PROXY $P_GW $P_TLS)
+[ -z "$OCUPADOS" ] || { log "puertos ocupados por otro proceso: $OCUPADOS (S9_E2E_PORT_BASE para cambiarlos)"; exit 2; }
 
 # ── secretos efímeros (ficheros 0600, nunca en argv) ─────────────────────────
 head -c 32 /dev/urandom | base64 >"$STATE/secrets/jwt_secret"
@@ -255,7 +279,7 @@ pw() { # pw <fase> <grep>
   chmod 777 "$OUT/$phase"
   docker run --rm --network host --ipc host --init --name "$TAG-pw-$phase" \
     -v "$REPO/tests/browser:/src:ro" -v "$OUT:/out" -v "$CACHE:/cache" --env-file "$STATE/pw.env" \
-    -e S9_E2E_OUT=/out -e PW_PHASE="$phase" -e PW_GREP="$grep" "$PW_IMAGE" bash -c '
+    -e S9_E2E_OUT=/out -e PW_PHASE="$phase" -e PW_GREP="$grep" -e PW_LISTA="${PW_LISTA:-}" "$PW_IMAGE" bash -c '
       set -e
       mkdir -p /work && cp -r /src/. /work/ && cd /work
       if [ ! -d /cache/node_modules/@playwright/test ]; then
@@ -265,7 +289,7 @@ pw() { # pw <fase> <grep>
         ln -s /cache/node_modules node_modules
       fi
       npx playwright --version
-      npx playwright test -c playwright.config.ts --grep "$PW_GREP" --output "/out/$PW_PHASE/test-results"
+      npx playwright test -c playwright.config.ts --grep "$PW_GREP" --output "/out/$PW_PHASE/test-results" ${PW_LISTA:+--list}
     ' >"$OUT/$phase/playwright.log" 2>&1
   local rc=$?
   [ -f "$OUT/report.json" ] && mv "$OUT/report.json" "$OUT/$phase/report.json"
@@ -273,10 +297,15 @@ pw() { # pw <fase> <grep>
 }
 
 # ── fase GOLDEN: batalla REAL creada desde la UI (REVIEW, R6) ────────────────
-RCG=1
+RCG=1 RC1=0 RCE=0 RC2=0 RC3=0 PROBE_RC=0
+log "PARTE=$PARTE FASES=$FASES"
 REPLAY_ID=""
-if [ "${S9_E2E_SKIP_GOLDEN:-0}" != "1" ]; then
-  RCG=$(pw golden "@golden")
+# Inventario completo de la suite: el veredicto de la CI comprueba con él que no se pierde ninguna prueba.
+PW_LISTA=1 pw listado "." >/dev/null
+if ! toca golden; then
+  RCG=0
+elif [ "${S9_E2E_SKIP_GOLDEN:-0}" != "1" ]; then
+  RCG=$(pw golden "$GOLDEN")
   log "PLAYWRIGHT_GOLDEN_RC=$RCG ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/golden/playwright.log" | tr '\n' ' '))"
   [ -s "$OUT/golden/battle.json" ] &&
     REPLAY_ID=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).battleId)' "$OUT/golden/battle.json")
@@ -291,29 +320,37 @@ DATABASE_URL="$(cat "$STATE/db.url")" "$TSX" tests/browser/env/dump-evidence.ts 
 echo "S9_E2E_REPLAY_ID=$REPLAY_ID" >>"$STATE/pw.env"
 
 # ── sonda TD-028 (ticket → TLS → gateway → worker) ───────────────────────────
-PROBE_OK=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
-PROBE_BAD=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret_ajeno" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
-echo "{\"sharedSecret\":$PROBE_OK,\"foreignSecret\":$PROBE_BAD}" >"$OUT/ticket-probe.json"
-PROBE_RC=1
-if echo "$PROBE_OK" | grep -q '"code":4404' && echo "$PROBE_BAD" | grep -q '"code":4401'; then PROBE_RC=0; fi
-log "TD028_PROBE_RC=$PROBE_RC compartido=$PROBE_OK ajeno=$PROBE_BAD"
+if toca fase1; then
+  PROBE_OK=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
+  PROBE_BAD=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret_ajeno" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
+  echo "{\"sharedSecret\":$PROBE_OK,\"foreignSecret\":$PROBE_BAD}" >"$OUT/ticket-probe.json"
+  PROBE_RC=1
+  if echo "$PROBE_OK" | grep -q '"code":4404' && echo "$PROBE_BAD" | grep -q '"code":4401'; then PROBE_RC=0; fi
+  log "TD028_PROBE_RC=$PROBE_RC compartido=$PROBE_OK ajeno=$PROBE_BAD"
 
-GREP1="@fase1${S9_E2E_GREP:+.*$S9_E2E_GREP}"
-RC1=$(pw fase1 "$GREP1")
-log "PLAYWRIGHT_FASE1_RC=$RC1 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase1/playwright.log" | tr '\n' ' '))"
+  GREP1="@fase1${S9_E2E_GREP:+.*$S9_E2E_GREP}"
+  RC1=$(pw fase1 "$GREP1")
+  log "PLAYWRIGHT_FASE1_RC=$RC1 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase1/playwright.log" | tr '\n' ' '))"
+fi
 
-RCE=$(pw escenario "@escenario")
-log "PLAYWRIGHT_ESCENARIO_RC=$RCE ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/escenario/playwright.log" | tr '\n' ' '))"
+if toca escenario; then
+  RCE=$(pw escenario "@escenario")
+  log "PLAYWRIGHT_ESCENARIO_RC=$RCE ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/escenario/playwright.log" | tr '\n' ' '))"
+fi
 
-kill -TERM -- "-$REPLAY_PID" 2>/dev/null
-for _ in $(seq 1 20); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_REPLAY/replays/" || break; sleep 0.5; done
-RC2=$(pw fase2 "@fase2")
-log "PLAYWRIGHT_FASE2_RC=$RC2 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase2/playwright.log" | tr '\n' ' '))"
+if toca fase2; then
+  kill -TERM -- "-$REPLAY_PID" 2>/dev/null
+  for _ in $(seq 1 20); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_REPLAY/replays/" || break; sleep 0.5; done
+  RC2=$(pw fase2 "@fase2")
+  log "PLAYWRIGHT_FASE2_RC=$RC2 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase2/playwright.log" | tr '\n' ' '))"
+fi
 
-kill -TERM -- "-$API_PID" 2>/dev/null
-for _ in $(seq 1 30); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_API/healthz" || break; sleep 0.5; done
-RC3=$(pw fase3 "@fase3")
-log "PLAYWRIGHT_FASE3_RC=$RC3 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase3/playwright.log" | tr '\n' ' '))"
+if toca fase3; then
+  kill -TERM -- "-$API_PID" 2>/dev/null
+  for _ in $(seq 1 30); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_API/healthz" || break; sleep 0.5; done
+  RC3=$(pw fase3 "@fase3")
+  log "PLAYWRIGHT_FASE3_RC=$RC3 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase3/playwright.log" | tr '\n' ' '))"
+fi
 
 docker logs "$TAG-gw" >"$STATE/logs/gw.log" 2>&1
 docker logs "$TAG-tls" >"$STATE/logs/tls.log" 2>&1

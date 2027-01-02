@@ -11,6 +11,7 @@ real (`functional-e2e`) es un job obligatorio del semáforo.
 
 - [Workflows](#workflows)
 - [`ci.yml`](#ciyml)
+- [Reparto de las pruebas largas](#reparto-de-las-pruebas-largas)
 - [El semáforo](#el-semáforo)
 - [Gate funcional: `functional-e2e`](#gate-funcional-functional-e2e)
   - [Job `container-proxy-e2e` (RC2)](#job-container-proxy-e2e-rc2)
@@ -42,8 +43,9 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 
 | Job | Depende de | Qué hace |
 |---|---|---|
-| `lint-format-types` | — | `npm ci`, `npm run lint`, `typecheck`, `format:check` |
-| `unit` | — | habilita userns sin privilegios en el runner y ejecuta `vitest run apps packages infrastructure` con cobertura V8 (excluye los dos E2E SFTP) |
+| `lint-format-types` | — | `npm ci`, enlaces de la documentación y listas de migraciones (`scripts/ci/fast-checks.mjs`), `npm run lint`, `typecheck`, `format:check` |
+| `unit-shard` (1, 2 y 3) | — | habilita userns sin privilegios en el runner y ejecuta su parte de `apps packages infrastructure tests/acceptance tests/gamedays` con cobertura V8 ([reparto](#reparto-de-las-pruebas-largas)) |
+| `unit` | unit-shard | veredicto de las tres partes: conjunto completo, sin repetidos ni rojos; une la cobertura |
 | `contracts` | — | `vitest run sdks` + `pytest` del SDK Python |
 | `regression-battles` | — | goldens, determinismo (100) y bots de ejemplo: `vitest run apps/arena-engine/tests example-bots` |
 | `build-images` | lint, unit, contracts, regression | matriz de 10 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>`. Trivy escanea cada una y bloquea si hay una CRITICAL con arreglo (`scan-service-image.sh`); la base antigua, como control, tiene que salir en rojo |
@@ -57,7 +59,24 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 | `smoke-and-promote` | deploy-staging | sólo en `main`; environment `production` con aprobación manual |
 | `semaforo` | todos | `if: always()`; veredicto del run |
 
-Los tests de `tests/gamedays` y `tests/acceptance` se ejecutan en el job `unit`.
+Los tests de `tests/gamedays` y `tests/acceptance` se ejecutan en `unit-shard`.
+
+## Reparto de las pruebas largas
+
+`unit` y `golden` marcaban el reloj de la CI. Cada uno se reparte en tres partes que corren a la vez, y el trabajo de
+siempre queda como veredicto, con su nombre y con `if: always()`: si una parte cae, se cancela, falta o no ejecuta todo lo
+suyo, el veredicto es rojo.
+
+- **Unitarias** (`scripts/ci/unit-shards.mjs`): reparte por tiempo medido (`unit-weights.json`). Un fichero nuevo entra solo,
+  con un peso por defecto; no hay lista que mantener. `verify` compara los informes con `vitest list` y
+  limita las pruebas saltadas a las que ya corren en otro trabajo (`SALTADAS_MAX`).
+- **Navegador** (`S9_E2E_PARTE` en `tests/browser/run.sh`): `recorrido`, `perimetro` y `escenario`, cada una con su entorno.
+  `assert-functional-e2e.mjs partes` exige que cada prueba del inventario de Playwright se ejecute exactamente una vez.
+  Las once que usan otro entorno están en `scripts/ci/browser-aparte.json`, una a una.
+
+`node scripts/ci/unit-shards.mjs plan 3` enseña el reparto. Si las partes se desequilibran, se actualizan los pesos.
+
+Antes de subir, `npm run check:fast` pasa en local lo que más rojos baratos ha causado: enlaces, migraciones, tipos y formato.
 
 ## El semáforo
 
@@ -81,7 +100,7 @@ rootful del runner). Corre en paralelo con el resto de `ci.yml`.
 
 | Job | Qué ejecuta | Veredicto |
 |---|---|---|
-| `golden` | `npm run test:browser` completo (`tests/browser/run.sh`): fase golden (registro → bot A con build REAL en el sandbox → `published` → bot B → `published` → equipo → mapa → batalla → ejecución con los artefactos firmados en contenedores → visor en directo → `finished` → ganador → stats → replay reproducido por la API autorizada), fases 1-3, [escenario de competición](../testing/v1x-aceptacion.md#escenario-integral-de-cierre) (`@escenario`) y sonda TD-028 | rc de `run.sh` **y** `scripts/ci/assert-functional-e2e.mjs browser`: cada fase con ≥1 test y 0 `skipped`/`flaky`/fallidos; `agents=container`, gana `red`, el Artillero dispara y el Pacifista no; el replay se leyó por `/api/v1/replays/<id>/index` y `/segment` (200) y **ninguna** petición fue a `/replays*` del gateway (TD-004); sonda 4404/4401 |
+| `golden` (veredicto de `golden-parte`: [reparto](#reparto-de-las-pruebas-largas)) | `npm run test:browser` completo (`tests/browser/run.sh`): fase golden (registro → bot A con build REAL en el sandbox → `published` → bot B → `published` → equipo → mapa → batalla → ejecución con los artefactos firmados en contenedores → visor en directo → `finished` → ganador → stats → replay reproducido por la API autorizada), fases 1-3, [escenario de competición](../testing/v1x-aceptacion.md#escenario-integral-de-cierre) (`@escenario`) y sonda TD-028 | rc de `run.sh` **y** `scripts/ci/assert-functional-e2e.mjs partes`: cada fase con ≥1 test y 0 `skipped`/`flaky`/fallidos; `agents=container`, gana `red`, el Artillero dispara y el Pacifista no; el replay se leyó por `/api/v1/replays/<id>/index` y `/segment` (200) y **ninguna** petición fue a `/replays*` del gateway (TD-004); sonda 4404/4401 |
 | `docker-e2e` | `vitest run --maxWorkers=1` de `build-sandbox-docker.test.ts`, `build-sandbox-timing-docker.test.ts` (TD-034), `docker-proxy-docker.test.ts` (RC2, proxy endurecido contra Docker real), `seccomp-bot-dns.test.ts` (RC2, el bot resuelve por nombre con su seccomp), `fc-a-bot-pipeline-e2e.test.ts`, `container-battle-e2e.test.ts` e `infrastructure/gateway/tests/replay-gateway.test.ts` (TD-004, nginx real fijado por digest) con `S9_RUN_DOCKER_SANDBOX_E2E=1`, `S9_RUN_REAL_DOCKER_E2E=1` y `S9_RUN_GATEWAY_SECURITY_E2E=1` | `assert-functional-e2e.mjs vitest`: los 7 ficheros presentes, `passed`, todos sus tests `passed` (un `describe.skipIf` sin opt-in ⇒ FALLA) |
 
 Entorno del job `golden` (todo en el runner, `127.0.0.1`, `$RUNNER_TEMP`):
@@ -110,7 +129,7 @@ para el tournament-worker y el bot-build-worker, los mismos defectos que el comp
 `startup-clock.ts`; `functional-e2e-gate.test.ts` (G6) exige que los tres coincidan y que el workflow
 no los sobrescriba.
 
-Evidencia (CI-8), artifact `functional-e2e-golden-<intento>` (también en verde, 14 días):
+Evidencia (CI-8), artifact `functional-e2e-golden-<parte>-<intento>` (también en verde, 14 días):
 `logs/` de cada servicio, `logs/containers/` (`docker ps -a` y `docker logs` de los contenedores
 propios y de bots antes de borrarlos), `out/summary.txt` con el rc por fase, `report.json` y
 `playwright.log` por fase, `test-results/` (trace y capturas de Playwright en fallo), `shots/`,
@@ -218,7 +237,7 @@ jobs. En `main` el mismo gate ya corre en cada push.
 ```bash
 npm ci
 export S9_E2E_STATE=$(mktemp -d /tmp/prcci-review.XXXXXX)
-S9_E2E_TAG=prcci-review S9_E2E_PORT_BASE=47080 npm run test:browser
+S9_E2E_TAG=prcci-review S9_E2E_PORT_BASE=27080 npm run test:browser
 node scripts/ci/assert-functional-e2e.mjs browser "$S9_E2E_STATE/out"
 S9_RUN_DOCKER_SANDBOX_E2E=1 S9_RUN_REAL_DOCKER_E2E=1 npx vitest run \
   apps/bot-manager/tests/build-sandbox-docker.test.ts apps/api/src/fc-a-bot-pipeline-e2e.test.ts \
