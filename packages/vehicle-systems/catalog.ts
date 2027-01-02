@@ -102,8 +102,9 @@ export interface PortableContainerDef {
   signature?: ModuleDefinitionV2Blocks["signature"];
 }
 
-/** Bodega o soporte: aloja recipientes enteros. Es exterior si su ranura lo es. */
+/** Bodega (`internal`) o soporte (`external`): aloja recipientes enteros. Sólo se monta en una ranura de su mismo tipo. */
 export interface CarrierSpec {
+  exposure: VehicleSlotDef["exposure"];
   /** Recipientes admitidos, sin versión. */
   acceptsContainers: string[];
   maxMassKg: number;
