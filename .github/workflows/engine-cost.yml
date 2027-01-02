@@ -82,7 +82,7 @@ jobs:
   containers:
     if: inputs.plan == 'containers'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 75
     env:
       DOCKER_SOCKET: /var/run/docker.sock
     steps:
