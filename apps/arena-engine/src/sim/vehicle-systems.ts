@@ -28,12 +28,18 @@ import {
   type MountState,
   type OrderResult,
 } from "../../../../packages/vehicle-systems/control.js";
-import { createInventory, vehicleHolder, type InventoryRules } from "../../../../packages/vehicle-systems/inventory.js";
+import {
+  applyInventoryTick,
+  createInventory,
+  vehicleHolder,
+  type InventoryRules,
+} from "../../../../packages/vehicle-systems/inventory.js";
 import {
   createBattleSystems,
   createSystems,
   euToQuanta,
   normalizeParams,
+  numberEngineOps,
   QUANTA_PER_EU,
   stepSystems,
   systemsParamsOf,
@@ -312,8 +318,10 @@ export class BattleSystems {
       this.turns.set(v.id, { before, input, wanted: bySlot(wanted), actions: bySlot(actions) });
       const off = new Set<string>();
       for (const c of params.components) {
-        const asked = input.demandQ.get(c.id) ?? c.demandQ;
-        if (!inoperative.has(c.id) && asked > 0 && report.grantedQ.get(c.id) === 0) off.add(car.slotOf.get(c.id)!);
+        // El calor con el que empezó el tick: el que deja un disparo cuenta en el siguiente y no anula ese mismo disparo.
+        const hot = before.components.find((x) => x.id === c.id)!.overheated;
+        const starved = (input.demandQ.get(c.id) ?? c.demandQ) > 0 && report.grantedQ.get(c.id) === 0;
+        if (!inoperative.has(c.id) && (hot || starved)) off.add(car.slotOf.get(c.id)!);
       }
       for (const b of params.burners) {
         if (!inoperative.has(b.id) && !report.running.has(b.id)) off.add(car.slotOf.get(b.id)!);
@@ -446,16 +454,21 @@ export class BattleSystems {
     this.engineOps = [];
   }
 
-  /** Vehículo que reaparece: sistemas nuevos ya; existencias, en el inventario del tick siguiente. */
-  respawned(v: Vehicle, tick: number): void {
+  /**
+   * Vehículo que reaparece: sistemas, existencias y masa de salida en el acto, porque el bot puede decidir en el tick
+   * siguiente antes de `supply`. Su `destroy` ya está aplicado: entre caer y volver pasa al menos un tick.
+   */
+  respawned(v: Vehicle, tick: number, physics: PhysicsWorld): void {
     const car = this.cars.get(v.id)!;
-    car.v.systems = {
-      ...this.fresh(car.params),
-      massMg: car.v.systems.massMg,
-      orderResults: car.v.systems.orderResults,
-    };
+    const op: EngineOp = { op: "deploy", holder: vehicleHolder(this.input.catalog, car.config, v.id) };
+    const { inventory } = this.battle;
+    const { state, results } = applyInventoryTick(this.rules, inventory, tick, numberEngineOps(inventory, [op]));
+    if (results[0].ok !== true)
+      throw new Error(`sistemas de vehículo: ${v.id} no puede reaparecer (${results[0].code})`);
+    this.battle = { ...this.battle, inventory: state };
+    const massMg = massesOf(this.rules, state).get(v.id)!.totalMg;
+    car.v.systems = { ...this.fresh(car.params), massMg, orderResults: car.v.systems.orderResults };
+    physics.setVehicleMass(v.id, mgToKg(massMg));
     this.mirrorEnergy(car);
-    const holder = vehicleHolder(this.input.catalog, car.config, v.id);
-    this.battle = queueDamage(this.rules, this.battle, tick, { engine: [{ op: "deploy", holder }] });
   }
 }

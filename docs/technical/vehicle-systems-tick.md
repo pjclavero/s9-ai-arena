@@ -72,7 +72,7 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 | `actingView` y `acted` | paso 5a | Las reglas de combate de siempre, con la munición, la energía y la dirección del sistema nuevo |
 | `damaged` | cada daño | Anota derrames y destrucciones |
 | `close` | tras el paso 5d | Devuelve lo que no se usó y deja los pendientes del tick siguiente |
-| `respawned` | paso 7 | Sistemas nuevos en el acto; existencias, en el `inventory` siguiente |
+| `respawned` | paso 7 | Sistemas, existencias y masa de salida, en el acto: el bot los ve en su siguiente decisión |
 
 - **Sin servicio.** Una pieza sin energía, sobrecalentada o un motor sin combustible se ve como `offline` en todo el motor (movimiento, sensores, radio y armas). Queda apuntada en `Vehicle.systems.unpowered`, aparte de lo que el bot apaga.
 - **Disparo sin energía.** Se retira sólo el disparo (`no_energy`); el arma sigue encendida. Un arma que admita alimentación parcial se rechaza al crear la batalla.
@@ -120,9 +120,9 @@ Si dos vehículos reclaman lo mismo en el mismo tick, decide el orden de la fase
 
 ### Inventario: una sola aplicación por tick
 
-El inventario es de la batalla entera, no de un vehículo. `applyInventoryTick()` se llama **una vez por tick**, en la fase `inventory`, con el tick que empieza y todas las operaciones juntas.
+El inventario es de la batalla entera, no de un vehículo. `applyInventoryTick()` se llama **una vez por tick**, en la fase `inventory`, con el tick que empieza y todas las operaciones juntas. La única excepción es un vehículo que reaparece: sus existencias entran en el acto, en `rules`, para que el bot las vea en su siguiente decisión.
 
-1. **Lo que dejó el tick anterior.** La munición disparada, las pérdidas, destrucciones y reapariciones de `damage` y `rules` esperan en `pendingOps`, que es estado y entra en el hash.
+1. **Lo que dejó el tick anterior.** La munición disparada, las pérdidas y las destrucciones de `damage` esperan en `pendingOps`, que es estado y entra en el hash.
 2. **Cancelaciones, en `orders`.** Con las poses del comienzo del tick se cancela la reserva si falla el alcance, si la estación está en disputa, si alguno no está parado o si ha recibido una orden de moverse. El inventario abona antes lo hecho hasta el comienzo del tick, mientras aún se cumplían las condiciones. Si un empujón rompe la condición durante un paso de física, cuenta como mucho ese tick.
 3. **Previsión, en `energy`.** El gasto depende de lo que quede después de pérdidas y cancelaciones. `previewInventory()` calcula ese inventario, también sin los gastos pendientes del tick anterior, y se descarta; `feedsOf()` y `unitsBySource()` dan el combustible disponible. Sin esta previsión, un motor funcionaría con el combustible de un depósito ya vacío.
 4. **Aplicación.** `drainFeeds()` convierte lo gastado en operaciones `consume`, que se aplican junto a todo lo demás.
