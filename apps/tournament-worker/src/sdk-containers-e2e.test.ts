@@ -8,7 +8,9 @@
  * mismo SandboxHost. La validación y la publicación de un bot las cubre container-battle-e2e.test.ts con la misma lista.
  */
 import { execFile, execFileSync } from "node:child_process";
-import { createServer, type AddressInfo } from "node:net";
+import { lookup } from "node:dns/promises";
+import { once } from "node:events";
+import { connect, createServer, type AddressInfo } from "node:net";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -164,8 +166,8 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
 
   it("la red de los bots no llega a Internet, y al motor sí", async () => {
     const engine = createServer((s) => s.end()).listen(0, "0.0.0.0");
-    await new Promise((r) => engine.once("listening", r));
-    const connects = (host: string, port: number) =>
+    await once(engine, "listening");
+    const fromBot = (host: string, port: number) =>
       run("docker", [
         ...["run", "--rm", "--network", NETWORK, fresh.python, "-c"],
         `import socket; socket.create_connection(("${host}", ${port}), 4).close()`,
@@ -174,9 +176,14 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
         (e) => (expect(String(e.stderr)).toMatch(/OSError|TimeoutError|unreachable/), false),
       );
     try {
-      // La primera demuestra que la prueba distingue: sin ella, «no conecta» podría ser cualquier otra cosa.
-      expect(await connects(env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
-      expect(await connects("1.1.1.1", 443)).toBe(false);
+      // La dirección se busca aquí: así se prueba la red, y no si el contenedor sabe resolver nombres.
+      const { address } = await lookup("github.com", { family: 4 });
+      const fromHere = connect({ host: address, port: 443 });
+      await once(fromHere, "connect");
+      fromHere.destroy();
+      expect(await fromBot(address, 443)).toBe(false);
+      // Y «no llega» no es un fallo del contenedor: al motor sí llega.
+      expect(await fromBot(env.advertiseHost, (engine.address() as AddressInfo).port)).toBe(true);
     } finally {
       engine.close();
     }
