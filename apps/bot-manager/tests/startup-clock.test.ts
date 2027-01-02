@@ -14,6 +14,7 @@ import { ContainerBuildSandbox, SandboxInfrastructureError, type SandboxVerifica
 import { createSandboxFromEnv } from "../src/build-worker-wiring.js";
 import { withConfig } from "../src/config.js";
 import {
+  awaitAgentReady,
   DEFAULT_STARTUP_TIMEOUTS,
   MAX_STARTUP_TIMEOUT_MS,
   startupTimeoutsFromEnv,
@@ -228,6 +229,42 @@ describe("TD-034 · SAN-9 · clasificación: plataforma ⇒ infraestructura, có
     expect(v.protocol.message).toMatch(/timeout_reason=bot_crash/);
     expect(v.protocol.message).toMatch(/fallo al importar el bot/);
   }, 20_000);
+
+  it.each([
+    [
+      "Node",
+      "SyntaxError: The requested module '@arena/sdk' does not provide an export named 'findComponents'\n" +
+        "    at ModuleJob._instantiate (node:internal/modules/esm/module_job:180:21)\n" +
+        "    at async ModuleJob.run (node:internal/modules/esm/module_job:263:5)\n" +
+        "    at async ModuleLoader.import (node:internal/modules/esm/loader:540:24)\n" +
+        "    at async file:///bot/[eval1]:139:9",
+      "import: SyntaxError: The requested module '@arena/sdk' does not provide an export named 'findComponents'",
+    ],
+    [
+      "Python",
+      'Traceback (most recent call last):\n  File "/tmp/bot/bot.py", line 11, in <module>\n' +
+        "    from arena_sdk import find_components\nImportError: cannot import name 'find_components' from 'arena_sdk'",
+      "import: bot.py, línea 11: ImportError: cannot import name 'find_components' from 'arena_sdk'",
+    ],
+  ])(
+    "v2x:I · %s: al fallar en una batalla se dice el error del bot, no los marcos del intérprete",
+    async (_rt, detail, said) => {
+      const r = await awaitAgentReady({
+        timeouts: T,
+        launchRequestedAt: 0,
+        signals: {
+          fetchedAt: () => 1,
+          readyAt: () => 2,
+          failure: () => ({ kind: "import", detail }),
+          warnings: () => [],
+          onChange: () => () => {},
+        },
+        helloAt: () => null,
+        onHello: () => () => {},
+      });
+      expect(r).toMatchObject({ ok: false, reason: "bot_crash", detail: said });
+    },
+  );
 
   it("tras `ready`, un informe de «plataforma» (fetch) lo envía el código del usuario: es del bot, no infraestructura", async () => {
     const { sandbox } = sandboxWith({ crashAfterReady: true, crashAfterReadyKind: "fetch" }, T);

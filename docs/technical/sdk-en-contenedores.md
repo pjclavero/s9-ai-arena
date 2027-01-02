@@ -2,7 +2,7 @@
 
 Los bots se ejecutan dentro de dos imágenes, una de Python y otra de Node, que llevan el SDK **ya instalado**. Un cambio en `sdks/` no llega a ningún bot hasta que se publican imágenes nuevas y se fija su digest en `runtimes/DIGESTS.lock`. Publicarlas lo autoriza el propietario del proyecto.
 
-El trabajo de CI [`sdk-containers`](../../.github/workflows/sdk-containers.yml) prueba el SDK **antes** de publicar, con el sandbox real y sin publicar nada. Se lanza con los cambios en `sdks/`, `runtimes/` o `example-bots/`, o a mano. Informa: no es una comprobación obligatoria para fusionar.
+El trabajo de CI [`sdk-containers`](../../.github/workflows/sdk-containers.yml) prueba el SDK **antes** de publicar, con el sandbox real y sin publicar nada. Se lanza con los cambios en `sdks/`, `runtimes/`, `packages/protocol/` o `example-bots/`, o a mano. Informa: no es una comprobación obligatoria para fusionar.
 
 ## Cómo funciona
 

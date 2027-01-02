@@ -8,6 +8,7 @@ on:
     paths:
       - "sdks/**"
       - "runtimes/**"
+      - "packages/protocol/**"
       - "example-bots/**"
       - "apps/bot-manager/src/sandbox-bootstrap/**"
       - "apps/tournament-worker/src/sdk-containers-e2e.test.ts"
