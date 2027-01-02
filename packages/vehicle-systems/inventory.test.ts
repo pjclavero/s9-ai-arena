@@ -151,9 +151,7 @@ describe("inventario · reservas y duplicados", () => {
     const s = ok(exampleInventory(), 0, give(15_000));
     fails(s, 0, { id: id("alfa"), op: "consume", from: TANK_A, units: 85_001 }, "insufficient_units");
     ok(s, 0, { id: id("alfa"), op: "consume", from: TANK_A, units: 85_000 });
-    fails(s, 0, give(85_001), "insufficient_units");
-    fails(s, 0, give(5_001), "container_full");
-    ok(s, 0, give(5_000));
+    fails(exampleInventory(), 0, give(100_001), "insufficient_units");
     const supply = (qty: number, resource = FUEL_REF): InventoryOp => ({
       id: id("engine"),
       op: "supply",
@@ -197,6 +195,131 @@ describe("inventario · reservas y duplicados", () => {
     const cut = ok(s, 200, { id: id("engine"), op: "cancel", reservation: s.reservations[0].id });
     expect(units(cut, "alfa", "repair_kit")).toBe(19);
     expect(ledger(cut, PARTS_REF)).toMatchObject({ initialUnits: 41, consumedUnits: 1 });
+  });
+});
+
+describe("inventario · una manipulación a la vez", () => {
+  const pour = (actor: string, from = at("posta", "tanque"), qty = 1_000): InventoryOp => ({
+    id: id(actor),
+    op: "transfer",
+    from,
+    to: at(actor, "tank"),
+    resource: FUEL_REF,
+    units: qty,
+  });
+
+  it("trocear la cesión en 20 de un litro no la acelera", () => {
+    const first = applyInventoryTick(
+      rules,
+      exampleInventory(),
+      0,
+      Array.from({ length: 20 }, () => give(1_000)),
+    );
+    expect(first.results.filter((r) => r.ok)).toHaveLength(1);
+    expect(first.results.filter((r) => r.ok === false && r.code === "busy")).toHaveLength(19);
+    let s = first.state;
+    // Insiste en cada tick: el último litro llega cuando llegaría de una vez, a los 240.
+    for (let t = 1; t < 240; t++) s = applyInventoryTick(rules, s, t, [give(1_000), give(1_000)]).state;
+    expect(units(s, "bravo", "tank")).toBeLessThan(120_000);
+    expect(units(settleInventory(s, 240), "bravo", "tank")).toBe(120_000);
+  });
+
+  it("cuenta como origen y como destino, e incluye kit y traslado; gastar no cuenta", () => {
+    const s = ok(exampleInventory(), 0, give());
+    fails(s, 0, pour("alfa"), "busy");
+    fails(s, 0, pour("bravo"), "busy");
+    for (const who of ["alfa", "bravo"]) {
+      fails(s, 0, { id: id(who), op: "use", from: at(who, "repair_kit"), units: 1, ticks: 9 }, "busy");
+      const to = { holder: who, carrier: "hold", as: "otro" };
+      fails(s, 0, { id: id(who), op: "haul", from: at("posta", "bidon"), to, ticks: 9 }, "busy");
+      ok(s, 0, { id: id(who), op: "consume", from: at(who, "magazine"), units: 1 });
+    }
+    const repairing = ok(exampleInventory(), 0, {
+      id: id("bravo"),
+      op: "use",
+      from: at("bravo", "repair_kit"),
+      units: 1,
+      ticks: 9,
+    });
+    fails(repairing, 0, give(), "busy");
+    ok(repairing, 9, give());
+  });
+
+  it("una estación atiende a `maxConcurrent`; con un solo hueco decide el sorteo, no la llegada", () => {
+    const station = { ...exampleStation(), maxConcurrent: 1 };
+    const s = createInventory(rules, [exampleHolder("alfa"), exampleHolder("bravo"), station]);
+    const winners = new Set<number>();
+    for (let t = 0; t < 20; t++) {
+      const ops = [pour("alfa"), pour("bravo")];
+      const one = applyInventoryTick(rules, s, t, ops);
+      expect(applyInventoryTick(rules, s, t, [...ops].reverse()).state).toEqual(one.state);
+      const lost = one.results.filter((r) => r.ok === false);
+      expect(lost).toMatchObject([{ code: "busy", holder: "posta" }]);
+      winners.add(one.results.findIndex((r) => r.ok));
+    }
+    expect(winners.size).toBe(2);
+    const both = applyInventoryTick(rules, exampleInventory(), 0, [pour("alfa"), pour("bravo")]);
+    expect(both.results.every((r) => r.ok)).toBe(true);
+  });
+});
+
+describe("inventario · entradas malformadas", () => {
+  const broken: [string, unknown][] = [
+    ["nula", null],
+    ["hueca", {}],
+    ["tipo desconocido", { id: { actor: "alfa", seq: 9001 }, op: "robar" }],
+    ["tipo heredado", { id: { actor: "alfa", seq: 9002 }, op: "constructor" }],
+    ["sin identidad", { op: "consume", from: TANK_A, units: 1 }],
+    ["número en texto", { id: { actor: "alfa", seq: "1" }, op: "consume", from: TANK_A, units: 1 }],
+    ["unidades BigInt", { id: { actor: "alfa", seq: 9003 }, op: "consume", from: TANK_A, units: 1n }],
+    ["sin origen", { id: { actor: "alfa", seq: 9004 }, op: "consume", units: 1 }],
+    ["origen nulo", { op: "consume", from: null, units: 1, id: { actor: "veh_1", seq: 1 } }],
+    ["indefinida", undefined],
+    ["campo de más", { id: { actor: "alfa", seq: 9005 }, op: "consume", from: TANK_A, units: 1, extra: 1n }],
+    ["despliegue vacío", { id: { actor: "engine", seq: 9006 }, op: "deploy", holder: {} }],
+    ["despliegue nulo", { id: { actor: "engine", seq: 9007 }, op: "deploy", holder: null }],
+  ];
+
+  it.each(broken)("%s: se rechaza sin lanzar ni tocar nada", (_, op) => {
+    fails(exampleInventory(), 1, op as InventoryOp, "invalid_op");
+  });
+
+  it("no cambian el resultado de las demás, lleguen donde lleguen", () => {
+    const steps = (k: number): InventoryOp[] => [
+      { id: { actor: "alfa", seq: k + 1 }, op: "consume", from: TANK_A, units: 90_000 },
+      { id: { actor: "engine", seq: k + 1 }, op: "lose", from: TANK_A, units: 50_000 },
+      { id: { actor: "engine", seq: k + 2 }, op: "supply", to: TANK_A, resource: FUEL_REF, units: 20_000 },
+      { id: { actor: "alfa", seq: k + 2 }, op: "consume", from: TANK_A, units: 40_000 },
+    ];
+    const good = steps(0);
+    const clean = applyInventoryTick(rules, exampleInventory(), 1, good);
+    const bad = broken.map(([, op]) => op as InventoryOp);
+    const orders = [[...bad, ...good], [...good, ...bad], good.flatMap((g, i) => [g, bad[i], bad[i + 4]]).reverse()];
+    for (const ops of orders) {
+      const r = applyInventoryTick(rules, exampleInventory(), 1, ops);
+      expect(r.state).toEqual(clean.state);
+      ops.forEach((op, i) => {
+        if (bad.includes(op)) expect(r.results[i]).toMatchObject({ ok: false, code: "invalid_op" });
+      });
+    }
+  });
+
+  it("un tick pasado se rechaza entero", () => {
+    const s = settleInventory(exampleInventory(), 5);
+    const r = applyInventoryTick(rules, s, 4, [give()]);
+    expect(r.state).toBe(s);
+    expect(r.results).toMatchObject([{ ok: false, code: "tick_in_past" }]);
+  });
+
+  it("el nombre del motor no sirve ni para un resto", () => {
+    const op: InventoryOp = { id: id("engine"), op: "destroy", holder: "alfa", wreckId: "engine", storagePermille: 1 };
+    fails(exampleInventory(), 0, op, "invalid_id");
+  });
+
+  it("la auditoría avisa de una pérdida negativa aunque la suma cuadre", () => {
+    const s = structuredClone(exampleInventory());
+    Object.assign(ledger(s, FUEL_REF), { lostUnits: -5, consumedUnits: 5 });
+    expect(auditInventory(rules, s)).toEqual([`${FUEL_REF}: lostUnits no es válido (-5)`]);
   });
 });
 
@@ -281,7 +404,7 @@ describe("inventario · destrucción y restos", () => {
       units: qty,
     });
     const taking = ok(s, 1, pick(15_000));
-    fails(taking, 2, pick(1), "insufficient_units");
+    fails(taking, 2, pick(1), "busy");
     const done = settleInventory(taking, 400);
     expect(units(done, "bravo", "tank")).toBe(115_000);
     fails(done, 401, pick(1), "insufficient_units");
@@ -387,7 +510,10 @@ describe("inventario · masa y carga", () => {
   it("sin soporte, sin hueco o por encima del máximo no se carga nada; en el límite justo, sí", () => {
     const s = exampleInventory();
     fails(s, 0, haul(CAN, "nada"), "unknown_carrier");
-    fails(s, 0, haul(CAN, "rack", "tank"), "id_taken");
+    // Ocupado por un recipiente, un soporte o cualquier pieza montada.
+    for (const used of ["tank", "hold", "cannon", "radar_rear"]) fails(s, 0, haul(CAN, "rack", used), "id_taken");
+    for (const bad of ["", "__proto__", "JERRY 1"]) fails(s, 0, haul(CAN, "rack", bad), "invalid_id");
+    fails(s, 0, haul(CAN, "rack", null as unknown as string), "invalid_op");
     fails(s, 0, haul(at("posta", "tanque"), "rack"), "not_portable");
     const limited = (f: (h: HolderState) => void) => {
       const h = exampleHolder("bravo");
@@ -554,6 +680,7 @@ describe("inventario · conservación en secuencias generadas", () => {
         }
         sent.push(...ops);
         if (ops.length && next(3) === 0) ops.push(pick(ops));
+        if (next(4) === 0) ops.splice(next(ops.length + 1), 0, { id: { actor: "alfa", seq: 1 }, op: "nada" } as never);
         const forward = applyInventoryTick(rules, s, tick, ops);
         expect(applyInventoryTick(rules, s, tick, [...ops].reverse()).state).toEqual(forward.state);
         forward.results.forEach((r, i) => {
@@ -565,7 +692,9 @@ describe("inventario · conservación en secuencias generadas", () => {
     }
     // La secuencia llega de verdad a los casos que importan: si no, no probaría nada.
     const must = ["transfer", "consume", "use", "lose", "supply", "haul", "cancel", "destroy", "deploy", "repetida"];
-    expect([...reached]).toEqual(expect.arrayContaining([...must, "stale_op", "insufficient_units", "container_full"]));
+    expect([...reached]).toEqual(
+      expect.arrayContaining([...must, "stale_op", "insufficient_units", "container_full", "busy"]),
+    );
     const errors = [...reached].filter((c) => c.includes("_"));
     expect(INVENTORY_ERRORS).toEqual(expect.arrayContaining(errors));
   });
