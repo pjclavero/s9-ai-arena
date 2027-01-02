@@ -469,13 +469,21 @@ const isHauled = (s: InventoryState, ref: ContainerRef) =>
 const betweenVehicles = (s: InventoryState, a: string, b: string) =>
   a !== b && [a, b].every((id) => s.holders.find((h) => h.id === id)?.kind === "vehicle");
 
+/** Lo que tarda un traslado o el ritmo de una cesión: entre dos vehículos, el doble. */
+const haulTicks = (s: InventoryState, c: ContainerState, from: string, to: string) =>
+  c.portable!.handlingTicks * (betweenVehicles(s, from, to) ? 2 : 1);
+const paceOf = (s: InventoryState, { handling }: ResourceDef, from: string, to: string) => ({
+  rateUnits: handling.units,
+  rateTicks: handling.ticks * (betweenVehicles(s, from, to) ? 2 : 1),
+});
+
 /** Operaciones abiertas en las que participa; una interna cuenta una vez. */
 const openIn = (s: InventoryState, holder: string) => s.reservations.filter((r) => touches(r, holder)).length;
 
-/** Se llama con la reserva nueva ya abierta. */
-function checkFree(s: InventoryState, holder: string): void {
+/** `adding`: operaciones que se van a abrir y aún no están en la lista. */
+function checkFree(s: InventoryState, holder: string, adding = 0): void {
   const { maxConcurrent } = holderOf(s, holder);
-  if (maxConcurrent !== null && openIn(s, holder) > maxConcurrent) throw new InventoryError("busy", holder);
+  if (maxConcurrent !== null && openIn(s, holder) + adding > maxConcurrent) throw new InventoryError("busy", holder);
 }
 
 const idsOf = (h: HolderState): InstanceId[] => [...[...h.containers, ...h.carriers].map((x) => x.id), ...h.parts];
@@ -488,14 +496,15 @@ function needUnits(n: number): void {
   if (!isUnits(n) || n === 0) throw new InventoryError("invalid_units");
 }
 
-/** Un vehículo sólo toca lo suyo, las estaciones y los restos; lo de otro vehículo exige que ese otro haya aceptado. */
-function checkParties(s: InventoryState, actor: string, from: string, to: string, acceptedBy?: string): void {
-  if (actor === ENGINE_ACTOR) return;
-  if (actor !== from && actor !== to) throw new InventoryError("not_allowed");
+/** Un vehículo sólo pide operaciones en las que participa. No mira si el otro lado existe. */
+function checkActor(actor: string, from: string, to: string): void {
+  if (actor !== ENGINE_ACTOR && actor !== from && actor !== to) throw new InventoryError("not_allowed");
+}
+/** Las estaciones y los restos no dan permiso; lo de otro vehículo exige que ese otro haya aceptado. */
+function checkAccepted(s: InventoryState, actor: string, from: string, to: string, acceptedBy?: string): void {
   const other = actor === from ? to : from;
-  if (other !== actor && holderOf(s, other).kind === "vehicle" && acceptedBy !== other) {
-    throw new InventoryError("not_accepted", other);
-  }
+  if (actor === ENGINE_ACTOR || other === actor) return;
+  if (holderOf(s, other).kind === "vehicle" && acceptedBy !== other) throw new InventoryError("not_accepted", other);
 }
 
 /** Forma completa de un poseedor que llega de fuera. Sólo lanza `InventoryError`. */
@@ -560,6 +569,45 @@ function checkHolderShape(rules: InventoryRules, h: HolderState): void {
 const opens = (op: InventoryOp) => op.op === "transfer" || op.op === "use" || op.op === "haul";
 const reservationId = (id: OpId) => `${id.actor}#${id.seq}`;
 
+/** Comprueba primero el origen y después el destino: si el origen es propio, su fallo no dice nada del otro lado. */
+function openHaul(
+  rules: InventoryRules,
+  s: InventoryState,
+  tick: number,
+  op: Extract<InventoryOp, { op: "haul" }>,
+): void {
+  const { from, to, id } = op;
+  if (!INSTANCE_ID_PATTERN.test(to.as)) throw new InventoryError("invalid_id");
+  const c = containerOf(s, from);
+  if (!c.portable) throw new InventoryError("not_portable", from.holder);
+  if (s.reservations.some((r) => sameRef(r.from, from) || (r.kind === "transfer" && sameRef(r.to, from)))) {
+    throw new InventoryError("container_busy", from.holder);
+  }
+  checkFree(s, from.holder, 1);
+
+  checkAccepted(s, id.actor, from.holder, to.holder, op.acceptedBy);
+  const target = holderOf(s, to.holder);
+  const k = target.carriers.find((x) => x.id === to.carrier);
+  if (!k) throw new InventoryError("unknown_carrier", target.id);
+  if (!k.acceptsContainers.includes(baseOf(c.portable.ref))) throw new InventoryError("incompatible", target.id);
+  const keepsId = from.holder === target.id && from.container === to.as;
+  const taken =
+    (!keepsId && idsOf(target).includes(to.as)) ||
+    s.reservations.some((r) => r.kind === "haul" && r.to.holder === target.id && r.to.as === to.as);
+  if (taken) throw new InventoryError("id_taken", target.id);
+  checkFree(s, target.id, 1);
+  s.reservations.push({
+    id: reservationId(id),
+    actor: id.actor,
+    kind: "haul",
+    from: copyRef(from),
+    to: { holder: to.holder, carrier: to.carrier, as: to.as },
+    startTick: tick,
+    endTick: tick + haulTicks(s, c, from.holder, to.holder),
+  });
+  checkLimits(rules, s, target);
+}
+
 function run(rules: InventoryRules, s: InventoryState, tick: number, op: InventoryOp): void {
   const { actor } = op.id;
   const id = reservationId(op.id);
@@ -618,13 +666,12 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
       needUnits(op.units);
       const { from, to, resource, units } = op;
       if (sameRef(from, to)) throw new InventoryError("invalid_op");
-      checkParties(s, actor, from.holder, to.holder, op.acceptedBy);
-      const { handling } = resourceOf(rules, resource);
-      needUnits(handling.units);
-      needUnits(handling.ticks);
+      checkActor(actor, from.holder, to.holder);
+      const def = resourceOf(rules, resource);
+      needUnits(def.handling.units);
+      needUnits(def.handling.ticks);
 
-      const twoVehicles = betweenVehicles(s, from.holder, to.holder);
-      const pace = { doneUnits: 0, rateUnits: handling.units, rateTicks: handling.ticks * (twoVehicles ? 2 : 1) };
+      const pace = { doneUnits: 0, ...paceOf(s, def, from.holder, to.holder) };
       const ends = { from: copyRef(from), to: copyRef(to) };
       s.reservations.push({ id, actor, kind: "transfer", ...ends, startTick: tick, resource, units, ...pace });
 
@@ -641,33 +688,23 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
         if (isHauled(s, to)) throw new InventoryError("container_busy", to.holder);
         checkLimits(rules, s, holderOf(s, to.holder));
       };
-      // Primero el lado propio: así un fallo propio nunca sirve para averiguar cuánto hay o cabe en el ajeno.
-      for (const check of actor === to.holder ? [checkTarget, checkSource] : [checkSource, checkTarget]) check();
+      const checkOther = () => checkAccepted(s, actor, from.holder, to.holder, op.acceptedBy);
+      // Todo lo propio antes de mirar si lo ajeno existe: un fallo propio sale igual haya o no algo al otro lado.
+      const sides =
+        actor === to.holder ? [checkTarget, checkOther, checkSource] : [checkSource, checkOther, checkTarget];
+      for (const check of sides) check();
       return;
     }
     case "haul": {
-      const { from, to } = op;
-      checkParties(s, actor, from.holder, to.holder, op.acceptedBy);
-      const target = holderOf(s, to.holder);
-      const k = target.carriers.find((x) => x.id === to.carrier);
-      if (!k) throw new InventoryError("unknown_carrier", target.id);
-      const c = containerOf(s, from);
-      if (!c.portable) throw new InventoryError("not_portable", from.holder);
-      if (!k.acceptsContainers.includes(baseOf(c.portable.ref))) throw new InventoryError("incompatible", target.id);
-      if (s.reservations.some((r) => sameRef(r.from, from) || (r.kind === "transfer" && sameRef(r.to, from)))) {
-        throw new InventoryError("container_busy", from.holder);
+      checkActor(actor, op.from.holder, op.to.holder);
+      try {
+        openHaul(rules, s, tick, op);
+      } catch (e) {
+        // Con origen ajeno casi todo fallo depende de qué recipiente es: se atribuye al origen y el bot no ve cuál fue.
+        const foreign = actor !== ENGINE_ACTOR && actor !== op.from.holder;
+        if (foreign && e instanceof InventoryError) throw new InventoryError(e.code, op.from.holder);
+        throw e;
       }
-      if (!INSTANCE_ID_PATTERN.test(to.as)) throw new InventoryError("invalid_id", target.id);
-      const keepsId = from.holder === target.id && from.container === to.as;
-      const taken =
-        (!keepsId && idsOf(target).includes(to.as)) ||
-        s.reservations.some((r) => r.kind === "haul" && r.to.holder === target.id && r.to.as === to.as);
-      if (taken) throw new InventoryError("id_taken", target.id);
-      const ticks = c.portable.handlingTicks * (betweenVehicles(s, from.holder, to.holder) ? 2 : 1);
-      const ends = { from: copyRef(from), to: { holder: to.holder, carrier: to.carrier, as: to.as } };
-      s.reservations.push({ id, actor, kind: "haul", ...ends, startTick: tick, endTick: tick + ticks });
-      for (const h of actor === from.holder ? [from.holder, to.holder] : [to.holder, from.holder]) checkFree(s, h);
-      checkLimits(rules, s, target);
       return;
     }
     case "cancel": {
@@ -917,22 +954,14 @@ export function applyInventoryTick(
   return { state: current, results };
 }
 
-/** Lista de incumplimientos; vacía = todo cuadra. Para pruebas y para el cierre de una batalla. */
-export function auditInventory(rules: InventoryRules, state: InventoryState): string[] {
+/** Existencias, límites y contabilidad de un estado con la forma correcta. */
+function auditBalance(rules: InventoryRules, state: InventoryState): string[] {
   const out: string[] = [];
   const held = new Map<VersionedRef, number>();
-  for (const l of state.ledger) {
-    for (const k of ["initialUnits", "suppliedUnits", "consumedUnits", "lostUnits"] as const) {
-      if (!isUnits(l[k])) out.push(`${l.resource}: ${k} no es válido (${l[k]})`);
-    }
-  }
   for (const h of state.holders) {
+    if (h.destroyed) continue; // sin recipientes: lo comprueba la forma
     if (h.maxConcurrent !== null && openIn(state, h.id) > h.maxConcurrent) out.push(`${h.id}: demasiadas a la vez`);
-    const ids = idsOf(h);
-    if (new Set(ids).size !== ids.length) out.push(`${h.id}: identificadores repetidos`);
     for (const c of h.containers) {
-      if (!isUnits(c.units)) out.push(`${h.id}/${c.id}: unidades no válidas`);
-      if ((c.units === 0) !== (c.resource === null)) out.push(`${h.id}/${c.id}: recurso y unidades no casan`);
       if (c.resource !== null) held.set(c.resource, (held.get(c.resource) ?? 0) + c.units);
       if (availableUnits(state, { holder: h.id, container: c.id }) < 0) {
         out.push(`${h.id}/${c.id}: reservado más de lo que hay`);
@@ -950,6 +979,223 @@ export function auditInventory(rules: InventoryRules, state: InventoryState): st
     const accounted = (held.get(resource) ?? 0) + (l?.consumedUnits ?? 0) + (l?.lostUnits ?? 0);
     if (entered !== accounted) out.push(`${resource}: entraron ${entered} y se justifican ${accounted}`);
   }
+  return out;
+}
+
+/** Claves exactas de cada objeto guardado. Una de más se guardaría y cambiaría el hash sin que nadie la lea. */
+const KEYS = {
+  state: ["tick", "holders", "reservations", "ledger", "applied"],
+  holder: [
+    ...["id", "kind", "destroyed", "fixed", "maxMassMg", "maxConcurrent", "parts"],
+    ...["externalLimits", "carriers", "containers"],
+  ],
+  fixed: ["zone", "massMg"],
+  externalLimit: ["zone", "maxMassMg", "maxVolumeMl"],
+  carrier: ["id", "zone", "exposure", "acceptsContainers", "maxMassMg", "capacityMl"],
+  container: ["id", "zone", "portable", "acceptsResources", "capacityMl", "feeds", "resource", "units"],
+  portable: ["ref", "carrier", "massMg", "outerVolumeMl", "handlingTicks"],
+  ledger: ["resource", "initialUnits", "suppliedUnits", "consumedUnits", "lostUnits"],
+  applied: ["actor", "closedSeq", "recent"],
+  recent: ["seq", "print"],
+  haul: ["id", "actor", "kind", "from", "to", "startTick", "endTick"],
+  use: ["id", "actor", "kind", "from", "startTick", "resource", "units", "doneUnits", "rateUnits", "rateTicks"],
+  transfer: [
+    ...["id", "actor", "kind", "from", "to", "startTick", "resource"],
+    ...["units", "doneUnits", "rateUnits", "rateTicks"],
+  ],
+} as const;
+
+const hasKeys = (x: any, keys: readonly string[]): boolean =>
+  typeof x === "object" &&
+  x !== null &&
+  !Array.isArray(x) &&
+  Object.keys(x).length === keys.length &&
+  keys.every((k) => Object.hasOwn(x, k));
+const listOf = (x: unknown, keys: readonly string[]): boolean => Array.isArray(x) && x.every((i) => hasKeys(i, keys));
+/** Ordenada y sin repetir: el estado de una misma batalla se escribe de una sola manera. */
+const ascending = (ids: readonly string[]): boolean => ids.every((id, i) => isText(id) && (i === 0 || ids[i - 1] < id));
+
+function holderProblem(rules: InventoryRules, h: HolderState): string | null {
+  const shaped =
+    hasKeys(h, KEYS.holder) &&
+    listOf(h.fixed, KEYS.fixed) &&
+    listOf(h.externalLimits, KEYS.externalLimit) &&
+    listOf(h.carriers, KEYS.carrier) &&
+    listOf(h.containers, KEYS.container) &&
+    h.containers.every((c) => c.portable === null || hasKeys(c.portable, KEYS.portable));
+  if (!shaped) return "campos que faltan o sobran";
+  if (typeof h.destroyed !== "boolean") return "`destroyed` no es válido";
+  if (h.destroyed && (h.kind !== "vehicle" || h.containers.length > 0)) return "destruido y con existencias";
+  try {
+    checkHolderShape(rules, { ...h, destroyed: false });
+  } catch (e) {
+    return (e as Error).message;
+  }
+  return ascending(h.carriers.map((k) => k.id)) && ascending(h.containers.map((c) => c.id))
+    ? null
+    : "lista sin ordenar";
+}
+
+/** Lo que una reserva puede decir de sí misma: quién la abrió, su ritmo y lo que lleva hecho en `state.tick`. */
+function reservationProblem(rules: InventoryRules, s: InventoryState, r: Reservation): string | null {
+  if (!["haul", "use", "transfer"].includes(r?.kind) || !hasKeys(r, KEYS[r.kind])) return "campos que faltan o sobran";
+  const spot = r.kind === "haul" ? isSpot("holder", "carrier", "as") : isRef;
+  if (!isRef(r.from) || (r.kind !== "use" && !spot(r.to)) || !isText(r.actor)) return "origen o destino no válido";
+  const log = s.applied.find((a) => a.actor === r.actor);
+  const seq = Number(String(r.id).slice(r.actor.length + 1));
+  const known = log && (seq <= log.closedSeq || log.recent.some((x) => x.seq === seq));
+  if (!isUnits(seq) || seq === 0 || r.id !== reservationId({ actor: r.actor, seq }) || !known) return "sin operación";
+  if (!isUnits(r.startTick) || r.startTick > s.tick) return "empieza en el futuro";
+  const c = containerOf(s, r.from);
+  if (r.kind === "haul") {
+    const k = holderOf(s, r.to.holder).carriers.find((x) => x.id === r.to.carrier);
+    if (!c.portable || !k || !k.acceptsContainers.includes(baseOf(c.portable.ref))) return "traslado imposible";
+    if (!INSTANCE_ID_PATTERN.test(r.to.as)) return "identificador no válido";
+    const end = r.startTick + haulTicks(s, c, r.from.holder, r.to.holder);
+    return r.endTick === end && end > s.tick ? null : "plazo que no es el suyo";
+  }
+  if (r.kind === "transfer") containerOf(s, r.to);
+  if (c.resource !== r.resource) return "recurso que no está en el origen";
+  if (![r.units, r.doneUnits, r.rateUnits, r.rateTicks].every(isUnits) || r.rateTicks === 0) return "ritmo no válido";
+  if (r.kind === "use" && r.rateUnits !== r.units) return "ritmo que no es el suyo";
+  if (r.kind === "transfer") {
+    const pace = paceOf(s, resourceOf(rules, r.resource), r.from.holder, r.to.holder);
+    if (r.rateUnits !== pace.rateUnits || r.rateTicks !== pace.rateTicks) return "ritmo que no es el suyo";
+  }
+  const due = mulDivFloor(s.tick - r.startTick, r.rateUnits, r.rateTicks);
+  return r.doneUnits === due && due < r.units ? null : "avance que no corresponde al tiempo";
+}
+
+const hasResource = (rules: InventoryRules, ref: VersionedRef): boolean => {
+  const { base, version } = splitVersioned(ref);
+  return rules.resources.some((r) => r.id === base && r.version === version);
+};
+
+/** Forma de todo el estado; vacía = correcta. No lanza. Con un solo fallo aquí, lo demás no se puede calcular. */
+export function auditInventoryShape(rules: InventoryRules, s: InventoryState): string[] {
+  if (!hasKeys(s, KEYS.state) || !isUnits(s.tick)) return ["estado: campos que faltan o sobran"];
+  if (!Array.isArray(s.holders) || !Array.isArray(s.reservations)) return ["estado: falta una lista"];
+  if (!listOf(s.ledger, KEYS.ledger)) return ["contabilidad: campos que faltan o sobran"];
+  if (!listOf(s.applied, KEYS.applied)) return ["operaciones: campos que faltan o sobran"];
+  const out: string[] = [];
+  for (const l of s.ledger) {
+    if (!isText(l.resource) || !hasResource(rules, l.resource)) out.push("contabilidad: recurso sin ficha");
+    for (const k of ["initialUnits", "suppliedUnits", "consumedUnits", "lostUnits"] as const) {
+      if (!isUnits(l[k])) out.push(`${l.resource}: ${k} no es válido (${l[k]})`);
+    }
+  }
+  s.applied.forEach((a, i) => {
+    const entries = listOf(a.recent, KEYS.recent);
+    const grows =
+      entries && a.recent.every((r, j) => isUnits(r.seq) && r.seq > (j === 0 ? a.closedSeq : a.recent[j - 1].seq));
+    if (!isUnits(a.closedSeq) || !grows || !a.recent.every((r) => isText(r.print))) {
+      out.push(`operaciones aplicadas ${i}: no válidas`);
+    }
+  });
+  s.holders.forEach((h, i) => {
+    const problem = holderProblem(rules, h);
+    if (problem) out.push(`poseedor ${i}: ${problem}`);
+  });
+  if (out.length > 0) return out;
+  const sorted =
+    ascending(s.holders.map((h) => h.id)) &&
+    ascending(s.ledger.map((l) => l.resource)) &&
+    ascending(s.applied.map((a) => a.actor));
+  if (!sorted) return ["estado: lista sin ordenar o con repetidos"];
+  s.reservations.forEach((r, i) => {
+    let problem: string | null;
+    try {
+      problem = reservationProblem(rules, s, r);
+    } catch (e) {
+      if (!(e instanceof InventoryError)) throw e;
+      problem = e.message;
+    }
+    if (problem) out.push(`reserva ${i}: ${problem}`);
+  });
+  if (out.length === 0 && new Set(s.reservations.map((r) => r.id)).size !== s.reservations.length) {
+    out.push("reservas repetidas");
+  }
+  return out;
+}
+
+/** La parte de un recipiente que sale de su ficha y no cambia en la batalla. */
+const sheetOfContainer = (c: ContainerState): string => {
+  const { acceptsResources, capacityMl, feeds, portable } = c;
+  if (!portable) return print([c.id, c.zone, acceptsResources, capacityMl, feeds]);
+  const { ref, massMg, outerVolumeMl, handlingTicks } = portable;
+  return print([ref, massMg, outerVolumeMl, handlingTicks, acceptsResources, capacityMl, feeds]);
+};
+const sheetOfHolder = (h: HolderState): string =>
+  print([h.kind, h.fixed, h.maxMassMg, h.maxConcurrent, h.parts, h.externalLimits, h.carriers]);
+
+/** El estado es de ESTA batalla: mismos poseedores y las mismas capacidades, masas y límites que al salir. */
+function auditAgainstStart(state: InventoryState, initial: InventoryState): string[] {
+  const out: string[] = [];
+  const mounted = (h: HolderState) => print(h.containers.filter((c) => !c.portable).map(sheetOfContainer));
+  const cans = new Set(initial.holders.flatMap((h) => h.containers.filter((c) => c.portable).map(sheetOfContainer)));
+  for (const start of initial.holders) {
+    const now = state.holders.find((h) => h.id === start.id);
+    // Una estación destruida desaparece; un vehículo, no.
+    if (!now && start.kind === "vehicle") out.push(`${start.id}: falta`);
+    if (!now) continue;
+    if (sheetOfHolder(now) !== sheetOfHolder(start))
+      out.push(`${now.id}: masa, límites o soportes que no son los suyos`);
+    if (!now.destroyed && mounted(now) !== mounted(start)) out.push(`${now.id}: depósitos que no son los suyos`);
+  }
+  for (const h of state.holders) {
+    if (h.kind !== "wreck" && !initial.holders.some((x) => x.id === h.id)) out.push(`${h.id}: no estaba en la salida`);
+    for (const c of h.containers) {
+      if (c.portable && !cans.has(sheetOfContainer(c)))
+        out.push(`${h.id}/${c.id}: recipiente que no es de esta batalla`);
+    }
+  }
+  const operates = new Set([ENGINE_ACTOR, ...initial.holders.filter((h) => h.kind === "vehicle").map((h) => h.id)]);
+  if (!state.applied.every((a) => operates.has(a.actor))) out.push("operaciones: actor que no estaba en la salida");
+  const startUnits = (s: InventoryState, resource: VersionedRef) =>
+    s.ledger.find((l) => l.resource === resource)?.initialUnits ?? 0;
+  for (const resource of new Set([...initial.ledger, ...state.ledger].map((l) => l.resource))) {
+    if (startUnits(state, resource) !== startUnits(initial, resource)) {
+      out.push(`${resource}: existencias de salida que no son las suyas`);
+    }
+  }
+  return out;
+}
+
+/** Lo que el motor dejó para el tick siguiente: bien formado y aplicable. El motor sólo anota lo que ya pasó. */
+function auditPending(rules: InventoryRules, state: InventoryState, pending: readonly unknown[]): string[] {
+  if (!Array.isArray(pending)) return ["pendientes: debe ser una lista"];
+  const log = state.applied.find((a) => a.actor === ENGINE_ACTOR);
+  const last = log ? Math.max(log.closedSeq, ...log.recent.map((r) => r.seq)) : 0;
+  const out: string[] = [];
+  const ops = pending.map((op, i) => {
+    // Sin número: lo pone el motor al aplicarla. Si lo trae, no la escribió él.
+    if (typeof op !== "object" || op === null || Object.hasOwn(op, "id")) out.push(`pendiente ${i}: no válida`);
+    return { ...(op as object), id: { actor: ENGINE_ACTOR, seq: last + 1 + i } } as InventoryOp;
+  });
+  if (out.length > 0) return out;
+  applyInventoryTick(rules, state, state.tick + 1, ops).results.forEach((r, i) => {
+    if (r.ok === false) out.push(`pendiente ${i}: ${r.code}`);
+  });
+  return out;
+}
+
+export interface AuditContext {
+  /** Inventario de salida, rehecho desde la versión congelada. Con él se comprueban capacidades, masas y límites. */
+  initial?: InventoryState;
+  /** `BattleSystemsState.pendingOps`. */
+  pendingOps?: readonly unknown[];
+}
+
+/**
+ * Lista de incumplimientos; vacía = todo cuadra. No lanza, aunque `state` sea cualquier JSON: es la puerta de un estado
+ * guardado. Sin `initial` sólo se sabe que el estado es coherente consigo mismo, no que sea el de esta batalla.
+ */
+export function auditInventory(rules: InventoryRules, state: InventoryState, context: AuditContext = {}): string[] {
+  const broken = auditInventoryShape(rules, state);
+  if (broken.length > 0) return broken;
+  const out = auditBalance(rules, state);
+  if (context.initial) out.push(...auditAgainstStart(state, context.initial));
+  if (out.length === 0 && context.pendingOps !== undefined) out.push(...auditPending(rules, state, context.pendingOps));
   return out;
 }
 
