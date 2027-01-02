@@ -3,8 +3,9 @@
  * variante, se cambia un número, se compara, se montan los vehículos de dos bots y se juega una práctica con contenedores de
  * verdad. Enciende un ajuste de la instancia y lo apaga al acabar.
  */
+import { writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { login, registerNewUser, shot, watchProblems } from "./helpers.js";
+import { OUT, login, registerNewUser, shot, watchProblems } from "./helpers.js";
 import { BUILD_MS, PublicApi, waitFinished, waitStatsReady, type Creds } from "./review-lib.js";
 import { forbiddenLines, mainText, showsError, visit } from "./ux-e-lib.js";
 
@@ -121,6 +122,7 @@ test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
     expect(played.vehicles).toHaveLength(2);
     // Combate de verdad: los dos se mueven, disparan y gastan. Sale de las estadísticas, que vuelven a simular el replay.
     const { perBot } = await waitStatsReady(api, id);
+    writeFileSync(`${OUT}/shots/ensayo-datos.json`, JSON.stringify({ battle, perBot }, null, 1));
     expect(Object.keys(perBot)).toHaveLength(2);
     for (const s of Object.values<any>(perBot)) {
       expect(s.distanceM, s.botName).toBeGreaterThan(0);

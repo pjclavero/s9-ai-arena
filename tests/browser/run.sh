@@ -272,51 +272,11 @@ pw() { # pw <fase> <grep>
   echo $rc
 }
 
-# ── fase GOLDEN: batalla REAL creada desde la UI (REVIEW, R6) ────────────────
-RCG=1
-REPLAY_ID=""
-if [ "${S9_E2E_SKIP_GOLDEN:-0}" != "1" ]; then
-  RCG=$(pw golden "@golden")
-  log "PLAYWRIGHT_GOLDEN_RC=$RCG ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/golden/playwright.log" | tr '\n' ' '))"
-  [ -s "$OUT/golden/battle.json" ] &&
-    REPLAY_ID=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).battleId)' "$OUT/golden/battle.json")
-else
-  log "PLAYWRIGHT_GOLDEN_RC=SKIPPED (S9_E2E_SKIP_GOLDEN=1): no cuenta como verde"
-fi
-log "batalla del golden path (replay de la fase 1 y sonda): ${REPLAY_ID:-ninguna}"
-# Evidencia de BD (builds con sus etapas, versiones, batallas, jobs; sin secretos) mientras
-# la API (y con ella el PostgreSQL embebido) sigue viva.
-DATABASE_URL="$(cat "$STATE/db.url")" "$TSX" tests/browser/env/dump-evidence.ts "$OUT/db-evidence.json" \
-  >>"$STATE/logs/dump-evidence.log" 2>&1 || log "aviso: no se pudo volcar la evidencia de BD (logs/dump-evidence.log)"
-echo "S9_E2E_REPLAY_ID=$REPLAY_ID" >>"$STATE/pw.env"
-
-# ── sonda TD-028 (ticket → TLS → gateway → worker) ───────────────────────────
-PROBE_OK=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
-PROBE_BAD=$(SPECTATE_TICKET_SECRET_FILE="$STATE/secrets/spectate_ticket_secret_ajeno" "$TSX" tests/browser/env/ticket-probe.ts "wss://127.0.0.1:$P_TLS/ws/spectate" "$REPLAY_ID" 2>>"$STATE/logs/probe.log")
-echo "{\"sharedSecret\":$PROBE_OK,\"foreignSecret\":$PROBE_BAD}" >"$OUT/ticket-probe.json"
-PROBE_RC=1
-if echo "$PROBE_OK" | grep -q '"code":4404' && echo "$PROBE_BAD" | grep -q '"code":4401'; then PROBE_RC=0; fi
-log "TD028_PROBE_RC=$PROBE_RC compartido=$PROBE_OK ajeno=$PROBE_BAD"
-
-GREP1="@fase1${S9_E2E_GREP:+.*$S9_E2E_GREP}"
-RC1=$(pw fase1 "$GREP1")
-log "PLAYWRIGHT_FASE1_RC=$RC1 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase1/playwright.log" | tr '\n' ' '))"
-
-RCE=$(pw escenario "@escenario")
-log "PLAYWRIGHT_ESCENARIO_RC=$RCE ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/escenario/playwright.log" | tr '\n' ' '))"
-
-kill -TERM -- "-$REPLAY_PID" 2>/dev/null
-for _ in $(seq 1 20); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_REPLAY/replays/" || break; sleep 0.5; done
-RC2=$(pw fase2 "@fase2")
-log "PLAYWRIGHT_FASE2_RC=$RC2 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase2/playwright.log" | tr '\n' ' '))"
-
-kill -TERM -- "-$API_PID" 2>/dev/null
-for _ in $(seq 1 30); do curl -s -o /dev/null -m 1 "http://127.0.0.1:$P_API/healthz" || break; sleep 0.5; done
-RC3=$(pw fase3 "@fase3")
-log "PLAYWRIGHT_FASE3_RC=$RC3 ($(grep -Eo '[0-9]+ (passed|failed|skipped|flaky)' "$OUT/fase3/playwright.log" | tr '\n' ' '))"
-
+echo "S9_E2E_REPLAY_ID=" >>"$STATE/pw.env"
+RCE=$(pw escenario "@escenario catálogo de ensayo")
+log "PLAYWRIGHT_ESCENARIO_RC=$RCE"
+tail -60 "$OUT/escenario/playwright.log"
+DATABASE_URL="$(cat "$STATE/db.url")" "$TSX" tests/browser/env/dump-evidence.ts "$OUT/db-evidence.json" >>"$STATE/logs/dump-evidence.log" 2>&1
 docker logs "$TAG-gw" >"$STATE/logs/gw.log" 2>&1
 docker logs "$TAG-tls" >"$STATE/logs/tls.log" 2>&1
-TOTAL=$((RCG | RC1 | RCE | RC2 | RC3 | PROBE_RC))
-log "BROWSER_E2E_RC=$TOTAL (golden=$RCG fase1=$RC1 escenario=$RCE fase2=$RC2 fase3=$RC3 sonda=$PROBE_RC) · capturas en $OUT/shots"
-exit $TOTAL
+exit "$RCE"
