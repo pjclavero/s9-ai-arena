@@ -333,12 +333,15 @@ export class BattleSystems {
   }
 
   /** Salida con la torreta ya girada (despliegue): la primera montura empieza ahí, dentro de su arco. */
-  placed(v: Vehicle): void {
+  placed(v: Vehicle, pose: any): void {
     const car = this.cars.get(v.id)!;
     const slot = this.mainSlot(car);
-    const half = (slot === undefined ? 0 : (v.spec.turretMounts?.[slot]?.turretArcRad ?? 0)) / 2;
-    const offset = clamp(normalizeAngle(v.turretHeading - v.heading), -half, half);
-    if (offset !== 0) car.v.systems.offsets = { [car.mountAt.get(slot!)!]: offset };
+    const id = slot === undefined ? undefined : car.mountAt.get(slot);
+    const mount = id === undefined ? undefined : this.mounts(car, pose, 0).get(id);
+    if (!mount) return;
+    const half = mount.turretArcRad / 2;
+    const offset = clamp(normalizeAngle(v.turretHeading - mountHeading(mount, v.heading)), -half, half);
+    if (offset !== 0) car.v.systems.offsets = { [id!]: offset };
   }
 
   /** Montura con el arco de ahora mismo: la carga exterior que lleve puede estorbarla. */
