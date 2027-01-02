@@ -68,6 +68,14 @@ import {
   type BattleSystemsInput,
 } from "../../../../packages/vehicle-systems/battle-input.js";
 
+/** `ownerId`, sólo con sistemas de vehículo: nadie capta su propio ruido. Nunca sale a un bot. */
+interface Sound {
+  position: Vec2;
+  kind: "gunshot" | "engine" | "explosion";
+  intensity: number;
+  ownerId?: string;
+}
+
 const MAX_MINES_PER_VEHICLE = 3;
 /** Tope de avisos de `utility` por orden (= `maxItems` del esquema COMMAND; un agente en proceso no pasa por él). */
 const MAX_UTILITY_REJECTIONS_PER_COMMAND = 8;
@@ -255,7 +263,7 @@ export class Battle {
   private projectiles: Projectile[] = [];
   private mines: Mine[] = [];
   private radioQueue: RadioMessage[] = [];
-  private sounds: { position: Vec2; kind: "gunshot" | "engine" | "explosion"; intensity: number }[] = [];
+  private sounds: Sound[] = [];
   /**
    * DOBLE BÚFER de sonidos (ERR-ENG-01). `observedSounds` conserva los sonidos del ciclo
    * de decisión ANTERIOR, ya congelados: es lo que oyen las observaciones de este tick.
@@ -263,7 +271,7 @@ export class Battle {
    * mantienen separados para que un bot oiga lo que sonó durante el ciclo completo que
    * acaba de terminar, y para que las dos rutas de observación lean el mismo conjunto.
    */
-  private observedSounds: { position: Vec2; kind: "gunshot" | "engine" | "explosion"; intensity: number }[] = [];
+  private observedSounds: Sound[] = [];
   private destructibleHp = new Map<string, number>();
   /** Bloques 26 y 27 · sólo si la batalla trae `systems`. */
   private systems: BattleSystems | undefined;
@@ -576,11 +584,14 @@ export class Battle {
       }
 
       const objectives = this.mode.objectives();
+      const sensing = this.systems?.sense(this.tick, poses, this.field());
       for (const v of this.vehicles) {
         if (v.disqualified) continue;
         const agent = this.agents.get(v.id);
         if (!agent) continue;
 
+        const blocked = this.systems?.blockedOf(v);
+        const sensors = this.rng.stream("sensors");
         const obs = buildObservation(
           v,
           this.tick,
@@ -590,14 +601,15 @@ export class Battle {
             physics: this.physics,
             sounds: this.observedSounds,
             mines: this.mines.map((m) => ({ id: m.id, position: m.position, team: m.team, detectable: m.detectable })),
+            ...(blocked ? { systems: { blocked } } : {}),
           },
           this.radioQueue,
           this.mode.score,
           objectives,
-          this.rng.stream("sensors"),
+          sensors,
         );
         if (this.systems) {
-          obs.systems = this.systems.observe(v, poses.get(v.id), this.tick);
+          obs.systems = this.systems.observe(v, sensing!, blocked!, this.physics, () => sensors.next());
           this.systems.delivered(v);
         }
 
@@ -660,6 +672,7 @@ export class Battle {
       // anterior (no se muta), de modo que observationFor() y el snapshot ven lo mismo hasta
       // el próximo tick de decisión.
       this.sounds = [];
+      this.systems?.sensed();
     }
 
     // --- PASO 3 · Validar y aplicar órdenes (energía, munición, cooldown, arco)
@@ -722,6 +735,7 @@ export class Battle {
           continue;
         }
         v.radioSentThisSecond++;
+        this.systems?.transmitted(v, r.slot);
         this.radioQueue.push({
           from: v.id,
           // Equipo del estado de batalla, NUNCA del comando: decide los receptores.
@@ -755,7 +769,7 @@ export class Battle {
         if (Math.abs(v.lastMove.throttle) > 0.1) {
           const p = poses.get(v.id)!;
           const intensity = Math.abs(v.lastMove.throttle) * (order?.noise ?? 1);
-          this.sounds.push({ position: p.position, kind: "engine", intensity });
+          this.noise({ position: p.position, kind: "engine", intensity }, v.id);
         }
       } else {
         // Sin módulo de movimiento operativo: INMÓVIL. Pero la torreta sigue viva.
@@ -922,9 +936,9 @@ export class Battle {
         };
         const p = fire(shooter, slot, this.tick, muzzle, this.rng.stream("combat"), this.entitySeq++);
         if (p) {
-          this.systems?.acted(v, slot);
-          this.projectiles.push(p);
-          this.sounds.push({ position: muzzle, kind: "gunshot", intensity: 1 });
+          const ammoRef = this.systems?.acted(v, slot);
+          this.projectiles.push(ammoRef === undefined ? p : { ...p, ammoRef });
+          this.noise({ position: muzzle, kind: "gunshot", intensity: 1 }, v.id);
         }
       }
 
@@ -997,6 +1011,8 @@ export class Battle {
             p.team,
             DEFAULT_DIRECT_DAMAGE_TYPE,
             "projectile",
+            null,
+            p.penetration,
           );
         } else if (this.destructibleHp.has(hit.entityId)) {
           const hp = (this.destructibleHp.get(hit.entityId) ?? 0) - p.damage;
@@ -1027,7 +1043,7 @@ export class Battle {
             surface,
           );
         }
-        this.sounds.push({ position: impact, kind: "explosion", intensity: 1 });
+        this.noise({ position: impact, kind: "explosion", intensity: 1 }, p.ownerId);
         continue; // el proyectil muere al impactar
       }
 
@@ -1040,6 +1056,13 @@ export class Battle {
       if (ttl > 0) survivors.push({ ...p, position: to, ttlTicks: ttl });
     }
     this.projectiles = survivors;
+  }
+
+  private noise(sound: Sound, ownerId: string): void {
+    this.sounds.push(this.systems ? { ...sound, ownerId } : sound);
+  }
+  private field() {
+    return { projectiles: this.projectiles, mines: this.mines, sounds: this.observedSounds };
   }
 
   private resolveMines(poses: Map<string, any>): void {
@@ -1066,7 +1089,7 @@ export class Battle {
       if (triggered) {
         this.emit({ kind: "mine_triggered", position: m.position });
         this.explode(m.position, m.damage, m.explosionRadiusM, poses, m.ownerId, m.team, "deployable", null);
-        this.sounds.push({ position: m.position, kind: "explosion", intensity: 1 });
+        this.noise({ position: m.position, kind: "explosion", intensity: 1 }, m.ownerId);
       } else {
         survivors.push(m);
       }
@@ -1146,11 +1169,12 @@ export class Battle {
     type: EnginePacket["type"] = DEFAULT_DIRECT_DAMAGE_TYPE,
     sourceKind: DamageSourceKind = "projectile",
     blastSurface: ImpactSurface | null = null,
+    penetration = 0,
   ): void {
     const packet: EnginePacket = {
       amount,
       type,
-      penetration: 0,
+      penetration,
       from,
       owner: ownerId,
       ownerTeam,
@@ -1160,7 +1184,8 @@ export class Battle {
     const tp = poses.get(target.id)!;
     // Integración OLA2 (MD+MB): el sector del impacto se sortea del flujo RNG con nombre "combat"
     // (el mismo que usaba applyDamage en MD).
-    const res = resolveDamage(packet, target, tp, this.rng.stream("combat"), this.tick);
+    const zoneOf = this.systems?.zonesOf(target);
+    const res = resolveDamage(packet, target, tp, this.rng.stream("combat"), this.tick, undefined, zoneOf);
     this.tickDamage.push(res);
     this.systems?.damaged(target, res);
 
@@ -1387,6 +1412,11 @@ export class Battle {
     }
     const v = this.vehicles.find((x) => x.id === vehicleId);
     if (!v) throw new Error(`Vehículo desconocido: ${vehicleId}`);
+    const blocked = this.systems?.blockedOf(v);
+    const poses = this.poses();
+    // OLA2-MD · COPIA del flujo de sensores: una observación pedida fuera del bucle no
+    // avanza el RNG de la simulación (cierra R1). Ver residual en el informe MD.
+    const sensors = this.rng.stream("sensors").clone();
     const obs: any = buildObservation(
       v,
       this.tick,
@@ -1394,20 +1424,22 @@ export class Battle {
         // Mismo búfer de sonidos que sirve el bucle de decisión (ERR-ENG-01): las dos rutas
         // de observación leen EXACTAMENTE el mismo conjunto para el mismo tick.
         vehicles: this.vehicles,
-        poses: this.poses(),
+        poses,
         physics: this.physics,
         sounds: this.observedSounds,
         mines: this.mines.map((m) => ({ id: m.id, position: m.position, team: m.team, detectable: m.detectable })),
+        ...(blocked ? { systems: { blocked } } : {}),
       },
       this.radioQueue,
       this.mode.score,
       this.mode.objectives(),
-      // OLA2-MD · COPIA del flujo de sensores: una observación pedida fuera del bucle no
-      // avanza el RNG de la simulación (cierra R1). Ver residual en el informe MD.
-      this.rng.stream("sensors").clone(),
+      sensors,
     );
     // Consultar no entrega: las respuestas pendientes siguen esperando al bucle.
-    if (this.systems) obs.systems = this.systems.observe(v, this.physics.pose(v.id), this.tick);
+    if (this.systems) {
+      const sensing = this.systems.sense(this.tick, poses, this.field());
+      obs.systems = this.systems.observe(v, sensing, blocked!, this.physics, () => sensors.next());
+    }
     return obs;
   }
 

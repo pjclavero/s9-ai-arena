@@ -9,7 +9,7 @@
  *  - de la batalla entera, en `BattleSystems.battle` (inventario y operaciones pendientes), dentro del componente `mode`.
  * Lo demás de esta clase es configuración inmutable o dura un solo tick.
  *
- * Orden de llamadas en un tick: observe → orders → supply → turnMounts → (física y disparos) → close → respawn.
+ * Orden de llamadas en un tick: sense y observe → orders → supply → turnMounts → (física y disparos) → close → respawn.
  */
 import type { BattleSystemsInput } from "../../../../packages/vehicle-systems/battle-input.js";
 import {
@@ -17,6 +17,7 @@ import {
   botSystems,
   judgeOrders,
   nextAims,
+  type BotSelf,
   type PartRuntime,
 } from "../../../../packages/vehicle-systems/bot-adapter.js";
 import {
@@ -26,15 +27,26 @@ import {
   stepCargo,
   type VehicleMass,
 } from "../../../../packages/vehicle-systems/cargo.js";
-import type { VehicleConfig } from "../../../../packages/vehicle-systems/catalog.js";
+import type { VehicleConfig, VehicleZone } from "../../../../packages/vehicle-systems/catalog.js";
 import {
   mountHeading,
   ownComponents,
   stepMount,
   type AimTarget,
+  type HandlingOrder,
   type MountState,
   type OrderResult,
 } from "../../../../packages/vehicle-systems/control.js";
+import {
+  activeOrdersOf,
+  createHandling,
+  repairLeftOf,
+  type HandlingInput,
+  type HandlingState,
+  type HandlingStop,
+} from "../../../../packages/vehicle-systems/handling.js";
+import { inZone, obstructionsOf } from "../../../../packages/vehicle-systems/load.js";
+import { readSignals, signatureOf, type SignalSource } from "../../../../packages/vehicle-systems/perception.js";
 import {
   applyInventoryTick,
   createInventory,
@@ -71,7 +83,7 @@ import {
   type SurfaceEffect,
 } from "../../../../packages/vehicle-systems/motion.js";
 import { mgToKg } from "../../../../packages/vehicle-systems/units.js";
-import { findComponent } from "../../../../packages/vehicle-systems/validate.js";
+import { findChassis, findComponent } from "../../../../packages/vehicle-systems/validate.js";
 import { splitVersioned } from "../../../../packages/module-catalog/types.js";
 import { performanceOf, stateFromHealth } from "../../../../packages/game-rules/index.js";
 import { normalizeAngle } from "../../../../packages/game-rules/damage-contract.js";
@@ -96,6 +108,12 @@ export interface VehicleSystemsRuntime {
   offsets: Record<string, number>;
   /** Respuestas que el bot aún no ha recibido. */
   orderResults: OrderResult[];
+  /** Reparación o carga propia en marcha, y lo ya reparado en la batalla. */
+  handling: HandlingState;
+  /** Un impacto de este tick ha alcanzado al vehículo mientras reparaba: la para en el siguiente. */
+  repairHit: boolean;
+  /** Radios, por id, que han emitido desde la última observación. En orden. */
+  transmitting: string[];
 }
 
 /** Disparo o mina que se intenta este tick. */
@@ -117,10 +135,39 @@ interface Car {
   readonly ammoAt: ReadonlyMap<string, readonly { source: string; spec: ModuleSpec }[]>;
   /** Montura que apunta cada arma, por ranura. */
   readonly mountAt: ReadonlyMap<string, string>;
+  /** Zona de cada ranura. */
+  readonly zoneAt: ReadonlyMap<string, VehicleZone>;
+  readonly hasKit: boolean;
   /** Ranura de cada parte de la movilidad; `null` si una sola pieza lo hace todo. */
   readonly driveAt: Readonly<Record<keyof DriveHealth, string>> | null;
   /** Fichas de montura ya calculadas para la carga `key`. */
   readonly fixedMounts: { key: string | null; list: (readonly [string, MountState])[] };
+}
+
+/** Lo que hay en el campo para quien lo pueda captar. */
+export interface FieldView {
+  projectiles: readonly {
+    id: string;
+    ownerId: string;
+    team: string;
+    position: Vec2;
+    velocity: Vec2;
+    ammoRef?: string;
+  }[];
+  mines: readonly { id: string; ownerId: string; team: string; position: Vec2; detectable: boolean }[];
+  sounds: readonly {
+    position: Vec2;
+    kind: "gunshot" | "engine" | "explosion";
+    intensity: number;
+    ownerId?: string;
+  }[];
+}
+
+/** Una ronda de observaciones: cada ficha y cada firma se calculan una vez para todos. No es estado. */
+export interface Sensing {
+  tick: number;
+  selves: ReadonlyMap<string, BotSelf>;
+  sources: readonly SignalSource[];
 }
 
 /** Lo que dura un tick: de `supply` a `close`. No es estado. */
@@ -135,6 +182,17 @@ interface Turn {
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** Por debajo de esto un cuerpo está parado: la física nunca llega a cero exacto. */
 const STOPPED = 1e-3;
+interface Pose {
+  position: Vec2;
+  heading: number;
+  velocity: Vec2;
+  angularVelocity: number;
+}
+const isStopped = (pose: Pose): boolean =>
+  Math.hypot(pose.velocity.x, pose.velocity.y) < STOPPED && Math.abs(pose.angularVelocity) < STOPPED;
+/** Ruidos y minas no tienen ficha: se notan lo normal, el alcance entero del sensor, como en la batalla clásica. */
+const NORMAL = 1;
+const STILL = { x: 0, y: 0 };
 
 export class BattleSystems {
   /** Inventario de todos y operaciones pendientes: estado, va en el hash. */
@@ -146,6 +204,9 @@ export class BattleSystems {
   private shots: { vehicle: string; source: string; units: number }[] = [];
   private impacts: { vehicleId: string; component: string; integrityBefore: number; integrityAfter: number }[] = [];
   private engineOps: EngineOp[] = [];
+  /** Peticiones y cancelaciones de este tick: de `orders` a `supply`. */
+  private requests = new Map<string, HandlingOrder[]>();
+  private cancelled = new Set<string>();
 
   /** `vehicles`, en el orden estable de la batalla. Les pone `systems`. */
   constructor(
@@ -175,6 +236,8 @@ export class BattleSystems {
         slotOf: new Map(config.modules.map((m) => [m.instanceId, m.slot])),
         ammoAt: new Map(v.modulesOf("weapon").map((w) => [w.spec.slot, this.ammoFor(w.spec)])),
         mountAt: new Map(config.modules.map((m) => [m.slot, m.linkedTo ?? m.instanceId])),
+        zoneAt: new Map(this.chassisOf(config).slots.map((x) => [x.id, x.zone])),
+        hasKit: config.modules.some((m) => findComponent(catalog, m.moduleId)!.repairKit !== undefined),
         driveAt: this.drivePartsOf(config),
         fixedMounts: { key: null, list: [] },
       };
@@ -182,6 +245,10 @@ export class BattleSystems {
       this.setMass(car, masses.get(v.id)!);
       this.mirrorEnergy(car);
     }
+  }
+
+  private chassisOf(config: VehicleConfig) {
+    return findChassis(this.input.catalog, config.chassis)!;
   }
 
   private drivePartsOf(config: VehicleConfig): Car["driveAt"] {
@@ -194,8 +261,7 @@ export class BattleSystems {
 
   /** Masa y reparto de ahora. Devuelve si han cambiado: mover carga dentro cambia el reparto y no el total. */
   private setMass({ v, config }: Car, { zones, totalMg }: VehicleMass): boolean {
-    const chassis = this.input.catalog.chassis.find((c) => `${c.id}@${c.version}` === config.chassis)!;
-    const { massKg: _total, ...layout } = massLayout(zones, chassis.zones, v.spec.radiusM);
+    const { massKg: _total, ...layout } = massLayout(zones, this.chassisOf(config).zones, v.spec.radiusM);
     const old = v.systems;
     const same =
       old.massMg === totalMg &&
@@ -213,7 +279,17 @@ export class BattleSystems {
   }
 
   private fresh(params: VehicleSystemsParams): Omit<VehicleSystemsRuntime, "massMg" | "layout"> {
-    return { energy: createSystems(params)!, unpowered: [], burnedUnits: 0, aims: {}, offsets: {}, orderResults: [] };
+    return {
+      energy: createSystems(params)!,
+      unpowered: [],
+      burnedUnits: 0,
+      aims: {},
+      offsets: {},
+      orderResults: [],
+      handling: createHandling(),
+      repairHit: false,
+      transmitting: [],
+    };
   }
 
   /** Fichas de munición (daño y explosión) de los recursos que admite un arma. */
@@ -246,12 +322,17 @@ export class BattleSystems {
 
   // ─────────────────────────────────── observe y orders ───────────────────────────────────
 
-  private selfOf(
-    car: Car,
-    pose: { position: Vec2; heading: number; velocity: Vec2; angularVelocity: number },
-    tick: number,
-  ) {
+  private holderOf(v: Vehicle) {
+    return this.battle.inventory.holders.find((h) => h.id === v.id)!;
+  }
+  /** Qué estorba la carga exterior que lleva ahora. */
+  private obstructions({ v, config }: Car) {
+    return obstructionsOf(this.chassisOf(config), this.holderOf(v));
+  }
+
+  private selfOf(car: Car, pose: Pose, tick: number): BotSelf {
     const { v, config, params } = car;
+    const { handling } = v.systems;
     const parts: Record<string, PartRuntime> = {};
     for (const [slot, id] of car.idAt) {
       const m = v.modules.get(slot)!;
@@ -262,28 +343,108 @@ export class BattleSystems {
         integrity: m.hp / m.spec.hp,
         readyInTicks: Math.max(0, wait),
         offsetRad: v.systems.offsets[id] ?? 0,
+        ...(car.hasKit ? { repairLeft: repairLeftOf(this.input.catalog, config, handling, id, m.spec.hp) } : {}),
       };
     }
     return botSelf(config, this.input.catalog, this.battle.inventory, v.id, {
       alive: v.alive,
       position: pose.position,
       headingRad: pose.heading,
-      stopped: Math.hypot(pose.velocity.x, pose.velocity.y) < STOPPED && Math.abs(pose.angularVelocity) < STOPPED,
+      stopped: isStopped(pose),
       hullIntegrity: v.hullHp / v.spec.hullHp,
       energy: {
         storedEU: v.energyEU,
         capacityEU: params.batteries.reduce((n, b) => n + b.capacityQ, 0) / QUANTA_PER_EU,
       },
-      activeOrders: [],
+      activeOrders: activeOrdersOf(handling, this.battle.inventory, tick),
       motion: { ...motionReading(pose.velocity, pose.heading), fuelUnits: v.systems.burnedUnits },
       parts,
     });
   }
 
+  /** Prepara una ronda de observaciones. Se llama una vez por ciclo, antes de la primera. */
+  sense(tick: number, poses: ReadonlyMap<string, any>, field: FieldView): Sensing {
+    const { catalog } = this.input;
+    const selves = new Map<string, BotSelf>();
+    const sources: SignalSource[] = [];
+    for (const car of this.cars.values()) {
+      const { v, config, params } = car;
+      const pose = poses.get(v.id)!;
+      const self = this.selfOf(car, pose, tick);
+      selves.set(v.id, self);
+      if (!v.alive) continue;
+      const heatPermille: Record<string, number> = {};
+      v.systems.energy.components.forEach((c) => {
+        const heat = params.components.find((x) => x.id === c.id)?.heat;
+        if (heat) heatPermille[c.id] = Math.min(1000, Math.round((1000 * c.heatMilli) / heat.shutdownMilli));
+      });
+      const signature = signatureOf(config.chassis, self.components, catalog, {
+        heatPermille,
+        transmitting: v.systems.transmitting,
+      });
+      const { position, velocity } = pose;
+      sources.push({ id: v.id, kind: "vehicle", ownerId: v.id, team: v.team, position, velocity, signature });
+    }
+    for (const { id, ownerId, team, position, velocity, ammoRef } of field.projectiles) {
+      const signature = (ammoRef && findComponent(catalog, ammoRef)?.signature) || {};
+      sources.push({ id, kind: "projectile", ownerId, team, position, velocity, signature });
+    }
+    for (const { id, ownerId, team, position, detectable } of field.mines) {
+      if (!detectable) continue;
+      const signature = { proximity: NORMAL };
+      sources.push({ id, kind: "mine", ownerId, team, position, velocity: STILL, signature });
+    }
+    field.sounds.forEach(({ kind, position, intensity, ownerId = null }, i) => {
+      // Dos explosiones son dos cosas; un motor que suena tres ticks seguidos, una.
+      const id = kind === "explosion" || ownerId === null ? `${kind}_${i}` : ownerId;
+      const signature = { acoustic: NORMAL * intensity };
+      sources.push({ id, kind, ownerId, team: null, position, velocity: STILL, signature });
+    });
+    return { tick, selves, sources };
+  }
+
+  /** ¿Tapa la carga exterior a esa ranura en esa dirección, respecto al morro? */
+  blockedOf(v: Vehicle): (slot: string, bearingRad: number) => boolean {
+    const { blockedSensors } = this.obstructions(this.cars.get(v.id)!);
+    return (slot, bearing) => blockedSensors.some((b) => b.slot === slot && inZone(b.zone, bearing));
+  }
+
   /** Bloque `systems` de la observación. No cambia nada: entregar las respuestas lo confirma `delivered`. */
-  observe(v: Vehicle, pose: any, tick: number): unknown {
+  observe(
+    v: Vehicle,
+    { tick, selves, sources }: Sensing,
+    blocked: (slot: string, bearingRad: number) => boolean,
+    physics: PhysicsWorld,
+    roll: () => number,
+  ): unknown {
     const car = this.cars.get(v.id)!;
-    return botSystems(tick, this.selfOf(car, pose, tick), car.v.systems.orderResults);
+    const self = selves.get(v.id)!;
+    const readings = !v.alive
+      ? []
+      : readSignals({
+          observer: {
+            id: v.id,
+            chassis: car.config.chassis,
+            position: self.position,
+            headingRad: self.headingRad,
+            components: self.components,
+          },
+          catalog: this.input.catalog,
+          sources,
+          blocked,
+          lineOfSight: (from, to) => physics.hasLineOfSight(from, to, v.id),
+          roll,
+        });
+    return botSystems(tick, self, car.v.systems.orderResults, readings);
+  }
+  /** Todos han observado ya: lo que emitan desde ahora cuenta para la ronda siguiente. */
+  sensed(): void {
+    for (const { v } of this.cars.values()) v.systems.transmitting = [];
+  }
+  /** Ha emitido por la radio de esa ranura. */
+  transmitted(v: Vehicle, slot: string): void {
+    const { v: own, idAt } = this.cars.get(v.id)!;
+    own.systems.transmitting = [...new Set([...own.systems.transmitting, idAt.get(slot)!])].sort(byText);
   }
   delivered(v: Vehicle): void {
     this.cars.get(v.id)!.v.systems.orderResults = [];
@@ -299,9 +460,14 @@ export class BattleSystems {
       if (mount) s.aims = { ...s.aims, [mount]: { mode: "angle", angleRad: v.lastTurretTarget, frame: "world" } };
     }
     if (cmd.orders === undefined) return;
-    const { results, accepted } = judgeOrders(cmd.orders, this.selfOf(car, pose, tick), tick);
+    const { results, accepted, requests } = judgeOrders(cmd.orders, this.selfOf(car, pose, tick), tick);
     s.orderResults = [...s.orderResults, ...results];
     s.aims = nextAims(s.aims, accepted);
+    if (requests.length > 0) this.requests.set(v.id, requests);
+    const { open } = s.handling;
+    if (open && accepted.some((o) => o.action === "cancel" && o.cancelOrderId === open.orderId)) {
+      this.cancelled.add(v.id);
+    }
   }
 
   // ─────────────────────────────────── energy, heat e inventory ───────────────────────────────────
@@ -316,7 +482,11 @@ export class BattleSystems {
     const wanted = new Map(
       [...this.cars.values()].map((car) => [car.v.id, this.wanted(car, commands.get(car.v.id), tick)]),
     );
-    const { battle, masses, engineRejected } = stepCargo(this.rules, this.battle, tick, {
+    const handlings = new Map(
+      [...this.cars.values()].map((car) => [car.v.id, this.handlingOf(car, poses.get(car.v.id))]),
+    );
+    const { battle, masses, engineRejected, handling } = stepCargo(this.rules, this.battle, tick, {
+      handling: { catalog: this.input.catalog, vehicles: handlings },
       spend: (id, sourceUnits) =>
         this.share(this.cars.get(id)!, wanted.get(id)!, sourceUnits, this.surfaceOf(poses.get(id))),
     });
@@ -324,11 +494,51 @@ export class BattleSystems {
       throw new Error(`sistemas de vehículo: el inventario rechazó ${JSON.stringify(engineRejected)}`);
     }
     this.battle = battle;
+    this.requests.clear();
+    this.cancelled.clear();
     for (const car of this.cars.values()) {
+      const { state, healed, results } = handling.get(car.v.id)!;
+      const s = car.v.systems;
+      s.handling = state;
+      s.repairHit = false;
+      if (results.length > 0) s.orderResults = [...s.orderResults, ...results];
+      if (healed) {
+        const m = car.v.modules.get(car.slotOf.get(healed.component)!)!;
+        m.hp = Math.min(m.spec.hp, m.hp + healed.hp);
+      }
       const mass = masses.get(car.v.id);
       if (!mass || !this.setMass(car, mass)) continue;
       physics.setVehicleMass(car.v.id, mgToKg(mass.totalMg), car.v.systems.layout);
     }
+  }
+
+  private handlingOf(car: Car, pose: Pose): HandlingInput {
+    const { v, config, slotOf } = car;
+    return {
+      config,
+      state: v.systems.handling,
+      requests: this.requests.get(v.id) ?? [],
+      stop: this.stopOf(car, pose),
+      part: (id) => {
+        const m = v.modules.get(slotOf.get(id) ?? "");
+        return m && { hp: m.hp, hpMax: m.spec.hp };
+      },
+    };
+  }
+
+  /** Por qué se para este tick lo que tenga abierto. Salvo la cancelación, todo lo demás sólo para una reparación. */
+  private stopOf({ v, slotOf }: Car, pose: Pose): HandlingStop | undefined {
+    const { open } = v.systems.handling;
+    if (!open) return undefined;
+    if (open.action === "repair") {
+      const slot = slotOf.get(open.component)!;
+      const kit = v.modules.get(slot)!;
+      if (v.systems.repairHit || kit.hp <= 0) return "interrupted_by_damage";
+      if (kit.offline || v.lastMove.throttle !== 0 || v.lastMove.steer !== 0) return "cancelled";
+      if (!isStopped(pose)) return "not_stopped";
+      if (v.systems.unpowered.includes(slot)) return "component_inactive";
+    }
+    return this.cancelled.has(v.id) ? "cancelled" : undefined;
   }
 
   // ─────────────────────────────────── marcha y terreno ───────────────────────────────────
@@ -406,7 +616,16 @@ export class BattleSystems {
     const before = v.systems.energy;
     const active = v.alive && !v.disqualified;
     const ids = [...params.components, ...params.batteries, ...params.converters, ...params.burners].map((x) => x.id);
-    const inoperative = new Set(ids.filter((id) => !active || !this.serviceable(v.modules.get(car.slotOf.get(id)!)!)));
+    // Estorbada por la carga exterior, o en reparación: fuera de servicio aunque esté entera y encendida.
+    const { open } = v.systems.handling;
+    const underRepair = open?.action === "repair" ? open.target : undefined;
+    const unusable = new Set(this.obstructions(car).disabledSlots.filter((slot) => v.modules.has(slot)));
+    if (underRepair !== undefined) unusable.add(car.slotOf.get(underRepair)!);
+    const works = (id: string) => {
+      const slot = car.slotOf.get(id)!;
+      return active && !unusable.has(slot) && this.serviceable(v.modules.get(slot)!);
+    };
+    const inoperative = new Set(ids.filter((id) => !works(id)));
     const effort = Math.max(Math.abs(v.lastMove.throttle), Math.abs(v.lastMove.steer));
     const load = Math.min(MAX_LOAD_PERMILLE, Math.round(effort * surface.fuelPermille));
     // Un generador dañado rinde menos, como cualquier otra pieza.
@@ -416,6 +635,7 @@ export class BattleSystems {
     };
     const base = {
       inoperative,
+      ...(underRepair === undefined ? {} : { underRepair }),
       sourceUnits,
       loadPermille: new Map(params.burners.map((b) => [b.id, load])),
       outputPermille: new Map(params.converters.map((c) => [c.id, outputOf(c.id)])),
@@ -433,7 +653,7 @@ export class BattleSystems {
       }
       const bySlot = (list: readonly Action[]) => new Map(list.map((a) => [a.slot, a]));
       this.turns.set(v.id, { before, input, wanted: bySlot(wanted), actions: bySlot(actions) });
-      const off = new Set<string>();
+      const off = new Set(unusable);
       for (const c of params.components) {
         // El calor con el que empezó el tick: el que deja un disparo cuenta en el siguiente y no anula ese mismo disparo.
         const hot = before.components.find((x) => x.id === c.id)!.overheated;
@@ -545,19 +765,30 @@ export class BattleSystems {
     return view;
   }
 
-  /** La acción de una ranura salió. Lo que no pase por aquí devuelve su energía y su calor al cerrar. */
-  acted(v: Vehicle, slot: string): void {
+  /**
+   * La acción de una ranura salió; devuelve la munición que gastó. Lo que no pase por aquí devuelve su energía y su calor al
+   * cerrar.
+   */
+  acted(v: Vehicle, slot: string): string | undefined {
     const turn = this.turns.get(v.id)!;
     const { ammo } = turn.actions.get(slot)!;
     turn.actions.delete(slot);
     if (ammo) this.shots.push({ vehicle: v.id, source: ammo.source, units: 1 });
+    return ammo?.spec.moduleId;
   }
 
   // ─────────────────────────────────── daño, cierre y reaparición ───────────────────────────────────
 
+  /** En qué zona va cada ranura: un impacto sólo alcanza a las piezas de su lado y a las del centro. */
+  zonesOf(v: Vehicle): (slot: string) => VehicleZone {
+    const { zoneAt } = this.cars.get(v.id)!;
+    return (slot) => zoneAt.get(slot)!;
+  }
+
   /** Se llama tras cada daño, con el vehículo ya dañado. */
   damaged(v: Vehicle, r: EngineDamageRecord): void {
     const car = this.cars.get(v.id)!;
+    if (r.effective > 0 && car.v.systems.handling.open?.action === "repair") car.v.systems.repairHit = true;
     if (r.moduleSlot !== null) {
       const m = v.modules.get(r.moduleSlot)!;
       const component = car.idAt.get(r.moduleSlot)!;

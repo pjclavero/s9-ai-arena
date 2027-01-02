@@ -28,6 +28,8 @@ export interface Projectile {
   ttlTicks: number;
   /** Lo que resta a la reducción del blindaje. Sólo si la munición la declara: en una batalla clásica no existe. */
   penetration?: number;
+  /** Ficha de la munición. Sólo con sistemas de vehículo: de ella sale cuánto se nota en vuelo. */
+  ammoRef?: string;
 }
 
 export interface Mine {
