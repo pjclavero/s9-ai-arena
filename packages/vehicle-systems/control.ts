@@ -12,6 +12,7 @@
  *    da la MISMA respuesta: distinguirlas permitiría averiguar las piezas del rival probando nombres.
  *  - Todo viaja como JSON con los mismos nombres de campo en Python y en JavaScript. Unidades: ver `units.ts`.
  */
+import { errorForBot, type InventoryResult } from "./inventory.js";
 import { normalizeAngle } from "../game-rules/damage-contract.js";
 import { stateFromHealth, TICK_DT, type ModuleState } from "../game-rules/index.js";
 import type { DamageRecord, InterferenceChannel, TurretMountDef, Vec2 } from "../module-catalog/contracts/engine-v2.js";
@@ -362,8 +363,15 @@ export interface OrderResult {
   orderId: string | null;
   tick: number;
   status: OrderStatus;
-  /** Sólo en `rejected` e `interrupted`. */
-  code?: OrderCode;
+  /** Sólo en `rejected` e `interrupted`. Los del inventario llegan siempre por `inventoryOrderResult`. */
+  code?: OrderCode | ReturnType<typeof errorForBot>;
+}
+
+/** Respuesta del inventario a la orden de un bot. De lo ajeno sólo sabe que no se pudo: ni si existe ni cuánto hay. */
+export function inventoryOrderResult(orderId: string, tick: number, bot: string, r: InventoryResult): OrderResult {
+  return r.ok === true
+    ? { orderId, tick, status: "accepted" }
+    : { orderId, tick, status: "rejected", code: errorForBot(r, bot) };
 }
 
 /** Tope técnico de órdenes por ciclo, para acotar el trabajo del motor. No es un valor de equilibrio. */

@@ -44,7 +44,8 @@ type Fields<T> = { [K in keyof T]-?: Shape };
 
 export const SHAPE_LIMITS = {
   number: 1e9,
-  massKg: 1e6,
+  /** En miligramos tiene que caber en lo que distingue el hash del motor (`STATE_INT_MAX`). */
+  massKg: 5e4,
   credits: 1e5,
   volumeMl: 1e8,
   /** Lo más que admite en números enteros el reparto de energía del tick. */
@@ -277,7 +278,7 @@ const chassis = record<ChassisDef>({
   slots: list(
     record<VehicleSlotDef>({
       id: text,
-      accepts: list(oneOf("chassis", ...COMPONENT_CATEGORIES)),
+      accepts: list(oneOf(...COMPONENT_CATEGORIES)),
       maxSize: oneOf("S", "M", "L", "XL"),
       sector: optional(oneOf(...SECTORS)),
       mount: optional(record<VehicleSlotDef["mount"]>({ turretRateRads: num, turretArcRad: num })),

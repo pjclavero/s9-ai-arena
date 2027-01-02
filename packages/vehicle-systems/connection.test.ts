@@ -10,6 +10,7 @@ import {
   evaluateOrders,
   filterObservation,
   impactEffect,
+  inventoryOrderResult,
   ownComponents,
   withImpact,
   type InternalWorld,
@@ -29,12 +30,15 @@ import {
   type InventoryState,
 } from "./inventory.js";
 import {
+  createBattleSystems,
   createSystems,
+  feedsOf,
   normalizeParams,
   QUANTA_PER_EU,
-  restoreSystems,
-  serializeSystems,
+  restoreBattleSystems,
+  serializeBattleSystems,
   stepSystems,
+  unitsBySource,
   type VehicleSystemsState,
 } from "./tick.js";
 import { mgToKg } from "./units.js";
@@ -151,7 +155,7 @@ describe("los cuatro contratos juntos", () => {
     const run = (b: ReturnType<typeof battle>, ticks: number) => {
       let { systems } = b;
       for (let t = 0; t < ticks; t++) {
-        const sourceUnits = new Map([["generator", unitsIn(b.inventory, HIT, "tank")]]);
+        const sourceUnits = unitsBySource(feedsOf(b.inventory, HIT));
         systems = stepSystems(systems, b.params, { sourceUnits }).state;
       }
       return storedEU(systems);
@@ -176,13 +180,39 @@ describe("los cuatro contratos juntos", () => {
     expect(cannon.supplyUnits).toBe(10);
   });
 
-  it("el inventario cabe en el estado del tick: se guarda, se restaura y la pérdida cambia su texto", () => {
-    const save = (b: ReturnType<typeof battle>) =>
-      serializeSystems({ ...b.systems, domains: { inventory: JSON.parse(JSON.stringify(b.inventory)) } });
+  it("al bot que pide algo ajeno sólo se le dice que no se pudo, exista o no", () => {
+    // Con el depósito propio vacío, lo único que falla es lo ajeno.
+    const b = battle({ ...VEHICLE_HOLD, stock: VEHICLE_HOLD.stock.filter((x) => x.container !== "tank") });
+    const ask = (from: { holder: string; container: string }, units: number) => {
+      const op: InventoryOp = {
+        id: { actor: HIT, seq: 1 },
+        op: "transfer",
+        from,
+        to: { holder: HIT, container: "tank" },
+        resource: "fuel.trial_diesel@1",
+        units,
+        acceptedBy: RIVAL,
+      };
+      return inventoryOrderResult(
+        "o1",
+        1,
+        HIT,
+        applyInventoryTick(exampleInventoryRules, b.inventory, 1, [op]).results[0],
+      );
+    };
+    const no = { orderId: "o1", tick: 1, status: "rejected", code: "unavailable" };
+    expect(ask({ holder: RIVAL, container: "tank" }, 110_000)).toEqual(no);
+    expect(ask({ holder: RIVAL, container: "nada" }, 1)).toEqual(no);
+    // De lo propio, el motivo exacto.
+    expect(ask({ holder: HIT, container: "nada" }, 1).code).not.toBe("unavailable");
+  });
+
+  it("el estado de la batalla se guarda, se restaura y la pérdida cambia su texto", () => {
+    const save = (b: ReturnType<typeof battle>) => serializeBattleSystems(createBattleSystems(b.inventory)!);
     const before = battle(VEHICLE_RACK);
     const after = impact(before, "tank", 25, 50_000);
     expect(save(after)).not.toBe(save(before));
-    const restored = restoreSystems(save(after)).domains.inventory as unknown as InventoryState;
+    const restored = restoreBattleSystems(save(after), exampleInventoryRules).inventory;
     expect(restored).toEqual(after.inventory);
     expect(kgOf(restored, HIT)).toEqual(kgOf(after.inventory, HIT));
   });
@@ -245,7 +275,7 @@ describe("ninguna entrada de un bot lanza ni cambia nada", () => {
       const orders = evaluateOrders(raw, self, 1);
       expect(orders.accepted).toEqual([]);
 
-      const systems = stepSystems(b.systems, b.params, { priorities: raw as never });
+      const systems = stepSystems(b.systems, b.params, { priorities: raw });
       expect(systems.state.components).toEqual(stepSystems(b.systems, b.params).state.components);
     }
     for (const op of [junk, signed(junk, 1)]) {

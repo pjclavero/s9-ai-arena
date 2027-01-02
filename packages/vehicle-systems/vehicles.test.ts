@@ -77,6 +77,30 @@ describe("la munición del arma no suplanta a una pieza (revisión de J)", () =>
   });
 });
 
+describe("ningún dato de más desactiva los límites (revisión de J)", () => {
+  const heavy = edit(
+    VEHICLE_HOLD,
+    (c) => void c.modules.push({ instanceId: "armor_rear", slot: "armor_rear", moduleId: "armor.steel_rear@1" }),
+  );
+  it.each(["nope@1", "radio.short@1", "ammo.ap@1"])(
+    "`ammo: %s` en la radio es un error y el resto se cuenta",
+    (ammo) => {
+      const on = (v: VehicleConfig) =>
+        edit(v, (c) => void (c.modules.find((m) => m.moduleId === "radio.short@1")!.ammo = ammo));
+      expect(codes(on(VEHICLE_HOLD))).toEqual(["ammo_not_applicable"]);
+      expect(codes(on(heavy)).sort()).toEqual(["ammo_not_applicable", "mass_exceeded"]);
+      expect(codes(on(VEHICLE_HOLD), EXAMPLE_CATALOG, { budgetCredits: 1 })).toContain("budget_exceeded");
+    },
+  );
+
+  it("una pieza desconocida tampoco", () => {
+    const unknown = edit(heavy, (c) => void (c.modules.find((m) => m.instanceId === "radio")!.moduleId = "radio.x@1"));
+    expect(codes(unknown, EXAMPLE_CATALOG, { budgetCredits: 1 })).toEqual(
+      expect.arrayContaining(["unknown_slot", "mass_exceeded", "budget_exceeded"]),
+    );
+  });
+});
+
 describe("rechazos con código estable", () => {
   it.each(REJECTED_VEHICLES)("$name → $code", ({ config, rules, code }) => {
     expect(validateVehicle(config, EXAMPLE_CATALOG, rules).map((i) => i.code)).toEqual([code]);

@@ -12,9 +12,9 @@ import {
   type VehicleCatalog,
 } from "./catalog.js";
 import { TICK_HZ } from "../game-rules/constants.js";
-import { catalogShapeIssues, type ShapeIssue } from "./shape.js";
-import { HEAT_MAX_MILLI, PRIORITY_MAX } from "./tick.js";
-import { INSTANCE_ID_PATTERN, isUnits } from "./units.js";
+import { catalogShapeIssues, SHAPE_LIMITS, type ShapeIssue } from "./shape.js";
+import { HEAT_MAX_MILLI, PRIORITY_MAX, QUANTA_PER_EU } from "./tick.js";
+import { INSTANCE_ID_PATTERN, isUnits, MG_PER_KG } from "./units.js";
 
 export const CATALOG_ISSUE_CODES = [
   "malformed",
@@ -102,7 +102,9 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
     seen.add(ref);
   };
   const massAndCost = (d: { massKg: number; costCredits: number }) => {
-    need(notNegative(d.massKg), "massKg", "debe ser ≥ 0");
+    // Se suma en miligramos enteros: una fracción de miligramo se perdería en silencio.
+    const mg = d.massKg * MG_PER_KG;
+    need(Math.abs(mg - Math.round(mg)) < 1e-3, "massKg", "no admite fracciones de miligramo");
     need(isUnits(d.costCredits), "costCredits", "debe ser un entero ≥ 0");
   };
 
@@ -212,6 +214,12 @@ function checkComponent(d: ComponentDef, familyOf: ReadonlyMap<string, ResourceF
     // Más de 1000 milésimas sería energía gratuita.
     need(permille(converter.efficiencyPermille), "converter.efficiencyPermille", "de 1 a 1000");
     need(positive(converter.euPerUnit) && isMilli(converter.euPerUnit), "converter.euPerUnit", "> 0, tres decimales");
+    // Lo que puede quedar extraído y sin usar tiene que caber en el estado del tick.
+    const pendingQ =
+      converter.euPerUnit * QUANTA_PER_EU + (makes * QUANTA_PER_EU * 1000) / TICK_HZ / converter.efficiencyPermille;
+    if (!(pendingQ <= SHAPE_LIMITS.energyEU * QUANTA_PER_EU)) {
+      add("invalid_number", "converter", "demasiada energía de origen por tick");
+    }
     if (familyOf.get(converter.resource) !== "fuel") {
       add("unknown_ref", "converter.resource", "no es un combustible");
     }

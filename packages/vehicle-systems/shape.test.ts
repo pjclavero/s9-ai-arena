@@ -1,14 +1,27 @@
 /** Nada de lo que llega de fuera hace lanzar al validador, y lo que da por legal se puede construir y contar exacto. */
 import { describe, expect, it } from "vitest";
 import { loadCatalog } from "../module-catalog/loadCatalog.js";
-import type { VehicleCatalog, VehicleConfig } from "./catalog.js";
+import { ARCHETYPES } from "../module-catalog/resolve/archetypes.js";
+import { resolveVehicle } from "../module-catalog/resolve/index.js";
+import { validateLoadout } from "../module-catalog/validator/index.js";
+import { fromLoadout, type VehicleCatalog, type VehicleConfig } from "./catalog.js";
 import { exampleInventoryRules } from "./examples/inventory.js";
+import { trialSystemsOf } from "./examples/tick.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
 import { createInventory, massByZone, vehicleHolder } from "./inventory.js";
 import { catalogShapeIssues, configShapeIssues, SHAPE_LIMITS } from "./shape.js";
+import {
+  createBattleSystems,
+  createSystems,
+  normalizeParams,
+  restoreBattleSystems,
+  restoreSystems,
+  serializeBattleSystems,
+  serializeSystems,
+} from "./tick.js";
 import { isUnits } from "./units.js";
 import { validateCatalog } from "./validate-catalog.js";
-import { catalogFromModules, validateVehicle, vehicleLedger } from "./validate.js";
+import { catalogFromModules, moduleDefinitionsOf, validateVehicle, vehicleLedger } from "./validate.js";
 
 const LEGACY = catalogFromModules("mvp@1", loadCatalog());
 const LOUD = { toString: 1, valueOf: 1 };
@@ -64,18 +77,32 @@ const VALUES: unknown[] = [
   1e308,
 ];
 
+/** Campos opcionales que un jugador puede añadir donde no tocan, con valores de buena forma. */
+const EXTRAS: [string, unknown][] = [
+  ["ammo", "nope@1"],
+  ["ammo", "radio.short@1"],
+  ["ammo", "ammo.ap@1"],
+  ["linkedTo", "radio"],
+  ["linkedTo", "nada"],
+];
+
 function spoil<T>(original: T, roll: (n: number) => number): T {
   const copy = structuredClone(original);
   const all = places(copy);
   const [node, key] = all[roll(all.length)];
   const other = all[roll(all.length)];
-  switch (roll(5)) {
+  switch (roll(6)) {
     case 0:
       delete node[key];
       break;
     case 1:
       node[`${key}_x`] = 1;
       break;
+    case 5: {
+      const [field, value] = EXTRAS[roll(EXTRAS.length)];
+      node[field] = value;
+      break;
+    }
     case 2:
       node[key] = structuredClone(other[0][other[1]]); // un dato bueno en otro sitio
       break;
@@ -91,17 +118,71 @@ function spoil<T>(original: T, roll: (n: number) => number): T {
   return copy;
 }
 
+/** Suma ingenua e independiente de lo que de verdad lleva: lo desconocido cuenta cero. */
+function rawTotals(config: VehicleConfig, catalog: VehicleCatalog) {
+  const find = <T extends { id: string; version: number }>(list: T[], ref?: string) =>
+    list.find((d) => `${d.id}@${d.version}` === ref);
+  const sum = { kg: 0, credits: 0 };
+  const add = (d?: { massKg: number; costCredits: number }) => {
+    if (d) [sum.kg, sum.credits] = [sum.kg + d.massKg, sum.credits + d.costCredits];
+  };
+  for (const m of config.modules) {
+    const def = find(catalog.components, m.moduleId);
+    add(def);
+    const ammo = def?.category === "weapon" ? find(catalog.components, m.ammo) : undefined;
+    if (ammo?.category === "ammo" && !config.modules.some((x) => x.moduleId === m.ammo)) add(ammo);
+  }
+  for (const c of config.carried) add(find(catalog.containers, c.containerRef));
+  for (const s of config.stock) {
+    const r = find(catalog.resources, s.resourceRef);
+    if (!r || !isUnits(s.units)) continue;
+    add({
+      massKg: (s.units * r.massMgPerUnit) / 1e6,
+      costCredits: Math.ceil((s.units * r.cost.credits) / r.cost.units),
+    });
+  }
+  return { ...sum, chassis: find(catalog.chassis, config.chassis) };
+}
+
+/** Ningún otro error silencia un límite, y lo que rechaza el validador actual también se rechaza aquí. */
+function checkLimits(config: VehicleConfig, catalog: VehicleCatalog, budgetCredits: number): number {
+  const codes = new Set<string>(validateVehicle(config, catalog, { budgetCredits }).map((i) => i.code));
+  if (codes.has("catalog_invalid") || codes.has("malformed_config")) return 0;
+  const { kg, credits, chassis } = rawTotals(config, catalog);
+  const over: string[] = [];
+  if (credits > budgetCredits) over.push("budget_exceeded");
+  if (chassis && kg > chassis.maxLoadKg! + 1e-6) over.push("mass_exceeded");
+  if (chassis && kg + chassis.massKg > chassis.structuralMaxMassKg + 1e-6) over.push("structural_mass_exceeded");
+  expect([...codes]).toEqual(expect.arrayContaining(over));
+
+  // La munición que va en un recipiente no la conoce el validador actual.
+  const inStock = config.stock.length > 0;
+  const today = validateLoadout(config, moduleDefinitionsOf(catalog), budgetCredits)
+    .map((v) => v.code)
+    .filter((c) => !(inStock && c === "incompatible_ammo"));
+  expect([...codes]).toEqual(expect.arrayContaining(today));
+  return over.length;
+}
+
 /** Lo legal se construye, y las dos contabilidades (fichas e inventario) dan el mismo entero. */
 function check(config: VehicleConfig, catalog: VehicleCatalog): boolean {
   const issues = validateVehicle(config, catalog, free);
   for (const i of issues) expect(typeof i.message).toBe("string");
   if (issues.length > 0) return false;
   const ledger = vehicleLedger(config, catalog);
+  const engineKg = resolveVehicle(config, moduleDefinitionsOf(catalog)).massKg;
+  const mounted = ledger.lines.filter((l) => l.kind === "chassis" || l.kind === "component");
+  expect(mounted.reduce((n, l) => n + l.massMg, 0) / 1e6).toBeCloseTo(engineKg, 6);
   expect(isUnits(ledger.massMg) && isUnits(ledger.costCredits)).toBe(true);
   expect(Object.values(ledger.massByZoneMg).reduce((a, b) => a + b, 0)).toBe(ledger.massMg);
   const rules = { ...exampleInventoryRules, resources: catalog.resources };
   const state = createInventory(rules, [vehicleHolder(catalog, config, "veh_1")]);
   expect(massByZone(rules, state.holders[0]).totalMg).toBe(ledger.massMg);
+  // Y cabe entero en el estado que se guarda y se resume.
+  expect(restoreBattleSystems(serializeBattleSystems(createBattleSystems(state)!), rules).inventory).toEqual(state);
+  const params = normalizeParams(trialSystemsOf(config, catalog));
+  const systems = createSystems(params);
+  if (systems) expect(restoreSystems(serializeSystems(systems), params)).toEqual(systems);
   return true;
 }
 
@@ -124,6 +205,20 @@ describe("entradas alteradas al azar", () => {
     // Ni todo rechazado (la prueba no miraría nada) ni todo aceptado.
     if (inConfig + inCatalog === 1) expect(legal).toBeGreaterThan(50);
     expect(legal).toBeLessThan(ROUNDS);
+  });
+
+  it("ningún error silencia los límites y nunca es más permisivo que el validador actual", { timeout: 60_000 }, () => {
+    const roll = dice(26);
+    const archetypes = Object.values(ARCHETYPES).map(fromLoadout);
+    let over = 0;
+    for (let n = 0; n < ROUNDS; n++) {
+      const [base, catalog]: [VehicleConfig, VehicleCatalog] =
+        n % 2 ? [VEHICLE_HOLD, EXAMPLE_CATALOG] : [archetypes[roll(archetypes.length)], LEGACY];
+      let config = base;
+      for (let k = roll(4); k >= 0; k--) config = spoil(config, roll);
+      over += checkLimits(config, catalog, [1, 500, 1000, 1400, 5000][roll(5)]);
+    }
+    expect(over).toBeGreaterThan(100);
   });
 
   it("el catálogo actual alterado tampoco hace lanzar", { timeout: 60_000 }, () => {
@@ -161,6 +256,9 @@ describe("forma exacta", () => {
   it.each<[string, string, (c: any) => void]>([
     ["invalid_number", "carrier.maxMassKg", (c) => (at(c, "carrier").carrier.maxMassKg = 1e12)],
     ["invalid_number", "structuralMaxMassKg", (c) => (c.chassis[0].structuralMaxMassKg = 1e12)],
+    ["invalid_number", "structuralMaxMassKg", (c) => (c.chassis[0].structuralMaxMassKg = 60_000)],
+    ["malformed", "slots.0.accepts.0", (c) => (c.chassis[0].slots[0].accepts[0] = "chassis")],
+    ["invalid_number", "massKg", (c) => (c.components[0].massKg = 0.0000005)],
     ["invalid_number", "maxLoadKg", (c) => (c.chassis[0].maxLoadKg = 1e12)],
     [
       "invalid_number",
@@ -173,6 +271,14 @@ describe("forma exacta", () => {
     // Un JSON puede traer −0, y no es un entero válido.
     ["invalid_number", "massKg", (c) => (c.components[0].massKg = -0)],
     ["invalid_number", "capacityEU", (c) => (at(c, "battery").capacityEU = 1e6)],
+    [
+      "invalid_number",
+      "converter",
+      (c) => {
+        at(c, "converter").converter.efficiencyPermille = 1;
+        at(c, "converter").generationEUs = 1e5;
+      },
+    ],
     ["malformed", "slots.0.accepts", (c) => (c.chassis[0].slots[0].accepts = null)],
     ["malformed", "acceptsAmmo", (c) => (at(c, "acceptsAmmo").acceptsAmmo = "ammo.ap")],
     ["malformed", "carrier.acceptsContainers", (c) => (at(c, "carrier").carrier.acceptsContainers = null)],

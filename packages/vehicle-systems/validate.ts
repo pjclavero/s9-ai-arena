@@ -4,7 +4,6 @@
  * Ranuras, tamaños, duplicados, energía, tope por pieza y compatibilidad arma-munición son las reglas que YA aplica
  * module-catalog/validator; aquí sólo se añade lo que ese validador no conoce.
  */
-import { resolveVehicle } from "../module-catalog/resolve/index.js";
 import {
   findModule,
   splitVersioned,
@@ -24,6 +23,7 @@ import {
   type ResourceDef,
   type VehicleCatalog,
   type VehicleConfig,
+  type VehicleModuleEntry,
   type VehicleSlotDef,
   type VehicleZone,
 } from "./catalog.js";
@@ -51,6 +51,7 @@ export const VEHICLE_ISSUE_CODES = [
   "structural_mass_exceeded",
   "mount_link_invalid",
   "ammo_counted_twice",
+  "ammo_not_applicable",
 ] as const;
 export type VehicleIssueCode = (typeof VEHICLE_ISSUE_CODES)[number] | Violation["code"];
 
@@ -129,70 +130,61 @@ export interface VehicleLedger {
   costCredits: number;
 }
 
+/** Munición que viene con un arma. En lo que no es un arma, `ammo` no significa nada. */
+const builtInAmmo = (m: VehicleModuleEntry, def: ComponentDef, catalog: VehicleCatalog): ComponentDef | undefined => {
+  const ammo = def.category === "weapon" && m.ammo !== undefined ? findComponent(catalog, m.ammo) : undefined;
+  return ammo?.category === "ammo" ? ammo : undefined;
+};
+
 /** Coste de salida de unas existencias; una fracción de lote se cobra entera (regla de ensayo). */
 export const stockCostCredits = (r: ResourceDef, units: number): number =>
   Math.ceil((units * r.cost.credits) / r.cost.units);
 
 /**
- * Masa y coste a la SALIDA. Supone una configuración que resuelve (ver `validateVehicle`). Las líneas de módulos salen
- * de `resolveVehicle`: es quien convierte la munición del arma en módulo, y así no se cuenta de otra manera.
+ * Masa y coste a la SALIDA. Nunca lanza con una configuración y un catálogo de forma correcta: lo que no existe cuenta
+ * cero y lo denuncia `validateVehicle`; todo lo demás se cuenta aunque esté mal puesto. Así ningún otro error deja sin
+ * comprobar los límites. La munición del arma se cuenta con la regla de `loadoutCostCredits` y `resolveVehicle`.
  */
 export function vehicleLedger(config: VehicleConfig, catalog: VehicleCatalog): VehicleLedger {
-  const chassis = findChassis(catalog, config.chassis)!;
-  const spec = resolveVehicle(config, moduleDefinitionsOf(catalog));
-  const slotZone = new Map(chassis.slots.map((x) => [x.id, x.zone]));
-  // Sólo piezas de la configuración: la munición que viene con el arma no tiene identificador propio, y darle el de su
-  // ranura pisaría la pieza que el jugador haya llamado igual.
-  const zoneOf = new Map<InstanceId, VehicleZone>(
-    config.modules.map((m) => [m.instanceId, slotZone.get(m.slot) ?? "center"]),
-  );
+  const chassis = findChassis(catalog, config.chassis);
+  const slotZone = new Map(chassis?.slots.map((x) => [x.id, x.zone]));
+  const zoneOf = new Map<InstanceId, VehicleZone>();
+  const explicit = new Set(config.modules.map((m) => m.moduleId));
 
-  const lines: LedgerLine[] = [
-    {
-      kind: "chassis",
-      instanceId: null,
-      ref: config.chassis,
-      zone: "center",
-      massMg: kgToMg(chassis.massKg),
-      costCredits: chassis.costCredits,
-    },
-  ];
-  // `resolveVehicle` conserva el orden y pone la munición embebida justo detrás de su arma.
-  let next = 0;
-  for (const m of spec.modules) {
-    const entry = config.modules[next];
-    const own = entry !== undefined && entry.slot === m.slot && entry.moduleId === m.moduleId;
-    const host = own ? entry : config.modules[next - 1];
-    if (own) next++;
-    lines.push({
-      kind: "component",
-      instanceId: own ? entry.instanceId : null,
-      ref: m.moduleId,
-      zone: zoneOf.get(host.instanceId)!,
-      massMg: kgToMg(m.massKg),
-      costCredits: m.costCredits,
-    });
+  const lines: LedgerLine[] = [];
+  const addLine = (
+    kind: LedgerLine["kind"],
+    instanceId: InstanceId | null,
+    ref: VersionedRef,
+    zone: VehicleZone,
+    def: { massKg: number; costCredits: number },
+  ) => lines.push({ kind, instanceId, ref, zone, massMg: kgToMg(def.massKg), costCredits: def.costCredits });
+
+  if (chassis) addLine("chassis", null, config.chassis, "center", chassis);
+  for (const m of config.modules) {
+    const zone = slotZone.get(m.slot) ?? "center";
+    zoneOf.set(m.instanceId, zone);
+    const def = findComponent(catalog, m.moduleId);
+    if (!def) continue;
+    addLine("component", m.instanceId, m.moduleId, zone, def);
+    // No tiene identificador propio: darle el de su ranura pisaría la pieza que el jugador haya llamado igual.
+    const ammo = builtInAmmo(m, def, catalog);
+    if (ammo && !explicit.has(m.ammo)) addLine("component", null, m.ammo, zone, ammo);
   }
   for (const c of config.carried) {
-    const def = findContainer(catalog, c.containerRef)!;
-    const zone = zoneOf.get(c.carrier)!;
+    const zone = zoneOf.get(c.carrier) ?? "center";
     zoneOf.set(c.instanceId, zone);
-    lines.push({
-      kind: "container",
-      instanceId: c.instanceId,
-      ref: c.containerRef,
-      zone,
-      massMg: kgToMg(def.massKg),
-      costCredits: def.costCredits,
-    });
+    const def = findContainer(catalog, c.containerRef);
+    if (def) addLine("container", c.instanceId, c.containerRef, zone, def);
   }
   for (const s of config.stock) {
-    const def = findResource(catalog, s.resourceRef)!;
+    const def = findResource(catalog, s.resourceRef);
+    if (!def || !isUnits(s.units)) continue;
     lines.push({
       kind: "content",
       instanceId: s.container,
       ref: s.resourceRef,
-      zone: zoneOf.get(s.container)!,
+      zone: zoneOf.get(s.container) ?? "center",
       massMg: contentMassMg(def, s.units),
       costCredits: stockCostCredits(def, s.units),
     });
@@ -267,8 +259,21 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
   for (const v of validateLoadout(config, defs, rules.budgetCredits ?? Infinity, rules.forbiddenCategories)) {
     if (!RECOMPUTED.has(v.code)) issues.push({ code: v.code, message: v.message, slot: v.slot });
   }
+
+  // ── totales: se comprueban siempre, haya los errores que haya
+  const ledger = vehicleLedger(config, catalog);
+  if (rules.budgetCredits !== null && ledger.costCredits > rules.budgetCredits) {
+    add("budget_exceeded", `Cuesta ${ledger.costCredits} créditos y el límite es ${rules.budgetCredits}`);
+  }
   const chassis = findChassis(catalog, config.chassis);
-  if (!chassis) return issues;
+  if (!chassis) return issues; // sin chasis no hay límites de masa; `validateLoadout` ya lo ha denunciado
+  const payload = ledger.massMg - kgToMg(chassis.massKg);
+  if (chassis.maxLoadKg !== undefined && payload > kgToMg(chassis.maxLoadKg)) {
+    add("mass_exceeded", `Carga de salida ${kg(payload)}, máximo ${chassis.maxLoadKg} kg`);
+  }
+  if (ledger.massMg > kgToMg(chassis.structuralMaxMassKg)) {
+    add("structural_mass_exceeded", `Masa total ${kg(ledger.massMg)}, máximo ${chassis.structuralMaxMassKg} kg`);
+  }
 
   const slots = new Map(chassis.slots.map((s) => [s.id, s]));
   const mounted = new Map<InstanceId, { def: ComponentDef; slot: VehicleSlotDef }>();
@@ -276,6 +281,12 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
     const def = findComponent(catalog, m.moduleId);
     const slot = slots.get(m.slot);
     if (def && slot) mounted.set(m.instanceId, { def, slot });
+    if (def && def.category !== "weapon" && m.ammo !== undefined) {
+      add("ammo_not_applicable", `${def.name} no es un arma y no lleva munición`, {
+        instanceId: m.instanceId,
+        slot: m.slot,
+      });
+    }
   }
 
   // ── monturas giratorias
@@ -303,12 +314,14 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
     if (def) containers.set(c.instanceId, def.container);
     else add("unknown_container", `Recipiente desconocido: ${c.containerRef}`, { instanceId: c.instanceId });
   }
-  const contentMg = new Map<InstanceId, number>();
+  const content = new Map<InstanceId, { mg: number; ml: number }>();
   const feeding: LoadoutInput["modules"] = [];
   const builtIn = new Set(
     config.modules.flatMap((m) => {
-      if (typeof m.ammo === "string") return [baseOf(m.ammo)];
-      return findModule(defs, m.moduleId)?.category === "ammo" ? [baseOf(m.moduleId)] : [];
+      const def = findComponent(catalog, m.moduleId);
+      if (!def) return [];
+      if (builtInAmmo(m, def, catalog)) return [baseOf(m.ammo)];
+      return def.category === "ammo" ? [baseOf(m.moduleId)] : [];
     }),
   );
   for (const s of config.stock) {
@@ -318,12 +331,15 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
     if (!isUnits(s.units)) add("invalid_units", `${s.container}: la cantidad debe ser un entero ≥ 0`, at);
     else if (!res) add("unknown_resource", `Recurso desconocido: ${s.resourceRef}`, at);
     else if (!box) add("unknown_container", `${s.container} no es un recipiente de este vehículo`, at);
-    else if (!box.acceptsResources.includes(res.id) || contentMg.has(s.container)) {
-      add("container_incompatible", `${s.container} no admite ${res.name} (o ya lleva otro recurso)`, at);
-    } else {
-      contentMg.set(s.container, contentMassMg(res, s.units));
-      const ml = contentVolumeMl(res, s.units);
+    else {
+      const held = content.get(s.container);
+      const ml = (held?.ml ?? 0) + contentVolumeMl(res, s.units);
+      content.set(s.container, { mg: (held?.mg ?? 0) + contentMassMg(res, s.units), ml });
       if (ml > box.capacityMl) add("volume_exceeded", `${s.container}: ${ml} ml en ${box.capacityMl} ml`, at);
+      if (held || !box.acceptsResources.includes(res.id)) {
+        add("container_incompatible", `${s.container} no admite ${res.name} (o ya lleva otro recurso)`, at);
+        continue;
+      }
       if (res.family !== "ammo") continue;
       const ammo = res.ammoRef === undefined ? undefined : findModule(defs, res.ammoRef);
       if (ammo?.category !== "ammo") {
@@ -354,7 +370,6 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
     const external = chassis.zones.find((z) => z.zone === slot.zone)?.externalLoad;
     if (spec.exposure !== slot.exposure || (spec.exposure === "external" && !external)) {
       add("zone_not_allowed", `${def.name} no puede ir en "${slot.id}"`, at);
-      continue;
     }
     let mg = 0;
     let ml = 0;
@@ -365,14 +380,14 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
       if (!spec.acceptsContainers.includes(box.id)) {
         add("container_incompatible", `${def.name} no admite ${box.name}`, { instanceId: c.instanceId });
       }
-      mg += kgToMg(box.massKg) + (contentMg.get(c.instanceId) ?? 0);
+      mg += kgToMg(box.massKg) + (content.get(c.instanceId)?.mg ?? 0);
       ml += box.outerVolumeMl;
     }
     if (ml > spec.capacityMl) add("volume_exceeded", `${def.name}: ${ml} ml en ${spec.capacityMl} ml`, at);
     if (mg > kgToMg(spec.maxMassKg)) {
       add("carrier_mass_exceeded", `${def.name}: ${kg(mg)}, máximo ${spec.maxMassKg} kg`, at);
     }
-    if (spec.exposure === "external") {
+    if (spec.exposure === "external" && external) {
       const z = zoneLoad.get(slot.zone) ?? { mg: 0, ml: 0 };
       zoneLoad.set(slot.zone, { mg: z.mg + mg, ml: z.ml + ml });
     }
@@ -383,28 +398,6 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
       add("zone_mass_exceeded", `Carga exterior ${zone}: ${kg(load.mg)}, máximo ${max.maxMassKg} kg`);
     }
     if (load.ml > max.maxVolumeMl) add("volume_exceeded", `Carga exterior ${zone}: ${load.ml} ml`);
-  }
-
-  // ── totales: sólo si todo resuelve; con piezas desconocidas la suma engañaría
-  const known = (ref: string) => findComponent(catalog, ref) !== undefined;
-  const modules = new Set(config.modules.map((m) => m.instanceId));
-  const resolves =
-    config.modules.every(
-      (m) => known(m.moduleId) && (!m.ammo || findComponent(catalog, m.ammo)?.category === "ammo"),
-    ) &&
-    config.carried.every((c) => findContainer(catalog, c.containerRef) && modules.has(c.carrier)) &&
-    config.stock.every((s) => findResource(catalog, s.resourceRef) && containers.has(s.container) && isUnits(s.units));
-  if (!resolves) return issues;
-  const ledger = vehicleLedger(config, catalog);
-  const payload = ledger.massMg - kgToMg(chassis.massKg);
-  if (chassis.maxLoadKg !== undefined && payload > kgToMg(chassis.maxLoadKg)) {
-    add("mass_exceeded", `Carga de salida ${kg(payload)}, máximo ${chassis.maxLoadKg} kg`);
-  }
-  if (ledger.massMg > kgToMg(chassis.structuralMaxMassKg)) {
-    add("structural_mass_exceeded", `Masa total ${kg(ledger.massMg)}, máximo ${chassis.structuralMaxMassKg} kg`);
-  }
-  if (rules.budgetCredits !== null && ledger.costCredits > rules.budgetCredits) {
-    add("budget_exceeded", `Cuesta ${ledger.costCredits} créditos y el límite es ${rules.budgetCredits}`);
   }
   return issues;
 }
