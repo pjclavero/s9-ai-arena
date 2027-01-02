@@ -113,7 +113,7 @@ describe("sistemas del vehículo en el protocolo", () => {
     expect(modern.WELCOME[0].vehicleSystems).toEqual({
       active: true,
       version: 1,
-      actions: ["aim"],
+      actions: ["aim", "repair", "transfer", "stow", "cancel"],
       maxOrders: MAX_ORDERS_PER_CYCLE,
     });
     expect(modern.OBSERVATION.every((o) => "systems" in o)).toBe(true);
