@@ -677,6 +677,137 @@ describe("inventario · permisos y secreto", () => {
     expect(why).toEqual(Array(3).fill("unavailable"));
   });
 
+  /** El mismo mundo del bot con y sin lo ajeno: sin el objeto, sin su dueño. */
+  const worlds = (own = exampleHolder("bravo")) => {
+    const bare = { ...exampleStation(), containers: [] };
+    return {
+      with: createInventory(rules, [own, exampleHolder("alfa"), exampleStation()]),
+      noObject: createInventory(rules, [own, { ...exampleHolder("alfa"), containers: [] }, bare]),
+      noHolder: createInventory(rules, [own]),
+    };
+  };
+  const answer = (s: InventoryState, op: InventoryOp) => {
+    const r = applyInventoryOp(rules, s, 0, op);
+    return r.ok === false ? errorForBot(r, "bravo") : "ok";
+  };
+  const answers = (op: InventoryOp, own?: HolderState) => Object.values(worlds(own)).map((s) => answer(s, op));
+  const toBravo = { holder: "bravo", carrier: "rack", as: "nuevo" };
+
+  it("`insufficient_units`: quien no tiene bastante lo ve igual haya o no estación", () => {
+    const op: InventoryOp = {
+      id: id("bravo"),
+      op: "transfer",
+      from: TANK_B,
+      to: at("posta", "tanque"),
+      resource: FUEL_REF,
+      units: 100_001,
+    };
+    expect(answers(op)).toEqual(Array(3).fill("insufficient_units"));
+  });
+
+  it("`unknown_resource`: un recurso inventado se responde igual haya o no estación", () => {
+    for (const ends of [
+      { from: at("posta", "tanque"), to: TANK_B },
+      { from: TANK_B, to: at("posta", "tanque") },
+    ]) {
+      const op: InventoryOp = { id: id("bravo"), op: "transfer", ...ends, resource: "nada@1", units: 1 };
+      expect(answers(op)).toEqual(Array(3).fill("unknown_resource"));
+    }
+  });
+
+  it("`id_taken`: pedir un bidón ajeno con un nombre ya usado no dice si el bidón existe", () => {
+    const op: InventoryOp = { id: id("bravo"), op: "haul", from: at("posta", "bidon"), to: { ...toBravo, as: "tank" } };
+    expect(applyInventoryOp(rules, worlds().with, 0, op)).toMatchObject({ code: "id_taken" });
+    expect(answers(op)).toEqual(Array(3).fill("unavailable"));
+  });
+
+  it("para todos los códigos: si algo cambia con lo ajeno presente, la única otra respuesta es `unavailable`", () => {
+    // El bot, con sitio; lleno; sin soportes que sirvan; y con el bidón a medio mover.
+    const edit = (f: (h: HolderState) => void) => {
+      const h = exampleHolder("bravo");
+      f(h);
+      return h;
+    };
+    const empty = edit((h) => h.containers.forEach((c) => Object.assign(c, { units: 0, resource: null })));
+    const owns = [
+      exampleHolder("bravo"),
+      empty,
+      edit((h) => (h.maxMassMg = massByZone(rules, h).totalMg)),
+      { ...empty, carriers: empty.carriers.map((k) => ({ ...k, maxMassMg: 0 })), containers: [] },
+      { ...empty, carriers: empty.carriers.map((k) => ({ ...k, acceptsContainers: [] })), containers: [] },
+    ];
+    const foreign = ["posta/bidon", "posta/tanque", "posta/estante", "posta/nada", "alfa/tank", "alfa/jerry_1"];
+    const places = [...foreign, "bravo/tank", "bravo/jerry_1", "bravo/magazine", "bravo/nada", "nadie/tank"].map(
+      (x) => {
+        const [h, c] = x.split("/");
+        return at(h, c);
+      },
+    );
+    const ops: InventoryOp[] = [];
+    for (const from of places) {
+      for (const acceptedBy of [undefined, "alfa"]) {
+        for (const to of places) {
+          for (const resource of [FUEL_REF, PARTS_REF, "nada@1"]) {
+            for (const qty of [0, 1, 30_001, 100_001]) {
+              ops.push({ id: id("bravo"), op: "transfer", from, to, resource, units: qty, acceptedBy });
+            }
+          }
+        }
+        for (const [h, carrier] of [
+          ["bravo", "rack"],
+          ["bravo", "nada"],
+          ["posta", "patio"],
+          ["posta", "nada"],
+          ["alfa", "hold"],
+        ]) {
+          for (const as of ["nuevo", "tank", "bidon", "jerry_1", "MAL"]) {
+            ops.push({ id: id("bravo"), op: "haul", from, to: { holder: h, carrier, as }, acceptedBy });
+          }
+        }
+      }
+      ops.push({ id: id("bravo"), op: "use", from, units: 1, ticks: 1 });
+      ops.push({ id: id("bravo"), op: "consume", from, units: 1 });
+      ops.push({ id: id("bravo"), op: "lose", from, units: 1 });
+      ops.push({ id: id("bravo"), op: "supply", to: from, resource: FUEL_REF, units: 1 });
+    }
+    for (const h of ["alfa", "posta", "bravo", "nadie"]) {
+      ops.push({ id: id("bravo"), op: "destroy", holder: h, wreckId: "posta", storagePermille: 0 });
+    }
+
+    const leaks: string[] = [];
+    const seen = new Set<string>();
+    const real = new Set<string>();
+    for (const own of owns) {
+      for (const busy of [false, true]) {
+        const states = Object.values(worlds(own)).map((s) => {
+          const from = at("bravo", "tank");
+          const use: InventoryOp = { id: { actor: "bravo", seq: 1 }, op: "use", from, units: 1, ticks: 99 };
+          return busy ? applyInventoryOp(rules, s, 0, use).state : s;
+        });
+        for (const op of ops) {
+          const all = states.map((s) => answer(s, op));
+          all.forEach((a) => seen.add(a));
+          const first = applyInventoryOp(rules, states[0], 0, op);
+          if (first.ok === false) real.add(first.code);
+          // Sólo pueden diferir en que salga o no; y si en alguno sale, en los demás no se dice por qué no.
+          const refusals = new Set(all.filter((a) => a !== "ok"));
+          if (all.includes("ok")) refusals.add("unavailable");
+          const hauled = op.op === "haul" && op.from.holder !== "bravo" && op.to.holder === "bravo";
+          if (hauled) refusals.add("unavailable");
+          if (refusals.size > 1) leaks.push(`${JSON.stringify(op)} → ${all}`);
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
+    // No vacía: por dentro se dan los códigos ajenos y fuera sólo salen los propios.
+    const inside = ["not_accepted", "unknown_container", "unknown_carrier", "not_portable", "incompatible", "id_taken"];
+    for (const code of [...inside, "carrier_limit", "busy", "insufficient_units", "mixed_resources"]) {
+      expect([...real], code).toContain(code);
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(["ok", "unavailable", "busy", "insufficient_units"]));
+    expect([...seen]).not.toContain("not_accepted");
+  });
+
   it("cancelar una reserva ajena y una inexistente se responden igual", () => {
     const s = ok(exampleInventory(), 0, give());
     fails(s, 1, { id: id("zulu"), op: "cancel", reservation: s.reservations[0].id }, "reservation_not_active");
@@ -757,5 +888,147 @@ describe("inventario · conservación en secuencias generadas", () => {
     );
     const errors = [...reached].filter((c) => c.includes("_"));
     expect(INVENTORY_ERRORS).toEqual(expect.arrayContaining(errors));
+  });
+});
+
+describe("inventario · restaurar un estado roto", () => {
+  const initial = exampleInventory();
+  /** A mitad de una cesión, con un traslado abierto en la estación y un gasto hecho. */
+  const saved = (): InventoryState => {
+    const own = (actor: string, seq: number) => ({ id: { actor, seq } });
+    const ops: InventoryOp[] = [
+      { ...own("alfa", 1), op: "use", from: at("alfa", "tank"), units: 100, ticks: 300 },
+      {
+        ...own("bravo", 1),
+        op: "transfer",
+        from: at("posta", "tanque"),
+        to: TANK_B,
+        resource: FUEL_REF,
+        units: 20_000,
+      },
+      { ...own("engine", 1), op: "consume", from: TANK_A, units: 7 },
+    ];
+    const r = applyInventoryTick(rules, exampleInventory(), 5, ops);
+    expect(r.results.map((x) => x.ok)).toEqual([true, true, true]);
+    return settleInventory(r.state, 50);
+  };
+  const audit = (s: unknown, pendingOps: unknown = []) =>
+    auditInventory(rules, s as InventoryState, { initial, pendingOps: pendingOps as unknown[] });
+
+  it("un estado de verdad pasa, también con traslado, resto, destruido y reaparecido", () => {
+    expect(audit(saved())).toEqual([]);
+    let s = ok(exampleInventory(), 0, {
+      id: id("bravo"),
+      op: "haul",
+      from: at("bravo", "jerry_1"),
+      to: { holder: "alfa", carrier: "hold", as: "otro" },
+      acceptedBy: "alfa",
+    });
+    expect(audit(settleInventory(s, 1))).toEqual([]);
+    s = settleInventory(s, 1000);
+    expect(units(s, "alfa", "otro")).toBe(50_000);
+    expect(audit(s)).toEqual([]);
+    s = ok(s, 1000, { id: id("engine"), op: "destroy", holder: "alfa", wreckId: "resto", storagePermille: 1000 });
+    expect(audit(s)).toEqual([]);
+    expect(audit(ok(s, 1001, { id: id("engine"), op: "deploy", holder: exampleHolder("alfa") }))).toEqual([]);
+  });
+
+  type Edit = (s: any) => void;
+  const tank = (s: any) => s.holders[0].containers.find((c: any) => c.id === "tank");
+  const broken: [string, Edit][] = [
+    ["depósito con más capacidad que su ficha", (s) => (tank(s).capacityMl += 1)],
+    ["bidón con más capacidad que su ficha", (s) => (s.holders[1].containers[0].capacityMl += 1)],
+    ["bidón que pesa menos", (s) => (s.holders[1].containers[0].portable.massMg -= 1)],
+    ["depósito que admite otro recurso", (s) => tank(s).acceptsResources.push("parts.trial_universal")],
+    ["bidón que alimenta", (s) => (s.holders[1].containers[0].feeds = true)],
+    ["depósito de menos", (s) => (s.holders[0].containers = s.holders[0].containers.filter((c: any) => c.units === 0))],
+    ["chasis con masa negativa", (s) => (s.holders[0].fixed[0].massMg = -1)],
+    ["chasis más ligero que su ficha", (s) => (s.holders[0].fixed.find((f: any) => f.massMg > 0).massMg -= 1)],
+    ["masa máxima mayor", (s) => (s.holders[0].maxMassMg += 1)],
+    ["soporte que aguanta más", (s) => (s.holders[0].carriers[0].maxMassMg += 1)],
+    ["pieza de más", (s) => s.holders[0].parts.push("zz")],
+    ["estación que atiende a más", (s) => (s.holders[2].maxConcurrent = 9)],
+    ["vehículo que falta", (s) => s.holders.shift()],
+    ["vehículo que no salió", (s) => s.holders.push({ ...exampleHolder("alfa"), id: "zulu", containers: [] })],
+    ["clave de más en el estado", (s) => (s.extra = 1)],
+    ["clave de más en un poseedor", (s) => (s.holders[0].extra = 1)],
+    ["clave de más en un recipiente", (s) => (tank(s).extra = null)],
+    ["clave de más en la ficha de un bidón", (s) => (s.holders[1].containers[0].portable.extra = 1)],
+    ["clave de más en un soporte", (s) => (s.holders[0].carriers[0].extra = 1)],
+    ["clave de más en una zona", (s) => (s.holders[0].fixed[0].extra = 1)],
+    ["clave de más en una reserva", (s) => (s.reservations[0].extra = 1)],
+    ["clave de más en el libro", (s) => (s.ledger[0].extra = 1)],
+    ["clave de más en lo aplicado", (s) => (s.applied[0].extra = 1)],
+    ["clave que falta", (s) => delete tank(s).feeds],
+    ["unidades de la nada", (s) => (tank(s).units += 1)],
+    ["salida mayor, con el libro cuadrado", (s) => ((tank(s).units += 1), (fuelLedger(s).initialUnits += 1))],
+    ["destruido y con existencias", (s) => (s.holders[0].destroyed = true)],
+    ["poseedores sin ordenar", (s) => s.holders.reverse()],
+    ["recipientes sin ordenar", (s) => s.holders[0].containers.reverse()],
+    ["recurso sin ficha en el libro", (s) => (s.ledger[0].resource = "nada@1")],
+    ["operación repetida", (s) => (s.applied[0].recent = [{ seq: 1, print: "x" }])],
+    ["reserva de quien no operó", (s) => (s.reservations[0].id = "alfa#9")],
+    ["reserva adelantada", (s) => (s.reservations[1].doneUnits += 1)],
+    ["reserva más rápida", (s) => (s.reservations[1].rateTicks -= 1)],
+    ["reserva que empieza en el futuro", (s) => (s.reservations[0].startTick = 99)],
+    ["reserva de un recipiente que no existe", (s) => (s.reservations[1].from.container = "nada")],
+    ["reserva de otro tipo", (s) => (s.reservations[0].kind = "__proto__")],
+    ["reserva repetida", (s) => s.reservations.push(structuredClone(s.reservations[0]))],
+  ];
+  const fuelLedger = (s: any) => s.ledger.find((l: any) => l.resource === FUEL_REF);
+
+  it.each(broken)("se rechaza: %s", (_why, edit) => {
+    const s = structuredClone(saved());
+    edit(s);
+    expect(audit(s)).not.toEqual([]);
+  });
+
+  it("nunca lanza: cualquier campo cambiado por basura da un problema o sigue cuadrando", () => {
+    const base = saved();
+    const paths: (string | number)[][] = [];
+    const walk = (x: unknown, path: (string | number)[]) => {
+      paths.push(path);
+      if (typeof x === "object" && x !== null) for (const k of Object.keys(x)) walk((x as any)[k], [...path, k]);
+    };
+    walk(base, []);
+    expect(paths.length).toBeGreaterThan(200);
+    const accepted: string[] = [];
+    for (const path of paths) {
+      for (const junk of [null, -1, 0.5, "x", [], {}, [null], true, 1e300]) {
+        const root = { s: structuredClone(base) as any };
+        const full = ["s", ...path];
+        const parent = full.slice(0, -1).reduce((o: any, k) => o[k], root);
+        parent[full.at(-1)!] = junk;
+        const out = audit(root.s);
+        if (out.length === 0 && JSON.stringify(root.s) !== JSON.stringify(base)) {
+          accepted.push(`${path.join(".")} = ${JSON.stringify(junk)}`);
+        }
+      }
+    }
+    // Sin reservas es un estado posible: el de haberlas cancelado.
+    expect(accepted).toEqual(["reservations = []"]);
+  });
+
+  it("lo pendiente del motor: bien formado, sin número y aplicable en el tick siguiente", () => {
+    const lose = { op: "lose", from: TANK_A, units: 5 };
+    expect(audit(saved(), [lose, { op: "consume", from: TANK_A, units: 1 }])).toEqual([]);
+    for (const bad of [
+      3,
+      {},
+      [null],
+      [7],
+      [{}],
+      [{ op: "robar" }],
+      [{ ...lose, id: { actor: "engine", seq: 99 } }],
+      [{ ...lose, extra: 1 }],
+      [{ ...lose, units: -5 }],
+      [{ ...lose, units: 0.5 }],
+      [{ ...lose, units: 1e9 }],
+      [{ ...lose, from: null }],
+      [{ ...lose, from: at("alfa", "nada") }],
+      [{ ...lose, from: { ...TANK_A, extra: 1 } }],
+    ]) {
+      expect(audit(saved(), bad), JSON.stringify(bad)).not.toEqual([]);
+    }
   });
 });
