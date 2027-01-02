@@ -146,3 +146,17 @@ def test_real_classic_battle() -> None:
     old = play(RecordedOld("bot_antiguo1"))
     assert "vehicleSystems" not in old.welcome
     assert "vehicleSystems" not in old.messages[0]["payload"]
+
+
+def test_sentinel_ignores_allies() -> None:
+    rival = {"position": {"x": 50, "y": 20}, "confidence": 0.4}
+    ally = {"position": {"x": 20, "y": 30}, "confidence": 0.9, "team": "red"}
+
+    def see(*contacts):
+        return SentinelBot("bot_guion1").on_observation({
+            "self": {"position": {"x": 20, "y": 20}, "heading": 0},
+            "sensors": {"radar": [{"slot": "s", "contacts": list(contacts)}]},
+        })
+
+    assert see(ally, rival)["turret"] == {"targetPoint": rival["position"]}
+    assert "fire" not in see(ally)
