@@ -27,7 +27,6 @@
  * es del bot. Los informes del bootstrap con `kind` conocido mandan sobre la fase.
  */
 import type { ContainerHandle, ContainerRunState, ContainerRunner, SandboxSpec } from "./container-runner.js";
-import { describeUserError } from "./user-error.js";
 
 export interface StartupTimeouts {
   /** Plazo de PLATAFORMA: lanzamiento → señal `ready` del bootstrap. */
@@ -211,12 +210,7 @@ export async function awaitAgentReady(i: AwaitAgentReadyInput): Promise<StartupR
         return fail(
           fault,
           fault === "bot" ? "bot_crash" : "sandbox_start_failed",
-          // De la traza del bot, el error y dónde está: las últimas líneas sólo lo dicen en Python, en Node son marcos internos.
-          `${report.kind}: ${
-            fault === "bot" && report.kind !== "hook"
-              ? describeUserError(report.detail)
-              : report.detail.trim().split("\n").slice(-3).join(" | ")
-          }`,
+          `${report.kind}: ${report.detail.trim().split("\n").slice(-3).join(" | ")}`,
           report,
         );
       }

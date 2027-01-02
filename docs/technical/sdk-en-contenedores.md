@@ -21,7 +21,7 @@ El trabajo de CI [`sdk-containers`](../../.github/workflows/sdk-containers.yml) 
 | Bots de antes | Cuatro bots de ejemplo escritos con el SDK anterior juegan batallas clásicas con las imágenes anteriores y con las nuevas, sin mensajes inválidos. |
 | Funciones del SDK anterior | Siguen todas, con los mismos argumentos obligatorios. |
 | Subir, validar, publicar y jugar | Las pruebas que ya existían, repetidas con las imágenes nuevas. |
-| SDK antiguo | Un bot que usa funciones nuevas sobre la imagen anterior pierde por fallo propio, y el diagnóstico nombra la función que falta. |
+| SDK antiguo | Un bot que usa funciones nuevas sobre la imagen anterior no pasa la validación al subirlo: el motivo nombra la función que falta y la línea. Si llega a una batalla, la pierde por fallo propio y no se repite. |
 
 Las «imágenes anteriores» están fijadas en `tests/sdk-containers/SDK-ANTERIOR.lock`. No cambian al publicar.
 
@@ -48,7 +48,7 @@ Los bots ya publicados no se vuelven a validar: su artefacto es su código, y la
 
 - **Antes de desplegar:** revertir el cambio de `runtimes/DIGESTS.lock`. Las imágenes anteriores siguen en el registro; no hay que borrarlas.
 - **Después de desplegar:** volver a las imágenes de servicio anteriores. Con la lista de transición puesta, el proxy no se toca ([pasos](../operations/upgrades.md#runtime-digest)).
-- **Cuidado:** los bots publicados mientras tanto que usen funciones nuevas dejarán de arrancar y perderán sus batallas por fallo propio. Antes de volver atrás hay que localizarlos y avisar a sus dueños.
+- **Cuidado:** los bots publicados mientras tanto que usen funciones nuevas dejarán de arrancar y perderán sus batallas por fallo propio. Su dueño sólo verá que «el proceso del bot falló al arrancar»: en una batalla no se guarda el motivo. Antes de volver atrás hay que localizarlos y avisar a sus dueños.
 
 ## Un caso que no avisa
 

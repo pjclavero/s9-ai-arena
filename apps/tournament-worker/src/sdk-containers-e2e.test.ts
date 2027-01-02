@@ -24,8 +24,12 @@ import { replayFromBattle, verify, type Replay } from "../../arena-engine/src/re
 import { Battle } from "../../arena-engine/src/sim/battle.js";
 import { packArtifact } from "../../bot-manager/src/artifact.js";
 import { launchSpecForBot, loadRuntimeImages, type RuntimeImages } from "../../bot-manager/src/bot-launch.js";
+import { createSandboxFromEnv } from "../../bot-manager/src/build-worker-wiring.js";
+import { withConfig } from "../../bot-manager/src/config.js";
 import { ProxyContainerRunner } from "../../bot-manager/src/docker-proxy.js";
 import { SandboxHost } from "../../bot-manager/src/sandbox-host.js";
+import type { SourceFile } from "../../bot-manager/src/types.js";
+import { submission } from "../../bot-manager/tests/fixtures.js";
 import type { ContainerRunner } from "../../bot-manager/src/container-runner.js";
 import {
   leftoverBotContainers,
@@ -50,18 +54,17 @@ interface BotFile {
 const py = (file: string): BotFile => ({ runtime: "python", file: join("example-bots/python", file) });
 const js = (file: string): BotFile => ({ runtime: "node", file: join("example-bots/javascript", file) });
 
-/** El código del bot tal como lo empaqueta la plataforma. Un .js sin package.json no sería un módulo ES. */
-function artifactOf({ runtime, file }: BotFile) {
+/** El bot tal como lo sube su autor. Un .js sin package.json no sería un módulo ES. */
+function filesOf({ runtime, file }: BotFile): SourceFile[] {
   const content = readFileSync(join(ROOT, file), "utf8");
-  return packArtifact(
-    runtime === "python"
-      ? [{ path: "bot.py", content }]
-      : [
-          { path: "bot.js", content },
-          { path: "package.json", content: JSON.stringify({ type: "module", main: "bot.js" }) },
-        ],
-  );
+  return runtime === "python"
+    ? [{ path: "bot.py", content }]
+    : [
+        { path: "bot.js", content },
+        { path: "package.json", content: JSON.stringify({ type: "module", main: "bot.js" }) },
+      ];
 }
+const artifactOf = (bot: BotFile) => packArtifact(filesOf(bot));
 
 describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () => {
   let env: DockerSandboxEnv;
@@ -297,29 +300,50 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
       );
   });
 
-  it.each([
-    ["python", py("sentinel.py"), /cannot import name 'find_components' from 'arena_sdk'/],
-    ["node", js("sentinel.js"), /'@arena\/sdk' does not provide an export named 'findComponents'/],
-  ] as const)(
-    "con la imagen anterior, un bot %s que usa el SDK nuevo falla diciendo qué le falta",
-    async (_runtime, bot, reason) => {
+  describe.each([
+    [
+      "Python",
+      py("sentinel.py"),
+      /bot\.py, línea \d+: ImportError: cannot import name 'find_components' from 'arena_sdk'/,
+    ],
+    [
+      "JavaScript",
+      js("sentinel.js"),
+      /bot\.js, línea \d+: SyntaxError: The requested module '@arena\/sdk' does not provide an export named 'findComponents'/,
+    ],
+  ] as const)("con la imagen anterior, un bot %s que usa el SDK nuevo", (_language, bot, reason) => {
+    it("no pasa la validación al subirlo, y el motivo dice qué le falta y en qué línea", async () => {
+      const { sandbox } = createSandboxFromEnv({
+        DOCKER_PROXY_URL: env.proxyUrl,
+        BUILD_SANDBOX_HOST: env.advertiseHost,
+        ARENA_NETWORK: NETWORK,
+        RUNTIME_DIGESTS_LOCK: OLD_LOCK,
+      });
+      const artifact = artifactOf(bot);
+      const files = filesOf(bot);
+      const v = await sandbox!.verify(
+        submission(files, { runtime: bot.runtime, archetype: "gunner" }),
+        artifact,
+        withConfig({}),
+      );
+      expect(v.protocol.outcome).toBe("failed");
+      expect(v.protocol.message).toMatch(reason);
+      console.log(`SDK antiguo: ${v.protocol.message}`);
+    }, 60_000);
+
+    it("si llega a una batalla, pierde por fallo propio y no se reintenta", async () => {
       const battle = await classicBattle(["gunner", "gunner"]);
       try {
-        const failure: any = await play(battle, [bot, js("gunner.js")], old).then(
+        const failure = await play(battle, [bot, js("gunner.js")], old).then(
           () => null,
           (e) => e,
         );
-        expect(failure, "debía fallar").not.toBeNull();
-        // Culpa del bot, no de la plataforma: no se reintenta.
         expect(failure).toMatchObject({ name: "SportingFailure", code: "bot_crash", botId: "bot_1" });
-        expect(failure.message).toMatch(reason);
-        console.log(`SDK antiguo: ${failure.message}`);
       } finally {
         battle.free();
       }
-    },
-    90_000,
-  );
+    }, 90_000);
+  });
 
   it("no queda ningún contenedor de bot", async () => {
     expect(await leftoverBotContainers(30_000)).toEqual([]);
