@@ -33,6 +33,7 @@ real (`functional-e2e`) es un job obligatorio del semáforo.
 | `e6-security.yml` (`E6 security`) | `pull_request`; `push` a `main` | chequeos estáticos de seguridad, digests, escaneo de runtimes, escape del sandbox |
 | `acceptance.yml` | cron `45 4 * * *` + manual | criterios de aceptación; publica `docs/aceptacion/ultimo-informe.md` como artefacto |
 | `runtimes-publish.yml` | sólo manual | construir y publicar las imágenes de runtime de bots en GHCR |
+| `sdk-containers.yml` | `pull_request` con cambios en `sdks/`, `runtimes/` o `example-bots/`; manual | prueba los SDK de la rama en contenedores reales sin publicar ([qué demuestra](../technical/sdk-en-contenedores.md)); informativo |
 
 Concurrencia de `ci.yml`: un grupo por ref; en PR se cancela la ejecución anterior.
 

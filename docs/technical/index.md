@@ -144,6 +144,8 @@ sandbox, los artefactos firmados, la publicación y la ejecución.
 → [bots.md](bots.md) · versiones: [bot-versioning.md](bot-versioning.md)
 → Memoria entre batallas, en desarrollo: [bot-memory.md](bot-memory.md)
 
+→ Probar un SDK nuevo en las imágenes de bots: [sdk-en-contenedores.md](sdk-en-contenedores.md)
+
 ### Equipamiento
 
 El loadout: chasis, ranuras, módulos del catálogo `mvp@1`, munición, presupuesto, masa y energía, y

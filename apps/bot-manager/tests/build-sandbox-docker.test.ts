@@ -67,6 +67,7 @@ describe.skipIf(!DOCKER_E2E)("TD-001 · sandbox REAL en el pipeline (Docker)", (
       DOCKER_PROXY_URL: env.proxyUrl,
       BUILD_SANDBOX_HOST: env.advertiseHost,
       ARENA_NETWORK: "arena",
+      RUNTIME_DIGESTS_LOCK: process.env.RUNTIME_DIGESTS_LOCK,
     });
     if (!made.sandbox) throw new Error(made.reason);
     sandbox = made.sandbox;
