@@ -162,7 +162,8 @@ describe("v1x:A · anular un resultado", () => {
     expect(posts("/admin/battles/b1/annul")).toEqual([
       { reason: "Mapa equivocado", confirmPhrase: PLAN.confirmPhrase, password: "x" },
     ]);
-    expect(apiMock.mock.calls.filter((c) => c[1] === "/battles/b1").length).toBeGreaterThan(1);
+    // La ficha se recarga justo después de cerrarse el panel.
+    await waitFor(() => expect(apiMock.mock.calls.filter((c) => c[1] === "/battles/b1").length).toBeGreaterThan(1));
   });
 });
 
