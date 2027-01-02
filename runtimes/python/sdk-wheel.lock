@@ -8,4 +8,4 @@
 # Es deliberado: el contenido del SDK que entra en el runtime queda fijado en el repo.
 
 SOURCE_DATE_EPOCH=1700000000
-arena_sdk-0.1.0-py3-none-any.whl  sha256:2c2611e64eadf0a7791679a2d33fc6407a14d692860e87ba4880336dcd8b0f88
+arena_sdk-0.1.0-py3-none-any.whl  sha256:054dd07c5e9aa85bb5332fa0cc7c71360ff5dad60f2cc79a4e92cadabc799c5f
