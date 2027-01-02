@@ -112,6 +112,21 @@ export interface OwnComponent {
   supplyUnits?: number;
   /** Salud (0 a 1) que aún puede recuperar en esta batalla. Ausente = sin tope. */
   repairLeft?: number;
+  /** Lo que guarda, si es un depósito, un cargador o un recipiente transportado. */
+  store?: StoreView;
+}
+
+/** Existencias de un recipiente propio, en la unidad mínima del recurso. */
+export interface StoreView {
+  /** `null` = vacío. */
+  resource: VersionedRef | null;
+  units: number;
+  /** Parte de `units` ya apartada para otra operación: no se puede gastar. */
+  reservedUnits: number;
+  /** Volumen ocupado, de 0 a 1. */
+  fill: number;
+  /** `true` = alimenta a las piezas del vehículo. Un bidón transportado, no. */
+  feeds: boolean;
 }
 
 /** La configuración llega validada: si falta una ficha es un error de quien llama, no del bot. */
@@ -254,6 +269,8 @@ export interface SelfView {
   stopped: boolean;
   /** Salud del casco, de 0 a 1. */
   hullIntegrity: number;
+  /** Masa total de ahora, con lo que lleva dentro. */
+  massKg?: number;
   energy: { storedEU: number; capacityEU: number };
   status: VehicleStatus;
   components: OwnComponent[];
@@ -330,6 +347,7 @@ export type OrderAction = Order["action"];
 /** Motivos por los que una orden no se cumple. El código es estable; el texto es para personas. */
 export const ORDER_CODES = {
   invalid_order: "La orden está mal escrita.",
+  not_available: "Esa acción no está disponible en esta batalla.",
   too_many_orders: "Hay demasiadas órdenes en el mismo ciclo.",
   duplicate_order_id: "Ese identificador de orden ya está en uso.",
   conflicting_order: "Otra orden del mismo ciclo ya usa esa pieza para lo mismo.",
@@ -478,6 +496,20 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
 }
 
 /**
+ * Lo que mandó un bot, reducido a algo pequeño y seguro de guardar: órdenes bien escritas o, de las demás, sólo su
+ * identificador. `evaluateOrders` responde lo mismo a esto que a lo original, y repetirlo no cambia nada.
+ */
+export function normalizeOrders(raw: unknown): (Order | { orderId: string } | null)[] {
+  if (!Array.isArray(raw)) return [null];
+  const kept = raw.slice(0, MAX_ORDERS_PER_CYCLE).map((item) => {
+    const id = (item as { orderId?: unknown } | null)?.orderId;
+    return parseOrder(item) ?? (isOrderId(id) ? { orderId: id } : null);
+  });
+  // Una entrada de más basta para que la respuesta siga diciendo que sobraban.
+  return raw.length > MAX_ORDERS_PER_CYCLE ? [...kept, null] : kept;
+}
+
+/**
  * Lo que una orden ocupa durante el ciclo. Encender, apagar y reparar piden la pieza en exclusiva; girar y disparar la misma
  * pieza son compatibles. Sólo cabe una reparación, sea cual sea el kit.
  */
@@ -497,12 +529,13 @@ function claimsOf(order: Order): { exclusive: string[]; shared: string[] } {
 /**
  * Juzga las órdenes de un ciclo, en el orden en que el bot las escribió y todas contra el mismo estado inicial. Devuelve
  * una respuesta por orden y las aceptadas. Si dos chocan por una pieza, vale la primera válida. `raw` es lo que mandó el
- * bot, sin comprobar: nada de lo que traiga puede lanzar.
+ * bot, sin comprobar: nada de lo que traiga puede lanzar. `actions` son las acciones disponibles en esta batalla.
  */
 export function evaluateOrders(
   raw: unknown,
   self: SelfView,
   tick: number,
+  actions?: readonly OrderAction[],
 ): { results: OrderResult[]; accepted: Order[] } {
   if (!Array.isArray(raw)) {
     return { results: [{ orderId: null, tick, status: "rejected", code: "invalid_order" }], accepted: [] };
@@ -526,7 +559,9 @@ export function evaluateOrders(
       claims.exclusive.some((k) => taken.has(k) || shared.has(k)) || claims.shared.some((k) => taken.has(k));
     const code = ids.has(orderId)
       ? "duplicate_order_id"
-      : (orderProblem(order, self) ?? (clash ? "conflicting_order" : null));
+      : actions && !actions.includes(order.action)
+        ? "not_available"
+        : (orderProblem(order, self) ?? (clash ? "conflicting_order" : null));
     ids.add(orderId);
     if (code) {
       results.push({ orderId, tick, status: "rejected", code });
@@ -715,6 +750,10 @@ function componentView(c: OwnComponent): OwnComponent {
   if (c.channel !== undefined) view.channel = c.channel;
   if (c.supplyUnits !== undefined) view.supplyUnits = c.supplyUnits;
   if (c.repairLeft !== undefined) view.repairLeft = r6(c.repairLeft);
+  if (c.store) {
+    const { resource, units, reservedUnits, fill, feeds } = c.store;
+    view.store = { resource, units, reservedUnits, fill: r6(fill), feeds };
+  }
   return view;
 }
 
@@ -770,6 +809,7 @@ export function filterObservation(world: InternalWorld, observerId: string): Obs
       headingRad: r6(s.headingRad),
       stopped: s.stopped,
       hullIntegrity: r6(s.hullIntegrity),
+      ...(s.massKg !== undefined ? { massKg: r6(s.massKg) } : {}),
       energy: { storedEU: r6(s.energy.storedEU), capacityEU: r6(s.energy.capacityEU) },
       status: statusOf(s.components),
       components: s.components.map(componentView).sort(byInstance),
