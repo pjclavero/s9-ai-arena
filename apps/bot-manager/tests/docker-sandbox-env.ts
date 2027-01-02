@@ -16,13 +16,19 @@
  *
  * Variables: S9_RUN_DOCKER_SANDBOX_E2E=1 (obligatoria), DOCKER_HOST/DOCKER_SOCKET
  * (socket; def. el rootless del usuario), S9_SANDBOX_ADVERTISE_HOST (IP/host
- * alcanzable desde los contenedores; def. la primera IPv4 no interna).
+ * alcanzable desde los contenedores; def. la primera IPv4 no interna),
+ * RUNTIME_DIGESTS_LOCK (otra lista de imágenes: la que también lee el lanzador).
  */
 import { execFileSync } from "node:child_process";
 import { networkInterfaces } from "node:os";
 import type { AddressInfo } from "node:net";
 import type http from "node:http";
-import { createDockerProxyServer, createSocketBackend, DEFAULT_POLICY } from "../src/docker-proxy.js";
+import {
+  createDockerProxyServer,
+  createSocketBackend,
+  DEFAULT_POLICY,
+  loadImageAllowlist,
+} from "../src/docker-proxy.js";
 
 export const DOCKER_E2E = process.env.S9_RUN_DOCKER_SANDBOX_E2E === "1";
 
@@ -50,7 +56,10 @@ export interface DockerSandboxEnv {
   stop(): Promise<void>;
 }
 
-export async function startDockerSandboxEnv(): Promise<DockerSandboxEnv> {
+/** `locks`: listas de imágenes que admite el proxy. Por defecto, la misma que usa el lanzador. */
+export async function startDockerSandboxEnv(
+  locks: readonly string[] = process.env.RUNTIME_DIGESTS_LOCK ? [process.env.RUNTIME_DIGESTS_LOCK] : [],
+): Promise<DockerSandboxEnv> {
   const socket = dockerSocketPath();
   let createdNetwork = false;
   try {
@@ -62,7 +71,9 @@ export async function startDockerSandboxEnv(): Promise<DockerSandboxEnv> {
   const decisions: DockerSandboxEnv["decisions"] = [];
   const server: http.Server = createDockerProxyServer({
     backend: createSocketBackend(socket),
-    policy: DEFAULT_POLICY,
+    policy: locks.length
+      ? { ...DEFAULT_POLICY, imageAllowlist: new Set(locks.flatMap((path) => [...loadImageAllowlist(path)])) }
+      : DEFAULT_POLICY,
     onDecision: (d) => decisions.push(d),
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));

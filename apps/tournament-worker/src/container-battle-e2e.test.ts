@@ -150,6 +150,7 @@ async function publishBotFromCode(name: string, code: string) {
     DOCKER_PROXY_URL: env.proxyUrl,
     BUILD_SANDBOX_HOST: env.advertiseHost,
     ARENA_NETWORK: "arena",
+    RUNTIME_DIGESTS_LOCK: process.env.RUNTIME_DIGESTS_LOCK,
   });
   expect(sandbox).not.toBeNull();
   expect((await runBuildWorkerOnce(builderDb, executor, { workerId: "fc-rev-e2e-build" })).outcome).toBe("done");
