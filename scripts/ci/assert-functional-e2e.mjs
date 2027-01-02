@@ -137,6 +137,13 @@ export const PARTES = {
   escenario: ["escenario"],
 };
 
+/**
+ * Suites de navegador con entorno propio, que `npm run test:browser` nunca ha ejecutado: emisión
+ * (tests/streaming-e2e), retransmisión pública (tests/visibility-e2e) y batallas por reglas (a mano). El
+ * veredicto las enseña aparte. Cualquier otra prueba que no caiga en ninguna fase pone el trabajo en rojo.
+ */
+export const APARTE = /@(streaming-e2e|vis-e2e|rules)\b/;
+
 /** «fichero › título» de cada prueba de un report.json de Playwright. */
 function pruebasDe(report) {
   const out = [];
@@ -193,9 +200,16 @@ export function evaluarPartes(dir) {
       if (existsSync(join(dir, "recorrido", f))) cpSync(join(dir, "recorrido", f), join(junto, f));
     writeFileSync(join(junto, "summary.txt"), `BROWSER_E2E_RC=${enVerde ? 0 : 1} (conjunto de las partes)\n`);
 
-    const inventario = inventarios[0] ?? [];
-    const iguales = inventarios.every((i) => i.length > 0 && JSON.stringify(i) === JSON.stringify(inventario));
-    add("inventario de Playwright", iguales, iguales ? `${inventario.length} pruebas` : "falta o difiere entre partes");
+    const todas = inventarios[0] ?? [];
+    const inventario = todas.filter((p) => !APARTE.test(p));
+    const iguales = inventarios.every((i) => i.length > 0 && JSON.stringify(i) === JSON.stringify(todas));
+    add(
+      "inventario de Playwright",
+      iguales,
+      iguales
+        ? `${inventario.length} pruebas; otras ${todas.length - inventario.length} NO se ejecutan aquí (suites con entorno propio)`
+        : "falta o difiere entre partes",
+    );
     const faltan = inventario.filter((p) => !veces.has(p));
     const repetidas = [...veces].filter(([, n]) => n > 1).map(([p]) => p);
     const ajenas = [...veces.keys()].filter((p) => !inventario.includes(p));

@@ -365,7 +365,22 @@ describe("G4 · assert-functional-e2e (partes): repartir no pierde ni esconde pr
     expect(r.status).toBe(0);
   });
 
+  const inventarioCon = (f: string) => (d: string) => {
+    for (const parte of Object.keys(PARTES))
+      writeFileSync(join(d, parte, "listado/report.json"), pw([...Object.values(T).flat(), f]));
+  };
+  it("una suite con entorno propio no se exige, pero el veredicto la cuenta", () => {
+    const v = evaluarPartes(fixture(inventarioCon("emision.spec.ts › @streaming-e2e-config")));
+    expect(v.ok).toBe(true);
+    expect(JSON.stringify(v.filas)).toContain("otras 1 NO se ejecutan aquí");
+  });
+
   const casos: [string, (d: string) => void][] = [
+    ["una prueba con una etiqueta que ninguna fase recoge", inventarioCon("nueva.spec.ts › @otra-cosa")],
+    [
+      "una suite aparte ejecutada dentro del recorrido",
+      (d) => writeFileSync(join(d, "recorrido/fase2/report.json"), pw([...T.fase2, "x.spec.ts › @rules"])),
+    ],
     ["una parte no subió nada", (d) => writeFileSync(join(d, "escenario", "summary.txt"), "")],
     [
       "una parte terminó en rojo",
