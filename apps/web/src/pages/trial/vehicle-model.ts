@@ -203,13 +203,17 @@ export function figuresOf(p: VehicleParts, catalog: VehicleCatalog): Figures {
   const filled = (id: string) =>
     p.stock
       .filter((s) => s.container === id && isUnits(s.units))
-      .reduce((ml, s) => ml + contentVolumeMl(findResource(catalog, s.resourceRef)!, s.units), 0);
+      .reduce((ml, s) => {
+        // Un vehículo de otra variante puede traer fichas que ésta no tiene: suman 0 y `validateVehicle` las nombra.
+        const res = findResource(catalog, s.resourceRef);
+        return res ? ml + contentVolumeMl(res, s.units) : ml;
+      }, 0);
   const carriers = p.modules.flatMap((m) => {
     const spec = findComponent(catalog, m.moduleId)?.carrier;
     if (!spec) return [];
     const ml = p.carried
       .filter((c) => c.carrier === m.instanceId)
-      .reduce((n, c) => n + findContainer(catalog, c.containerRef)!.outerVolumeMl, 0);
+      .reduce((n, c) => n + (findContainer(catalog, c.containerRef)?.outerVolumeMl ?? 0), 0);
     return [{ id: m.instanceId, ml, maxMl: spec.capacityMl }];
   });
   return {
@@ -249,7 +253,7 @@ function noticesOf(p: VehicleParts, catalog: VehicleCatalog, chassis: ChassisDef
     boxesOf(p, catalog)
       .filter((b) => b.spec.feeds)
       .flatMap((b) => p.stock.filter((s) => s.container === b.id && s.units > 0))
-      .map((s) => findResource(catalog, s.resourceRef)!),
+      .flatMap((s) => findResource(catalog, s.resourceRef) ?? []),
   );
   const fed = (resource: string) => [...feeding].some((r) => r.id === resource);
   for (const { def } of defs) {
