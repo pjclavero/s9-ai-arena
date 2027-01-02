@@ -14,6 +14,7 @@ import {
   MAX_ORDERS_PER_CYCLE,
   mountHeading,
   ORDER_CODES,
+  mountedParts,
   ownComponents,
   statusOf,
   stepMount,
@@ -164,6 +165,14 @@ describe("piezas por capacidad", () => {
     expect(code(back, self({ components: HOLD_COMPONENTS }))).toBeUndefined();
     expect(code(back)).toBe("out_of_arc");
     const unloaded = ownComponents({ ...VEHICLE_RACK, carried: [] }, EXAMPLE_CATALOG, []);
+    // Con la parte fija guardada sale lo mismo, también si la carga ha cambiado desde entonces, y no se altera.
+    const fixed = mountedParts(VEHICLE_RACK, EXAMPLE_CATALOG);
+    const before = structuredClone(fixed);
+    expect(ownComponents({ ...VEHICLE_RACK, carried: [] }, EXAMPLE_CATALOG, [], fixed)).toEqual(unloaded);
+    expect(ownComponents(VEHICLE_RACK, EXAMPLE_CATALOG, VEHICLE_RACK.stock, fixed)).toEqual(
+      ownComponents(VEHICLE_RACK, EXAMPLE_CATALOG),
+    );
+    expect(fixed).toEqual(before);
     expect(code(back, self({ components: unloaded }))).toBeUndefined();
   });
 
