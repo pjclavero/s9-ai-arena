@@ -28,7 +28,7 @@
 #
 # Variables opcionales:
 #   S9_E2E_STATE      directorio de estado (por defecto mktemp en /tmp); logs, capturas, informe
-#   S9_E2E_PORT_BASE  primer puerto (por defecto 38080; usa base..base+8 y base+363)
+#   S9_E2E_PORT_BASE  primer puerto (por defecto 28080; usa base..base+8 y base+363)
 #   S9_E2E_GREP       filtro extra de Playwright para la fase 1
 #   S9_E2E_SKIP_GOLDEN=1  no ejecutar la fase golden (sin Docker para bots); la fase 1
 #                     de replay fallará por falta de batalla (no hay atajo)
@@ -51,7 +51,7 @@ PW_IMAGE="mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479be9a603227faf
 NGINX_IMAGE="${S9_E2E_NGINX_IMAGE:-nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03}"
 STATE="${S9_E2E_STATE:-$(mktemp -d /tmp/s9-browser-e2e.XXXXXX)}"
 OUT="$STATE/out"
-B="${S9_E2E_PORT_BASE:-38080}"
+B="${S9_E2E_PORT_BASE:-28080}"
 P_API=$B P_WS=$((B + 1)) P_REPLAY=$((B + 2)) P_WEB=$((B + 3)) P_PROXY=$((B + 4)) P_GW=$((B + 8)) P_TLS=$((B + 363))
 TAG="${S9_E2E_TAG:-s9e2e-$$}"
 PARTE="${S9_E2E_PARTE:-todo}"
@@ -112,6 +112,17 @@ wait_http() { # wait_http <url> <segundos>
 
 log "estado: $STATE · puertos api=$P_API ws=$P_WS replay=$P_REPLAY web=$P_WEB gw=$P_GW tls=$P_TLS"
 log "HEAD $(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo '?') · imagen $PW_IMAGE"
+
+# Puertos por debajo de 32768: ninguna conexión saliente los coge (ip_local_port_range). Si aun así hay alguno
+# ocupado, es de otro proceso: se dice ahora, no tras un minuto esperando al servicio.
+[ $((P_TLS)) -lt 32768 ] || { log "S9_E2E_PORT_BASE=$B cae en el rango efímero (máximo 32404)"; exit 2; }
+OCUPADOS=$(node -e '
+  const net = require("net");
+  Promise.all(process.argv.slice(1).map((p) => new Promise((ok) => {
+    const s = net.createServer().once("error", () => ok(p)).listen(Number(p), "127.0.0.1", () => s.close(() => ok("")));
+  }))).then((r) => console.log(r.filter(Boolean).join(" ")));
+' $P_API $P_WS $P_REPLAY $P_WEB $P_PROXY $P_GW $P_TLS)
+[ -z "$OCUPADOS" ] || { log "puertos ocupados por otro proceso: $OCUPADOS (S9_E2E_PORT_BASE para cambiarlos)"; exit 2; }
 
 # ── secretos efímeros (ficheros 0600, nunca en argv) ─────────────────────────
 head -c 32 /dev/urandom | base64 >"$STATE/secrets/jwt_secret"

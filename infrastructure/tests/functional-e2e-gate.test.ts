@@ -14,9 +14,12 @@
 //   G6 (PRC REVIEW, TD-034) el gate corre con los MISMOS relojes de arranque que
 //      producción: run.sh los fija explícitamente con los defectos del compose y
 //      del código, y el workflow no los sobrescribe.
+//   G7 los puertos fijos quedan por debajo del rango efímero: una conexión saliente
+//      cualquiera ya no puede quitárselos; uno ocupado falla al instante y con su número.
 import { describe, expect, it } from "vitest";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -541,4 +544,53 @@ describe("G6 · el gate usa los relojes de arranque de producción", () => {
     const raw = readFileSync(join(REPO, ".github/workflows/functional-e2e.yml"), "utf8");
     for (const k of Object.keys(want)) expect(raw).not.toContain(k);
   });
+});
+
+describe("G7 · puertos fijos fuera del rango efímero", () => {
+  const RUN = join(REPO, "tests/browser/run.sh");
+  const EFIMERO = 32768;
+  const correr = (base: number) =>
+    new Promise<{ rc: number; salida: string }>((ok) => {
+      const dir = mkdtempSync(join(tmpdir(), "fe2e-puertos-"));
+      const env = { ...process.env, HOME: dir, S9_E2E_STATE: join(dir, "e"), S9_E2E_PORT_BASE: String(base) };
+      execFile("bash", [RUN], { env }, (err, out, e) => ok({ rc: Number(err?.code ?? 0), salida: out + e }));
+    });
+
+  it("run.sh por defecto y el workflow, servicios incluidos", () => {
+    const base = Number(/S9_E2E_PORT_BASE:-(\d+)/.exec(readFileSync(RUN, "utf8"))![1]);
+    expect(base + 363).toBeLessThan(EFIMERO);
+    const jobs = Object.values(FE.jobs) as {
+      env?: Record<string, string>;
+      services?: Record<string, { ports?: string[] }>;
+    }[];
+    const puertos = jobs.flatMap((j) => [
+      ...(j.env?.S9_E2E_PORT_BASE ? [Number(j.env.S9_E2E_PORT_BASE) + 363] : []),
+      ...Object.values(j.services ?? {}).flatMap((x) => (x.ports ?? []).map((p) => Number(p.split(":").at(-2)))),
+    ]);
+    expect(puertos.length).toBeGreaterThanOrEqual(3);
+    for (const p of puertos) expect(p).toBeLessThan(EFIMERO);
+  });
+  it("una base dentro del rango efímero se rechaza", async () => {
+    const r = await correr(38080);
+    expect(r.rc).toBe(2);
+    expect(r.salida).toContain("rango efímero");
+  }, 30_000);
+  it("un puerto ocupado se nombra y no se arranca nada", async () => {
+    let base = 0;
+    let srv = createServer();
+    for (let p = 21002; !base; p += 20) {
+      srv = createServer();
+      base = await new Promise<number>((ok) =>
+        srv.once("error", () => ok(0)).listen(p, "127.0.0.1", () => ok((srv.address() as AddressInfo).port - 2)),
+      );
+    }
+    try {
+      const r = await correr(base);
+      expect(r.rc).toBe(2);
+      expect(r.salida).toMatch(new RegExp(`ocupados por otro proceso:.*\\b${base + 2}\\b`));
+      expect(r.salida).not.toContain("vite build");
+    } finally {
+      srv.close();
+    }
+  }, 30_000);
 });

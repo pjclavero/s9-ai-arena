@@ -68,19 +68,19 @@ jobs:
         env:
           # Runner efímero y puerto sólo en loopback: sin contraseña que versionar.
           POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["127.0.0.1:55432:5432"]
+        ports: ["127.0.0.1:25432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 3s --health-timeout 3s --health-retries 40
       redis:
         image: redis:7.4.9-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
-        ports: ["127.0.0.1:56379:6379"]
+        ports: ["127.0.0.1:26379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 40
     env:
-      S9_E2E_PORT_BASE: "38080"
+      S9_E2E_PORT_BASE: "28080"
       S9_E2E_TAG: s9ci-${{ github.run_id }}-${{ github.run_attempt }}
-      S9_E2E_PG_URL: postgres://postgres@127.0.0.1:55432/postgres
-      S9_E2E_REDIS_URL: redis://127.0.0.1:56379
+      S9_E2E_PG_URL: postgres://postgres@127.0.0.1:25432/postgres
+      S9_E2E_REDIS_URL: redis://127.0.0.1:26379
       DOCKER_SOCKET: /var/run/docker.sock
     steps:
       - uses: actions/checkout@v4

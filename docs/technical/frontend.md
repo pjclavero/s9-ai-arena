@@ -155,7 +155,7 @@ Directorio canónico `tests/browser/`, comando **`npm run test:browser`** (= `ba
 | `specs/golden-path.spec.ts` | `@golden`: registro → 2 bots con build REAL → equipo → mapa → batalla REAL (contenedores) → visor en directo → stats → replay. Su batalla es la que usan la fase 1 (replay) y la sonda: ya no hay atajo `seed-replay` |
 | `playwright.config.ts`, `specs/*.spec.ts` | Specs `@golden`, `@fase1` (todo vivo), `@escenario` (competición completa, la última con todo vivo), `@fase2` (replay-service parado), `@fase3` (API parada) |
 
-Navegador: `mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479b…` (Chromium 130), `@playwright/test` 1.48.2 instalado en el contenedor desde `tests/browser/package-lock.json`. Todo escucha en `127.0.0.1`; los secretos son ficheros 0600 efímeros. Variables: `S9_E2E_STATE`, `S9_E2E_PORT_BASE` (38080), `S9_E2E_GREP`, `S9_E2E_KEEP=1`, `S9_E2E_SKIP_GOLDEN=1` (sin Docker para bots: la fase 1 de replay falla, no hay atajo), `S9_SANDBOX_ADVERTISE_HOST` (IP del host alcanzable desde los contenedores). La red Docker `arena` es compartida: se crea si falta y nunca se borra.
+Navegador: `mcr.microsoft.com/playwright:v1.48.2-jammy@sha256:96dc479b…` (Chromium 130), `@playwright/test` 1.48.2 instalado en el contenedor desde `tests/browser/package-lock.json`. Todo escucha en `127.0.0.1`; los secretos son ficheros 0600 efímeros. Variables: `S9_E2E_STATE`, `S9_E2E_PORT_BASE` (28080), `S9_E2E_GREP`, `S9_E2E_KEEP=1`, `S9_E2E_SKIP_GOLDEN=1` (sin Docker para bots: la fase 1 de replay falla, no hay atajo), `S9_SANDBOX_ADVERTISE_HOST` (IP del host alcanzable desde los contenedores). La red Docker `arena` es compartida: se crea si falta y nunca se borra.
 
 ## Errores / limitaciones
 
