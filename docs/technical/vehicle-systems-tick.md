@@ -4,13 +4,14 @@
 
 Qué hace hoy el motor en cada tick, en qué orden, y dónde entran los sistemas nuevos del vehículo (energía por prioridades, calor, inventario, masa variable, empuje y restos). El contrato está en [`packages/vehicle-systems/tick.ts`](../../packages/vehicle-systems/tick.ts).
 
-**Estado:** el motor usa energía, calor, inventario, masa variable y monturas cuando la batalla trae `BattleConfig.systems`; sin ese campo nada cambia. Empuje, restos, estaciones y reparación siguen siendo sólo contrato. La primera parte describe el motor 0.6.0 antes de conectar esto (`main` en `1679591c`), y sus números de línea son de entonces.
+**Estado:** el motor usa energía, calor, inventario, masa variable, terreno, movilidad por partes y monturas cuando la batalla trae `BattleConfig.systems`; sin ese campo nada cambia. Empuje, restos, estaciones y reparación siguen siendo sólo contrato. La primera parte describe el motor 0.6.0 antes de conectar esto (`main` en `1679591c`), y sus números de línea son de entonces.
 
 ## Índice
 
 - [El tick de hoy](#el-tick-de-hoy)
 - [Detalles que condicionan lo nuevo](#detalles-que-condicionan-lo-nuevo)
 - [Cómo está conectado](#cómo-está-conectado)
+- [Marcha y terreno](#marcha-y-terreno)
 - [Dónde entra cada fase nueva](#dónde-entra-cada-fase-nueva)
 - [Estado mínimo por dominio](#estado-mínimo-por-dominio)
 - [Qué entra en el hash](#qué-entra-en-el-hash)
@@ -68,6 +69,7 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 | `observe` y `delivered` | paso 1c | Añade `systems` a la observación y vacía las respuestas entregadas |
 | `orders` | paso 3b | Juzga las órdenes del bot. El mando clásico `turret` apunta la montura de la primera arma por ranura; un `aim` del mismo ciclo gana |
 | `supply` | entre los pasos 3 y 4 | Reparte energía y calor, aplica el inventario una vez y cambia la masa en Rapier |
+| `drive` | paso 4a | Mando y límites de la marcha, con piezas, masa y terreno |
 | `turnMounts` | paso 4a | Gira cada montura hacia su último objetivo |
 | `actingView` y `acted` | paso 5a | Las reglas de combate de siempre, con la munición, la energía y la dirección del sistema nuevo |
 | `damaged` | cada daño | Anota derrames y destrucciones |
@@ -79,9 +81,25 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 - **Destruido.** En esta tanda no deja restos: lo que llevaba se pierde.
 - **Replay.** La cabecera lleva `systems` entero y su huella `catalog.systemsDigest`, con `formatVersion: 4`. Volver a simular no lee ningún otro catálogo. La 2 y la 3 no cambian.
 - **No se admite** un reglamento que rearme a todos cuando uno reaparece (`all_alive_participants`).
-- **Límite conocido.** Un generador dañado produce lo mismo que uno sano mientras no se rompa.
+- **Generador dañado.** Entrega menos, con la misma escala que cualquier otra pieza dañada.
 
 El coste lo mide el trabajo `engine-cost` (`apps/arena-engine/scripts/engine-cost.ts`), con base y candidato alternados en la misma máquina.
+
+## Marcha y terreno
+
+Las cuentas están en `packages/vehicle-systems/motion.ts`; los números, en el catálogo.
+
+- **Partes de la movilidad.** Un vehículo lleva una sola pieza de movimiento, como siempre, o cinco con su papel (`driveRole`). Cada una se daña, se queda sin servicio y se repara como cualquier pieza.
+
+| Parte | Si está dañada | Si está rota |
+|---|---|---|
+| Motor | Acelera menos | No se mueve |
+| Transmisión | Corre menos | No se mueve |
+| Un lado | Corre, acelera y gira menos, y se va hacia ese lado | Lo mismo, a la mitad. Con los dos rotos no se mueve |
+| Dirección | Hace menos caso al volante | Avanza sin poder corregir el rumbo |
+
+- **Terreno.** `systems.terrain` reparte rectángulos con un terreno del catálogo; donde se solapan manda el último y fuera de todos el suelo es normal. La adherencia afecta a la aceleración, al giro y al deslizamiento lateral; la resistencia, a la velocidad máxima; y cada terreno tiene su consumo y su ruido. Cuenta el suelo que hay bajo el centro del vehículo al empezar el tick.
+- **Lo que nota el bot.** `motion` lleva su velocidad hacia delante (`speedMs`), la parte que va de lado (`slip`, de 0 a 1) y el combustible de la marcha en el último tick (`fuelUnits`). No lleva el nombre del terreno, sus números ni dónde está.
 
 ## Dónde entra cada fase nueva
 
@@ -110,9 +128,12 @@ La masa de salida ya incluye la carga. Después sólo se escribe al cerrar `inve
 
 En esta versión de Rapier `collider.setMass()` **no basta**: el cuerpo conserva la masa anterior hasta llamar a `recomputeMassPropertiesFromColliders()`. Con las dos llamadas el resultado es idéntico, bit a bit, al de un cuerpo nacido con esa masa (`variable-mass-physics.test.ts`).
 
-Se escribe antes de `physics.step()` para que el choque de ese tick use la masa nueva. Un disparo o una pérdida en el paso 5 cuentan en el tick siguiente. El centro de masas sigue en el centro: el reparto por zonas no afecta todavía a la física.
+Se escribe antes de `physics.step()` para que el choque de ese tick use la masa nueva. Un disparo o una pérdida en el paso 5 cuentan en el tick siguiente. 
+`driveVehicle()` impone la velocidad (`physics.ts:207`), así que la masa sólo se nota en el factor de velocidad de `movementCaps()`, en el giro y en los choques.
 
-`driveVehicle()` impone la velocidad (`physics.ts:207`), así que la masa sólo se nota en el factor de velocidad de `movementCaps()` y en los choques.
+### Masa por zona
+
+`massLayout()` (`packages/vehicle-systems/motion.ts`) convierte la masa de cada zona en centro de masas e inercia: el disco del chasis más lo que añade cada zona por estar apartada. Cuanto más lejos del centro va la carga, más despacio gira el vehículo (`turnFactor`). Se recalcula cuando cambian las existencias o su sitio: mover un bidón dentro del vehículo cambia el reparto y no el total. Rapier recibe las dos cosas; no hay una segunda física.
 
 Ejemplo completo. Un impacto en el `damage` del tick T perfora un depósito. En `inventory` de T+1 se pierde contenido y cambia la masa; `movement` de T+1 ya usa la masa nueva; y el bot lo ve en su siguiente tick de decisión.
 
