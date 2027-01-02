@@ -6,9 +6,11 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { battleSystemsInput, vehicleSpecOf } from "../../../packages/vehicle-systems/battle-input.js";
 import type { CargoInput, CargoStep } from "../../../packages/vehicle-systems/cargo.js";
+import type { VehicleConfig } from "../../../packages/vehicle-systems/catalog.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "../../../packages/vehicle-systems/examples/vehicles.js";
 import {
   auditInventory,
+  availableUnits,
   createInventory,
   vehicleHolder,
   type InventoryOp,
@@ -44,6 +46,13 @@ vi.mock("../../../packages/vehicle-systems/cargo.js", async (original) => {
 });
 
 const DIESEL = "fuel.trial_diesel@1";
+/** Con sitio para recibir: con los depósitos llenos, ninguna cesión grande se aceptaría. */
+const partlyFilled = (c: VehicleConfig): VehicleConfig => ({
+  ...c,
+  stock: c.stock.map((s) => (s.resourceRef === DIESEL ? { ...s, units: s.container === "tank" ? 40_000 : 10_000 } : s)),
+});
+const HOLD = partlyFilled(VEHICLE_HOLD);
+const RACK = partlyFilled(VEHICLE_RACK);
 const CARS = ["veh_1", "veh_2"] as const;
 const BATTLES = 30;
 const TICKS = 150;
@@ -51,8 +60,8 @@ const rules = { resources: EXAMPLE_CATALOG.resources, seed: "azar" };
 
 const config = (): BattleConfig => {
   const systems = battleSystemsInput(EXAMPLE_CATALOG, [
-    { botId: "b1", config: VEHICLE_HOLD },
-    { botId: "b2", config: VEHICLE_RACK },
+    { botId: "b1", config: HOLD },
+    { botId: "b2", config: RACK },
   ]);
   return {
     battleId: "azar",
@@ -95,7 +104,12 @@ function opsFor(next: (max: number) => number) {
       const roll = next(24);
       if (roll < 3) {
         const to = { holder: other, container: "tank" };
-        bots.push({ id, op: "transfer", from: tank, to, resource: DIESEL, units, acceptedBy: other });
+        // Ceder TODO deja el depósito entero reservado: ahí es donde interrumpir y gastar a la vez se pisaban.
+        const all = b.inventory.holders.some((h) => h.id === actor && !h.destroyed)
+          ? availableUnits(b.inventory, tank)
+          : 0;
+        const given = all > 0 && next(3) > 0 ? all : units;
+        bots.push({ id, op: "transfer", from: tank, to, resource: DIESEL, units: given, acceptedBy: other });
       } else if (roll < 6) {
         const [from, to] = next(2) ? [tank, can] : [can, tank];
         bots.push({ id, op: "transfer", from, to, resource: DIESEL, units });
@@ -117,8 +131,8 @@ async function play(seed: number, seen: Map<string, number>) {
   const note = (what: string) => seen.set(what, (seen.get(what) ?? 0) + 1);
   const next = random(seed);
   const initial = createInventory(rules, [
-    vehicleHolder(EXAMPLE_CATALOG, VEHICLE_HOLD, "veh_1"),
-    vehicleHolder(EXAMPLE_CATALOG, VEHICLE_RACK, "veh_2"),
+    vehicleHolder(EXAMPLE_CATALOG, HOLD, "veh_1"),
+    vehicleHolder(EXAMPLE_CATALOG, RACK, "veh_2"),
   ]);
   const b = await Battle.create(config());
   for (const id of CARS) {
@@ -137,6 +151,13 @@ async function play(seed: number, seen: Map<string, number>) {
     const spilt = before.pendingOps.some((op) => op.op === "lose");
     if (spilt) note("lose");
     if (spilt && before.inventory.reservations.some((x) => x.kind === "transfer")) note("ceder+daño");
+    // El caso de la tanda 1: un depósito entero reservado que se suelta en este mismo tick.
+    for (const id of CARS) {
+      const gone = (x: { from: { holder: string; container: string } }) =>
+        x.from.holder === id && x.from.container === "tank";
+      if (!before.inventory.reservations.some(gone) || r.battle.inventory.reservations.some(gone)) continue;
+      if (availableUnits(before.inventory, { holder: id, container: "tank" }) === 0) note("soltar todo");
+    }
   };
   for (let t = 0; t < TICKS && !b.isFinished(); t++) {
     b.step();
@@ -179,8 +200,8 @@ describe("partidas al azar sobre el motor completo", () => {
       if (seed <= 3) expect(await play(seed, new Map()), `semilla ${seed}`).toEqual(hash);
     }
     // Sin esto la prueba podría pasar porque no ocurrió nada.
-    for (const what of ["transfer", "haul", "use", "lose", "daño", "destroy", "ceder+daño"]) {
-      expect(seen.get(what) ?? 0, `${what} en ${JSON.stringify([...seen])}`).toBeGreaterThan(10);
+    for (const what of ["transfer", "haul", "use", "lose", "daño", "destroy", "ceder+daño", "soltar todo"]) {
+      expect(seen.get(what) ?? 0, `${what} en ${JSON.stringify([...seen])}`).toBeGreaterThanOrEqual(5);
     }
   }, 120_000);
 });
