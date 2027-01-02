@@ -119,6 +119,11 @@ const unitsIn = (b: Battle, holder: string, container: string): number =>
     .holders.find((h: any) => h.id === holder)
     .containers.find((c: any) => c.id === container).units;
 
+const kill = (b: Battle) =>
+  (b as any).damageVehicle(b.getVehicle("veh_1")!, 1e6, { x: 0, y: 40 }, (b as any).poses(), "veh_2", "blue");
+const withRespawn = (delayTicks: number) =>
+  config({ rules: { respawn: { enabled: true, delayTicks, rearmPolicy: "self" } } });
+
 beforeAll(async () => initPhysics());
 
 describe("salida de la tanda 1", () => {
@@ -321,6 +326,75 @@ describe("salida de la tanda 1", () => {
     expect(Math.abs((full - idle) / 2 - (half - idle))).toBeLessThanOrEqual(1);
   });
 
+  it.each([0, 1, 2, 3, 4, 5])(
+    "[VUELTA] con %i ticks de espera, lo primero que ve es lo de salida y puede disparar",
+    async (delay) => {
+      let back = false;
+      const bot = new Script("b1", () => (back ? { fire: ["turret_main"] } : drive));
+      const b = await play(withRespawn(delay), bot);
+      const v = b.getVehicle("veh_1")!;
+      steps(b, 30);
+      kill(b);
+      while (!v.alive) b.step();
+      expect(b.getPhysics().get("veh_1")!.rb.mass()).toBe(3370);
+      back = true;
+      const from = bot.seen.length;
+      while (bot.seen.length === from) b.step();
+      const { massKg, components } = bot.seen[from].systems;
+      // En los ticks sin decisión que pueda haber antes ya se gasta algo de combustible.
+      expect(massKg).toBeGreaterThan(3369.9);
+      expect(components).toHaveLength(14);
+      expect(components.find((c: any) => c.instanceId === "magazine").store.units).toBe(40);
+      expect(components.every((c: any) => c.state === "operational")).toBe(true);
+      b.step();
+      expect(unitsIn(b, "veh_1", "magazine")).toBe(39);
+      b.free();
+    },
+  );
+
+  it("[RESPUESTAS] morir y volver no pierde la respuesta a una orden ya juzgada", async () => {
+    const bot = new Script("b1", (_o, n) => ({ orders: [aim(`o${n}`, 0)] }));
+    const b = await play(withRespawn(0), bot);
+    steps(b, 31); // la decisión del tick 30 es la última
+    const sent = bot.seen.length;
+    kill(b);
+    steps(b, 3);
+    expect(bot.seen.length).toBe(sent + 1);
+    expect(bot.seen[sent].systems.results.map((r: any) => r.orderId)).toEqual([`o${sent}`]);
+    b.free();
+  });
+
+  it("[GASTO_DISPARO] un disparo que sale gasta sus 12 EU", async () => {
+    const stored = async (cmd: object) => {
+      const b = await play(config({}), new Script("b1", () => cmd));
+      steps(b, 1);
+      const eu = b.getVehicle("veh_1")!.energyEU;
+      b.free();
+      return eu;
+    };
+    const spent = (await stored({})) - (await stored({ fire: ["turret_main"] }));
+    // El generador repone algo en el mismo tick: como mucho 22 EU/s.
+    expect(spent).toBeGreaterThan(11);
+    expect(spent).toBeLessThanOrEqual(12);
+  });
+
+  it("[CALOR] un arma recalentada está fuera de servicio aunque no tenga consumo fijo", async () => {
+    const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+    const cannon = catalog.components.find((c) => c.id === "weapon.cannon")!;
+    delete cannon.power!.passiveEUs;
+    cannon.heat = { milliPerEU: 6000, coolMilliPerTick: 1, shutdownMilli: 60_000, restartMilli: 50_000 };
+    const bot = new Script("b1", () => ({ fire: ["turret_main"] }));
+    const b = await play(config({ catalog }), bot);
+    const v = b.getVehicle("veh_1")!;
+    // El primer disparo deja 72 000 milésimas: sale, y el arma se desconecta después.
+    steps(b, 2);
+    expect(unitsIn(b, "veh_1", "magazine")).toBe(39);
+    expect(v.stateOf("turret_main")).toBe("offline");
+    steps(b, 60);
+    expect(unitsIn(b, "veh_1", "magazine")).toBe(39);
+    b.free();
+  });
+
   it("[SECRETO] cada bot recibe sus sistemas y no los del rival", async () => {
     const one = new Script("b1", () => ({}));
     const hold = structuredClone(VEHICLE_HOLD) as VehicleConfig;
@@ -338,7 +412,7 @@ describe("salida de la tanda 1", () => {
     const cfg = config({ rules });
     const b = await play(cfg, new Script("b1", () => drive));
     steps(b, 30);
-    (b as any).damageVehicle(b.getVehicle("veh_1")!, 1e6, { x: 0, y: 40 }, (b as any).poses(), "veh_2", "blue");
+    kill(b);
     expect(b.getVehicle("veh_1")!.alive).toBe(false);
     steps(b, 20);
     expect(b.getVehicle("veh_1")!.alive).toBe(true);

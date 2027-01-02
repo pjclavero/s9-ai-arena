@@ -821,7 +821,7 @@ export class Battle {
           });
           v.respawn(sp);
           v.respawnAtTick = 0;
-          this.systems?.respawned(v, this.tick);
+          this.systems?.respawned(v, this.tick, this.physics);
           const body = this.physics.get(v.id);
           body?.rb.setTranslation(sp, true);
           body?.rb.setLinvel({ x: 0, y: 0 }, true);
