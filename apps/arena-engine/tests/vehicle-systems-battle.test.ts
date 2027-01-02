@@ -195,6 +195,24 @@ describe("salida de la tanda 1", () => {
     b.free();
   });
 
+  it("[ARCO] el estorbo de la carga exterior sigue al bidón cuando cambia de sitio", async () => {
+    const b = await Battle.create(config({}));
+    const s = (b as any).systems;
+    const arc = () => s.mounts(s.cars.get("veh_2")).get("ring").turretArcRad;
+    const outside = arc();
+    expect(arc()).toBe(outside);
+    const jerry = inventoryOf(b)
+      .holders.find((h: any) => h.id === "veh_2")
+      .containers.find((c: any) => c.portable);
+    expect(jerry.portable.carrier).toBe("rack");
+    jerry.portable.carrier = VEHICLE_HOLD.carried[0].carrier;
+    const inside = arc();
+    expect(inside).toBeGreaterThan(outside);
+    jerry.portable.carrier = "rack";
+    expect(arc()).toBe(outside);
+    b.free();
+  });
+
   it("[MANDO_CLASICO] `turret` apunta la montura del arma; un aim del mismo ciclo gana", async () => {
     const run = async (orders?: object[]) => {
       const bot = new Script("b1", (_o, n) => (n === 1 ? { turret: { targetHeading: 1 }, orders } : {}));
