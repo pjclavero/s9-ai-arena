@@ -8,6 +8,9 @@ on:
       - "apps/arena-engine/src/**"
       - "apps/arena-engine/scripts/engine-cost.ts"
       - "packages/vehicle-systems/**"
+      - "packages/protocol/schemas/**"
+      - "example-bots/**"
+      - "sdks/**"
       - ".github/workflows/engine-cost.yml"
 
 permissions:
@@ -45,3 +48,24 @@ jobs:
       - name: Resumen
         if: always()
         run: cat "$RUNNER_TEMP/engine-cost.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  # Salida de la tanda 1 con los dos lenguajes de verdad.
+  trial-match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: python -m pip install -e sdks/python
+      - name: 1v1 de ensayo, Python contra JavaScript
+        env:
+          RUN_SLOW: "1"
+          PYTHON_BIN: python
+        run: npx vitest run example-bots/trial-vehicles-integration.test.ts
