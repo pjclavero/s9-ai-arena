@@ -1,11 +1,13 @@
 /**
  * v2x:H · «Ensayo» con la API real, a 360 px y en escritorio: con el ajuste apagado no existe; encendido, se crea una
- * variante, se cambia un número, se compara y se monta un vehículo. Enciende un ajuste de la instancia y lo apaga al acabar.
+ * variante, se cambia un número, se compara, se montan los vehículos de dos bots y se juega una práctica con contenedores de
+ * verdad. Enciende un ajuste de la instancia y lo apaga al acabar.
  */
 import { expect, test, type Page } from "@playwright/test";
 import { login, registerNewUser, shot, watchProblems } from "./helpers.js";
-import { PublicApi } from "./review-lib.js";
+import { BUILD_MS, PublicApi, waitFinished, type Creds } from "./review-lib.js";
 import { forbiddenLines, mainText, showsError, visit } from "./ux-e-lib.js";
+import { PY_STILL } from "./uxb-helpers.js";
 
 const KEY = "battles.trial_catalog_enabled";
 const SIZES = [
@@ -19,7 +21,40 @@ async function turn(admin: PublicApi, value: boolean) {
   await admin.ok("PATCH", "/admin/settings", { changes: [{ key: KEY, value, expectedVersion: version }] });
 }
 
+const BOTS = ["Ensayista", "Rival"];
+
+/** Un bot con su build real y publicado. */
+async function publishedBot(page: Page, api: PublicApi, who: Creds, name: string) {
+  const bot = await api.ok<{ id: string }>("POST", "/bots", { name, visibility: "private" });
+  const { revision } = await api.ok<{ revision: number }>("POST", `/bots/${bot.id}/loadouts`, {
+    catalogVersion: "mvp@1",
+    chassis: "chassis.medium@1",
+    modules: [
+      { slot: "drive", moduleId: "movement.wheels@1" },
+      { slot: "power", moduleId: "power.battery@1" },
+      { slot: "sensor_a", moduleId: "sensor.radar@1" },
+      { slot: "turret_main", moduleId: "weapon.cannon@1", ammo: "ammo.ap@1" },
+    ],
+  });
+  const { accessToken } = await (await page.request.post("/api/v1/auth/login", { data: who })).json();
+  const up = await page.request.post(`/api/v1/bots/${bot.id}/versions`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    multipart: {
+      source: { name: "bot.py", mimeType: "text/plain", buffer: Buffer.from(PY_STILL) },
+      runtime: "python",
+      loadoutRevision: String(revision),
+    },
+  });
+  expect(up.status(), await up.text()).toBe(201);
+  await api.ok("POST", `/bots/${bot.id}/versions/1/actions/submit`);
+  const state = async () => (await api.ok<{ state: string }[]>("GET", `/bots/${bot.id}/versions`))[0]?.state;
+  await expect.poll(state, { timeout: BUILD_MS * 2, intervals: [3000] }).toMatch(/validated|rejected/);
+  expect(await state()).toBe("validated");
+  await api.ok("POST", `/bots/${bot.id}/versions/1/actions/publish`, { codePublic: false });
+}
+
 test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
+  test.setTimeout(BUILD_MS * 6);
   const context = await browser.newContext({ ignoreHTTPSErrors: true, baseURL: process.env.S9_E2E_BASE });
   const creds = { email: "admin@dev.arena.local", password: process.env.S9_E2E_DEV_PASSWORD ?? "" };
   const admin = new PublicApi(context.request, creds);
@@ -27,7 +62,7 @@ test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
   const who = await registerNewUser(page);
   const api = new PublicApi(page.request, who);
   await api.login();
-  await api.ok("POST", "/bots", { name: "Ensayista", visibility: "private" });
+  for (const name of BOTS) await publishedBot(page, api, who, name);
 
   await visit(page, "#/trial");
   await expect(page.getByRole("link", { name: "Ensayo", exact: true })).toHaveCount(0);
@@ -51,6 +86,15 @@ test("@escenario catálogo de ensayo", async ({ browser, page }, info) => {
       expect.soft(await showsError(p), `${size.name}: enseña un error`).toBe(false);
       await shot(p, info, `ensayo-${size.name}`);
     }
+    await p.getByRole("button", { name: "Actualizar la lista" }).click();
+    await p.getByRole("button", { name: "Lanzar la batalla" }).click();
+    await expect(p).toHaveURL(/#\/battles\/[0-9a-f-]{36}/);
+    const id = p.url().split("/").pop()!;
+    const battle = await waitFinished(api, id);
+    expect(battle).toMatchObject({ status: "finished", trial: true });
+    const played = await api.ok<{ vehicles: unknown[] }>("GET", `/battles/${id}/vehicles`);
+    expect(played.vehicles).toHaveLength(2);
+    await shot(p, info, "ensayo-batalla");
     expect(problems).toEqual([]);
     await fresh.close();
   } finally {
@@ -70,7 +114,11 @@ async function flow(p: Page, size: string) {
   await p.getByLabel(/^Variante .*, versión 2, con$/).selectOption("base");
   await expect(p.getByTestId("trial-differences")).toContainText("90 L");
 
-  await p.getByLabel("Bot", { exact: true }).selectOption({ label: "Ensayista" });
+  for (const bot of BOTS) await mountVehicle(p, bot);
+}
+
+async function mountVehicle(p: Page, bot: string) {
+  await p.getByLabel("Bot", { exact: true }).selectOption({ label: bot });
   await p.getByLabel("Movimiento, centro").selectOption("movement.trial_tracks_fuel@1");
   await p.getByLabel("Energía, centro").selectOption("power.trial_generator@1");
   await p.getByLabel("Almacén, izquierda").selectOption("storage.trial_tank@1");

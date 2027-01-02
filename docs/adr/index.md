@@ -38,6 +38,7 @@ sistema, ver [../technical/index.md](../technical/index.md) y
 | [ADR-037](ADR-037-reglamento-equipos-v11.md) | Reglamento de equipos para V1.1: arranques fallidos, descalificados, partidas sin resultado, series, Elo y clasificaciones | propuesto | **sin implementar**; 7 decisiones pendientes del operador; [TD-091](../roadmap/technical-debt.md#td-091); [TD-088](../roadmap/technical-debt.md#td-088) |
 | [ADR-038](ADR-038-2fa-desactivable.md) | La verificación en dos pasos se puede apagar en toda la plataforma | aceptado | `accounts.two_factor_enabled`; no borra los secretos |
 | [ADR-039](ADR-039-salida-inicial-en-el-motor.md) | Salidas iniciales opcionales en el motor: no suben su versión; el replay que las lleva usa el formato 3 | propuesto | #419 |
+| [ADR-040](ADR-040-sistemas-de-vehiculo-en-el-motor.md) | Energía, existencias y masa variable en el motor, sólo con el catálogo de ensayo; su replay usa el formato 4 | propuesto | #434 |
 | [ADR-E7-001](ADR-E7-001-migraciones-knex.md) | Migraciones con Knex (programático) | aceptado | vigente: `apps/api/src/db/migrations.ts` |
 | [ADR-E7-002](ADR-E7-002-postgres-embebido-en-tests.md) | PostgreSQL embebido en tests | aceptado | vigente ([../development/testing.md](../development/testing.md)) |
 | [ADR-E7-003](ADR-E7-003-panel-react-vite.md) | Panel web: React + Vite | aceptado | vigente |
