@@ -60,7 +60,12 @@ import {
   ZONE_DAMAGE_TYPE,
 } from "../../../../packages/game-rules/damage-contract.js";
 import type { DamageSourceKind } from "../../../../packages/module-catalog/contracts/engine-v2.js";
-import type { InitialPose } from "../../../../packages/competition/contracts.js";
+import { canonicalHashInput, type InitialPose } from "../../../../packages/competition/contracts.js";
+import {
+  battleSystemsProblem,
+  vehicleSpecOf,
+  type BattleSystemsInput,
+} from "../../../../packages/vehicle-systems/battle-input.js";
 
 const MAX_MINES_PER_VEHICLE = 3;
 /** Tope de avisos de `utility` por orden (= `maxItems` del esquema COMMAND; un agente en proceso no pasa por él). */
@@ -128,6 +133,11 @@ export interface BattleConfig {
    * nace cada vehículo en el tick 0; las reapariciones siguen usando el mapa. Viaja en la cabecera del replay.
    */
   initialPoses?: InitialPose[];
+  /**
+   * Bloques 26 y 27 · catálogo congelado y configuración de cada vehículo: energía por prioridades, calor, existencias y masa
+   * variable. Ausente = la batalla de siempre, con el mismo resultado y el mismo hash. Viaja entero en la cabecera del replay.
+   */
+  systems?: BattleSystemsInput;
 }
 
 export interface BattleResult {
@@ -202,6 +212,28 @@ export function initialPosesProblem(
     if (![p.x, p.y, p.heading, p.turretHeading].every((n) => typeof n === "number" && Number.isFinite(n)))
       return `la salida de ${p.botId} no es numérica`;
     if (!insideArena(p, config.map)) return `la salida de ${p.botId} está fuera de la arena`;
+  }
+  return null;
+}
+
+/** Por qué estos sistemas de vehículo no valen para esta batalla, o `null`. Nunca lanza ni corrige. */
+export function systemsProblem(config: Pick<BattleConfig, "systems" | "participants" | "ruleset">): string | null {
+  const { systems, participants, ruleset } = config;
+  if (systems === undefined) return null;
+  const bad = battleSystemsProblem(
+    systems,
+    participants.map((p) => p.botId),
+  );
+  if (bad) return bad;
+  if (ruleset.respawn?.enabled && respawnRearmPolicyOf(ruleset) === "all_alive_participants") {
+    return "rearmar a todos al reaparecer uno no se admite con sistemas de vehículo";
+  }
+  // La ficha que usa el motor tiene que salir de esa misma configuración: nunca dos fichas distintas.
+  for (const p of participants) {
+    const { config: vehicle } = systems.vehicles.find((v) => v.botId === p.botId)!;
+    if (canonicalHashInput(p.spec) !== canonicalHashInput(vehicleSpecOf(vehicle, systems.catalog))) {
+      return `la ficha de ${p.botId} no es la de su configuración`;
+    }
   }
   return null;
 }
@@ -329,6 +361,10 @@ export class Battle {
   constructor(config: BattleConfig) {
     const badPoses = initialPosesProblem(config);
     if (badPoses) throw new Error(`despliegue no válido: ${badPoses}`);
+    const badSystems = systemsProblem(config);
+    if (badSystems) throw new Error(`sistemas de vehículo no válidos: ${badSystems}`);
+    // Provisional: hasta que el bucle los use, jugar sin ellos daría un resultado falso.
+    if (config.systems) throw new Error("sistemas de vehículo: el motor aún no los aplica");
     this.config = config;
     this.frames = new WindowLog<any>(config.frameWindow ?? DEFAULT_FRAME_WINDOW);
     this.events = new WindowLog<any>(DEFAULT_EVENT_WINDOW);
