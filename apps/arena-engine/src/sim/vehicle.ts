@@ -20,6 +20,8 @@ import {
 import { clamp } from "./physics.js";
 import { emptyDict, safeLookup } from "../../../../packages/game-rules/safe-lookup.js";
 import { normalizeAngle } from "../../../../packages/game-rules/damage-contract.js";
+import { mgToKg } from "../../../../packages/vehicle-systems/units.js";
+import type { VehicleSystemsRuntime } from "./vehicle-systems.js";
 import type { ArmorProfile, TurretMountDef } from "../../../../packages/module-catalog/contracts/engine-v2.js";
 
 /** Arco completo: a partir de aquí la montura no limita el giro. */
@@ -182,6 +184,12 @@ export class Vehicle {
   radioSecond = -1;
   radioSentThisSecond = 0;
 
+  /**
+   * Bloques 26 y 27 · energía, masa y monturas (`vehicle-systems.ts`). `undefined` en toda batalla sin sistemas: el hash lo
+   * omite y queda el de siempre. Nunca `null`.
+   */
+  systems: VehicleSystemsRuntime | undefined = undefined;
+
   constructor(id: string, team: string, botId: string, spec: VehicleSpec) {
     this.id = id;
     this.team = team;
@@ -228,6 +236,7 @@ export class Vehicle {
     const m = this.modules.get(slot);
     if (!m) return "destroyed";
     if (m.offline) return "offline";
+    if (m.hp > 0 && this.systems?.unpowered.includes(slot)) return "offline";
     return stateFromHealth(m.hp / m.spec.hp);
   }
 
@@ -286,6 +295,11 @@ export class Vehicle {
   }
 
   // ---------------------------------------------------------------- movilidad
+  /** Masa de ahora: con sistemas, la ficha más lo que queda dentro; sin ellos, la de la ficha. */
+  massKg(): number {
+    return this.systems ? mgToKg(this.systems.massMg) : this.spec.massKg;
+  }
+
   /**
    * Prestaciones de movimiento efectivas: módulo de movimiento degradado por su estado
    * Y por el exceso de masa (D7). Sin movimiento operativo ⇒ el vehículo no se mueve.
@@ -305,8 +319,9 @@ export class Vehicle {
     }
     if (!best) return null;
 
-    const rated = best.caps.ratedLoadKg ?? this.spec.massKg;
-    const massRatio = this.spec.massKg / rated;
+    const massKg = this.massKg();
+    const rated = best.caps.ratedLoadKg ?? massKg;
+    const massRatio = massKg / rated;
     const massFactor = clamp(massRatio <= 1 ? 1 : 1 / massRatio, MASS_SPEED_FLOOR, 1);
     const f = best.perf * massFactor;
 

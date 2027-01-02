@@ -21,6 +21,7 @@ import { assertTeamComposition } from "./battles.js";
 import { CTF_DISABLED_CODE, CTF_DISABLED_REASON, CTF_MODE, ctfEnabled } from "../ctf-practice.js";
 import { buildBattleRules, compositionViewer, rulesToJson } from "../services/battle-rules.js";
 import { assertParticipantsShape, assertParticipantsUsable } from "../services/battle-participants.js";
+import { assertTrialRuleset, resolveTrialBattle } from "../services/trial-catalog.js"; // v2x:H
 import { MAX_BATTLE_PARTICIPANTS } from "../../../../packages/game-rules/battle-rules.js";
 
 export function battleRulesRoutes(db: Db): Router {
@@ -46,14 +47,30 @@ export function battleRulesRoutes(db: Db): Router {
     // que POST /battles. Invisible = 404 idéntico a inexistente.
     await assertParticipantsUsable(db, req.auth, participants);
 
+    // v2x:H · catálogo de ensayo: sólo si la práctica lo pide (`trial`) y la instancia lo permite.
+    const trial = await resolveTrialBattle(
+      db,
+      req.auth,
+      req.body?.trial,
+      participants,
+      content.ruleset.forbiddenCategories,
+    );
+
     // Reglas inválidas: 200 con ok:false y los errores por campo (la UI los pinta);
     // composición fuera de los topes: 200 con ok:false y el informe por bando/bot.
     try {
       const built = await buildBattleRules(
         db,
-        { mode, rulesetId, rules, participants },
+        {
+          mode,
+          rulesetId,
+          rules,
+          participants,
+          ...(trial ? { trial: { catalogVersion: trial.input.catalog.version, entries: trial.entries } } : {}),
+        },
         { allowCompositionFailure: true, viewer: compositionViewer(req.auth) },
       );
+      if (trial) assertTrialRuleset(built.snapshot?.engineRuleset);
       res.setHeader("Cache-Control", "private, no-store");
       res.json({
         ok: built.composition.ok,

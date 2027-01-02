@@ -180,6 +180,12 @@ export const GRANTS: Readonly<Record<string, Cell>> = Object.freeze({
   // El DELETE de la API es el del reset previo a V1.
   memory_battles: { s9_api: "SELECT, INSERT, DELETE", s9_worker: "SELECT, INSERT, UPDATE (inputs, spaces)" },
   memory_journal: { s9_api: "SELECT, UPDATE (lines, bytes)", s9_worker: "SELECT, INSERT, UPDATE (individual, team)" },
+  // v2x:H · catálogo de ensayo. El UPDATE de `trial_catalogs` es para bloquear la fila (FOR UPDATE); lo demás no cambia. El
+  // DELETE de `battle_systems` es el del reset previo a V1.
+  trial_catalogs: { s9_api: RIU },
+  trial_catalog_versions: { s9_api: RI },
+  bot_vehicles: { s9_api: RI },
+  battle_systems: { s9_api: "SELECT, INSERT, DELETE", s9_worker: R },
   knex_migrations: { s9_api: R },
   knex_migrations_lock: { s9_api: R },
 });

@@ -80,14 +80,14 @@ Los roles son jerárquicos (rango = posición en la lista):
   | `x-min-role` | Operaciones |
   |---|---|
   | `visitor` | 56 |
-  | `user` | 62 |
+  | `user` | 70 |
   | `developer` | 6 |
   | `team_captain` | 13 |
   | `organizer` | 23 |
   | `moderator` | 2 |
   | `admin` | 104 |
 
-  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` el 2027-01-01 (contrato 0.50.0, 266). Las 23 de `organizer` son generar mapas, crear, cerrar, cancelar y simular un torneo, gestionar su invitación, elegir su temporada, sus reglas y sus políticas de alineación, mapas y memoria, y llevar las plantillas propias; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
+  Recuento de las líneas `x-min-role:` de `apps/api/openapi.yaml` el 2027-01-02 (contrato 0.51.0, 274). Las 23 de `organizer` son generar mapas, crear, cerrar, cancelar y simular un torneo, gestionar su invitación, elegir su temporada, sus reglas y sus políticas de alineación, mapas y memoria, y llevar las plantillas propias; el alcance «sólo mis torneos» no lo expresa `x-min-role` sino la comprobación de propiedad de cada ruta.
 
 - Además del rol, las rutas de bots, loadouts, versiones y código fuente comprueban la **propiedad**: con un recurso ajeno responden 404, sin revelar que existe.
 - Las rutas fuera del contrato se declaran explícitamente con `defineExtension` (8 operaciones: claves, auxiliares de bots, cambio y recuperación de contraseña, cierre de sesión, auxiliares de torneos).
@@ -222,7 +222,7 @@ El equipamiento y el loadout completo son privados por defecto para terceros (ve
 |---|---|
 | Espectador, broadcast, replay público | `hullHp` exacto (sale `hullLevel` 0..20), `hullHpMax`, estado por ranura (`modules`), minas |
 | Nómina pública (init, índice, descarga) | chasis |
-| `getBattleStats` | `perModule` (moduleId por ranura), `minesDeployed`, `minesTriggered`, `radio`, `decisionTimeouts`, id interno del vehículo; `shotsHit` (pasos de 5) y `accuracy` (derivada de los aciertos cuantizados, pasos de 1/20) salen cuantizados, y el daño ABSOLUTO (`damageDealt`, `damageTaken`: en un 1v1 reconstruye el casco del destruido) no sale a terceros ni a equipo, ni por bot ni en `perTeam` (sólo dueño y staff, exacto): el valor exacto es sólo del dueño y del staff |
+| `getBattleStats` | `perModule` (moduleId por ranura), `supplies` (existencias, sólo con catálogo de ensayo), `minesDeployed`, `minesTriggered`, `radio`, `decisionTimeouts`, id interno del vehículo; `shotsHit` (pasos de 5) y `accuracy` (derivada de los aciertos cuantizados, pasos de 1/20) salen cuantizados, y el daño ABSOLUTO (`damageDealt`, `damageTaken`: en un 1v1 reconstruye el casco del destruido) no sale a terceros ni a equipo, ni por bot ni en `perTeam` (sólo dueño y staff, exacto): el valor exacto es sólo del dueño y del staff |
 | `GET /bots/{id}/loadouts` | todo para quien no sea dueño ni staff, **también con un bot público** (404 uniforme) |
 | HUD del visor | no hay «N/M módulos» ni «módulos caídos»: el recuento es privado; el visor sólo pinta lo que la proyección emite (casco cuantizado) |
 | Canal del bot (WELCOME, OBSERVATION, EVENT, COMMAND) | ids públicos de la audiencia del bot (`v_N`, estables en la batalla); nunca `veh_N`/`proj_N`/`mine_N`, tampoco en `objectives[].id` (el marcado del juggernaut) ni en ningún otro campo (red de seguridad `BotIdBook.scrub`); un `radio.to` con id interno o desconocido no se entrega; una radio de un rival aún no percibido se DESCARTA (no se le revela) |

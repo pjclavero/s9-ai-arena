@@ -32,6 +32,16 @@
       "pattern": "^[a-z0-9_]{1,24}$",
       "description": "Ranura del chasis en la que está montado el módulo."
     },
+    "instanceId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$",
+      "description": "Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos."
+    },
+    "orderId": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9_-]{1,32}$",
+      "description": "Identificador de una orden. Lo elige el bot y vuelve en la respuesta."
+    },
     "vec2": {
       "type": "object",
       "additionalProperties": false,

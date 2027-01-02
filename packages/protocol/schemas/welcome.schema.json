@@ -201,6 +201,26 @@
       }
     },
 
+    "vehicleSystems": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active"],
+      "description": "Sólo si HELLO declaró vehicleSystems.",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "true = tu vehículo tiene sistemas y cada OBSERVATION trae `systems`. false = batalla clásica: no hay sistemas nuevos y `orders` se ignora."
+        },
+        "version": { "type": "integer", "minimum": 1 },
+        "actions": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Acciones de `orders` que funcionan en esta batalla."
+        },
+        "maxOrders": { "type": "integer", "minimum": 1, "description": "Cuántas órdenes se atienden en un COMMAND." }
+      }
+    },
+
     "versions": {
       "type": "object",
       "additionalProperties": false,

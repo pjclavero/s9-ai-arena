@@ -48,6 +48,8 @@ export interface BattleRulesInput {
   /** Cuerpo `rules` de la petición; ausente = reglas clásicas del ruleset de plataforma. */
   rules: unknown;
   participants: { botId: string; version: number; team: string }[];
+  /** v2x:H · práctica con catálogo de ensayo: nombre del catálogo y totales de sus vehículos, en vez de los montajes. */
+  trial?: { catalogVersion: string; entries: CompositionEntry[] };
 }
 
 export interface BattleRulesBuild {
@@ -202,7 +204,7 @@ export async function buildBattleRules(
   opts: { allowCompositionFailure?: boolean; viewer?: CompositionViewer } = {},
 ): Promise<BattleRulesBuild> {
   const view = (r: CompositionReport) => redactForViewer(db, r, input.participants, opts.viewer);
-  const catalogVersion = await practiceCatalogVersion(db);
+  const catalogVersion = input.trial?.catalogVersion ?? (await practiceCatalogVersion(db));
   let snapshot: BattleRulesSnapshot | null;
   if (input.rules === undefined || input.rules === null) {
     const engineRuleset = await classicEngineRuleset(db, input.mode, input.rulesetId);
@@ -264,7 +266,9 @@ export async function buildBattleRules(
   // la creación (el worker falla igual que antes si de verdad falta el loadout).
   const strict = hasLimits(snapshot.composition);
   let entries: CompositionEntry[] = [];
-  if (catalogVersion === null) {
+  if (input.trial) {
+    entries = input.trial.entries;
+  } else if (catalogVersion === null) {
     if (strict) throw new ApiError(409, "catalog_unavailable", "No hay ningún catálogo de módulos importado");
   } else {
     const catalog = await getCatalog(db, catalogVersion);

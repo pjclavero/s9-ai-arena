@@ -59,6 +59,8 @@ const giro = angleDiff(me.heading, rumbo); // cuánto girar, en [-π, π]
 
 Los tipos del protocolo (`WelcomePayload`, `ObservationPayload`, `CommandPayload`, `EventPayload`…) se generan desde los esquemas del contrato, así que nunca difieren de lo que recibes de verdad. Sirven en TypeScript para tu editor; el bot que subes sigue siendo JavaScript.
 
+Para las batallas con sistemas del vehículo: `findComponents`, `availableUnits`, `this.aim` y `this.spin`. **Todavía no están en la imagen que ejecuta los bots:** si las usas, el bot falla. Ver [Tu equipo pieza a pieza](equipo-propio.md).
+
 ## Qué puedes importar
 
 Puedes usar `@arena/sdk` y `ws`, y los módulos estándar de Node salvo los que dan acceso al sistema. Se rechazan, entre otros: `fs`, `child_process`, `net`, `http`, `https`, `worker_threads`, `vm`, `os`, `crypto`, `process` y los imports dinámicos. No puedes añadir dependencias desde la web. Más en [Probar tu bot](probar.md#qué-comprueba-la-validación).

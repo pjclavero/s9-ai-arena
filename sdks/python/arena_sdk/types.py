@@ -91,11 +91,63 @@ class Sensors(TypedDict, total=False):
 RadioMessage = TypedDict("RadioMessage", {"from": str, "data": str, "sentTick": NotRequired[int]})
 
 
+class MountState(TypedDict):
+    """Dirección en el mapa = heading + facingRad + offsetRad."""
+    facingRad: float
+    turretArcRad: float
+    turretRateRads: float
+    offsetRad: float
+
+
+class StoreState(TypedDict):
+    resource: str | None
+    units: int
+    reservedUnits: int
+    fill: float
+    feeds: bool
+
+
+class OwnComponent(TypedDict):
+    instanceId: str
+    moduleId: str
+    slot: NotRequired[str]
+    carrier: NotRequired[str]
+    zone: Literal["front", "left", "right", "rear", "center"]
+    capabilities: list[str]
+    enabled: bool
+    state: Literal["operational", "damaged", "critical", "destroyed", "offline"]
+    hpMax: float
+    integrity: float
+    readyInTicks: int
+    actionCostEU: NotRequired[float]
+    mount: NotRequired[MountState]
+    linkedTo: NotRequired[str]
+    channel: NotRequired[str]
+    supplyUnits: NotRequired[int]
+    repairLeft: NotRequired[float]
+    store: NotRequired[StoreState]
+
+
+class OrderResult(TypedDict):
+    orderId: str | None
+    tick: int
+    status: Literal["accepted", "in_progress", "completed", "rejected", "cancelled", "interrupted"]
+    code: NotRequired[str]
+
+
+class Systems(TypedDict):
+    massKg: float
+    status: dict[str, Literal["ok", "degraded", "lost"]]
+    components: list[OwnComponent]
+    results: list[OrderResult]
+
+
 class Observation(TypedDict):
     tick: int
     self: SelfState
     sensors: NotRequired[Sensors]
     radio: NotRequired[list[dict]]
+    systems: NotRequired[Systems]
     score: NotRequired[dict]
     objectives: NotRequired[list[dict]]
 
@@ -110,6 +162,17 @@ class TurretIntent(TypedDict, total=False):
     targetPoint: Vec2
 
 
+class Order(TypedDict):
+    """Lo crean ArenaBot.aim y ArenaBot.spin."""
+    orderId: str
+    action: Literal["aim"]
+    component: str
+    mode: Literal["angle", "rate"]
+    angleRad: NotRequired[float | None]
+    frame: NotRequired[Literal["hull", "world"]]
+    rateRads: NotRequired[float | None]
+
+
 class Command(TypedDict, total=False):
     forTick: int
     move: MoveIntent
@@ -121,6 +184,7 @@ class Command(TypedDict, total=False):
     # rejected_action (reason "utility_unavailable"); el resto de la orden se aplica.
     utility: list[dict]
     radio: list[dict]
+    orders: list[Order]
     debug: dict
 
 
@@ -139,6 +203,13 @@ class WelcomeMemory(TypedDict):
     maxWrites: int
 
 
+class WelcomeVehicleSystems(TypedDict):
+    active: bool
+    version: NotRequired[int]
+    actions: NotRequired[list[str]]
+    maxOrders: NotRequired[int]
+
+
 class WelcomeTiming(TypedDict):
     tickHz: int
     decisionEveryNTicks: int
@@ -154,6 +225,7 @@ class Welcome(TypedDict):
     rules: dict
     vehicle: dict
     memory: NotRequired[WelcomeMemory]
+    vehicleSystems: NotRequired[WelcomeVehicleSystems]
     map: dict
     versions: dict
     teammates: NotRequired[list[str]]

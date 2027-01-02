@@ -24,6 +24,8 @@ import { m043_deployment } from "./migration-043.js";
 import { m044_bot_memory } from "./migration-044.js";
 // v1x:A · campeón provisional · import de la migración 045
 import { m045_champion_review } from "./migration-045.js";
+// v2x:H · catálogo de ensayo · import de la migración 046
+import { m046_trial_catalog } from "./migration-046.js";
 
 export interface Migration {
   name: string;
@@ -2116,6 +2118,8 @@ export const MIGRATIONS: Migration[] = [
   m044_bot_memory,
   // v1x:A · campeón provisional · migración 045
   m045_champion_review,
+  // v2x:H · catálogo de ensayo · migración 046
+  m046_trial_catalog,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2269,6 +2273,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "044_bot_memory",
   // v1x:A · tabla y columna propias (migration-045.test.ts). Se niega si ya hay historial.
   "045_champion_review",
+  // v2x:H · tablas propias (migration-046.test.ts). Se niega si ya hay catálogos, vehículos o batallas de ensayo.
+  "046_trial_catalog",
 ]);
 
 /**

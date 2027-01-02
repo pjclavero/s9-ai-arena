@@ -329,6 +329,7 @@ describe("PRIVATE_EQUIPMENT · R2 (D-B1)", () => {
       decisionTimeouts: 3,
       radio: { sent: 2, received: 0, receivedFromTeammates: 0, receivedFromEnemies: 0 },
       perModule: { turret_main: { moduleId: "weapon.cannon@1", uses: 4 } },
+      supplies: [{ resource: "fuel.x@1", name: "Combustible", unit: "L", start: 90, end: 40 }],
       somethingNew: 1,
     };
     const third = projectBotStats(stats, "public_replay");
@@ -336,6 +337,7 @@ describe("PRIVATE_EQUIPMENT · R2 (D-B1)", () => {
     const owner = projectBotStats(stats, "owner");
     expect(owner).toMatchObject({
       perModule: stats.perModule,
+      supplies: stats.supplies,
       minesDeployed: 2,
       radio: stats.radio,
       decisionTimeouts: 3,

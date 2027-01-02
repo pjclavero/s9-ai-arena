@@ -13,8 +13,16 @@
  * determinista, o el replay fue manipulado. Ambas cosas son graves y hay que detectarlas.
  */
 import { createHash } from "node:crypto";
-import { Battle, initialPosesProblem, type BattleConfig, type BattleResult, type BotAgent } from "./sim/battle.js";
-import type { InitialPose } from "../../../packages/competition/contracts.js";
+import {
+  Battle,
+  initialPosesProblem,
+  systemsProblem,
+  type BattleConfig,
+  type BattleResult,
+  type BotAgent,
+} from "./sim/battle.js";
+import { canonicalHashInput, type InitialPose } from "../../../packages/competition/contracts.js";
+import type { BattleSystemsInput } from "../../../packages/vehicle-systems/battle-input.js";
 import type { ReplaySink } from "./sim/replay-sink.js";
 import { nowIso } from "./wall-clock.js";
 import deps from "./engine-deps.json" with { type: "json" };
@@ -44,6 +52,8 @@ export const REPLAY_FORMAT_VERSION = 2 as const;
  * número propio para que un motor que no conoce el despliegue diga «formato no soportado» y no «manipulado».
  */
 export const REPLAY_FORMAT_DEPLOYMENT = 3 as const;
+/** Cabecera con sistemas de vehículo (`systems`), con despliegue o sin él. Mismo motivo para llevar número propio. */
+export const REPLAY_FORMAT_SYSTEMS = 4 as const;
 /** Esquema de ids internos de entidades (proj_<seq>/mine_<seq> de un contador único). */
 export const REPLAY_ID_SCHEME = "entitySeq/v1";
 /** Cadencia por defecto de checkpoints (ticks). */
@@ -60,6 +70,11 @@ export function participantsSpecDigest(participants: readonly any[]): string {
   return createHash("sha256").update(JSON.stringify(c), "utf8").digest("hex");
 }
 
+/** Huella EXACTA (sin redondear) del catálogo y las configuraciones congeladas de una batalla con sistemas de vehículo. */
+export function systemsDigest(systems: BattleSystemsInput): string {
+  return createHash("sha256").update(canonicalHashInput(systems), "utf8").digest("hex");
+}
+
 export interface ReplayCadences {
   hashEveryNTicks: number;
   snapshotEveryNTicks: number;
@@ -73,7 +88,7 @@ export interface ReplayCheckpointRecord {
 }
 
 export interface ReplayHeader {
-  formatVersion: typeof REPLAY_FORMAT_VERSION | typeof REPLAY_FORMAT_DEPLOYMENT;
+  formatVersion: typeof REPLAY_FORMAT_VERSION | typeof REPLAY_FORMAT_DEPLOYMENT | typeof REPLAY_FORMAT_SYSTEMS;
   battleId: string;
   seed: string;
   rulesetId: string;
@@ -86,7 +101,7 @@ export interface ReplayHeader {
   /** sha256 del wasm de Rapier con el que se grabó. */
   physicsWasmSha256: string;
   /** Catálogo: versión de temporada + digest de las specs resueltas embebidas. */
-  catalog: { version: string; specDigest: string };
+  catalog: { version: string; specDigest: string; systemsDigest?: string };
   /** Cadencias EFECTIVAS de la batalla original (la re-simulación las reproduce). */
   cadences: ReplayCadences;
   /** Flujos de RNG con nombre y su derivación desde la semilla. */
@@ -103,8 +118,10 @@ export interface ReplayHeader {
    * decisión con comando aceptado, y verify() divergiría desde el tick 0.
    */
   simulatedLatency?: { minCycles: number; maxCycles: number };
-  /** Salida real de cada bot. Presente si y sólo si `formatVersion` es 3. */
+  /** Salida real de cada bot. Obligatoria con `formatVersion` 3, prohibida con 2 y opcional con 4. */
   initialPoses?: InitialPose[];
+  /** Catálogo congelado y configuraciones, enteros: re-simular no lee ningún otro catálogo. Sólo con `formatVersion` 4. */
+  systems?: BattleSystemsInput;
 }
 
 export interface Replay {
@@ -216,7 +233,11 @@ export function headerRearmPolicyProblem(ruleset: any): string | null {
 /** Cabecera v2 de una config (la comparten replay y checkpoint). */
 export function buildHeaderV2(config: BattleConfig, versions: Record<string, string>): ReplayHeader {
   return {
-    formatVersion: config.initialPoses ? REPLAY_FORMAT_DEPLOYMENT : REPLAY_FORMAT_VERSION,
+    formatVersion: config.systems
+      ? REPLAY_FORMAT_SYSTEMS
+      : config.initialPoses
+        ? REPLAY_FORMAT_DEPLOYMENT
+        : REPLAY_FORMAT_VERSION,
     battleId: config.battleId,
     seed: config.seed,
     rulesetId: config.ruleset.rulesetId,
@@ -227,7 +248,11 @@ export function buildHeaderV2(config: BattleConfig, versions: Record<string, str
     versions,
     runtime: currentRuntime(),
     physicsWasmSha256: deps.physics.wasmSha256,
-    catalog: { version: CATALOG_VERSION, specDigest: participantsSpecDigest(config.participants) },
+    catalog: {
+      version: CATALOG_VERSION,
+      specDigest: participantsSpecDigest(config.participants),
+      ...(config.systems ? { systemsDigest: systemsDigest(config.systems) } : {}),
+    },
     cadences: effectiveCadences(config),
     rng: { derivation: RNG_DERIVATION, streams: [...RNG_STREAM_NAMES] },
     idScheme: REPLAY_ID_SCHEME,
@@ -239,19 +264,24 @@ export function buildHeaderV2(config: BattleConfig, versions: Record<string, str
     // misma BattleConfig (ver comentario en ReplayHeader).
     simulatedLatency: config.simulatedLatency,
     ...(config.initialPoses ? { initialPoses: config.initialPoses } : {}),
+    ...(config.systems ? { systems: config.systems } : {}),
   };
 }
 
 /** ¿Formato que este motor entiende, con su despliegue presente sólo cuando toca y bien formado? `null` = sí. */
 export function headerFormatProblem(h: ReplayHeader | null | undefined): string | null {
   const v = h?.formatVersion;
-  if (v !== REPLAY_FORMAT_VERSION && v !== REPLAY_FORMAT_DEPLOYMENT) {
+  if (v !== REPLAY_FORMAT_VERSION && v !== REPLAY_FORMAT_DEPLOYMENT && v !== REPLAY_FORMAT_SYSTEMS) {
     return (
       `unsupported_format: replay=${JSON.stringify(v)}, ` +
-      `soportada=${REPLAY_FORMAT_VERSION} (con despliegue, ${REPLAY_FORMAT_DEPLOYMENT})`
+      `soportada=${REPLAY_FORMAT_VERSION} (con despliegue, ${REPLAY_FORMAT_DEPLOYMENT}; ` +
+      `con sistemas de vehículo, ${REPLAY_FORMAT_SYSTEMS})`
     );
   }
-  if ((v === REPLAY_FORMAT_DEPLOYMENT) !== (h!.initialPoses !== undefined)) {
+  if ((v === REPLAY_FORMAT_SYSTEMS) !== (h!.systems !== undefined)) {
+    return `systems_mismatch: formatVersion=${v}, systems=${h!.systems === undefined ? "ausente" : "presente"}`;
+  }
+  if (v !== REPLAY_FORMAT_SYSTEMS && (v === REPLAY_FORMAT_DEPLOYMENT) !== (h!.initialPoses !== undefined)) {
     return `deployment_mismatch: formatVersion=${v}, initialPoses=${h!.initialPoses === undefined ? "ausente" : "presente"}`;
   }
   const bad = initialPosesProblem(h!);
@@ -273,6 +303,7 @@ export function configFromHeader(h: ReplayHeader, recordReplay = false): BattleC
     recordReplay,
     simulatedLatency: h.simulatedLatency,
     ...(h.initialPoses ? { initialPoses: h.initialPoses } : {}),
+    ...(h.systems ? { systems: h.systems } : {}),
     // Motor 0.6.0 (ADR-036) · las reglas del motor que la grabó, si este sabe repetirlas.
     ...(isReproducedEngine(h.versions?.engine) ? { reproduceEngine: h.versions.engine } : {}),
     hashEveryNTicks: h.cadences?.hashEveryNTicks,
@@ -321,6 +352,13 @@ export function headerIncompatibility(h: ReplayHeader): string | null {
   }
   if (h.catalog?.specDigest !== participantsSpecDigest(h.participants ?? [])) {
     return "catalog_digest_mismatch: las specs embebidas no corresponden al digest de la cabecera";
+  }
+  if (h.systems !== undefined) {
+    const bad = systemsProblem(h);
+    if (bad) return `systems_invalid: ${bad}`;
+    if (h.catalog.systemsDigest !== systemsDigest(h.systems)) {
+      return "systems_digest_mismatch: el catálogo o las configuraciones de la cabecera no son los de la batalla";
+    }
   }
   if (h.stateHashScheme !== STATE_HASH_SCHEME) {
     return `state_hash_scheme_mismatch: replay=${h.stateHashScheme}, motor=${STATE_HASH_SCHEME}`;

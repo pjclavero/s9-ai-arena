@@ -94,7 +94,9 @@ describe("con despliegue", () => {
     expect((await verify(withHeader({ initialPoses: undefined }))).rejected).toMatch(/^deployment_mismatch/);
     expect((await verify(withHeader({ formatVersion: 2 }))).rejected).toMatch(/^deployment_mismatch/);
     expect((await verify(withHeader({ initialPoses: poses.slice(1) }))).rejected).toMatch(/^deployment_invalid/);
-    expect(headerIncompatibility(withHeader({ formatVersion: 4 }).header)).toMatch(/^unsupported_format/);
+    expect(headerIncompatibility(withHeader({ formatVersion: 5 }).header)).toMatch(/^unsupported_format/);
+    // 4 existe (sistemas de vehículo), pero este replay no los lleva.
+    expect(headerIncompatibility(withHeader({ formatVersion: 4 }).header)).toMatch(/^systems_mismatch/);
 
     const content = { stateHashes: 1, checkpoints: 1, snapshots: 1, finalStateHash: "x" };
     expect(completenessProblems({ ...content, header: r.header })).not.toContainEqual(expect.stringMatching(/format/));

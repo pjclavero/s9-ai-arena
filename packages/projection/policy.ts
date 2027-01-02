@@ -152,6 +152,7 @@ export const DEFAULT_DISCLOSURE_POLICY: DisclosurePolicy = {
     "stats.decisionTimeouts": ownerOnly(), // diagnóstico del código del bot (TD-047)
     // R2 · revelan el equipamiento (módulo por ranura, minas, radio):
     "stats.perModule": ownerOnly(),
+    "stats.supplies": ownerOnly(), // v2x:H · existencias: lo que llevaba y lo que le quedó
     "stats.minesDeployed": ownerOnly(),
     "stats.minesTriggered": ownerOnly(),
     "stats.radio": ownerOnly(),

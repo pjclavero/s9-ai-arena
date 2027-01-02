@@ -268,7 +268,10 @@ info:
   # 0.50.0 · 2FA desactivable para toda la plataforma (aditivo, sin operaciones nuevas): updateSystemSettings admite
   # `accounts.two_factor_enabled`. Apagada, no se pide segundo factor en ninguna operación; start2faEnrollment,
   # confirm2faEnrollment, regenerateRecoveryCodes y disable2fa responden 409 `two_factor_off`, y getMe da `twoFactorAvailable: false`.
-  version: 0.50.0
+  # 0.51.0 · v2x:H · catálogo de ensayo (aditivo, 8 operaciones, tag trial): variantes, vehículos y la copia que juega cada
+  # práctica. Apagado de fábrica (`battles.trial_catalog_enabled`): las rutas responden 404 y `trial` en una práctica, 400.
+  # createTournament e importCatalogVersion responden 422 `trial_catalog_forbidden`. Migración 046.
+  version: 0.51.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -295,6 +298,7 @@ tags:
   - name: maps
   - name: deployment
   - name: catalog
+  - name: trial
   - name: tournaments
   - name: battles
   - name: replays
@@ -5800,6 +5804,119 @@ paths:
       responses:
         '204': { description: Líneas borradas }
 
+  # v2x:H · catálogo de ensayo
+  /trial/base-catalog:
+    get:
+      tags: [trial]
+      operationId: getBaseTrialCatalog
+      summary: Catálogo de ensayo del que se parte
+      x-min-role: user
+      description: |
+        Todas las rutas del catálogo de ensayo responden 404 mientras `battles.trial_catalog_enabled` esté apagado (de fábrica).
+      responses:
+        '200': { description: Catálogo, content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalogContent' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /trial/catalogs:
+    get:
+      tags: [trial]
+      operationId: listTrialCatalogs
+      summary: Mis variantes del catálogo de ensayo
+      x-min-role: user
+      responses:
+        '200': { description: Variantes, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/TrialCatalogSummary' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [trial]
+      operationId: createTrialCatalog
+      summary: Crea una variante
+      x-min-role: user
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalogInput' } } }
+      responses:
+        '201': { description: Variante, versión 1, content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalog' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: trial_limit, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'catalog_invalid: `issues` dice qué ficha y qué campo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /trial/catalogs/{catalogId}:
+    parameters:
+      - { name: catalogId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [trial]
+      operationId: getTrialCatalog
+      summary: Una versión de una variante propia
+      x-min-role: user
+      description: |
+        Sin `version`, la última. Un administrador puede leer las de cualquiera.
+      parameters:
+        - { name: version, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200': { description: Variante, content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalog' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /trial/catalogs/{catalogId}/versions:
+    parameters:
+      - { name: catalogId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [trial]
+      operationId: createTrialCatalogVersion
+      summary: Guarda los cambios de una variante como versión nueva
+      x-min-role: user
+      description: |
+        Las versiones anteriores, sus vehículos y sus batallas no cambian.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalogVersionInput' } } }
+      responses:
+        '201': { description: Variante, versión nueva, content: { application/json: { schema: { $ref: '#/components/schemas/TrialCatalog' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: 'version_conflict (ya hay otra más nueva que `basedOn`) · trial_limit', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'catalog_invalid: `issues` dice qué ficha y qué campo', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /bots/{botId}/vehicles:
+    parameters:
+      - { $ref: '#/components/parameters/BotId' }
+    get:
+      tags: [trial]
+      operationId: listBotVehicles
+      summary: Vehículos de ensayo de un bot
+      x-min-role: user
+      description: |
+        Sólo su dueño y el staff: para los demás, 404, también si el bot es público.
+      responses:
+        '200': { description: 'Del más nuevo al más antiguo', content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/BotVehicle' } } } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [trial]
+      operationId: createBotVehicle
+      summary: Monta un vehículo de ensayo para un bot propio
+      x-min-role: user
+      description: |
+        Crea otra revisión; las anteriores no cambian. El chasis es siempre el mismo: para usar otro, otro bot.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/BotVehicleInput' } } }
+      responses:
+        '201': { description: Vehículo, content: { application/json: { schema: { $ref: '#/components/schemas/BotVehicle' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { description: trial_limit, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '422': { description: 'vehicle_invalid: `issues` lleva el código y el motivo de cada problema', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  /battles/{battleId}/vehicles:
+    parameters:
+      - { $ref: '#/components/parameters/BattleId' }
+    get:
+      tags: [trial]
+      operationId: getBattleVehicles
+      summary: Con qué vehículos de ensayo se juega una práctica
+      x-min-role: user
+      description: |
+        Cada cual ve sólo los de sus bots; el staff, todos. 404 si la batalla no es de ensayo o no se puede ver ninguno.
+      responses:
+        '200': { description: Copia congelada al crear la batalla, content: { application/json: { schema: { $ref: '#/components/schemas/BattleVehicles' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -6775,6 +6892,102 @@ components:
         maxBytes: { type: integer }
         maxWritesPerBattle: { type: integer }
         keepSnapshots: { type: integer }
+    TrialCatalogContent:
+      type: object
+      description: 'Catálogo de ensayo. La forma exacta la comprueba el servidor (packages/vehicle-systems/catalog.ts).'
+      required: [version, model, profile, chassis, components, resources, containers]
+      properties:
+        version: { type: string, description: 'Lo pone el servidor: `trial.<variante>@<versión>`' }
+        model: { enum: [systems] }
+        profile: { enum: [trial] }
+        chassis: { type: array, items: { type: object, additionalProperties: true } }
+        components: { type: array, items: { type: object, additionalProperties: true } }
+        resources: { type: array, items: { type: object, additionalProperties: true } }
+        containers: { type: array, items: { type: object, additionalProperties: true } }
+    TrialCatalogSummary:
+      type: object
+      required: [id, name, latestVersion, createdAt]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        latestVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+    TrialCatalog:
+      type: object
+      required: [id, name, version, latestVersion, createdAt, content]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        version: { type: integer }
+        latestVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+        content: { $ref: '#/components/schemas/TrialCatalogContent' }
+    TrialCatalogInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 60 }
+        content: { type: object, additionalProperties: true, description: 'Sin él, una copia del catálogo base' }
+    TrialCatalogVersionInput:
+      type: object
+      required: [basedOn, content]
+      properties:
+        basedOn: { type: integer, minimum: 1, description: 'Última versión que se leyó' }
+        content: { type: object, additionalProperties: true }
+    VehicleTotals:
+      type: object
+      description: 'A la salida, con recipientes y existencias'
+      properties:
+        massKg: { type: number }
+        costCredits: { type: integer }
+        massByZoneKg: { type: object, additionalProperties: { type: number } }
+    VehicleConfig:
+      type: object
+      description: 'Piezas, recipientes y existencias de un vehículo (packages/vehicle-systems/catalog.ts)'
+      additionalProperties: true
+      properties:
+        name: { type: string }
+        chassis: { type: string }
+        modules: { type: array, items: { type: object, additionalProperties: true } }
+        carried: { type: array, items: { type: object, additionalProperties: true } }
+        stock: { type: array, items: { type: object, additionalProperties: true } }
+    BotVehicleInput:
+      type: object
+      required: [catalogId, catalogVersion, chassis, modules, carried, stock]
+      properties:
+        catalogId: { type: string }
+        catalogVersion: { type: integer, minimum: 1 }
+        name: { type: string, minLength: 1, maxLength: 60 }
+        chassis: { type: string }
+        modules: { type: array, items: { type: object, additionalProperties: true } }
+        carried: { type: array, items: { type: object, additionalProperties: true } }
+        stock: { type: array, items: { type: object, additionalProperties: true } }
+    BotVehicle:
+      type: object
+      required: [id, botId, revision, catalogId, catalogVersion, config, totals, createdAt]
+      properties:
+        id: { type: string }
+        botId: { type: string }
+        revision: { type: integer }
+        catalogId: { type: string }
+        catalogVersion: { type: integer }
+        createdAt: { type: string, format: date-time }
+        config: { $ref: '#/components/schemas/VehicleConfig' }
+        totals: { $ref: '#/components/schemas/VehicleTotals' }
+    BattleVehicles:
+      type: object
+      required: [hash, catalog, vehicles]
+      properties:
+        hash: { type: string, description: 'SHA-256 de la copia completa' }
+        catalog: { $ref: '#/components/schemas/TrialCatalogContent' }
+        vehicles:
+          type: array
+          items:
+            type: object
+            properties:
+              botId: { type: string }
+              config: { $ref: '#/components/schemas/VehicleConfig' }
+              totals: { $ref: '#/components/schemas/VehicleTotals' }
     MemorySettings:
       type: object
       required: [practice, accountMaxBytes, version]
@@ -6938,6 +7151,10 @@ components:
           type: boolean
           x-private: true
           description: 'Sólo en getMe y sólo con valor false: la 2FA está apagada en Ajustes y no se pide a nadie.'
+        trialCatalogAvailable:
+          type: boolean
+          x-private: true
+          description: 'Sólo en getMe y sólo con valor true: el catálogo de ensayo está encendido en Ajustes.'
         recoveryCodesRemaining:
           type: integer
           x-private: true
@@ -7596,11 +7813,28 @@ components:
               botId: { type: string }
               version: { type: integer }
               team: { type: string }
+        trial:
+          type: object
+          description: |
+            v2x:H · OPCIONAL. Práctica con catálogo de ensayo: un vehículo por bot, todos de la misma versión de la misma
+            variante y sólo con bots propios. 400 trial_disabled si la instancia no lo permite; 404 vehicle_not_found; 409
+            trial_own_bots_only, trial_catalog_mismatch o trial_rules_unsupported; 422 vehicle_invalid.
+          required: [vehicles]
+          properties:
+            vehicles:
+              type: array
+              items:
+                type: object
+                required: [botId, revision]
+                properties:
+                  botId: { type: string }
+                  revision: { type: integer, minimum: 1 }
 
     Battle:
       type: object
       properties:
         id: { type: string }
+        trial: { type: boolean, description: 'v2x:H · sólo está, a `true`, en una práctica con catálogo de ensayo.' }
         tournamentId: { type: string }
         status: { enum: [scheduled, running, finished, failed] }
         official: { type: boolean, description: 'Las no oficiales no afectan al rating.' }
@@ -7739,6 +7973,17 @@ components:
               survivedTicks: { type: integer, description: 'Ticks vivo en total (suma de tramos entre aparición y muerte).' }
               decisionTimeouts: { type: integer }
               distanceM: { type: number, description: 'Recorrido en metros (entre snapshots públicos).' }
+              supplies:
+                type: array
+                description: 'v2x:H · Sólo en prácticas con catálogo de ensayo, y sólo para el dueño y el staff: lo que llevaba de cada recurso al salir y en su última decisión con vida.'
+                items:
+                  type: object
+                  properties:
+                    resource: { type: string }
+                    name: { type: string }
+                    unit: { type: string, description: 'Unidad de start y end (L, disparo…).' }
+                    start: { type: number }
+                    end: { type: number }
               radio:
                 type: object
                 description: '4v4-STATS · Actividad de radio (juego, pública). La radio también llega al rival (contrato actual del motor); esto sólo lo mide.'

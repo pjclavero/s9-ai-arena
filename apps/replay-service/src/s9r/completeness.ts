@@ -18,8 +18,9 @@ export function completenessProblems(c: ReplayContent): string[] {
   const problems: string[] = [];
   const h = c.header as Record<string, any> | null | undefined;
   if (!h || typeof h !== "object") return ["sin cabecera"];
-  // 3 = 2 con despliegue (`initialPoses`): uno sin el otro no se podría volver a simular.
-  if (h.formatVersion !== (h.initialPoses === undefined ? 2 : 3))
+  // 3 = 2 con despliegue (`initialPoses`); 4 = con sistemas de vehículo (`systems`), con despliegue o sin él. El número y los
+  // campos tienen que casar: si no, no se podría volver a simular.
+  if (h.formatVersion !== (h.systems !== undefined ? 4 : h.initialPoses === undefined ? 2 : 3))
     problems.push(`formatVersion no soportada: ${String(h.formatVersion)}`);
   if (!h.battleId) problems.push("cabecera sin battleId");
   if (!h.seed) problems.push("cabecera sin seed");

@@ -40,6 +40,7 @@ guidance, replay y protocolo, y qué equipo es dueño de cada fichero crítico. 
 declarativo: todavía no hay implementación que lo use.
 
 → [engine-v2-contracts.md](engine-v2-contracts.md)
+→ Sistemas del vehículo (carga, recursos, montajes), contrato en desarrollo: [vehicle-systems.md](vehicle-systems.md) · catálogo de ensayo para prácticas: [trial-catalog.md](trial-catalog.md) · orden del tick, energía y calor: [vehicle-systems-tick.md](vehicle-systems-tick.md)
 
 ### Servicios
 
@@ -142,6 +143,8 @@ sandbox, los artefactos firmados, la publicación y la ejecución.
 
 → [bots.md](bots.md) · versiones: [bot-versioning.md](bot-versioning.md)
 → Memoria entre batallas, en desarrollo: [bot-memory.md](bot-memory.md)
+
+→ Probar un SDK nuevo en las imágenes de bots: [sdk-en-contenedores.md](sdk-en-contenedores.md)
 
 ### Equipamiento
 

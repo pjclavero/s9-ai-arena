@@ -68,6 +68,7 @@ import { lineupRoutes } from "./routes/lineups.js";
 import { deploymentRoutes } from "./routes/deployment.js";
 // v1x:F · memoria
 import { memoryRoutes } from "./routes/memory.js";
+import { trialCatalogRoutes } from "./routes/trial-catalog.js"; // v2x:H
 import { tournamentRoutes } from "./routes/tournaments.js";
 import { mapRoutes } from "./routes/maps.js";
 import { systemRoutes } from "./routes/system.js";
@@ -408,6 +409,8 @@ export function createApp(cfg: AppConfig): express.Express {
   app.use(deploymentRoutes(cfg.db, visibility));
   // v1x:F · memoria
   app.use(memoryRoutes(cfg.db));
+  // v2x:H · catálogo de ensayo
+  app.use(trialCatalogRoutes(cfg.db, visibility));
   app.use(systemRoutes(cfg.db, realBattleRunsCapability(realBattleRuns), spectateOn, replaysOn));
 
   app.use((req: Request, res: Response) => {
