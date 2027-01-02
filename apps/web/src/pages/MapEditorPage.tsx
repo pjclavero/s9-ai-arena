@@ -501,11 +501,9 @@ export function MapEditorPage() {
             onClick={() => {
               clearDraft();
               setRestored(false);
+              setDirty(false); // ya: si espera a la red, el borrador pendiente reaparece
               if (saved) void open(saved.mapId, saved.version);
-              else {
-                resetTo(newMap());
-                setDirty(false);
-              }
+              else resetTo(newMap());
             }}
           >
             Descartar cambios locales
