@@ -8,6 +8,16 @@
  */
 import { canonicalHashInput } from "../competition/contracts.js";
 import { TICK_HZ } from "../game-rules/constants.js";
+import { splitVersioned } from "../module-catalog/types.js";
+import {
+  applyInventoryTick,
+  auditInventory,
+  availableUnits,
+  ENGINE_ACTOR,
+  type InventoryOp,
+  type InventoryRules,
+  type InventoryState,
+} from "./inventory.js";
 import { assertUnits, INSTANCE_ID_PATTERN, UnitError, type InstanceId } from "./units.js";
 
 /** Sube cuando cambia la forma de `VehicleSystemsState`. Obliga a cambiar también la versión del motor. */
@@ -39,6 +49,24 @@ export const HEAT_MAX_MILLI = 100_000;
 export const PRIORITY_MAX = 9;
 /** Margen para multiplicar por mil sin perder exactitud. */
 const MAX_Q = Math.floor(Number.MAX_SAFE_INTEGER / 1_000_000);
+
+/** Mayor entero que el hash del motor distingue de sus vecinos: redondea con `Math.round(n * 1e5) / 1e5`. */
+export const STATE_INT_MAX = Math.floor(Number.MAX_SAFE_INTEGER / 100_000);
+/** Cambios de prioridad que se miran por tick. Los demás se rechazan juntos. */
+export const MAX_PRIORITY_CHANGES = 64;
+/** Lo que aparece en `rejected` cuando lo recibido no trae un id con formato válido. */
+export const INVALID_ENTRY = "?";
+
+/** `invalid_state`: mal formado. `state_mismatch`: bien formado, pero no es de esta ficha o supera sus límites. */
+export type SystemsStateCode = "invalid_state" | "state_mismatch";
+export class SystemsStateError extends Error {
+  constructor(
+    readonly code: SystemsStateCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 function fail(why: string): never {
   throw new UnitError(`vehicle-systems/tick: ${why}`);
@@ -76,7 +104,10 @@ export interface ComponentParams {
   readonly id: InstanceId;
   /** Energía que pide en un tick. */
   readonly demandQ: number;
-  /** Por debajo de esto no funciona y no recibe nada. Igual a `demandQ` si no admite alimentación parcial. */
+  /**
+   * Por debajo de esto no funciona y no recibe nada. Igual a `demandQ` si no admite alimentación parcial: entonces también
+   * sigue a la demanda del tick cuando ésta cambia (`SystemsTickInput.demandQ`).
+   */
   readonly minQ: number;
   readonly priority: number;
   readonly heat?: HeatParams;
@@ -96,11 +127,21 @@ export interface ConverterParams {
   readonly maxOutputQ: number;
   /** De 1 a 1000. Más de 1000 sería energía gratuita. */
   readonly efficiencyPermille: number;
+  /** De dónde saca la energía: id de recurso sin versión. Dos piezas con el mismo origen comparten las existencias. */
+  readonly source: string;
   /** Energía de una unidad de origen (por ejemplo, de 1 ml de combustible). */
   readonly sourceUnitQ: number;
 }
 
+/** Pieza con `ComponentDef.fuelUse`: gasta recurso según su rendimiento. */
+export interface BurnerParams {
+  readonly id: InstanceId;
+  readonly source: string;
+  readonly unitsPerSecond: number;
+}
+
 export interface VehicleSystemsParams {
+  readonly burners: readonly BurnerParams[];
   readonly components: readonly ComponentParams[];
   readonly batteries: readonly BatteryParams[];
   readonly converters: readonly ConverterParams[];
@@ -117,11 +158,16 @@ export interface VehicleSystemsState {
   /** Apagado a voluntad e integridad NO están aquí: ya son `ModuleRuntime.offline` y `hp` en el motor. */
   readonly components: readonly { id: InstanceId; priority: number; heatMilli: number; overheated: boolean }[];
   readonly batteries: readonly { id: InstanceId; storedQ: number }[];
-  /** `bufferQ`: resto ya extraído de la última unidad de origen. */
+  /** `bufferQ`: energía ya extraída del origen y aún sin usar. */
   readonly converters: readonly { id: InstanceId; bufferQ: number }[];
-  /** Parte de cada equipo (inventario, reparación…). K la guarda y la incluye en el hash sin interpretarla. */
+  /** `creditParts`: resto ya pagado de la última unidad de combustible (ver `stepFuelUse`). */
+  readonly burners: readonly { id: InstanceId; creditParts: number }[];
+  /** Datos propios del vehículo de otros equipos (reparación…). El inventario es de la batalla: `BattleSystemsState`. K la guarda y la incluye en el hash sin interpretarla. */
   readonly domains: { readonly [domain: string]: StateValue };
 }
+
+/** Partes de una unidad de recurso: 1/30 de segundo por milésima de rendimiento. */
+const PARTS_PER_UNIT = TICK_HZ * 1000;
 
 const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
@@ -147,9 +193,11 @@ function onlyKeys(value: unknown, keys: readonly string[], what: string): void {
 /** Comprueba que un valor sobrevive intacto a serializar y al hash del motor. */
 function checkStateValue(value: unknown, path: string): void {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
-  // El hash redondea a 1e-5 y JSON pierde NaN y -0: sólo enteros.
+  // El hash redondea a 1e-5 y JSON pierde NaN y -0: sólo enteros que el hash distinga.
   if (typeof value === "number") {
-    if (!Number.isSafeInteger(value) || Object.is(value, -0)) fail(`${path} debe ser un entero`);
+    if (!Number.isInteger(value) || Math.abs(value) > STATE_INT_MAX || Object.is(value, -0)) {
+      fail(`${path} debe ser un entero de hasta ${STATE_INT_MAX}`);
+    }
     return;
   }
   if (Array.isArray(value)) return value.forEach((v, i) => checkStateValue(v, `${path}[${i}]`));
@@ -160,6 +208,11 @@ function checkStateValue(value: unknown, path: string): void {
     checkStateValue(v, `${path}.${k}`);
   }
 }
+
+/** Energía de origen que cuesta entregar `outQ`. El redondeo va contra el vehículo. */
+const sourceCostQ = (c: ConverterParams, outQ: number): number => Math.ceil((outQ * 1000) / c.efficiencyPermille);
+/** Tope de `bufferQ`: menos de una unidad, más lo pagado en un tick cuyos disparos no salieron. */
+const maxBufferQ = (c: ConverterParams): number => c.sourceUnitQ - 1 + sourceCostQ(c, c.maxOutputQ);
 
 /** Ficha válida y ordenada. Se llama una vez al crear el vehículo. */
 export function normalizeParams(p: VehicleSystemsParams): VehicleSystemsParams {
@@ -186,8 +239,15 @@ export function normalizeParams(p: VehicleSystemsParams): VehicleSystemsParams {
     int(c.maxOutputQ, 0, MAX_Q, `${c.id}.maxOutputQ`);
     int(c.efficiencyPermille, 1, 1000, `${c.id}.efficiencyPermille`);
     int(c.sourceUnitQ, 1, MAX_Q, `${c.id}.sourceUnitQ`);
+    int(maxBufferQ(c), 0, MAX_Q, `${c.id}: energía de origen por tick`);
+    if (!c.source) fail(`${c.id}: un conversor necesita origen`);
   }
-  return { components, batteries, converters };
+  const burners = sortedUnique(p.burners, "consumidores");
+  for (const b of burners) {
+    int(b.unitsPerSecond, 0, MAX_Q, `${b.id}.unitsPerSecond`);
+    if (!b.source) fail(`${b.id}: un consumidor necesita origen`);
+  }
+  return { components, batteries, converters, burners };
 }
 
 /** Estado inicial: baterías llenas y todo frío. `undefined` si el vehículo no lleva nada nuevo. */
@@ -196,21 +256,21 @@ export function createSystems(
   domains: VehicleSystemsState["domains"] = {},
 ): VehicleSystemsState | undefined {
   const p = normalizeParams(params);
-  if (!p.components.length && !p.batteries.length && !p.converters.length && !Object.keys(domains).length) {
-    return undefined;
-  }
+  const parts = p.components.length + p.batteries.length + p.converters.length + p.burners.length;
+  if (parts === 0 && Object.keys(domains).length === 0) return undefined;
   return normalizeSystems({
     schema: SYSTEMS_STATE_SCHEMA,
     components: p.components.map((c) => ({ id: c.id, priority: c.priority, heatMilli: 0, overheated: false })),
     batteries: p.batteries.map((b) => ({ id: b.id, storedQ: b.capacityQ })),
     converters: p.converters.map((c) => ({ id: c.id, bufferQ: 0 })),
+    burners: p.burners.map((b) => ({ id: b.id, creditParts: 0 })),
     domains,
   });
 }
 
 /** Valida y ordena un estado. Lo que no encaja se rechaza: nunca se corrige en silencio. */
 export function normalizeSystems(s: VehicleSystemsState): VehicleSystemsState {
-  onlyKeys(s, ["schema", "components", "batteries", "converters", "domains"], "estado");
+  onlyKeys(s, ["schema", "components", "batteries", "converters", "burners", "domains"], "estado");
   if (s.schema !== SYSTEMS_STATE_SCHEMA) fail(`esquema ${JSON.stringify(s.schema)} no admitido`);
   const components = sortedUnique(s.components, "componentes").map((c) => {
     onlyKeys(c, ["id", "priority", "heatMilli", "overheated"], c.id);
@@ -230,16 +290,60 @@ export function normalizeSystems(s: VehicleSystemsState): VehicleSystemsState {
     onlyKeys(c, ["id", "bufferQ"], c.id);
     return { id: c.id, bufferQ: int(c.bufferQ, 0, MAX_Q, `${c.id}.bufferQ`) };
   });
+  const burners = sortedUnique(s.burners, "consumidores").map((b) => {
+    onlyKeys(b, ["id", "creditParts"], b.id);
+    return { id: b.id, creditParts: int(b.creditParts, 0, PARTS_PER_UNIT - 1, `${b.id}.creditParts`) };
+  });
   if (s.domains === null || typeof s.domains !== "object" || Array.isArray(s.domains)) {
     fail("domains debe ser un objeto");
   }
   checkStateValue(s.domains, "domains");
-  return { schema: SYSTEMS_STATE_SCHEMA, components, batteries, converters, domains: structuredClone(s.domains) };
+  const domains = structuredClone(s.domains);
+  return { schema: SYSTEMS_STATE_SCHEMA, components, batteries, converters, burners, domains };
 }
 
 /** Texto único para cada estado: mismo estado, mismos bytes. */
 export const serializeSystems = (s: VehicleSystemsState): string => canonicalHashInput(normalizeSystems(s));
-export const restoreSystems = (text: string): VehicleSystemsState => normalizeSystems(JSON.parse(text));
+
+/** Cualquier fallo de formato sale con un código estable. */
+function readState<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new SystemsStateError("invalid_state", (e as Error).message);
+  }
+}
+const mismatch = (why: string): never => {
+  throw new SystemsStateError("state_mismatch", `vehicle-systems/tick: ${why}`);
+};
+
+/** Comprueba que un estado es de esta ficha: las mismas piezas y nada por encima de lo que admite cada una. */
+function checkAgainstParams(s: VehicleSystemsState, p: VehicleSystemsParams): void {
+  for (const k of ["components", "batteries", "converters", "burners"] as const) {
+    const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id).join();
+    if (ids(s[k]) !== ids(p[k])) mismatch(`${k}: las piezas no son las de la ficha`);
+  }
+  // Las dos listas están ordenadas por id y son iguales: la posición casa.
+  p.components.forEach(({ id, heat }, i) => {
+    const c = s.components[i];
+    if (!heat && (c.heatMilli > 0 || c.overheated)) mismatch(`${id}: tiene calor y su ficha no lo declara`);
+    if (heat && c.overheated && c.heatMilli <= heat.restartMilli) mismatch(`${id}: desconectado y ya frío`);
+  });
+  p.batteries.forEach((b, i) => {
+    if (s.batteries[i].storedQ > b.capacityQ) mismatch(`${b.id}: más energía que capacidad`);
+  });
+  p.converters.forEach((c, i) => {
+    if (s.converters[i].bufferQ > maxBufferQ(c)) mismatch(`${c.id}: más resto del posible`);
+  });
+}
+
+/** Lee un estado y lo comprueba contra la ficha del vehículo. Falla con `SystemsStateError`; nunca corrige. */
+export function restoreSystems(text: string, params: VehicleSystemsParams): VehicleSystemsState {
+  const p = normalizeParams(params);
+  const s = readState(() => normalizeSystems(JSON.parse(text)));
+  checkAgainstParams(s, p);
+  return s;
+}
 
 // ───────────────────────────────────────────── Reparto de potencia ───────────────────────────────────────────────
 
@@ -268,7 +372,11 @@ export interface HeatState {
   readonly overheated: boolean;
 }
 
-/** Calor de una actividad puntual (un disparo). No desconecta: eso se decide una vez por tick, en `stepHeat`. */
+/**
+ * Calor que llega de FUERA, como el daño térmico. El de la propia actividad, disparos incluidos, ya lo cuenta `stepHeat`
+ * por la energía concedida: sumarlo aquí lo contaría dos veces. Sólo para piezas con `heat` en su ficha. No desconecta:
+ * eso se decide una vez por tick.
+ */
 export const addHeat = (heatMilli: number, addMilli: number): number =>
   Math.min(HEAT_MAX_MILLI, heatMilli + assertUnits(addMilli, "calor añadido"));
 
@@ -283,25 +391,38 @@ export function stepHeat(state: HeatState, heat: HeatParams, activityQ: number):
 // ──────────────────────────────────────── Un tick: órdenes, energía y calor ──────────────────────────────────────
 
 export interface SystemsTickInput {
-  /** Cambios de prioridad del bot. Si repite componente, vale el último. */
-  readonly priorities?: readonly { id: InstanceId; priority: number }[];
-  /** Demanda de este tick si difiere de la ficha (un disparo, una torreta quieta). */
+  /**
+   * Cambios de prioridad tal como los mandó el bot, sin comprobar: lista de `{ id, priority }`. Nada de lo que traiga puede
+   * lanzar; lo que no vale acaba en `rejected`. Si repite componente, vale el último. Es el único campo que viene del bot.
+   */
+  readonly priorities?: unknown;
+  /** Demanda total de este tick si difiere de la ficha (con un disparo, o con una torreta quieta). */
   readonly demandQ?: ReadonlyMap<InstanceId, number>;
+  /**
+   * Energía concedida que al final no se usó, porque el disparo no salió. Se sabe en `damage`: entonces se repite la
+   * llamada con el MISMO estado inicial y la misma entrada más este campo, y vale el segundo resultado. Ver la guía.
+   */
+  readonly unspentQ?: ReadonlyMap<InstanceId, number>;
   /** Apagados por el bot, destruidos o sin servicio por otro motivo. */
   readonly inoperative?: ReadonlySet<InstanceId>;
   /** Pieza que se está reparando: queda fuera de servicio mientras dura, aunque el bot no la apague. */
   readonly underRepair?: InstanceId;
-  /** Unidades de origen que cada conversor puede gastar. Las da el inventario; sin entrada, ninguna. */
-  readonly sourceUnits?: ReadonlyMap<InstanceId, number>;
+  /** Rendimiento de este tick de cada consumidor, de 0 a 1000. Sin entrada, 0. */
+  readonly loadPermille?: ReadonlyMap<InstanceId, number>;
+  /** Unidades disponibles por recurso para TODO el vehículo (`feedsOf`). Sin entrada, ninguna. */
+  readonly sourceUnits?: ReadonlyMap<string, number>;
 }
 
 export interface SystemsTickReport {
+  /** Concedido menos `unspentQ`. */
   readonly grantedQ: ReadonlyMap<InstanceId, number>;
-  /** Unidades que el inventario debe descontar en este mismo tick. */
-  readonly sourceUnitsUsed: ReadonlyMap<InstanceId, number>;
+  /** Unidades por recurso que el inventario debe descontar en este mismo tick (`drainFeeds`). No depende de `unspentQ`. */
+  readonly sourceUnitsUsed: ReadonlyMap<string, number>;
+  /** Consumidores con combustible para este tick. Los demás no funcionan. */
+  readonly running: ReadonlySet<InstanceId>;
   readonly producedQ: number;
   readonly lostQ: number;
-  /** Prioridades rechazadas: componente desconocido o valor fuera de rango. */
+  /** Prioridades rechazadas: el id recibido, o `INVALID_ENTRY` si no tiene formato de id. */
   readonly rejected: readonly string[];
 }
 
@@ -324,11 +445,17 @@ export function stepSystems(
   // orders
   const priority = new Map(state.components.map((c) => [c.id, c.priority]));
   const rejected: string[] = [];
-  for (const o of input.priorities ?? []) {
-    const ok = priority.has(o.id) && Number.isInteger(o.priority) && o.priority >= 0 && o.priority <= PRIORITY_MAX;
-    if (ok) priority.set(o.id, o.priority + 0);
-    else rejected.push(o.id);
+  const sent = input.priorities === undefined ? [] : input.priorities;
+  const changes: unknown[] = Array.isArray(sent) ? sent.slice(0, MAX_PRIORITY_CHANGES) : [null];
+  for (const change of changes) {
+    const o = change as { id?: unknown; priority?: unknown } | null | undefined;
+    const id = typeof o?.id === "string" && INSTANCE_ID_PATTERN.test(o.id) ? o.id : INVALID_ENTRY;
+    const value = o?.priority;
+    const ok = typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= PRIORITY_MAX;
+    if (ok && priority.has(id)) priority.set(id, value + 0);
+    else rejected.push(id);
   }
+  if (Array.isArray(sent) && sent.length > MAX_PRIORITY_CHANGES) rejected.push(INVALID_ENTRY);
 
   // energy
   const hot = new Set(state.components.filter((c) => c.overheated).map((c) => c.id));
@@ -337,48 +464,76 @@ export function stepSystems(
   const buffer = new Map(state.converters.map((c) => [c.id, c.bufferQ]));
   const batteries = params.batteries.filter((b) => works(b.id));
 
+  // El combustible se reparte en orden fijo: primero los consumidores y luego los conversores, cada grupo por id.
+  const free = new Map(input.sourceUnits ?? []);
+  const sourceUnitsUsed = new Map<string, number>();
+  const spend = (source: string, units: number): void => {
+    if (units > 0) sourceUnitsUsed.set(source, (sourceUnitsUsed.get(source) ?? 0) + units);
+  };
+  const running = new Set<InstanceId>();
+  const credit = new Map(state.burners.map((b) => [b.id, b.creditParts]));
+  for (const b of params.burners.filter((x) => works(x.id))) {
+    const have = free.get(b.source) ?? 0;
+    const r = stepFuelUse(credit.get(b.id)!, b.unitsPerSecond, input.loadPermille?.get(b.id) ?? 0, have);
+    if (r.runs) running.add(b.id);
+    credit.set(b.id, r.creditParts);
+    free.set(b.source, have - r.unitsUsed);
+    spend(b.source, r.unitsUsed);
+  }
+
+  /** Unidades de origen que hay que sacar para entregar `outQ`, contando el resto. */
+  const unitsFor = (c: ConverterParams, outQ: number): number =>
+    Math.ceil(Math.max(0, sourceCostQ(c, outQ) - buffer.get(c.id)!) / c.sourceUnitQ);
   const converters = params.converters
     .filter((c) => works(c.id))
     .map((c) => {
-      const units = assertUnits(input.sourceUnits?.get(c.id) ?? 0, `${c.id}: unidades de origen`);
+      const units = assertUnits(free.get(c.source) ?? 0, `${c.source}: unidades de origen`);
       // Más unidades que éstas no aumentan la salida: acotarlas mantiene exacto el producto siguiente.
-      const useful = Math.min(
-        units,
-        Math.ceil(Math.ceil((c.maxOutputQ * 1000) / c.efficiencyPermille) / c.sourceUnitQ),
-      );
+      const useful = Math.min(units, unitsFor(c, c.maxOutputQ));
       const sourceQ = buffer.get(c.id)! + useful * c.sourceUnitQ;
-      return { ...c, canGiveQ: Math.min(c.maxOutputQ, Math.floor((sourceQ * c.efficiencyPermille) / 1000)) };
+      const canGiveQ = Math.min(c.maxOutputQ, Math.floor((sourceQ * c.efficiencyPermille) / 1000));
+      free.set(c.source, units - unitsFor(c, canGiveQ)); // lo que éste pueda gastar ya no es del siguiente
+      return { ...c, canGiveQ };
     });
   const canProduceQ = sum(converters.map((c) => c.canGiveQ));
   const canDischargeQ = sum(batteries.map((b) => Math.min(stored.get(b.id)!, b.maxDischargeQ)));
 
-  const grantedQ = allocatePower(
+  const reservedQ = allocatePower(
     canProduceQ + canDischargeQ,
     params.components.map((c) => {
       const wanted = assertUnits(input.demandQ?.get(c.id) ?? c.demandQ, `${c.id}: demanda`);
       const demandQ = works(c.id) ? wanted : 0;
-      return { id: c.id, priority: priority.get(c.id)!, demandQ, minQ: Math.min(c.minQ, demandQ) };
+      // Lo que no admite alimentación parcial tampoco la admite cuando pide más que su ficha.
+      const minQ = c.minQ === c.demandQ ? demandQ : Math.min(c.minQ, demandQ);
+      return { id: c.id, priority: priority.get(c.id)!, demandQ, minQ };
     }),
   );
+  const grantedQ = new Map(reservedQ);
+  for (const [id, q] of input.unspentQ ?? []) {
+    grantedQ.set(id, reservedQ.get(id)! - int(q, 0, reservedQ.get(id) ?? 0, `${id}: energía devuelta`));
+  }
   const usedQ = sum(grantedQ.values());
 
   // Sólo se produce lo que se consume o cabe en las baterías: lo demás no gasta combustible.
   const roomQ = sum(batteries.map((b) => Math.min(b.maxChargeQ, b.capacityQ - stored.get(b.id)!)));
-  const producedQ = Math.min(canProduceQ, usedQ + roomQ);
+  const producible = (neededQ: number): number => Math.min(canProduceQ, neededQ + roomQ);
+  const producedQ = producible(usedQ);
   const output = new Map<InstanceId, number>();
-  const sourceUnitsUsed = new Map<InstanceId, number>();
   let lostQ = 0;
   let toProduce = producedQ;
+  let toReserve = producible(sum(reservedQ.values()));
   for (const c of converters) {
     const out = Math.min(toProduce, c.canGiveQ);
     toProduce -= out;
-    const spent = Math.ceil((out * 1000) / c.efficiencyPermille); // el redondeo va siempre contra el vehículo
-    const before = buffer.get(c.id)!;
-    const units = Math.ceil(Math.max(0, spent - before) / c.sourceUnitQ);
-    buffer.set(c.id, before + units * c.sourceUnitQ - spent);
+    // El combustible se sacó para lo reservado. Si luego se usa menos, la diferencia queda en el resto del conversor.
+    const planned = Math.min(toReserve, c.canGiveQ);
+    toReserve -= planned;
+    const units = unitsFor(c, planned);
+    const spentQ = sourceCostQ(c, out);
+    buffer.set(c.id, buffer.get(c.id)! + units * c.sourceUnitQ - spentQ);
     output.set(c.id, out);
-    sourceUnitsUsed.set(c.id, units);
-    lostQ += spent - out;
+    spend(c.source, units);
+    lostQ += spentQ - out;
   }
 
   // Lo que falta sale de las baterías y lo que sobra entra en ellas. Nunca las dos cosas en un mismo tick.
@@ -405,20 +560,18 @@ export function stepSystems(
       components,
       batteries: state.batteries.map((b) => ({ id: b.id, storedQ: stored.get(b.id)! })),
       converters: state.converters.map((c) => ({ id: c.id, bufferQ: buffer.get(c.id)! })),
+      burners: state.burners.map((b) => ({ id: b.id, creditParts: credit.get(b.id)! })),
       domains: state.domains,
     },
-    report: { grantedQ, sourceUnitsUsed, producedQ, lostQ, rejected },
+    report: { grantedQ, sourceUnitsUsed, running, producedQ, lostQ, rejected },
   };
 }
 
 // ───────────────────────────────────────────── Consumo de recurso ────────────────────────────────────────────────
 
-/** Partes de una unidad de recurso: 1/30 de segundo por milésima de rendimiento. */
-const PARTS_PER_UNIT = TICK_HZ * 1000;
-
 /**
- * Un tick de `ComponentDef.fuelUse`. `creditParts` es el resto pagado de la última unidad y forma parte del estado
- * (lo guarda el dominio que descuenta el recurso). Se paga por adelantado: sin unidades suficientes no funciona.
+ * Un tick de `ComponentDef.fuelUse`. `creditParts` es el resto pagado de la última unidad y vive en el estado del
+ * vehículo, no en el inventario. Se paga por adelantado: sin unidades suficientes no funciona.
  */
 export function stepFuelUse(
   creditParts: number,
@@ -431,4 +584,121 @@ export function stepFuelUse(
   const unitsUsed = Math.ceil(Math.max(0, need - credit) / PARTS_PER_UNIT);
   if (unitsUsed > assertUnits(availableUnits, "combustible")) return { runs: false, unitsUsed: 0, creditParts: credit };
   return { runs: true, unitsUsed, creditParts: credit + unitsUsed * PARTS_PER_UNIT - need };
+}
+
+// ───────────────────────────────────────────── Estado de la batalla ──────────────────────────────────────────────
+
+/** Operación del motor aún sin número: lo pone `numberEngineOps` al aplicarla. */
+export type EngineOp = InventoryOp extends infer O ? (O extends InventoryOp ? Omit<O, "id"> : never) : never;
+
+/**
+ * Lo que no es de un solo vehículo: el inventario (todos los vehículos, estaciones y restos) y las operaciones que el
+ * motor deja para el `inventory` del tick siguiente (munición disparada, pérdidas, destrucciones y reapariciones). Sin inventario, `undefined`.
+ */
+export interface BattleSystemsState {
+  readonly schema: typeof SYSTEMS_STATE_SCHEMA;
+  readonly inventory: InventoryState;
+  readonly pendingOps: readonly EngineOp[];
+}
+
+/** Estado de batalla inicial. `undefined` si nadie guarda nada: así el hash de las batallas de hoy no cambia. */
+export const createBattleSystems = (inventory?: InventoryState): BattleSystemsState | undefined =>
+  inventory && inventory.holders.length > 0
+    ? normalizeBattleSystems({ schema: SYSTEMS_STATE_SCHEMA, inventory, pendingOps: [] })
+    : undefined;
+
+export function normalizeBattleSystems(s: BattleSystemsState): BattleSystemsState {
+  onlyKeys(s, ["schema", "inventory", "pendingOps"], "estado de batalla");
+  if (s.schema !== SYSTEMS_STATE_SCHEMA) fail(`esquema ${JSON.stringify(s.schema)} no admitido`);
+  onlyKeys(s.inventory, ["tick", "holders", "reservations", "ledger", "applied"], "inventory");
+  if (!Array.isArray(s.pendingOps)) fail("pendingOps debe ser una lista");
+  checkStateValue(s.inventory, "inventory");
+  checkStateValue(s.pendingOps, "pendingOps");
+  return structuredClone(s);
+}
+export const serializeBattleSystems = (s: BattleSystemsState): string => canonicalHashInput(normalizeBattleSystems(s));
+
+/** Lee el estado de la batalla y comprueba existencias, límites y contabilidad. Falla con `SystemsStateError`. */
+export function restoreBattleSystems(text: string, rules: InventoryRules): BattleSystemsState {
+  const { s, problems } = readState(() => {
+    const s = normalizeBattleSystems(JSON.parse(text));
+    return { s, problems: auditInventory(rules, s.inventory) };
+  });
+  if (problems.length > 0) mismatch(problems[0]);
+  return s;
+}
+
+/**
+ * Numera las operaciones del motor de un tick. El inventario rechaza un número menor que otro ya usado, así que se sigue
+ * desde el último, que forma parte de su estado. El orden en que se reúnen no decide el número: se ordenan por contenido.
+ */
+export function numberEngineOps(state: InventoryState, ops: readonly EngineOp[]): InventoryOp[] {
+  const log = state.applied.find((a) => a.actor === ENGINE_ACTOR);
+  const last = log ? Math.max(log.closedSeq, ...log.recent.map((r) => r.seq)) : 0;
+  return ops
+    .map((op) => ({ op, text: canonicalHashInput(op) }))
+    .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0))
+    .map(({ op }, i) => ({ ...op, id: { actor: ENGINE_ACTOR, seq: last + 1 + i } }) as InventoryOp);
+}
+
+/** Lo que decide cuánto combustible queda. `consume` son los gastos ya pendientes; los de este tick aún no existen. */
+const BEFORE_SPENDING: ReadonlySet<InventoryOp["op"]> = new Set(["destroy", "lose", "cancel", "consume"]);
+
+/**
+ * Inventario tal como lo encontrarán los gastos de este tick. La fase `energy` lo usa para saber cuánto hay y lo descarta;
+ * la fase `inventory` hace después la ÚNICA aplicación real, con todas las operaciones del tick.
+ */
+export const previewInventory = (
+  rules: InventoryRules,
+  state: InventoryState,
+  tick: number,
+  ops: readonly InventoryOp[],
+): InventoryState =>
+  applyInventoryTick(
+    rules,
+    state,
+    tick,
+    ops.filter((o) => BEFORE_SPENDING.has(o.op)),
+  ).state;
+
+export interface Feed {
+  readonly container: InstanceId;
+  /** Recurso sin versión. */
+  readonly source: string;
+  readonly units: number;
+}
+
+/** Recipientes que alimentan a un vehículo, por id, con lo que no está reservado. Destruido o desconocido: ninguno. */
+export function feedsOf(state: InventoryState, holder: string): Feed[] {
+  const h = state.holders.find((x) => x.id === holder);
+  if (!h || h.destroyed) return [];
+  return h.containers
+    .filter((c) => c.feeds && c.resource !== null)
+    .map((c) => ({
+      container: c.id,
+      source: splitVersioned(c.resource!).base,
+      units: availableUnits(state, { holder, container: c.id }),
+    }))
+    .sort((a, b) => (a.container < b.container ? -1 : 1));
+}
+
+/** Total por recurso: la entrada `sourceUnits` de `stepSystems`. */
+export function unitsBySource(feeds: readonly Feed[]): Map<string, number> {
+  const total = new Map<string, number>();
+  for (const f of feeds) total.set(f.source, (total.get(f.source) ?? 0) + f.units);
+  return total;
+}
+
+/** De qué recipientes salen las unidades gastadas, vaciándolos por id. Falla si no hay bastantes. */
+export function drainFeeds(feeds: readonly Feed[], used: ReadonlyMap<string, number>): Omit<Feed, "source">[] {
+  const left = new Map(used);
+  const out: Omit<Feed, "source">[] = [];
+  for (const f of feeds) {
+    const units = Math.min(f.units, left.get(f.source) ?? 0);
+    if (units === 0) continue;
+    left.set(f.source, left.get(f.source)! - units);
+    out.push({ container: f.container, units });
+  }
+  if ([...left.values()].some((n) => n > 0)) fail("se ha gastado más combustible del que hay");
+  return out;
 }

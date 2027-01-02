@@ -71,11 +71,11 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 | `inventory` | tras `heat` | Completa unidades de carga, cesión o reparación que vencen en este tick | Recalcula la masa por zona |
 | `movement` | paso 4a (694) | Usa la masa actual, el terreno y la potencia concedida | La masa sólo se escribe en el cuerpo si cambió |
 | `collisions` | tras el paso 4c (729) | Lee los contactos del paso de Rapier y produce daño de impacto y empuje | Un contacto mantenido no es un impacto nuevo |
-| `damage` | paso 5 (731-735) | Daño por componente, depósito o resto | El calor del disparo se suma al componente y se evalúa en el `heat` siguiente |
+| `damage` | paso 5 (731-735) | Daño por componente, depósito o resto | Cierra los disparos: los que no salen devuelven energía y calor ([detalle](#disparo-reserva-y-devolución)). El calor externo se suma aquí y se evalúa en el `heat` siguiente |
 | `rules` | pasos 6 y 7 | Estaciones, capturas y reapariciones | Como hoy |
 | `record` | pasos 8 y 9 | Imagen, hash y fin | No cambia estado |
 
-Un vehículo sin sistemas nuevos se salta las fases nuevas y sigue con `tickEnergy()`. Uno con sistemas nuevos **no** ejecuta `tickEnergy()`, y `energyEU` deja de ser la fuente para él: nunca hay dos contabilidades de energía. El coste de un disparo o de colocar una mina se pide en `energy` y se concede ahí; en `damage` ya no se descuenta otra vez.
+Un vehículo sin sistemas nuevos se salta las fases nuevas y sigue con `tickEnergy()`. Uno con sistemas nuevos **no** ejecuta `tickEnergy()`, y `energyEU` deja de ser la fuente para él: nunca hay dos contabilidades de energía. El coste de un disparo o de colocar una mina se pide en `energy` y se concede ahí; en `damage` no se descuenta otra vez, y sólo se devuelve si la acción no sale.
 
 ### Masa variable
 
@@ -99,16 +99,47 @@ Ejemplo completo. Un impacto en el `damage` del tick T perfora un depósito. En 
 
 Si dos vehículos reclaman lo mismo en el mismo tick, decide el orden de la fase, no quién respondió antes. El criterio concreto de las solicitudes simultáneas es del contrato de inventario.
 
+### Inventario: una sola aplicación por tick
+
+El inventario es de la batalla entera, no de un vehículo. `applyInventoryTick()` se llama **una vez por tick**, en la fase `inventory`, con el tick que empieza y todas las operaciones juntas.
+
+1. **Lo que dejó el tick anterior.** La munición disparada, las pérdidas, destrucciones y reapariciones de `damage` y `rules` esperan en `pendingOps`, que es estado y entra en el hash.
+2. **Cancelaciones, en `orders`.** Con las poses del comienzo del tick se cancela la reserva si falla el alcance, si la estación está en disputa, si alguno no está parado o si ha recibido una orden de moverse. El inventario abona antes lo hecho hasta el comienzo del tick, mientras aún se cumplían las condiciones. Si un empujón rompe la condición durante un paso de física, cuenta como mucho ese tick.
+3. **Previsión, en `energy`.** El gasto depende de lo que quede después de pérdidas y cancelaciones. `previewInventory()` calcula ese inventario, también sin los gastos pendientes del tick anterior, y se descarta; `feedsOf()` y `unitsBySource()` dan el combustible disponible. Sin esta previsión, un motor funcionaría con el combustible de un depósito ya vacío.
+4. **Aplicación.** `drainFeeds()` convierte lo gastado en operaciones `consume`, que se aplican junto a todo lo demás.
+
+Las operaciones del motor se numeran con `numberEngineOps()`, a partir del último número usado: el inventario rechaza uno menor. `consume` y `use` los crea siempre el motor. Un bot que los enviara podría adelantarse al gasto ya concedido.
+
+### Disparo: reserva y devolución
+
+Hoy un disparo que no sale no gasta nada: `canFire()` decide en el paso 5, donde aún puede fallar (avería al azar del arma dañada o vehículo destruido por un disparo anterior del mismo tick). Con el reparto en `energy`, la energía se aparta antes de saberlo. Se cierra dentro del mismo tick:
+
+1. **`orders`.** Se descartan los disparos que ya se sabe que no valen: recarga, munición, arco o pieza apagada. Los demás suben la demanda del arma (`demandQ`: consumo normal más coste del disparo).
+2. **`energy`.** El arma recibe todo lo que pide o nada. Lo concedido queda apartado: otra pieza no puede usarlo en este tick aunque el disparo falle después. Si no llega, no hay disparo (`no_energy`).
+3. **`inventory`.** Se descuenta el combustible que costó esa energía.
+4. **`damage`.** Si el disparo sale, su munición se anota como `consume` en `pendingOps` y se descuenta en el `inventory` del tick siguiente, antes de que nadie pueda moverla. Si no sale, no se anota.
+5. **Cierre.** Si alguno no salió, se repite `stepSystems()` con el **mismo estado inicial** y la misma entrada, más `unspentQ` con el coste de esos disparos. Vale el segundo resultado.
+
+El segundo resultado concede lo mismo a las demás piezas. La batería queda como si nadie hubiera pedido el disparo, y su calor no existe. El combustible ya descontado no cambia: la energía sacada de más queda en el resto del conversor (`bufferQ`) y se usa antes de sacar otra unidad. Por eso ese resto puede superar una unidad, con un tope fijo que se comprueba al restaurar.
+
+El calor de un disparo se cuenta **una vez**, por la energía concedida. `addHeat()` es sólo para calor externo, como el daño térmico, y se aplica después del cierre.
+
+El motor guarda el estado inicial y la entrada hasta `damage`, dentro del mismo `step()`. No son estado: no entran en el hash.
+
+**Por resolver con el inventario.** `applyInventoryTick()` aplica `destroy` antes que `consume`. Si un vehículo dispara y lo destruyen en el mismo tick, el gasto de esa munición se rechaza y el disparo podría quedar también entre los restos. Hay que aplicar antes los gastos pendientes.
+
 ## Estado mínimo por dominio
 
-Todo cuelga de un único campo opcional del vehículo, `systems`. Dentro sólo hay enteros, textos, booleanos, listas y objetos.
+Hay dos piezas, las dos opcionales: `systems` en cada vehículo (`VehicleSystemsState`) y una de la batalla (`BattleSystemsState`). Dentro sólo hay enteros, textos, booleanos, listas y objetos.
 
 | Dominio | Qué guarda K | Por qué hace falta |
 |---|---|---|
 | Componente | prioridad, calor y si está desconectado por calor | Deciden el reparto del tick siguiente. Apagado a voluntad e integridad ya existen en el motor (`ModuleRuntime`) y no se duplican |
 | Batería | energía almacenada | Limita lo que puede dar. No es un recurso de inventario y no pesa |
-| Conversor (generador o alternador) | resto de energía ya extraída de la última unidad de origen | Sin él, el redondeo crearía o perdería energía |
-| `domains` | una parte por equipo (inventario, reparación), con su propio contrato | K la serializa y la incluye en el hash sin interpretarla |
+| Conversor (generador o alternador) | energía ya extraída del origen y aún sin usar | Sin él, el redondeo crearía o perdería energía |
+| Consumidor de combustible | resto ya pagado de la última unidad (`creditParts`) | Sin él, una fracción se regalaría o se cobraría dos veces. El inventario sólo ve unidades enteras |
+| `domains` | datos propios del vehículo de otros equipos (reparación) | K los serializa y los incluye en el hash sin interpretarlos |
+| Batalla | `InventoryState` entero y `pendingOps` | Existencias, reservas a medias, contabilidad y operaciones ya aplicadas |
 
 Una operación larga se guarda con ticks absolutos (inicio, ticks por unidad) y unidades ya movidas, nunca con segundos ni porcentajes.
 
@@ -118,20 +149,29 @@ No se guarda lo que se puede calcular: demanda, potencia concedida, masa total o
 
 | Entra | No entra |
 |---|---|
-| Todo `systems`, dentro del componente `vehicles` | La ficha y los parámetros: van en la cabecera del replay y en su digest (`replay.ts:58`) |
+| Todo `systems`, dentro del componente `vehicles`, y todo `BattleSystemsState`, como clave nueva del objeto del componente `mode` | La ficha y los parámetros: van en la cabecera del replay y en su digest (`replay.ts:58`) |
 | Las operaciones a medias y los restos de conversión | Potencia concedida, pérdidas, masa total y demás datos calculados |
 | Restos y estaciones cuando existan | Observaciones, telemetría, proyecciones y tiempos de ejecución |
 
 Reglas para no mover los hashes actuales:
 
-- `systems` vale `undefined` si el vehículo no tiene nada nuevo. Nunca `null` ni un objeto vacío.
+- `systems` vale `undefined` si el vehículo no tiene nada nuevo (`createSystems()`), y el estado de la batalla, si no hay inventario (`createBattleSystems()`). Nunca `null` ni un objeto vacío.
 - No se añaden componentes a `STATE_HASH_COMPONENTS` (`state-hash.ts:26`): cambiaría el hash de todas las batallas.
 - El estado de mundo nuevo (restos, estaciones) entra en un componente existente y sólo cuando no está vacío. Si el componente ya es un objeto (`mode`, `radioQueue`), como clave `undefined`. Si es una lista o un mapa, conservando su forma de hoy mientras no haya nada nuevo.
 - Ninguna clave puede llamarse `spec`, porque el motor la omitiría en silencio. `serializeSystems()` la rechaza.
 
 ## Serializar y restaurar
 
-`serializeSystems()` produce siempre el mismo texto para el mismo estado: claves ordenadas y listas por id. `restoreSystems()` exige la versión del esquema, rechaza claves desconocidas, ids repetidos, valores fuera de rango y números no enteros, y devuelve un estado que continúa igual.
+`serializeSystems()` y `serializeBattleSystems()` producen siempre el mismo texto para el mismo estado: claves ordenadas y listas por id. `restoreSystems()` exige la versión del esquema, rechaza claves desconocidas, ids repetidos, valores fuera de rango y números no enteros, y devuelve un estado que continúa igual.
+
+Restaurar exige además la ficha y nunca corrige: `restoreSystems(texto, ficha)` comprueba que las piezas son las mismas y que ninguna supera sus límites, y `restoreBattleSystems(texto, reglas)` pasa `auditInventory()`. Sin eso, una batería de 100 restaurada con 500 crearía energía. Las dos fallan con `SystemsStateError`:
+
+| `code` | Significado |
+|---|---|
+| `invalid_state` | Texto roto, esquema, claves, ids o valores no válidos |
+| `state_mismatch` | Bien formado, pero de otra ficha, por encima de un límite o con existencias que no cuadran |
+
+Los enteros llegan como mucho a `STATE_INT_MAX` (unos 90 000 millones). Por encima, el redondeo del hash confundiría dos valores vecinos.
 
 El punto de control del motor sigue siendo por resimulación. Esta serialización sirve para las pruebas, para comparar estados y para diagnosticar qué dominio divergió.
 
@@ -153,8 +193,10 @@ Las cifras de los ejemplos son de **ensayo** y no pertenecen a ningún perfil of
 
 - **Unidad.** La energía se guarda en cuantos enteros: 1 EU son 30 000. Una potencia de 0,001 EU/s es un cuanto por tick, así que pasar de potencia a energía no redondea. Un valor de catálogo con más decimales se rechaza.
 - **Potencia disponible.** Es lo que pueden producir los conversores más lo que pueden descargar las baterías en ese tick. Una batería llena con poca descarga no alimenta un arma grande.
-- **Reparto** (`allocatePower`). Prioridad 0 primero y, a igualdad, por id de instancia. Quien no alcanza su mínimo no recibe nada, y lo que queda pasa al siguiente.
+- **Reparto** (`allocatePower`). Prioridad 0 primero y, a igualdad, por id de instancia. Quien no alcanza su mínimo no recibe nada, y lo que queda pasa al siguiente. Una pieza cuyo mínimo es su demanda no admite alimentación parcial, tampoco cuando un disparo sube lo que pide.
+- **Órdenes del bot.** `priorities` es el único dato que llega de un bot y se admite cualquier cosa: lo que no vale acaba en `rejected` y nunca lanza. Se miran como mucho 64 cambios por tick.
+- **Generadores.** Un generador sin combustible sólo existe en las fichas clásicas, que siguen con la energía de hoy. En el catálogo nuevo es siempre un conversor con consumo.
 - **Sin energía gratuita.** Un conversor rinde como mucho el 100 %, el redondeo va contra el vehículo y sólo se produce lo que se consume o cabe en las baterías. En cada tick: almacenado + restos + origen gastado = almacenado nuevo + restos nuevos + concedido + perdido.
 - **Pieza en reparación.** Queda fuera de servicio mientras dura (`underRepair`): ni consume, ni produce, ni actúa. El motor debe enseñarla como `offline` al bot.
-- **Combustible** (`stepFuelUse`). Las unidades se pagan enteras y por adelantado; el resto pagado se guarda y se usa antes de gastar otra. Sin unidades suficientes, el componente no funciona en ese tick.
+- **Combustible** (`stepFuelUse`). Las unidades se pagan enteras y por adelantado; el resto pagado se guarda en el vehículo y se usa antes de gastar otra. Las piezas con el mismo origen comparten las existencias: primero los motores y después los generadores, cada grupo por id. Sin unidades suficientes, el componente no funciona en ese tick.
 - **Calor** (`stepHeat`). De 0 a 100, en milésimas. Suma la actividad, resta el enfriamiento, se desconecta al llegar a un umbral y vuelve al bajar a otro menor. Los dos umbrales distintos evitan que se encienda y apague en ticks alternos.
