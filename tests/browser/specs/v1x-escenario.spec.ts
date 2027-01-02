@@ -3,12 +3,14 @@
  * permisos y la repetición de trabajos están en apps/tournament-worker/src/v1x-escenario.e2e.test.ts.
  *
  * Con builds, contenedores y batalla reales: abre la temporada oficial, monta un campeonato con un torneo por equipos,
- * prepara mapas, salida y alineación, lo deja jugar y recorre todas las pantallas a 360 px y en escritorio. En cada una:
- * sin desplazamiento lateral, sin textos internos, sin errores en la consola, y una captura en `shots/escenario-*`.
+ * prepara mapas, salida y alineación, lo deja jugar, anula el resultado y decide al campeón. Recorre todas las pantallas a
+ * 360 px y en escritorio. En cada una: sin desplazamiento lateral, sin textos internos, sin errores en la consola, y una
+ * captura en `shots/escenario-*`.
  *
  * Lleva la etiqueta `@escenario`, que ninguna fase de run.sh elige: necesita a la vez temporadas, reglas, Elo,
- * alineaciones, mapas y memoria, y el veredicto de la CI no admite pruebas saltadas. Cuando estén juntos hay que darle
- * una fase propia en run.sh, la ÚLTIMA antes de parar servicios: cambia la temporada de la base que comparten las demás.
+ * alineaciones, mapas, memoria y revisión del campeón, y el veredicto de la CI no admite pruebas saltadas. Cuando estén
+ * juntos hay que darle una fase propia en run.sh, la ÚLTIMA antes de parar servicios: cambia la temporada de la base que
+ * comparten las demás.
  */
 import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
 import { go, login, registerNewUser, shot, watchProblems } from "./helpers.js";
@@ -81,19 +83,32 @@ async function put(p: Person, path: string, body: object) {
   return r.body;
 }
 
-/** La pantalla, a los dos tamaños: contenido esperado, nada fuera de la página y nada interno a la vista. */
-async function look(p: Person, info: TestInfo, name: string, hash: string, testId: string) {
+/** Lo que hay en pantalla, a los dos tamaños: nada fuera de la página y nada interno a la vista. */
+async function shots(p: Person, info: TestInfo, name: string, open?: (where: string) => Promise<void>) {
   for (const size of SIZES) {
     await p.page.setViewportSize({ width: size.width, height: size.height });
-    await visit(p.page, hash);
     const where = `${name} a ${size.name}`;
-    await expect.soft(p.page.getByTestId(testId).first(), where).toBeVisible();
+    await open?.(where);
     const extra = await p.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect.soft(extra, `${where}: desborda ${extra}px`).toBeLessThanOrEqual(1);
     expect.soft(forbiddenLines(await mainText(p.page)), where).toEqual([]);
     expect.soft(await showsError(p.page), `${where}: enseña un error`).toBe(false);
     await shot(p.page, info, `escenario-${name}-${size.name}`);
   }
+}
+/** Abre la pantalla a cada tamaño, con el contenido que se espera en ella. */
+const look = (p: Person, info: TestInfo, name: string, hash: string, testId: string) =>
+  shots(p, info, name, async (where) => {
+    await visit(p.page, hash);
+    await expect.soft(p.page.getByTestId(testId).first(), where).toBeVisible();
+  });
+
+/** Copia la frase que pide la pantalla, pone la contraseña y espera a que se cierre la confirmación. */
+async function confirmAction(page: Page, password: string) {
+  await page.getByTestId("confirm-phrase-input").fill(await page.getByTestId("confirm-phrase").innerText());
+  await page.getByTestId("confirm-password-input").fill(password);
+  await page.getByTestId("confirm-submit").click();
+  await expect(page.getByTestId("confirm-destructive")).toHaveCount(0);
 }
 
 test.describe("@escenario competición completa en pantalla", () => {
@@ -234,6 +249,37 @@ test.describe("@escenario competición completa en pantalla", () => {
     await visitor.goto("/");
     const anonymous: Person = { ...red, page: visitor, problems: watchProblems(visitor) };
     await look(anonymous, info, "campeonato-publico", "#/championships", `championship-${cup.id}`);
+
+    // Anular el resultado y decidir al campeón, desde la pantalla. Sin la final no sale ninguno: el que consta sigue,
+    // provisional, hasta que el administrador lo confirma o elige a otro.
+    const where = `#/tournaments/${tid}`;
+    await look(admin, info, "anular-antes", `#/battles/${battle.id}`, "annul-battle");
+    await admin.page.getByTestId("annul-open").click();
+    await expect(admin.page.getByTestId("annul-champion")).toContainText("provisional");
+    await admin.page.getByTestId("annul-reason").fill("prueba del escenario");
+    await shots(admin, info, "anular-vista-previa");
+    await confirmAction(admin.page, password);
+    await look(admin, info, "batalla-anulada", `#/battles/${battle.id}`, "battle-annulled");
+    await look(anonymous, info, "campeon-provisional-publico", where, "champion-status");
+    await expect(visitor.getByTestId("champion-status")).toContainText("provisional");
+
+    await look(admin, info, "campeon-provisional", where, "champion-review");
+    await admin.page.getByTestId("champion-ratify").click();
+    await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
+    await shots(admin, info, "campeon-ratificar");
+    await confirmAction(admin.page, password);
+    await expect(admin.page.getByTestId("champion-status")).toContainText("confirmado");
+
+    await admin.page.getByTestId("champion-rectify").click();
+    await admin.page.getByTestId("champion-choice").selectOption({ index: 1 });
+    await admin.page.getByTestId("champion-reason").fill("prueba del escenario");
+    await shots(admin, info, "campeon-rectificar");
+    await confirmAction(admin.page, password);
+    await expect(admin.page.getByTestId("champion-status")).toContainText("rectificado");
+    await look(admin, info, "campeon-historial", where, "champion-history");
+    await look(anonymous, info, "campeon-rectificado-publico", where, "champion-status");
+    await expect(visitor.getByTestId("champion-status")).toContainText("rectificado");
+    expect(await mainText(visitor)).not.toContain("prueba del escenario");
 
     for (const p of [admin, red, blue, anonymous]) expect(p.problems).toEqual([]);
   });

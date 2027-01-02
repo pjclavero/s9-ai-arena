@@ -63,10 +63,10 @@ La prueba exige la tabla nueva si el esquema tiene temporadas (`seasons`) **y** 
 
 `apps/tournament-worker/src/v1x-anuladas.test.ts` guarda los casos que salieron al revisar la unión de temporadas, reglas y Elo. Se ejecutan cuando existen las migraciones 039 y 040. Sin ellas se saltan, porque rige la regla de la V1.
 
-| Etiqueta | Qué afirma | En la unión `8fdca95c` |
+| Etiqueta | Qué afirma | Qué se vio al revisar `8fdca95c` |
 |---|---|---|
 | `V1X_ANULADA_SIMPLE` | Anulada la final de una eliminatoria, `championDiffers` avisa y el campeón guardado no cambia | Verde |
-| `V1X_ANULADA_DOBLE` | Lo mismo en doble eliminación cuando la segunda final no llegó a jugarse | **Roja**: no avisa. Es un fallo real, pendiente de corregir en las reglas de torneo |
+| `V1X_ANULADA_DOBLE` | Lo mismo en doble eliminación cuando la segunda final no llegó a jugarse | **Roja**: no avisaba. Corregido en `f5414048`, y ya sale verde |
 | `V1X_ANULADA_SERIE` | Anulado un juego con la serie abierta, decide el que queda | Verde. Cubre una regla que ninguna prueba vigilaba: se pone roja al quitar `b.reverted_at` de la cuenta de la serie |
 
 ## La instalación ficticia de la V1
@@ -209,7 +209,7 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 | Parte | Fichero | Estado |
 |---|---|---|
-| Reglas, permisos, cálculos y repeticiones | `apps/tournament-worker/src/v1x-escenario.e2e.test.ts` | Los 18 pasos pasan en una unión de prueba, local y sin publicar, de `8fdca95c` (temporadas, reglas y Elo) y `96385712` (alineaciones, mapas y memoria). **Hay que repetirlo en la rama de integración** |
+| Reglas, permisos, cálculos y repeticiones | `apps/tournament-worker/src/v1x-escenario.e2e.test.ts` | Todos los pasos pasan en una unión de prueba, local y sin publicar, de `7fa7617a` (temporadas, reglas, Elo y revisión del campeón) y `ae96e327` (alineaciones, mapas y memoria). **Hay que repetirlo en la rama de integración** |
 | Pantallas a 360 px y en escritorio, con capturas | `tests/browser/specs/v1x-escenario.spec.ts` | Escrito y **sin ejecutar nunca** |
 
 ### Qué es real y qué no
@@ -221,7 +221,7 @@ Tipo: **F** funciona, **N** caso negativo, **P** permisos, **C** concurrencia, *
 
 ### Los pasos
 
-Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migraciones 039 a 044 y, con todas presentes, no se salta ninguno. El 8 se ejecuta antes del 7 y el 10 antes del 9: la política de memoria se fija con la inscripción abierta, y el titular se retira antes de jugar.
+Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migraciones 039 a 044, y el 15b, también la 045. Con todas presentes no se salta ninguno. El 8 se ejecuta antes del 7 y el 10 antes del 9: la política de memoria se fija con la inscripción abierta, y el titular se retira antes de jugar.
 
 | Paso | Qué se hace | Qué se comprueba |
 |---|---|---|
@@ -240,7 +240,8 @@ Los pasos 1, 2 y 17 se ejecutan en cualquier rama. Los demás necesitan las migr
 | 13 | Buscar fugas después de empezar | Se ve quién jugó, pero no los motivos, la formación guardada ni la memoria |
 | 14 | Exportar la memoria, importarla en dos ramas y practicar con una | Sólo aprende esa rama; el original y el Elo no cambian |
 | 15 | Verificar los replays | Son válidos y guardan la salida que enseña la API |
-| 16 | Editar las plantillas y cerrar la temporada | Tablas, reglas y Elo no cambian, tampoco con un trabajo que llega tarde |
+| 15b | Anular la final y un juego de la jornada, y decidir al campeón | La vista previa no cambia nada. Sólo lo hace un administrador, y dos anulaciones a la vez cuentan una. Los tres Elo vuelven, con el de equipo calculado a mano. El campeón queda provisional, se ratifica y se rectifica sin mover puntos ni Elo. Si sigue siendo el mismo, queda firme |
+| 16 | Editar las plantillas y cerrar la temporada | Tablas, reglas y Elo no cambian, tampoco con un trabajo que llega tarde, y ya no se puede anular |
 | 17 | Comparar de nuevo con la foto de la V1 | Cada fila de la V1 sigue igual; las añadidas después no cuentan |
 | 18 | Medir memoria, CPU, disco y duración | Queda registrado |
 
@@ -248,8 +249,7 @@ En el paso 12, al reprocesar a la vez una batalla terminada, uno de los dos trab
 
 ### Qué falta
 
-- **Paso 18 en la máquina de referencia** (6 vCPU y 6,84 GB). La prueba mide la API, el worker y los clientes en un solo proceso, sin contenedores. En la unión de prueba fueron 19 s, 476 MB de memoria, 43 KB de replays y 13 MB de base de datos. Esas cifras no demuestran que quepa.
-- **Anular un resultado y ratificar o rectificar el campeón desde la web.** Figura como prueba por escribir (`todo`) hasta que exista la migración 045.
+- **Paso 18 en la máquina de referencia** (6 vCPU y 6,84 GB). La prueba mide la API, el worker y los clientes en un solo proceso, sin contenedores. En la unión de prueba fueron 20 s, 544 MB de memoria, 43 KB de replays y 13 MB de base de datos. Esas cifras no demuestran que quepa.
 - **El navegador.** Lleva la etiqueta `@escenario`, que ninguna fase de `tests/browser/run.sh` elige. Al unir a todos los equipos hay que darle una fase propia, la última antes de parar servicios, porque cambia la temporada de la base que comparten las demás.
 
 ### Cómo se ejecuta
@@ -270,6 +270,9 @@ Comprobados uno a uno en la unión de prueba:
 | El mapa secreto se guarda en la batalla al decidirlo | 7 |
 | El multiplicador del torneo no se aplica | 11 |
 | El amistoso mueve el Elo | 11 |
+| Al anular no se devuelve el Elo | 15b |
+| Al anular la final, el campeón sigue firme | 15b |
+| Se decide al campeón sin comprobar la versión leída | 15b |
 
 ## Documentación relacionada
 
