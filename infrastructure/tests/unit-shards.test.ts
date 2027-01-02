@@ -54,6 +54,11 @@ describe("verify falla cerrado", () => {
     ["un fichero sin pruebas", [rep(t("a.test.ts")), rep({ ...t("b.test.ts"), assertionResults: [] })]],
   ];
   for (const [nombre, reports] of casos) it(nombre, () => expect(verify(F, reports).ok).toBe(false));
+  it("más pruebas saltadas de las aceptadas: rojo", () => {
+    const con = (max: number) => verify(F, [rep(t("a.test.ts")), rep(t("b.test.ts", "skipped"))], max);
+    expect(con(1).ok).toBe(true);
+    expect(con(0).ok).toBe(false);
+  });
   it("conjunto vacío", () => expect(verify([], [rep()]).ok).toBe(false));
 });
 

@@ -138,11 +138,11 @@ export const PARTES = {
 };
 
 /**
- * Suites de navegador con entorno propio, que `npm run test:browser` nunca ha ejecutado: emisión
- * (tests/streaming-e2e), retransmisión pública (tests/visibility-e2e) y batallas por reglas (a mano). El
- * veredicto las enseña aparte. Cualquier otra prueba que no caiga en ninguna fase pone el trabajo en rojo.
+ * Pruebas de navegador con entorno propio, que `npm run test:browser` nunca ha ejecutado: emisión
+ * (tests/streaming-e2e), retransmisión pública (tests/visibility-e2e) y batallas por reglas (a mano). Es una
+ * lista CERRADA de identidades: una de más, de menos o reetiquetada pone el trabajo en rojo.
  */
-export const APARTE = /@(streaming-e2e|vis-e2e|rules)\b/;
+export const APARTE = JSON.parse(readFileSync(new URL("./browser-aparte.json", import.meta.url), "utf8"));
 
 /** «fichero › título» de cada prueba de un report.json de Playwright. */
 function pruebasDe(report) {
@@ -201,7 +201,7 @@ export function evaluarPartes(dir) {
     writeFileSync(join(junto, "summary.txt"), `BROWSER_E2E_RC=${enVerde ? 0 : 1} (conjunto de las partes)\n`);
 
     const todas = inventarios[0] ?? [];
-    const inventario = todas.filter((p) => !APARTE.test(p));
+    const inventario = todas.filter((p) => !APARTE.includes(p));
     const iguales = inventarios.every((i) => i.length > 0 && JSON.stringify(i) === JSON.stringify(todas));
     add(
       "inventario de Playwright",
@@ -213,6 +213,14 @@ export function evaluarPartes(dir) {
     const faltan = inventario.filter((p) => !veces.has(p));
     const repetidas = [...veces].filter(([, n]) => n > 1).map(([p]) => p);
     const ajenas = [...veces.keys()].filter((p) => !inventario.includes(p));
+    const perdidas = APARTE.filter((p) => !todas.includes(p));
+    add(
+      "suites con entorno propio: las declaradas, ni una menos",
+      perdidas.length === 0,
+      perdidas.length === 0
+        ? `${APARTE.length} en browser-aparte.json`
+        : `ya no están en el inventario (¿renombradas o borradas?): [${perdidas.join("; ")}]`,
+    );
     add(
       "cada prueba, exactamente una vez",
       inventario.length > 0 && faltan.length + repetidas.length + ajenas.length === 0,

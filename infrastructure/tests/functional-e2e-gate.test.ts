@@ -28,7 +28,14 @@ import { parse } from "yaml";
 import { evaluarSemaforo, JOBS_CI } from "../scripts/ci-gate.mjs";
 import { DEFAULT_STARTUP_TIMEOUTS } from "../../apps/bot-manager/src/startup-clock.js";
 // @ts-expect-error módulo .mjs sin tipos
-import { evaluarE2E, evaluarPartes, evaluarVitest, FASES, PARTES } from "../../scripts/ci/assert-functional-e2e.mjs";
+import {
+  APARTE,
+  evaluarE2E,
+  evaluarPartes,
+  evaluarVitest,
+  FASES,
+  PARTES,
+} from "../../scripts/ci/assert-functional-e2e.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "..", "..");
@@ -332,11 +339,10 @@ describe("G4 · assert-functional-e2e (partes): repartir no pierde ni esconde pr
   };
   const pw = (files: string[], stats: Record<string, number> = {}) =>
     JSON.stringify({
-      suites: files.map((f) => ({
-        title: f,
-        file: f,
-        suites: [{ title: "bloque", specs: [{ file: f, title: "prueba" }] }],
-      })),
+      suites: files.map((f) => {
+        const [file, bloque = "bloque", prueba = "prueba"] = f.split(" › ");
+        return { title: file, file, suites: [{ title: bloque, specs: [{ file, title: prueba }] }] };
+      }),
       stats: { expected: files.length, unexpected: 0, flaky: 0, skipped: 0, ...stats },
     });
   const fixture = (mut: (dir: string) => void = () => {}) => {
@@ -344,7 +350,7 @@ describe("G4 · assert-functional-e2e (partes): repartir no pierde ni esconde pr
     for (const [parte, fases] of Object.entries(PARTES as Record<string, string[]>)) {
       for (const f of [...fases, "listado"]) mkdirSync(join(dir, parte, f), { recursive: true });
       writeFileSync(join(dir, parte, "summary.txt"), `PARTE=${parte} FASES=x\nBROWSER_E2E_RC=0 (x)\n`);
-      writeFileSync(join(dir, parte, "listado", "report.json"), pw(Object.values(T).flat()));
+      writeFileSync(join(dir, parte, "listado", "report.json"), pw([...Object.values(T).flat(), ...APARTE]));
       for (const f of fases)
         writeFileSync(join(dir, parte, f, "report.json"), pw(T[parte === "perimetro" ? "suelto" : f]));
     }
@@ -365,21 +371,32 @@ describe("G4 · assert-functional-e2e (partes): repartir no pierde ni esconde pr
     expect(r.status).toBe(0);
   });
 
-  const inventarioCon = (f: string) => (d: string) => {
-    for (const parte of Object.keys(PARTES))
-      writeFileSync(join(d, parte, "listado/report.json"), pw([...Object.values(T).flat(), f]));
+  const inventario = (d: string, pruebas: string[]) => {
+    for (const parte of Object.keys(PARTES)) writeFileSync(join(d, parte, "listado/report.json"), pw(pruebas));
   };
-  it("una suite con entorno propio no se exige, pero el veredicto la cuenta", () => {
-    const v = evaluarPartes(fixture(inventarioCon("emision.spec.ts › @streaming-e2e-config")));
-    expect(v.ok).toBe(true);
-    expect(JSON.stringify(v.filas)).toContain("otras 1 NO se ejecutan aquí");
+  it("las suites con entorno propio son una lista cerrada, y el veredicto las cuenta", () => {
+    expect(APARTE).toHaveLength(11);
+    expect(JSON.stringify(evaluarPartes(fixture()).filas)).toContain("otras 11 NO se ejecutan aquí");
   });
 
   const casos: [string, (d: string) => void][] = [
-    ["una prueba con una etiqueta que ninguna fase recoge", inventarioCon("nueva.spec.ts › @otra-cosa")],
+    [
+      "una prueba nueva con la etiqueta de una suite aparte",
+      (d) => inventario(d, [...Object.values(T).flat(), ...APARTE, "rules-battles.spec.ts › @rules otra › nueva"]),
+    ],
+    [
+      "una prueba de fase1 reetiquetada como @rules y sin ejecutar",
+      (d) => {
+        inventario(d, [...Object.values(T).flat(), ...APARTE, "ux2.spec.ts › @rules antes era @fase1 › prueba"]);
+      },
+    ],
+    [
+      "una suite aparte desaparece del inventario",
+      (d) => inventario(d, [...Object.values(T).flat(), ...APARTE.slice(1)]),
+    ],
     [
       "una suite aparte ejecutada dentro del recorrido",
-      (d) => writeFileSync(join(d, "recorrido/fase2/report.json"), pw([...T.fase2, "x.spec.ts › @rules"])),
+      (d) => writeFileSync(join(d, "recorrido/fase2/report.json"), pw([...T.fase2, APARTE[0]])),
     ],
     ["una parte no subió nada", (d) => writeFileSync(join(d, "escenario", "summary.txt"), "")],
     [

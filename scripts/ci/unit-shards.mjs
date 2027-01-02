@@ -53,7 +53,13 @@ export function plan(files, weights, n) {
 }
 
 /** @returns {{ok: boolean, errores: string[], ficheros: number, pruebas: Record<string, number>}} */
-export function verify(files, reports) {
+/**
+ * Pruebas saltadas que se aceptan en todo el conjunto: las que necesitan Docker o nginx y corren en otro
+ * trabajo obligatorio. Una más es una prueba que nadie ejecuta: sube este número sólo diciendo dónde corre.
+ */
+export const SALTADAS_MAX = 76;
+
+export function verify(files, reports, saltadasMax = SALTADAS_MAX) {
   const errores = [];
   const visto = new Map();
   const pruebas = {};
@@ -69,6 +75,8 @@ export function verify(files, reports) {
       for (const a of t.assertionResults ?? []) pruebas[a.status] = (pruebas[a.status] ?? 0) + 1;
     }
   });
+  const saltadas = Object.entries(pruebas).reduce((n, [estado, k]) => n + (estado === "passed" ? 0 : k), 0);
+  if (saltadas > saltadasMax) errores.push(`${saltadas} pruebas saltadas; se aceptan ${saltadasMax} (SALTADAS_MAX)`);
   const esperados = new Set(files);
   for (const f of esperados) if (!visto.has(f)) errores.push(`${f}: no se ejecutó`);
   for (const [f, veces] of visto) {

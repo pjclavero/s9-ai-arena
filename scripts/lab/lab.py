@@ -32,7 +32,8 @@ GUARDIA = E.get("LAB_GUARD", "")  # orden que imprime PRODGUARD_OK si las máqui
 CIERRE = E.get("LAB_CIERRE", "")  # HHMM-HHMM sin trabajos (copias de seguridad)
 VIEJO = E.get("LAB_CERROJO_VIEJO", "")  # cerrojo del turno único: se respeta mientras alguien lo use
 SYSTEMD = not E.get("LAB_SIN_SYSTEMD")  # sólo para las pruebas de la cola
-CADA = float(E.get("LAB_GUARD_CADA", "20"))
+CADA = float(E.get("LAB_GUARD_CADA", "20"))  # segundos entre lecturas de la guardia
+VIGENTE = CADA + 15  # una lectura más vieja no vale para empezar nada
 
 # puntos: lo que ocupa del aforo · mem: lo que se reserva (MB) · workers: hilos internos de las herramientas
 CLASES = {
@@ -42,9 +43,13 @@ CLASES = {
     "exclusiva": dict(puntos=0, mem=1600, workers=2, cpu=300, tope=2500),
 }
 AFORO = {0: 0, 1: 3, 2: 5, 3: 6}  # puntos admitidos en cada nivel (medido: una pesada y una media van bien a la vez)
-NIVEL_MAX = int(E.get("LAB_NIVEL_MAX", "3"))
-MAX_TRABAJOS = 3  # sin contar las ligeras
-MARGEN_MB = 1200  # memoria que no se toca: es de los demás procesos de la máquina
+NIVEL_MAX = int(E.get("LAB_NIVEL_MAX", "2"))
+MAX_TRABAJOS = 3  # todos cuentan, también las ligeras
+SUELO_MB = 2500  # memoria libre sin la que no empieza nada, sea de la clase que sea
+MARGEN_MB = 1200  # lo que tiene que quedar libre además de lo que reserva el trabajo
+# Segundos que el primero de la cola, si no cabe, deja pasar a otros. Una medición en exclusiva para a todos
+# mientras se vacía la máquina: cede más.
+CEDE = [float(x) for x in E.get("LAB_CEDE", "90,600").split(",")]
 SUBE_TRAS = 3  # lecturas buenas seguidas para recuperar un nivel
 
 
@@ -106,17 +111,40 @@ def unidad(ident):
     return f"s9lab-{ident}.scope"
 
 
+def cgrupo(t):
+    return f"/sys/fs/cgroup/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/{unidad(t['id'])}"
+
+
+def arranque(pid):
+    """Cuándo nació el proceso (ticks): con el PID, lo identifica aunque el número se reutilice."""
+    campos = leer(f"/proc/{pid}/stat").rpartition(")")[2].split()
+    return campos[19] if len(campos) > 19 else ""
+
+
 def parar(t):
-    """Para SÓLO los procesos del trabajo: por su scope o, sin systemd, por su grupo."""
+    """Para SÓLO los procesos del trabajo: por su scope o, sin systemd, por su grupo. Dice si ya no queda ninguno."""
     if SYSTEMD:
         subprocess.run(["systemctl", "--user", "stop", unidad(t["id"])], capture_output=True)
-    elif t.get("pgid"):
+        if leer(f"{cgrupo(t)}/cgroup.procs").strip():  # systemctl no llega (p. ej. sin XDG_RUNTIME_DIR): por el núcleo
+            try:
+                with open(f"{cgrupo(t)}/cgroup.kill", "w") as f:
+                    f.write("1")
+            except OSError:
+                pass
+            time.sleep(0.5)
+        subprocess.run(["systemctl", "--user", "reset-failed", unidad(t["id"])], capture_output=True)
+        return not leer(f"{cgrupo(t)}/cgroup.procs").strip()
+    if t.get("pgid"):
+        nacio = arranque(t["pgid"])
+        if nacio and nacio != t.get("arranque"):
+            return True  # el número es ahora de otro: el nuestro ya no existe
         for s in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(t["pgid"], s)
             except OSError:
-                return
+                return True
             time.sleep(0.2)
+    return True
 
 
 def borrar_tmp(t):
@@ -150,6 +178,11 @@ def trabajos():
             continue
         with f:
             if coger(f):  # nadie lo sujeta: su vigilante murió
+                try:
+                    if os.stat(p).st_ino != os.fstat(f.fileno()).st_ino:
+                        continue
+                except OSError:
+                    continue  # terminó bien mientras lo mirábamos
                 f.seek(0)
                 try:
                     t = json.loads(f.read())
@@ -157,10 +190,16 @@ def trabajos():
                     t = None
                 if t:
                     if t["estado"] == "corre":
-                        parar(t)
+                        if not parar(t):
+                            print(f"lab: no puedo parar el turno abandonado {t['id']}: sigue ocupando sitio", file=sys.stderr)
+                            vivos.append(t)
+                            continue
                         anotar({**t, "fin": time.time(), "rc": None, "motivo": "abandonado", "tmp_kb": borrar_tmp(t)})
                     print(f"lab: recogido el turno abandonado de {t['equipo']} ({t['id']})", file=sys.stderr)
-                os.unlink(p)
+                try:
+                    os.unlink(p)
+                except FileNotFoundError:
+                    pass
                 continue
             f.seek(0)
             try:
@@ -185,24 +224,28 @@ def orden_de_cola(todos):
     return sorted((t for t in todos if t["estado"] == "espera"), key=clave)
 
 
-def cabe(t, activos, nivel):
+def cabe(t, activos, n):
     """None si puede empezar; si no, el motivo."""
+    nivel = n["nivel"]
+    if time.time() - n["cuando"] > VIGENTE:
+        return "esperando a la guardia"
     if nivel < 1:
         return "hay presión en la infraestructura"
     if any(a["clase"] == "exclusiva" for a in activos):
         return "hay una medición en exclusiva"
-    if t["clase"] == "exclusiva":
-        return "espera a quedarse sola" if activos else None
+    if t["clase"] == "exclusiva" and activos:
+        return "espera a quedarse sola"
+    if len(activos) >= min(MAX_TRABAJOS, nivel):
+        return f"ya hay {min(MAX_TRABAJOS, nivel)} trabajos"
     if sum(CLASES[a["clase"]]["puntos"] for a in activos) + CLASES[t["clase"]]["puntos"] > AFORO[nivel]:
         return f"aforo completo (nivel {nivel})"
-    if t["clase"] != "ligera" and sum(a["clase"] != "ligera" for a in activos) >= min(MAX_TRABAJOS, nivel):
-        return f"ya hay {min(MAX_TRABAJOS, nivel)} trabajos"
     if t["disco"] and any(a["disco"] for a in activos):
         return "ya hay un trabajo de mucho disco"
     # Lo que los activos todavía no han gastado de su reserva también cuenta.
     pendiente = sum(max(0, CLASES[a["clase"]]["mem"] - a.get("mem_ahora", 0)) for a in activos)
-    if memoria() - pendiente < CLASES[t["clase"]]["mem"] + MARGEN_MB:
-        return f"poca memoria libre ({memoria()} MB)"
+    libre = memoria() - pendiente
+    if libre < max(SUELO_MB, CLASES[t["clase"]]["mem"] + MARGEN_MB):
+        return f"poca memoria libre ({libre} MB sin comprometer)"
     return None
 
 
@@ -250,7 +293,7 @@ def vigilar():
                 texto = " ".join(r.stdout.split())
             except subprocess.TimeoutExpired:
                 texto = "la guardia no responde"
-            bien = "PRODGUARD_OK" in texto
+            bien = "PRODGUARD_OK" in texto.split()
         n = {**ahora, "cuando": time.time(), "texto": texto[:400], "cortar": []}
         if bien:
             n["malas"], n["buenas"] = 0, ahora["buenas"] + 1
@@ -277,7 +320,7 @@ def vigilar():
 def deducir(orden):
     """Clase y peso de disco cuando no se declaran. Ante la duda, más pesada."""
     texto = " ".join(orden)
-    disco = any(x in texto for x in ("npm ci", "npm install", "git worktree", "prettier --check .", "du -", "check:fast"))
+    disco = any(x in texto for x in ("npm ci", "npm install", "git worktree", "prettier --check .", "du -", "check:fast", "typecheck", "/tsc", "tsc "))
     if "bench" in texto or "--cpu-prof" in texto:
         return "exclusiva", disco
     if "vitest" in texto and not any(x in texto for x in ("&&", ";", "for ")):
@@ -306,8 +349,13 @@ def estado():
     activos = [t for t in todos if t["estado"] == "corre"]
     for t in activos:
         print(f"  corre  {t['equipo']:<24} {t['clase']:<9} {time.time() - t['empieza']:5.0f} s  {t['orden'][:90]}")
+    antiguos, delante = bool(VIEJO) and esperan_con_el_antiguo(), ""
     for t in orden_de_cola(todos):
-        print(f"  espera {t['equipo']:<24} {t['clase']:<9} {time.time() - t['llega']:5.0f} s  {cabe(t, activos, n['nivel']) or 'le toca'}")
+        motivo = cabe(t, activos, n)
+        if motivo is None:
+            motivo = "pasan antes los del turno antiguo" if antiguos else f"va detrás de {delante}" if delante else "le toca"
+            delante = delante or t["equipo"]
+        print(f"  espera {t['equipo']:<24} {t['clase']:<9} {time.time() - t['llega']:5.0f} s  {motivo}")
     return 0
 
 
@@ -365,9 +413,6 @@ def main(argv):
     ident = f"{int(time.time()) % 10_000_000}-{os.getpid()}"
     ruta = f"{DIR}/t-{ident}"
     t = dict(id=ident, estado="espera", equipo=equipo, clase=clase, disco=disco, llega=time.time(), orden=" ".join(argv)[:300], cwd=os.getcwd())
-    mio = open(ruta, "a+")
-    fcntl.flock(mio, fcntl.LOCK_EX)
-
     def guardar(**k):  # con el mutex cogido: nadie lee un turno a medio escribir
         t.update(k)
         mio.seek(0)
@@ -375,7 +420,10 @@ def main(argv):
         mio.write(json.dumps(t, ensure_ascii=False))
         mio.flush()
 
+    # Crear, coger y borrar el turno, siempre con el mutex: quien mira la cola no lo ve nunca a medias.
     with Mutex():
+        mio = open(ruta, "a+")
+        fcntl.flock(mio, fcntl.LOCK_EX)
         guardar()
     señal = []
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -383,10 +431,15 @@ def main(argv):
     viejo = open(VIEJO, "a") if VIEJO else None
     try:
         return turno(t, argv, guardar, señal, maximo, viejo)
+    except Exception as e:  # 75, no 1: un fallo de la cola no puede parecer una prueba en rojo
+        print(f"LAB: fallo interno, la orden no ha terminado: {type(e).__name__}: {e}", flush=True)
+        return 75
     finally:
         borrar_tmp(t)
-        os.unlink(ruta)
-        mio.close()
+        with Mutex():
+            if os.path.exists(ruta):
+                os.unlink(ruta)
+            mio.close()
 
 
 def turno(t, argv, guardar, señal, maximo, viejo):
@@ -400,13 +453,15 @@ def turno(t, argv, guardar, señal, maximo, viejo):
             todos = trabajos()
             activos = [x for x in todos if x["estado"] == "corre"]
             cola = orden_de_cola(todos)
-            motivo = "sin sitio en la cola"
+            if not any(x["id"] == t["id"] for x in cola):
+                raise RuntimeError("mi turno ha desaparecido de la cola")
+            motivo = None
             for x in cola:
-                motivo = cabe(x, activos, n["nivel"])
+                motivo = cabe(x, activos, n)
                 if x["id"] == t["id"]:
                     break
                 # Si al primero no le cabe, se deja pasar a otro menor sólo un rato: si no, lo grande no entraría nunca.
-                if motivo is None or time.time() - x["llega"] > 90:
+                if motivo is None or time.time() - x["llega"] > CEDE[x["clase"] == "exclusiva"]:
                     motivo = f"va detrás de {x['equipo']}"
                     break
             if motivo is None and viejo and esperan_con_el_antiguo():
@@ -439,10 +494,25 @@ def turno(t, argv, guardar, señal, maximo, viejo):
         limites = [f"MemoryMax={c['tope']}M", f"CPUQuota={c['cpu']}%", f"RuntimeMaxSec={maximo + 60:.0f}", "TimeoutStopSec=5"]
         orden = ["systemd-run", "--user", "--scope", "-q", f"--unit={unidad(t['id'])}"]
         orden += [x for p in limites for x in ("-p", p)] + ["nice", "-n", "15", "bash", "-c", guion, "lab", *argv]
-    hijo = subprocess.Popen(orden, env=entorno, start_new_session=not SYSTEMD)
+    try:
+        hijo = subprocess.Popen(orden, env=entorno, start_new_session=not SYSTEMD)
+    except OSError as e:
+        print(f"lab: no se puede ejecutar: {e}", file=sys.stderr)
+        return 127
+    try:
+        return acompañar(t, hijo, guardar, señal, maximo, cuentas)
+    except BaseException:
+        t["pgid"], t["arranque"] = hijo.pid, arranque(hijo.pid)
+        parar(t)
+        raise
+
+
+def acompañar(t, hijo, guardar, señal, maximo, cuentas):
+    """Vigila la orden hasta que acaba, la para si hace falta y apunta lo que ha gastado."""
+    c = CLASES[t["clase"]]
     with Mutex():
-        guardar(pgid=hijo.pid)
-    base = f"/sys/fs/cgroup/user.slice/user-{UID}.slice/user@{UID}.service/app.slice/{unidad(t['id'])}"
+        guardar(pgid=hijo.pid, arranque=arranque(hijo.pid))
+    base = cgrupo(t)
     motivo, rc, tic = "", None, 0
     while rc is None:
         try:
@@ -465,20 +535,23 @@ def turno(t, argv, guardar, señal, maximo, viejo):
     if motivo or quedan or not SYSTEMD:
         parar(t)
     hijo.wait()
-    dentro = leer(cuentas).split()
-    dato = lambda k: int(dentro[dentro.index(k) + 1]) if k in dentro else 0
-    fin = time.time()
-    fila = dict(t, fin=fin, rc=rc, motivo=motivo, procesos_recogidos=0 if motivo else quedan)
-    if dentro:
-        fila.update(mem_mb=int(dentro[0]) // 2**20, cpu_s=round(dato("usage_usec") / 1e6, 1), frenado_s=round(dato("throttled_usec") / 1e6, 1), sin_memoria=dato("oom_kill"))
-    fila["tmp_kb"] = borrar_tmp(t)
-    with Mutex():
-        uso = leer_json(f"{DIR}/uso.json", {})
-        uso[t["equipo"]] = [x for x in uso.get(t["equipo"], []) if x[0] > fin - 1800] + [[fin, fin - t["empieza"]]]
-        escribir(f"{DIR}/uso.json", uso)
-        anotar({k: v for k, v in fila.items() if k not in ("tmp", "pgid", "mem_ahora", "estado")})
-    if fila.get("sin_memoria"):
-        print(f"lab: la orden llegó a su tope de memoria ({c['tope']} MB); declara --clase pesada o repártela", file=sys.stderr)
+    try:
+        dentro = leer(cuentas).split()
+        dato = lambda k: int(dentro[dentro.index(k) + 1]) if k in dentro else 0
+        fin = time.time()
+        fila = dict(t, fin=fin, rc=rc, motivo=motivo, procesos_recogidos=0 if motivo else quedan)
+        if dentro:
+            fila.update(mem_mb=int(dentro[0]) // 2**20, cpu_s=round(dato("usage_usec") / 1e6, 1), frenado_s=round(dato("throttled_usec") / 1e6, 1), sin_memoria=dato("oom_kill"))
+        fila["tmp_kb"] = borrar_tmp(t)
+        with Mutex():
+            uso = leer_json(f"{DIR}/uso.json", {})
+            uso[t["equipo"]] = [x for x in uso.get(t["equipo"], []) if x[0] > fin - 1800] + [[fin, fin - t["empieza"]]]
+            escribir(f"{DIR}/uso.json", uso)
+            anotar({k: v for k, v in fila.items() if k not in ("tmp", "pgid", "mem_ahora", "estado")})
+        if fila.get("sin_memoria"):
+            print(f"lab: la orden llegó a su tope de memoria ({c['tope']} MB); declara --clase pesada o repártela", file=sys.stderr)
+    except Exception as e:  # la orden ya terminó: su código no se pierde porque falle la contabilidad
+        print(f"lab: no he podido apuntar el trabajo: {type(e).__name__}: {e}", file=sys.stderr)
     return rc
 
 
