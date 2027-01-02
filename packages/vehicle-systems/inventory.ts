@@ -264,13 +264,15 @@ export function availableUnits(state: InventoryState, ref: ContainerRef): number
 
 /** Masa por zona (las cinco, en el orden de `VEHICLE_ZONES`) y total. Única fuente de la masa de un vehículo. */
 export function massByZone(rules: InventoryRules, h: HolderState) {
-  const zones = VEHICLE_ZONES.map((zone) => ({
-    zone,
-    massMg:
-      h.fixed.reduce((n, f) => n + (f.zone === zone ? f.massMg : 0), 0) +
-      h.containers.reduce((n, c) => n + (c.zone === zone ? loadMg(rules, c) : 0), 0),
-  }));
-  return { zones, totalMg: zones.reduce((n, z) => n + z.massMg, 0) };
+  const zones = VEHICLE_ZONES.map((zone) => ({ zone, massMg: 0 }));
+  let totalMg = 0;
+  const add = (zone: VehicleZone, massMg: number) => {
+    zones[VEHICLE_ZONES.indexOf(zone)].massMg += massMg;
+    totalMg += massMg;
+  };
+  for (const f of h.fixed) add(f.zone, f.massMg);
+  for (const c of h.containers) add(c.zone, loadMg(rules, c));
+  return { zones, totalMg };
 }
 
 /** Zonas con recipientes por fuera: son las que aplican los estorbos de `ChassisZoneDef.externalLoad`. */
@@ -346,9 +348,8 @@ function checkLimits(rules: InventoryRules, state: InventoryState, h: HolderStat
 }
 
 // ─────────────────────────────────────── Núcleo ───────────────────────────────────────
-// Trabaja sobre un borrador propio; los errores se lanzan y el borrador se tira entero.
-
-const copyHolder = (h: HolderState): HolderState => ({ ...h, containers: h.containers.map((c) => ({ ...c })) });
+// Trabaja sobre un borrador propio; los errores se lanzan y el borrador se tira entero. El borrador sólo es dueño de sus
+// listas: lo que hay dentro se comparte con el estado anterior y NUNCA se modifica, se sustituye.
 
 /** Poseedor que llega de fuera, ya comprobado: sólo sus campos declarados, sin compartir nada con quien lo manda. */
 function adoptHolder(h: HolderState): HolderState {
@@ -398,42 +399,45 @@ function adoptHolder(h: HolderState): HolderState {
 }
 const draftOf = (s: InventoryState): InventoryState => ({
   tick: s.tick,
-  holders: s.holders.map(copyHolder),
-  reservations: s.reservations.map((r) => ({ ...r })),
-  ledger: s.ledger.map((l) => ({ ...l })),
-  applied: s.applied.map((a) => ({ ...a, recent: [...a.recent] })),
+  holders: [...s.holders],
+  reservations: [...s.reservations],
+  ledger: [...s.ledger],
+  applied: [...s.applied],
 });
 
-function ledgerOf(s: InventoryState, resource: VersionedRef): LedgerEntry {
-  let entry = s.ledger.find((l) => l.resource === resource);
-  if (!entry) {
-    entry = { resource, initialUnits: 0, suppliedUnits: 0, consumedUnits: 0, lostUnits: 0 };
-    s.ledger.push(entry);
-    s.ledger.sort((a, b) => compare(a.resource, b.resource));
-  }
-  return entry;
+/** Suma a la cuenta de un recurso; la abre si es la primera vez. */
+function account(s: InventoryState, resource: VersionedRef, column: keyof Omit<LedgerEntry, "resource">, n: number) {
+  const i = s.ledger.findIndex((l) => l.resource === resource);
+  const old = s.ledger[i] ?? { resource, initialUnits: 0, suppliedUnits: 0, consumedUnits: 0, lostUnits: 0 };
+  const entry = { ...old, [column]: old[column] + n };
+  if (i >= 0) s.ledger[i] = entry;
+  else s.ledger = [...s.ledger, entry].sort((a, b) => compare(a.resource, b.resource));
 }
 
-function take(c: ContainerState, units: number): void {
-  c.units -= units;
-  if (c.units === 0) c.resource = null;
+function setContainers(s: InventoryState, holder: string, change: (now: ContainerState[]) => ContainerState[]): void {
+  s.holders = s.holders.map((h) => (h.id === holder ? { ...h, containers: change(h.containers) } : h));
 }
-function put(c: ContainerState, resource: VersionedRef, units: number): void {
-  c.resource = resource;
-  c.units += units;
+function setUnits(s: InventoryState, ref: ContainerRef, resource: VersionedRef | null, units: number): void {
+  setContainers(s, ref.holder, (now) => now.map((c) => (c.id === ref.container ? { ...c, resource, units } : c)));
 }
+function take(s: InventoryState, ref: ContainerRef, n: number): void {
+  const { resource, units } = containerOf(s, ref);
+  setUnits(s, ref, units === n ? null : resource, units - n);
+}
+const put = (s: InventoryState, ref: ContainerRef, resource: VersionedRef, n: number): void =>
+  setUnits(s, ref, resource, containerOf(s, ref).units + n);
 
 /** Entero exacto aunque el producto intermedio no quepa en un `number`. */
 const mulDivFloor = (a: number, b: number, c: number) => Number((BigInt(a) * BigInt(b)) / BigInt(c));
 
 function settle(s: InventoryState, tick: number): void {
   if (!isUnits(tick) || tick < s.tick) throw new InventoryError("tick_in_past");
-  if (tick > s.tick) {
-    for (const a of s.applied) {
-      a.closedSeq = a.recent.reduce((n, r) => Math.max(n, r.seq), a.closedSeq);
-      a.recent = [];
-    }
-  }
+  if (tick === s.tick) return;
+  s.applied = s.applied.map((a) =>
+    a.recent.length === 0
+      ? a
+      : { ...a, closedSeq: a.recent.reduce((n, r) => Math.max(n, r.seq), a.closedSeq), recent: [] },
+  );
   s.tick = tick;
   const open: Reservation[] = [];
   for (const r of s.reservations) {
@@ -442,24 +446,21 @@ function settle(s: InventoryState, tick: number): void {
         open.push(r);
         continue;
       }
-      const origin = holderOf(s, r.from.holder);
-      const target = holderOf(s, r.to.holder);
       const c = containerOf(s, r.from);
-      const zone = target.carriers.find((k) => k.id === r.to.carrier)!.zone;
-      origin.containers = origin.containers.filter((x) => x !== c);
-      target.containers.push({ ...c, id: r.to.as, zone, portable: { ...c.portable!, carrier: r.to.carrier } });
-      target.containers.sort(byId);
+      const { zone } = holderOf(s, r.to.holder).carriers.find((k) => k.id === r.to.carrier)!;
+      const moved = { ...c, id: r.to.as, zone, portable: { ...c.portable!, carrier: r.to.carrier } };
+      setContainers(s, r.from.holder, (now) => now.filter((x) => x !== c));
+      setContainers(s, r.to.holder, (now) => [...now, moved].sort(byId));
       continue;
     }
     const due = Math.min(r.units, mulDivFloor(tick - r.startTick, r.rateUnits, r.rateTicks));
     const step = due - r.doneUnits;
     if (step > 0) {
-      take(containerOf(s, r.from), step);
-      if (r.kind === "transfer") put(containerOf(s, r.to), r.resource, step);
-      else ledgerOf(s, r.resource).consumedUnits += step;
-      r.doneUnits = due;
+      take(s, r.from, step);
+      if (r.kind === "transfer") put(s, r.to, r.resource, step);
+      else account(s, r.resource, "consumedUnits", step);
     }
-    if (r.doneUnits < r.units) open.push(r);
+    if (due < r.units) open.push(step > 0 ? { ...r, doneUnits: due } : r);
   }
   s.reservations = open;
 }
@@ -637,15 +638,15 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
       const c = containerOf(s, op.to);
       if (isHauled(s, op.to)) throw new InventoryError("container_busy", op.to.holder);
       if (c.resource !== null && c.resource !== op.resource) throw new InventoryError("mixed_resources", op.to.holder);
-      put(c, op.resource, op.units);
-      ledgerOf(s, op.resource).suppliedUnits += op.units;
+      put(s, op.to, op.resource, op.units);
+      account(s, op.resource, "suppliedUnits", op.units);
       checkLimits(rules, s, holderOf(s, op.to.holder));
       return;
     }
     case "consume": {
       const c = spendable(op.from, op.units);
-      ledgerOf(s, c.resource!).consumedUnits += op.units;
-      take(c, op.units);
+      account(s, c.resource!, "consumedUnits", op.units);
+      take(s, op.from, op.units);
       return;
     }
     case "lose": {
@@ -656,8 +657,8 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
       if (op.units > availableUnits(s, op.from)) {
         s.reservations = s.reservations.filter((r) => !sameRef(r.from, op.from));
       }
-      ledgerOf(s, c.resource!).lostUnits += op.units;
-      take(c, op.units);
+      account(s, c.resource!, "lostUnits", op.units);
+      take(s, op.from, op.units);
       return;
     }
     case "use": {
@@ -738,7 +739,7 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
       for (const [resource, units] of [...totals].sort((a, b) => compare(a[0], b[0]))) {
         const def = resourceOf(rules, resource);
         const kept = leavesWreck ? mulDivFloor(units, def.recoverablePermille * op.storagePermille, 1_000_000) : 0;
-        ledgerOf(s, resource).lostUnits += units - kept;
+        account(s, resource, "lostUnits", units - kept);
         if (kept === 0) continue;
         left.push({
           id: `r${left.length + 1}`,
@@ -755,8 +756,7 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
         s.holders = s.holders.filter((x) => x !== h);
         return;
       }
-      h.destroyed = true;
-      h.containers = [];
+      s.holders = s.holders.map((x) => (x === h ? { ...h, destroyed: true, containers: [] } : x));
       if (left.length > 0) {
         const bare = { fixed: [], maxMassMg: null, maxConcurrent: null, parts: [], externalLimits: [], carriers: [] };
         s.holders.push({ id: op.wreckId, kind: "wreck", destroyed: false, ...bare, containers: left });
@@ -772,7 +772,7 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
       const fresh = adoptHolder(op.holder);
       s.holders = [...s.holders.filter((x) => x !== old), fresh].sort(byId);
       checkLimits(rules, s, fresh);
-      for (const c of fresh.containers) if (c.resource) ledgerOf(s, c.resource).suppliedUnits += c.units;
+      for (const c of fresh.containers) if (c.resource) account(s, c.resource, "suppliedUnits", c.units);
       return;
     }
     default:
@@ -783,10 +783,14 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
 // ─────────────────────────────────────── Entrada pública ───────────────────────────────────────
 
 /** Texto igual para contenidos iguales, sin depender del orden de las claves. */
-const print = (v: unknown): string =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x) ? Object.entries(x).sort(([a], [b]) => compare(a, b)) : x,
-  );
+const print = (v: unknown): string => JSON.stringify(ordered(v));
+const ordered = (x: any): unknown => {
+  if (typeof x !== "object" || x === null) return x;
+  if (Array.isArray(x)) return x.map(ordered);
+  return Object.keys(x)
+    .sort()
+    .map((k) => [k, ordered(x[k])]);
+};
 
 type Check = (x: any) => boolean;
 const isText: Check = (x) => typeof x === "string";
@@ -844,7 +848,7 @@ export function createInventory(rules: InventoryRules, holders: readonly HolderS
   const s: InventoryState = { tick, holders: sorted, reservations: [], ledger: [], applied: [] };
   for (const h of sorted) {
     checkLimits(rules, s, h);
-    for (const c of h.containers) if (c.resource) ledgerOf(s, c.resource).initialUnits += c.units;
+    for (const c of h.containers) if (c.resource) account(s, c.resource, "initialUnits", c.units);
   }
   return s;
 }
@@ -864,28 +868,34 @@ export function applyInventoryOp(
   tick: number,
   op: InventoryOp,
 ): InventoryResult {
-  if (!isWellFormed(rules, op)) return { ok: false, state, code: "invalid_op" };
+  return isWellFormed(rules, op)
+    ? applyOne(rules, state, tick, op, print(op))
+    : { ok: false, state, code: "invalid_op" };
+}
+
+/** Con la forma ya comprobada. `text` es su `print`. */
+function applyOne(
+  rules: InventoryRules,
+  state: InventoryState,
+  tick: number,
+  op: InventoryOp,
+  text: string,
+): InventoryResult {
   try {
     const s = draftOf(state);
     settle(s, tick);
     const { actor, seq } = op.id;
-    let log = s.applied.find((a) => a.actor === actor);
-    if (!log) {
-      log = { actor, closedSeq: 0, recent: [] };
-      s.applied.push(log);
-      s.applied.sort((a, b) => compare(a.actor, b.actor));
-    }
+    const log = s.applied.find((a) => a.actor === actor) ?? { actor, closedSeq: 0, recent: [] };
     if (seq <= log.closedSeq) throw new InventoryError("stale_op");
     const reservation = opens(op) ? { reservation: reservationId(op.id) } : {};
-    const text = print(op);
     const before = log.recent.find((r) => r.seq === seq);
     if (before) {
       if (before.print !== text) throw new InventoryError("op_conflict");
       return { ok: true, state, replayed: true, ...reservation };
     }
     run(rules, s, tick, op);
-    log.recent.push({ seq, print: text });
-    log.recent.sort((a, b) => a.seq - b.seq);
+    const recent = [...log.recent, { seq, print: text }].sort((a, b) => a.seq - b.seq);
+    s.applied = [...s.applied.filter((a) => a !== log), { ...log, recent }].sort((a, b) => compare(a.actor, b.actor));
     return { ok: true, state: s, replayed: false, ...reservation };
   } catch (e) {
     if (!(e instanceof InventoryError)) throw e;
@@ -953,8 +963,8 @@ export function applyInventoryTick(
       a.op.id.seq - b.op.id.seq ||
       compare(a.text, b.text),
   );
-  for (const { i, op } of order) {
-    results[i] = applyInventoryOp(rules, current, tick, op);
+  for (const { i, op, text } of order) {
+    results[i] = applyOne(rules, current, tick, op, text);
     current = results[i].state;
   }
   return { state: current, results };

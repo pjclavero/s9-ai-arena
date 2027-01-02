@@ -90,12 +90,14 @@ export function stepCargo(
   const { inventory } = battle;
   const bots = input.bots ?? [];
   const engine: EngineOp[] = [...battle.pendingOps, ...(input.engine ?? [])];
+  // Lo reservado se cumple una vez; las tres aplicaciones de abajo parten de aquí.
+  const settled = settleInventory(inventory, tick);
   // Lo que cada uno puede gastar se mira DESPUÉS de fugas y cancelaciones: un depósito vaciado ya no mueve a nadie.
   const numberedNow = numberEngineOps(inventory, engine);
-  const seen = previewInventory(rules, inventory, tick, [...bots, ...numberedNow]);
+  const seen = previewInventory(rules, settled, tick, [...bots, ...numberedNow]);
   // …pero el gasto se aplica ANTES que ellas: lo que liberan al interrumpir una cesión no se puede gastar hasta el siguiente.
   const spent = numberedNow.filter((op) => op.op === "consume");
-  const before = applyInventoryTick(rules, inventory, tick, spent).state;
+  const before = applyInventoryTick(rules, settled, tick, spent).state;
   for (const { id: holder } of inventory.holders.filter((h) => h.kind === "vehicle")) {
     const feeds = feedsOf(seen, holder).map((f) => ({
       ...f,
@@ -106,7 +108,7 @@ export function stepCargo(
     }
   }
   const numbered = numberEngineOps(inventory, engine);
-  const { state, results } = applyInventoryTick(rules, inventory, tick, [...bots, ...numbered]);
+  const { state, results } = applyInventoryTick(rules, settled, tick, [...bots, ...numbered]);
   const engineRejected: CargoStep["engineRejected"] = [];
   results.slice(bots.length).forEach((r, i) => {
     // Cancelar lo que se cumplió justo al empezar el tick no es un fallo: ya no queda nada que cancelar.
@@ -119,7 +121,6 @@ export function stepCargo(
   const handling = new Map<string, HandlingStep>();
   if (input.handling) {
     const { catalog, vehicles } = input.handling;
-    const settled = settleInventory(inventory, tick);
     for (const { id } of inventory.holders) {
       const own = vehicles.get(id);
       if (!own) continue;

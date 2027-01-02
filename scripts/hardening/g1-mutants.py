@@ -320,7 +320,7 @@ MUTANTS = [
            F2_OLD, F2_NEW, [RADAR],
            expect="g1-radar-error: errorM = 0 no da la posición real; el error no escala con errorM"),
     Mutant("F3", "control: ammo.hp / utility.hp: los destruidos siguen absorbiendo daño de módulo", DAMAGE,
-           '.filter((m) => m.hp > 0 && m.spec.category !== "armor")', '.filter((m) => m.spec.category !== "armor")',
+           '.filter((m) => m.hp > 0 && m.spec.category !== "armor" && reached(', '.filter((m) => m.spec.category !== "armor" && reached(',
            [GATE], name_filter="(ammo|utility)\\.hp",
            expect="D1 ammo.hp / utility.hp «gobierna [projectiles]» y D4 MODULE_SOAK (ya moría en b96825e)"),
     Mutant("F4", "ammo.rounds: la munición no limita; agotada, sólo consume una tirada extra del RNG combat", COMBAT,
