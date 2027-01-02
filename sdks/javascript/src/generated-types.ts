@@ -50,6 +50,10 @@ export interface HELLOBotMotor {
    */
   encodings?: ["json", ..."json"[]];
   /**
+   * Opcional. Sólo lo envía un bot que sabe usar los sistemas del vehículo: la versión que entiende. Sin este campo, el bot no recibe ni puede enviar nada de ellos.
+   */
+  vehicleSystems?: number;
+  /**
    * Opcional. Sólo lo envía un bot que usa memoria entre batallas: la etiqueta con la que su autor distingue formatos de datos. Dos versiones con la misma etiqueta se entienden. Sin este campo, el bot no recibe memoria ni puede guardarla.
    */
   memorySchema?: string;
@@ -195,6 +199,24 @@ export interface WELCOMEMotorBot {
      * Cuántos mensajes MEMORY cuentan.
      */
     maxWrites: number;
+  };
+  /**
+   * Sólo si HELLO declaró vehicleSystems.
+   */
+  vehicleSystems?: {
+    /**
+     * true = tu vehículo tiene sistemas y cada OBSERVATION trae `systems`. false = batalla clásica: no hay sistemas nuevos y `orders` se ignora.
+     */
+    active: boolean;
+    version?: number;
+    /**
+     * Acciones de `orders` que funcionan en esta batalla.
+     */
+    actions?: string[];
+    /**
+     * Cuántas órdenes se atienden en un COMMAND.
+     */
+    maxOrders?: number;
   };
   /**
    * Versiones exactas de los artefactos de esta batalla (cap. 8, 'versión fija').
@@ -366,6 +388,147 @@ export interface OBSERVATIONMotorBot {
      */
     sentTick?: number;
   }[];
+  /**
+   * Tu propio vehículo pieza a pieza. Sólo si WELCOME.vehicleSystems.active es true. Nunca contiene nada de otros vehículos.
+   */
+  systems?: {
+    /**
+     * Masa total de tu vehículo ahora, con lo que lleva dentro.
+     */
+    massKg: number;
+    /**
+     * Resumen por función.
+     */
+    status: {
+      mobility: "ok" | "degraded" | "lost";
+      weapons: "ok" | "degraded" | "lost";
+      perception: "ok" | "degraded" | "lost";
+      power: "ok" | "degraded" | "lost";
+    };
+    /**
+     * Todas tus piezas y bidones, ordenados por instanceId.
+     */
+    components: {
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      instanceId: string;
+      /**
+       * Id versionado de una definición de módulo del catálogo (p. ej. weapon.cannon@1).
+       */
+      moduleId: string;
+      /**
+       * Ranura del chasis en la que está montado el módulo.
+       */
+      slot?: string;
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      carrier?: string;
+      zone: "front" | "left" | "right" | "rear" | "center";
+      /**
+       * Lo que la pieza sabe hacer.
+       */
+      capabilities: (
+        "move" | "aim" | "fire" | "deploy" | "sense" | "transmit" | "power" | "toggle" | "repair" | "protect" | "store"
+      )[];
+      /**
+       * Encendida o apagada, según lo que pidió el bot.
+       */
+      enabled: boolean;
+      /**
+       * Estados del capítulo 12.2.
+       */
+      state: "operational" | "damaged" | "critical" | "destroyed" | "offline";
+      hpMax: number;
+      /**
+       * Salud, de 0 a 1.
+       */
+      integrity: number;
+      /**
+       * Ticks que faltan para poder usarla. 0 = lista.
+       */
+      readyInTicks: number;
+      actionCostEU?: number;
+      /**
+       * Sólo en piezas que giran. Dirección en el mapa = heading + facingRad + offsetRad.
+       */
+      mount?: {
+        /**
+         * Hacia dónde mira la ranura, respecto al morro.
+         */
+        facingRad: number;
+        /**
+         * Arco útil ahora, repartido a los dos lados de facingRad.
+         */
+        turretArcRad: number;
+        /**
+         * Velocidad máxima de giro en rad/s.
+         */
+        turretRateRads: number;
+        /**
+         * Giro actual, respecto a facingRad.
+         */
+        offsetRad: number;
+      };
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      linkedTo?: string;
+      /**
+       * Canal, si es un sensor.
+       */
+      channel?: "lidar" | "radar" | "proximity" | "acoustic" | "optical" | "thermal" | "emissions";
+      /**
+       * Disparos o repuestos que esta pieza puede gastar ahora.
+       */
+      supplyUnits?: number;
+      repairLeft?: number;
+      /**
+       * Sólo en depósitos, cargadores y bidones.
+       */
+      store?: {
+        /**
+         * Qué guarda. null = vacío.
+         */
+        resource: string | null;
+        /**
+         * Existencias, en la unidad mínima del recurso.
+         */
+        units: number;
+        /**
+         * Parte de units que ya está apartada.
+         */
+        reservedUnits: number;
+        /**
+         * Volumen ocupado, de 0 a 1.
+         */
+        fill: number;
+        /**
+         * true = alimenta a las piezas del vehículo. Un bidón transportado, no.
+         */
+        feeds: boolean;
+      };
+    }[];
+    /**
+     * Respuesta a las órdenes del COMMAND anterior.
+     */
+    results: {
+      /**
+       * null si la orden no traía un identificador válido.
+       */
+      orderId: string | null;
+      /**
+       * Tick de simulación al que se refiere el mensaje.
+       */
+      tick: number;
+      status: "accepted" | "in_progress" | "completed" | "rejected" | "cancelled" | "interrupted";
+      /**
+       * Motivo, si no se cumplió.
+       */
+      code?: string;
+    }[];
+  };
   /**
    * Marcador público del modo de juego. No revela posiciones.
    */
@@ -1777,6 +1940,49 @@ export interface COMMANDBotMotor {
           to?: string;
         },
       ];
+  /**
+   * Órdenes a piezas concretas. Sólo si WELCOME.vehicleSystems.active es true. Cada una se juzga por separado: una mal escrita no anula el resto del COMMAND y su respuesta llega en observation.systems.results.
+   *
+   * @maxItems 32
+   */
+  orders?: (
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "aim";
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        component: string;
+        mode: "angle";
+        /**
+         * Ángulo que se quiere alcanzar.
+         */
+        angleRad: number;
+        /**
+         * hull = respecto al morro; world = respecto al mapa.
+         */
+        frame: "hull" | "world";
+      }
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "aim";
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        component: string;
+        mode: "rate";
+        /**
+         * Velocidad de giro en rad/s: positiva hacia la izquierda, 0 = quieta.
+         */
+        rateRads: number;
+      }
+  )[];
   /**
    * Anotaciones del bot para las capas de depuración del visor (rutas, objetivos). El motor las ignora por completo: no afectan a la simulación y solo se conservan en replays privados.
    */

@@ -64,6 +64,13 @@ const text: Shape = (v, path, report) => {
     report("malformed", path, `debe ser un texto de 1 a ${SHAPE_LIMITS.text} caracteres`);
   }
 };
+/** Con la versión escrita de UNA sola forma: `x@01` y `x@1` serían la misma ficha con dos nombres. */
+const versionedRef: Shape = (v, path, report) => {
+  text(v, path, report);
+  if (typeof v === "string" && !/^[^@]+@[1-9][0-9]{0,8}$/.test(v)) {
+    report("malformed", path, "debe ser una referencia con su versión, como radio.short@1");
+  }
+};
 const flag: Shape = (v, path, report) => {
   if (typeof v !== "boolean") report("malformed", path, "debe ser sí o no");
 };
@@ -165,7 +172,7 @@ const resource = record<ResourceDef>({
   handling: record<ResourceDef["handling"]>({ units: num, ticks: num }),
   recoverablePermille: num,
   signature: optional(signature),
-  ammoRef: optional(text),
+  ammoRef: optional(versionedRef),
 });
 
 const portable = record<PortableContainerDef>({
@@ -320,24 +327,24 @@ const configShape = record<VehicleConfig>({
   revision: num,
   name: optional(text),
   catalogVersion: text,
-  chassis: text,
+  chassis: versionedRef,
   modules: list(
     record<VehicleModuleEntry>({
       instanceId: text,
       slot: text,
-      moduleId: text,
-      ammo: optional(text),
+      moduleId: versionedRef,
+      ammo: optional(versionedRef),
       linkedTo: optional(text),
     }),
     SHAPE_LIMITS.entries,
   ),
   carried: list(
-    record<CarriedContainerEntry>({ instanceId: text, containerRef: text, carrier: text }),
+    record<CarriedContainerEntry>({ instanceId: text, containerRef: versionedRef, carrier: text }),
     SHAPE_LIMITS.entries,
   ),
   // Como mucho una por recipiente, que puede ser pieza montada o bidón.
   stock: list(
-    record<InitialStockEntry>({ container: text, resourceRef: text, units: anyNumber }),
+    record<InitialStockEntry>({ container: text, resourceRef: versionedRef, units: anyNumber }),
     2 * SHAPE_LIMITS.entries,
   ),
 });

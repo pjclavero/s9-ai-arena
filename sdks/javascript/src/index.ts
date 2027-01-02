@@ -15,8 +15,10 @@ import type {
   ShutdownPayload,
   WelcomePayload,
 } from "./types.js";
+import { VEHICLE_SYSTEMS_VERSION, type Order } from "./systems.js";
 
 export * from "./types.js";
+export { availableUnits, findComponents, type Capability, type Order, type OwnComponent } from "./systems.js";
 
 const PROTO = "arena/1" as const;
 const MEMORY_SCHEMA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -42,11 +44,14 @@ export abstract class ArenaBot {
    * etiqueta comparten formato de datos. Con null, el bot no usa memoria.
    */
   memorySchema: string | null = null;
+  /** Ponlo a true para ver tu vehículo pieza a pieza y dar órdenes a cada montura, si la batalla lo permite. */
+  vehicleSystems = false;
 
   private ws: WebSocket | null = null;
   private seq = 0;
   private decisionEveryNTicks = 3;
   private canSaveMemory = false;
+  private orderCount = 0;
 
   constructor(botId: string, botVersion = "0.1.0", sdkName: HelloPayload["sdk"]["name"] = "arena-sdk-js") {
     this.botId = botId;
@@ -77,6 +82,29 @@ export abstract class ArenaBot {
     return true;
   }
 
+  // ------------------------------------------------- sistemas del vehículo
+  /** true = esta batalla tiene sistemas y recibes `observation.systems`. En una batalla clásica, false. */
+  get systemsActive(): boolean {
+    return this.welcome?.vehicleSystems?.active === true;
+  }
+
+  /**
+   * Orden de orientar una montura hasta un ángulo: respecto al mapa ("world") o al morro ("hull"). No envía nada: devuélvela
+   * en `orders`. La respuesta llega en `observation.systems.results` con el mismo `orderId`.
+   */
+  aim(component: string, angleRad: number, frame: "world" | "hull" = "world"): Order {
+    return { orderId: this.nextOrderId(), action: "aim", component, mode: "angle", angleRad, frame };
+  }
+
+  /** Orden de girar una montura a una velocidad, en rad/s: positiva hacia la izquierda, 0 = quieta. */
+  spin(component: string, rateRads: number): Order {
+    return { orderId: this.nextOrderId(), action: "aim", component, mode: "rate", rateRads };
+  }
+
+  private nextOrderId(): string {
+    return `o${++this.orderCount}`;
+  }
+
   // ------------------------------------------------------------------- run()
   /** Conecta, hace el handshake y corre hasta SHUTDOWN o hasta que el transporte
    * caiga. Sin reconexión: relanzar el proceso es cosa de quien opera el bot. */
@@ -96,6 +124,7 @@ export abstract class ArenaBot {
           sdk: { name: this.sdkName, version: this.sdkVersion },
           battleToken,
           ...(this.memorySchema === null ? {} : { memorySchema: this.memorySchema }),
+          ...(this.vehicleSystems ? { vehicleSystems: VEHICLE_SYSTEMS_VERSION } : {}),
         } as HelloPayload);
       });
 
@@ -143,9 +172,10 @@ export abstract class ArenaBot {
   }
 
   private handleObservation(observation: ObservationPayload): void {
-    const intent = this.onObservation(observation) ?? {};
+    const { orders, ...intent } = this.onObservation(observation) ?? {};
     const forTick = observation.tick + this.decisionEveryNTicks;
-    const command: CommandPayload = { ...intent, forTick };
+    // Sin sistemas en esta batalla, las órdenes no se envían: el resto del comando vale igual.
+    const command: CommandPayload = { ...intent, ...(orders != null && this.systemsActive ? { orders } : {}), forTick };
     this.send("COMMAND", command, forTick);
   }
 

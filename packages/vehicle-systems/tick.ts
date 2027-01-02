@@ -12,13 +12,16 @@ import { splitVersioned } from "../module-catalog/types.js";
 import {
   applyInventoryTick,
   auditInventory,
+  auditInventoryShape,
   availableUnits,
   ENGINE_ACTOR,
   type InventoryOp,
   type InventoryRules,
   type InventoryState,
 } from "./inventory.js";
+import type { VehicleCatalog, VehicleConfig } from "./catalog.js";
 import { assertUnits, INSTANCE_ID_PATTERN, UnitError, type InstanceId } from "./units.js";
+import { findComponent } from "./validate.js";
 
 /** Sube cuando cambia la forma de `VehicleSystemsState`. Obliga a cambiar también la versión del motor. */
 export const SYSTEMS_STATE_SCHEMA = 1;
@@ -145,6 +148,57 @@ export interface VehicleSystemsParams {
   readonly components: readonly ComponentParams[];
   readonly batteries: readonly BatteryParams[];
   readonly converters: readonly ConverterParams[];
+}
+
+/**
+ * Ficha de energía y combustible de un vehículo. TODO sale de su catálogo `systems`: aquí no se inventa ninguna cifra. Lo que
+ * sólo gasta al actuar (un arma sin consumo fijo) también entra, para poder pedir su energía. Falla si un arma admite
+ * alimentación parcial: dispararía a medias.
+ */
+export function systemsParamsOf(config: VehicleConfig, catalog: VehicleCatalog): VehicleSystemsParams {
+  const parts = config.modules.map((m) => {
+    const def = findComponent(catalog, m.moduleId);
+    if (!def) throw new Error(`componente desconocido: ${m.moduleId}`);
+    return { id: m.instanceId, def };
+  });
+  return {
+    components: parts
+      .filter((p) => p.def.power?.passiveEUs || p.def.power?.perActionEU)
+      .map(({ id, def: { category, power, heat } }) => {
+        const demandQ = eusToQuantaPerTick(power!.passiveEUs ?? 0);
+        const minQ = power!.minEUs === undefined ? demandQ : eusToQuantaPerTick(power!.minEUs);
+        if (category === "weapon" && minQ !== demandQ) fail(`${id}: un arma no admite alimentación parcial`);
+        return { id, demandQ, minQ, priority: power!.priority ?? 0, ...(heat ? { heat } : {}) };
+      }),
+    batteries: parts.flatMap(({ id, def: { battery, capacityEU } }) =>
+      battery
+        ? [
+            {
+              id,
+              capacityQ: euToQuanta(capacityEU!),
+              maxChargeQ: eusToQuantaPerTick(battery.maxChargeEUs),
+              maxDischargeQ: eusToQuantaPerTick(battery.maxDischargeEUs),
+            },
+          ]
+        : [],
+    ),
+    converters: parts.flatMap(({ id, def: { converter, generationEUs } }) =>
+      converter
+        ? [
+            {
+              id,
+              maxOutputQ: eusToQuantaPerTick(generationEUs!),
+              efficiencyPermille: converter.efficiencyPermille,
+              source: converter.resource,
+              sourceUnitQ: euToQuanta(converter.euPerUnit),
+            },
+          ]
+        : [],
+    ),
+    burners: parts.flatMap(({ id, def: { fuelUse } }) =>
+      fuelUse ? [{ id, source: fuelUse.resource, unitsPerSecond: fuelUse.unitsPerSecond }] : [],
+    ),
+  };
 }
 
 // ───────────────────────────── Estado: cambia en la batalla y entra ENTERO en el hash ────────────────────────────
@@ -588,6 +642,11 @@ export function stepFuelUse(
 
 // ───────────────────────────────────────────── Estado de la batalla ──────────────────────────────────────────────
 
+const sortByContent = <T>(ops: readonly T[]): { op: T; text: string }[] =>
+  ops
+    .map((op) => ({ op, text: canonicalHashInput(op) }))
+    .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+
 /** Operación del motor aún sin número: lo pone `numberEngineOps` al aplicarla. */
 export type EngineOp = InventoryOp extends infer O ? (O extends InventoryOp ? Omit<O, "id"> : never) : never;
 
@@ -600,6 +659,10 @@ export interface BattleSystemsState {
   readonly inventory: InventoryState;
   readonly pendingOps: readonly EngineOp[];
 }
+
+/** Añade operaciones pendientes y las deja en su único orden: por contenido, no por quién llegó antes. */
+export const addPendingOps = (pending: readonly EngineOp[], more: readonly EngineOp[]): EngineOp[] =>
+  sortByContent([...pending, ...more]).map(({ op }) => op);
 
 /** Estado de batalla inicial. `undefined` si nadie guarda nada: así el hash de las batallas de hoy no cambia. */
 export const createBattleSystems = (inventory?: InventoryState): BattleSystemsState | undefined =>
@@ -614,15 +677,27 @@ export function normalizeBattleSystems(s: BattleSystemsState): BattleSystemsStat
   if (!Array.isArray(s.pendingOps)) fail("pendingOps debe ser una lista");
   checkStateValue(s.inventory, "inventory");
   checkStateValue(s.pendingOps, "pendingOps");
+  const order = s.pendingOps.map((op) => canonicalHashInput(op));
+  if (order.some((text, i) => i > 0 && order[i - 1] > text)) fail("pendingOps no está en orden");
   return structuredClone(s);
 }
 export const serializeBattleSystems = (s: BattleSystemsState): string => canonicalHashInput(normalizeBattleSystems(s));
 
-/** Lee el estado de la batalla y comprueba existencias, límites y contabilidad. Falla con `SystemsStateError`. */
-export function restoreBattleSystems(text: string, rules: InventoryRules): BattleSystemsState {
+/**
+ * Lee el estado de la batalla y comprueba existencias, límites, contabilidad y operaciones pendientes. Con `initial` (el
+ * inventario de salida, rehecho desde la versión congelada) comprueba además que es el de ESTA batalla. Falla con
+ * `SystemsStateError`: `invalid_state` si no tiene forma de estado y `state_mismatch` si no cuadra.
+ */
+export function restoreBattleSystems(
+  text: string,
+  rules: InventoryRules,
+  initial?: InventoryState,
+): BattleSystemsState {
   const { s, problems } = readState(() => {
     const s = normalizeBattleSystems(JSON.parse(text));
-    return { s, problems: auditInventory(rules, s.inventory) };
+    const [shape] = auditInventoryShape(rules, s.inventory);
+    if (shape) fail(shape);
+    return { s, problems: auditInventory(rules, s.inventory, { initial, pendingOps: s.pendingOps }) };
   });
   if (problems.length > 0) mismatch(problems[0]);
   return s;
@@ -635,10 +710,9 @@ export function restoreBattleSystems(text: string, rules: InventoryRules): Battl
 export function numberEngineOps(state: InventoryState, ops: readonly EngineOp[]): InventoryOp[] {
   const log = state.applied.find((a) => a.actor === ENGINE_ACTOR);
   const last = log ? Math.max(log.closedSeq, ...log.recent.map((r) => r.seq)) : 0;
-  return ops
-    .map((op) => ({ op, text: canonicalHashInput(op) }))
-    .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0))
-    .map(({ op }, i) => ({ ...op, id: { actor: ENGINE_ACTOR, seq: last + 1 + i } }) as InventoryOp);
+  return sortByContent(ops).map(
+    ({ op }, i) => ({ ...op, id: { actor: ENGINE_ACTOR, seq: last + 1 + i } }) as InventoryOp,
+  );
 }
 
 /** Lo que decide cuánto combustible queda. `consume` son los gastos ya pendientes; los de este tick aún no existen. */

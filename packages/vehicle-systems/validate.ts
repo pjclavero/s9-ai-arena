@@ -11,6 +11,7 @@ import {
   type ModuleCategory,
   type ModuleDefinition,
 } from "../module-catalog/types.js";
+import { TICK_HZ } from "../game-rules/constants.js";
 import { validateAmmo, validateLoadout, type Violation } from "../module-catalog/validator/index.js";
 import {
   contentMassMg,
@@ -52,6 +53,7 @@ export const VEHICLE_ISSUE_CODES = [
   "mount_link_invalid",
   "ammo_counted_twice",
   "ammo_not_applicable",
+  "weapon_underpowered",
 ] as const;
 export type VehicleIssueCode = (typeof VEHICLE_ISSUE_CODES)[number] | Violation["code"];
 
@@ -291,6 +293,22 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
         instanceId: m.instanceId,
         slot: m.slot,
       });
+    }
+  }
+
+  // ── un disparo se paga en UN tick: si las baterías y los generadores no dan tanto, el arma no dispararía nunca
+  if (catalog.model === "systems") {
+    let supplyEUs = 0;
+    for (const { def } of mounted.values()) supplyEUs += (def.battery?.maxDischargeEUs ?? 0) + (def.generationEUs ?? 0);
+    for (const [instanceId, { def, slot }] of mounted) {
+      if (def.category !== "weapon") continue;
+      const needEUs = (def.power?.perActionEU ?? 0) * TICK_HZ + (def.power?.passiveEUs ?? 0);
+      if (needEUs <= supplyEUs) continue;
+      add(
+        "weapon_underpowered",
+        `${def.name} no podría disparar: pide ${needEUs} EU/s al hacerlo y el vehículo da ${supplyEUs} como mucho`,
+        { instanceId, slot: slot.id },
+      );
     }
   }
 

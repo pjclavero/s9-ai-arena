@@ -1,0 +1,71 @@
+# Coste del motor: la base y la PR se miden en el MISMO trabajo, alternadas A-B-B-A. Informa; no es un contexto obligatorio.
+# Sólo falla si no se puede medir o si la batalla clásica cambia de hash.
+name: engine-cost
+
+on:
+  pull_request:
+    paths:
+      - "apps/arena-engine/src/**"
+      - "apps/arena-engine/scripts/engine-cost.ts"
+      - "packages/vehicle-systems/**"
+      - "packages/protocol/schemas/**"
+      - "example-bots/**"
+      - "sdks/**"
+      - ".github/workflows/engine-cost.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-cost-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Carpetas hermanas, cada una con sus dependencias: si una estuviera dentro de la otra, la medida saldría sesgada.
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - run: npm ci
+        working-directory: base
+      - run: npm ci
+        working-directory: candidate
+      - name: Medir A-B-B-A
+        working-directory: candidate
+        run: npx tsx apps/arena-engine/scripts/engine-cost.ts --base ../base --rounds 5 --out "$RUNNER_TEMP/engine-cost.md"
+      - name: Resumen
+        if: always()
+        run: cat "$RUNNER_TEMP/engine-cost.md" >> "$GITHUB_STEP_SUMMARY" || true
+
+  # Salida de la tanda 1 con los dos lenguajes de verdad.
+  trial-match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+      - run: python -m pip install -e sdks/python
+      - name: 1v1 de ensayo, Python contra JavaScript
+        env:
+          RUN_SLOW: "1"
+          PYTHON_BIN: python
+        run: npx vitest run example-bots/trial-vehicles-integration.test.ts

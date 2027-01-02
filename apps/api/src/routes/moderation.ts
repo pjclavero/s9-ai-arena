@@ -24,6 +24,7 @@ import { applyTransition } from "../services/bots.js";
 import { versionToJson } from "./bots.js";
 import { CatalogImmutableError, importCatalogVersion } from "../services/catalog.js";
 import { requireConfirmPhrase } from "../services/account-recovery.js";
+import { rejectTrialCatalog } from "../services/trial-catalog.js";
 import {
   assertCatalogModules,
   moderationReason,
@@ -102,6 +103,7 @@ export function moderationRoutes(db: Db, deps: ModerationDeps): Router {
   // Antes en routes/catalog.ts sólo con el rol. CONTRATO 0.37.0: x-reauth (la web importa desde Administración).
   defineOperation(router, "importCatalogVersion", async (req, res) => {
     await reauth(req);
+    rejectTrialCatalog(body(req)); // v2x:H
     const { catalogVersion, modules } = body(req);
     if (
       typeof catalogVersion !== "string" ||

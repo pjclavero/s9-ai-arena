@@ -85,6 +85,7 @@ import { SetupPage } from "./pages/SetupPage.js";
 import { AccessHelp, RecoveryKitAdminPage, RecoveryKitRedeemPage } from "./pages/RecoveryKitPages.js";
 import { LineupsPage } from "./pages/competition/LineupsPage.js"; // v1x:D · #/lineups
 import { MemoryPage } from "./pages/competition/MemoryPage.js";
+import { TrialPage } from "./pages/trial/TrialPage.js"; // v2x:H · #/trial
 
 /** Reglas de fábrica: las que usa el editor si no se pueden leer las vigentes (W-19). Al guardar decide la API. */
 const DEFAULT_RULES: { budgetCredits: number; forbiddenCategories: ModuleCategory[] } = {
@@ -214,6 +215,8 @@ export type StaticPanelRoute =
   | "formations"
   // v1x:F · memoria
   | "memory"
+  // v2x:H · catálogo de ensayo
+  | "trial"
   | "account"
   | "recoveryKit"
   | "admin";
@@ -265,6 +268,8 @@ export const STATIC_PANEL_ROUTES: ReadonlyArray<{ name: StaticPanelRoute; patter
   { name: "formations", pattern: /^#\/formations(?:[/?].*)?$/ },
   // v1x:F · memoria
   { name: "memory", pattern: /^#\/memory(?:[/?].*)?$/ },
+  // v2x:H · catálogo de ensayo
+  { name: "trial", pattern: /^#\/trial(?:\/[0-9a-f-]+)?\/?$/ },
   // V1-B · Mi cuenta (cambio de contraseña).
   { name: "account", pattern: /^#\/account\/?(?:\?.*)?$/ },
   // V1 ADM-SETUP · Administración → Kit de recuperación (estado y regeneración con reautenticación).
@@ -616,6 +621,13 @@ export function App() {
       // v1x:F · memoria
       case "memory":
         return <MemoryPage me={me!} route={route} />;
+      // v2x:H · apagado en Ajustes, la página no existe
+      case "trial":
+        return me!.trialCatalogAvailable ? (
+          <TrialPage me={me!} route={route} />
+        ) : (
+          <NotFoundPage route={route} loggedIn />
+        );
       case "account":
         return (
           <AccountPage
@@ -759,6 +771,7 @@ function ShellNav(props: {
               {link("#/lineups", "Alineaciones")}
             </span>
             {link("#/memory", "Memoria")}
+            {me.trialCatalogAvailable && link("#/trial", "Ensayo")}
             {link("#/tournaments", "Torneos")}
             {link("#/battles", "Batallas")}
             {link("#/replays", "Replays")}

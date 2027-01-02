@@ -1,0 +1,34 @@
+{
+  "name": "command-with-orders",
+  "kind": "valid",
+  "envelope": {
+    "proto": "arena/1",
+    "type": "COMMAND",
+    "seq": 1,
+    "tick": 303,
+    "payload": {
+      "forTick": 303,
+      "move": {
+        "throttle": 0.5,
+        "steer": 0
+      },
+      "orders": [
+        {
+          "orderId": "o1",
+          "action": "aim",
+          "component": "ring",
+          "mode": "angle",
+          "angleRad": 1.2,
+          "frame": "world"
+        },
+        {
+          "orderId": "o2",
+          "action": "aim",
+          "component": "ring_rear",
+          "mode": "rate",
+          "rateRads": -0.5
+        }
+      ]
+    }
+  }
+}

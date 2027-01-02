@@ -4,7 +4,7 @@
 
 Los equipos que amplían el vehículo (catálogo, percepción y combate, carga, simulación) comparten un contrato en [`packages/vehicle-systems`](../../packages/vehicle-systems/index.ts): tipos, funciones puras y dos vehículos de ejemplo.
 
-**Estado:** diseñado y probado como contrato. Nada de esto entra todavía en una batalla, en la API ni en la web. El catálogo de juego sigue siendo `mvp@1`.
+**Estado:** diseñado, probado y en uso en las prácticas con el [catálogo de ensayo](trial-catalog.md), apagado de fábrica. El catálogo de juego sigue siendo `mvp@1`.
 
 ## Índice
 
@@ -119,6 +119,7 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 | `mount_link_invalid` | vínculo a algo que no es una montura, o demasiados |
 | `ammo_counted_twice` | munición con el arma y además en un recipiente |
 | `ammo_not_applicable` | `ammo` en una pieza que no es un arma |
+| `weapon_underpowered` | baterías y generadores juntos no dan en un tick lo que pide un disparo (sólo en catálogos `systems`) |
 
 ## Compatibilidad
 

@@ -1,0 +1,21 @@
+{
+  "_why": "una montura se orienta por ángulo o por velocidad, no por las dos cosas a la vez",
+  "proto": "arena/1",
+  "type": "COMMAND",
+  "seq": 1,
+  "tick": 303,
+  "payload": {
+    "forTick": 303,
+    "orders": [
+      {
+        "orderId": "o1",
+        "action": "aim",
+        "component": "ring",
+        "mode": "angle",
+        "angleRad": 1,
+        "frame": "world",
+        "rateRads": 1
+      }
+    ]
+  }
+}

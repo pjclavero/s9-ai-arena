@@ -28,6 +28,16 @@ es que nadie capture la bandera por su lado.
 
 Loadout de referencia: arquetipo `heavy` (`packages/module-catalog/resolve/archetypes.ts`).
 
+## Centinela (`sentinel.py`)
+
+**Estrategia, en un párrafo.** El mismo bot que
+[`sentinel.js`](../javascript/sentinel.js), con la sintaxis de Python: enumera su
+propio vehículo, barre con cada montura mientras no ve a nadie y apunta por
+ángulo en cuanto su radar capta algo. En una batalla clásica usa la torreta de
+siempre. Guía: [Tu equipo pieza a pieza](../../docs/user/bots/equipo-propio.md).
+
+Loadout de referencia: arquetipo `gunner` (`packages/module-catalog/resolve/archetypes.ts`).
+
 ## Tests
 
 ```bash

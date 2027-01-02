@@ -9,6 +9,7 @@ import { currentRoles, planRoleChange, requireConfirmPhrase, setUserRoles } from
 import { requireStrongReauth } from "./auth.js";
 import type { RateLimiterLike } from "../middleware/shared-rate-limit.js";
 import { isUuid } from "../params.js";
+import { trialCatalogEnabled } from "../services/trial-catalog.js";
 import { twoFactorOn } from "../services/two-factor.js";
 
 export function userRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): Router {
@@ -22,6 +23,7 @@ export function userRoutes(db: Db, deps: { actionLimiter: RateLimiterLike }): Ro
       me.twoFactorEnabled = false;
       me.twoFactorAvailable = false;
     }
+    if (await trialCatalogEnabled(db)) me.trialCatalogAvailable = true;
     // ACC-2FA · cuántos códigos de recuperación le quedan (nunca cuáles): la web avisa cuando quedan pocos.
     if (me.twoFactorEnabled) me.recoveryCodesRemaining = recoveryCodesCount(user.recovery_codes);
     res.setHeader("Cache-Control", "private, no-store");

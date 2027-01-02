@@ -5,6 +5,7 @@ import { TRIAL_SYSTEMS, TRIAL_TRANSFER, trialSystemsOf } from "./examples/tick.j
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
 import { applyInventoryTick, auditInventory, type InventoryOp } from "./inventory.js";
 import {
+  addPendingOps,
   addHeat,
   allocatePower,
   createBattleSystems,
@@ -458,6 +459,25 @@ describe("los dos vehículos comunes con el inventario de J", () => {
     for (const text of ["{", "null", "{}", JSON.stringify({ ...good, inventory: { ...good.inventory, holders: 3 } })]) {
       expect(codeOf(() => restoreBattleSystems(text, rules))).toBe("invalid_state");
     }
+  });
+
+  it("los pendientes tienen un solo orden: `addPendingOps` lo pone y restaurar otro se rechaza", () => {
+    const { battle } = begin();
+    const ops: EngineOp[] = [3, 1, 2].map((units) => ({ op: "consume", from: tank("alfa"), units }));
+    const pendingOps = addPendingOps(addPendingOps([], ops.slice(0, 1)), ops.slice(1));
+    expect(pendingOps).toEqual(addPendingOps([], [...ops].reverse()));
+    const text = serializeBattleSystems({ ...battle, pendingOps });
+    expect(restoreBattleSystems(text, rules, battle.inventory).pendingOps).toEqual(pendingOps);
+    const shuffled = JSON.stringify({ ...JSON.parse(text), pendingOps: [...pendingOps].reverse() });
+    expect(codeOf(() => restoreBattleSystems(shuffled, rules))).toBe("invalid_state");
+  });
+
+  it("un estado coherente pero de otra batalla se rechaza con el inventario de salida", () => {
+    const { battle } = begin();
+    const text = serializeBattleSystems(battle);
+    const other = structuredClone(battle.inventory);
+    other.holders[0].fixed[0].massMg += 1;
+    expect(codeOf(() => restoreBattleSystems(text, rules, other))).toBe("state_mismatch");
   });
 
   it("un gasto pendiente del tick anterior ya no cuenta como combustible disponible", () => {

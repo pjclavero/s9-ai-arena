@@ -18,6 +18,7 @@ return {
 | `deployMine` | Soltar una mina. |
 | `modules` | Encender o apagar módulos. |
 | `radio` | Enviar mensajes de radio ([guía](radio.md)). |
+| `orders` | Orientar cada montura por separado. Sólo en batallas con sistemas del vehículo: ver [Tu equipo pieza a pieza](equipo-propio.md). |
 | `utility` | Reservado: **hoy no hay utilidades**. Si lo mandas, recibes un `rejected_action` con `utility_unavailable` por cada ranura; el resto de la orden se aplica. |
 | `debug` | Anotaciones tuyas para depurar (hasta 16 claves). La simulación las ignora por completo; sólo se guardan en tus replays privados. |
 
@@ -92,6 +93,7 @@ Si una orden incumple el contrato, **se descarta entera** y recibes un `rejected
 | `fire` | hasta 8 ranuras distintas |
 | `modules` | hasta 16 elementos, cada uno con `slot` y `enabled` |
 | `radio` | hasta 2 mensajes por orden |
+| `orders` | hasta 32; cada una se juzga por separado, así que una mal escrita no descarta el resto |
 | `debug` | hasta 16 claves |
 | Cualquier otro campo | no se permiten campos que no estén en esta tabla |
 

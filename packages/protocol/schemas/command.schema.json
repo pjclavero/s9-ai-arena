@@ -118,6 +118,49 @@
       }
     },
 
+    "orders": {
+      "type": "array",
+      "maxItems": 32,
+      "description": "Órdenes a piezas concretas. Sólo si WELCOME.vehicleSystems.active es true. Cada una se juzga por separado: una mal escrita no anula el resto del COMMAND y su respuesta llega en observation.systems.results.",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "mode", "angleRad", "frame"],
+            "description": "Orienta una montura hasta un ángulo y la mantiene ahí.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "aim" },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId" },
+              "mode": { "const": "angle" },
+              "angleRad": { "type": "number", "description": "Ángulo que se quiere alcanzar." },
+              "frame": {
+                "enum": ["hull", "world"],
+                "description": "hull = respecto al morro; world = respecto al mapa."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "mode", "rateRads"],
+            "description": "Gira una montura a una velocidad hasta nueva orden o hasta su tope.",
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "const": "aim" },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId" },
+              "mode": { "const": "rate" },
+              "rateRads": {
+                "type": "number",
+                "description": "Velocidad de giro en rad/s: positiva hacia la izquierda, 0 = quieta."
+              }
+            }
+          }
+        ]
+      }
+    },
+
     "debug": {
       "type": "object",
       "additionalProperties": true,

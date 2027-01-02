@@ -6,3 +6,6 @@ export * from "./validate-catalog.js";
 export * from "./control.js";
 export * from "./inventory.js";
 export * from "./tick.js";
+export * from "./battle-input.js";
+export * from "./cargo.js";
+export * from "./bot-adapter.js";

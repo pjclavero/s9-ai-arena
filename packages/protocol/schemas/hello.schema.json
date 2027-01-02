@@ -39,6 +39,13 @@
       "default": ["json"],
       "description": "Codificaciones que el bot admite. Reserva para la migración a binario (D5)."
     },
+    "vehicleSystems": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 99,
+      "description": "Opcional. Sólo lo envía un bot que sabe usar los sistemas del vehículo: la versión que entiende. Sin este campo, el bot no recibe ni puede enviar nada de ellos."
+    },
+
     "memorySchema": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
