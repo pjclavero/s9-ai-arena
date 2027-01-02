@@ -42,7 +42,7 @@ const VIDEO = join(dirname(fileURLToPath(import.meta.url)), "../../../tests/brow
 const BYTES = readFileSync(VIDEO);
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 const BASE = "/admin/streaming/recordings";
-const binary = (res: NodeJS.ReadableStream, done: (e: Error | null, b: Buffer) => void) => {
+const binary = (res: request.Response, done: (e: Error | null, b: Buffer) => void) => {
   const parts: Buffer[] = [];
   res.on("data", (c: Buffer) => parts.push(c));
   res.on("end", () => done(null, Buffer.concat(parts)));
@@ -83,7 +83,7 @@ const remove = (ids: unknown, confirm: unknown = true) =>
   request(app).post(`${BASE}/delete`).set(bearer(admin)).send({ ids, confirm });
 const audited = (action: string) => h.db("audit_log").where({ action }).orderBy("id");
 const appWith = (streamer: HttpStreamerClient | object, recordingsDir = dir) =>
-  createApp({ db: h.db, rateLimit: false, streamer: streamer as HttpStreamerClient, recordingsDir });
+  createApp({ db: h.db, streamer: streamer as HttpStreamerClient, recordingsDir });
 
 beforeAll(async () => {
   h = await startTestDb();
@@ -283,7 +283,7 @@ describe("listado", () => {
       .post(`${BASE}/delete`)
       .set(bearer(admin))
       .send({ ids: [id], confirm: true });
-    expect([r.status, r.body.code]).toEqual([503, "streamer_unavailable"]);
+    expect([r.status, r.body.error]).toEqual([503, "streamer_unavailable"]);
     expect(readdirSync(dir)).toEqual([name]);
 
     // Recién escrito y sin nadie que confirme que terminó: no se afirma que esté completa.
@@ -294,7 +294,7 @@ describe("listado", () => {
     const blind = appWith(new HttpStreamerClient("http://127.0.0.1:1", undefined), join(dir, "no-existe"));
     expect(await list("", blind)).toMatchObject({ count: 1, folderReadable: false, disk: null });
     const media = await request(blind).get(`${BASE}/${id}/media`).set(bearer(admin));
-    expect([media.status, media.body.code]).toEqual([503, "recordings_unavailable"]);
+    expect([media.status, media.body.error]).toEqual([503, "recordings_unavailable"]);
   });
 
   it("[REC_DESAPARECE] un vídeo que ya no está deja la lista; si vuelve, conserva id y protección", async () => {
@@ -421,7 +421,7 @@ describe("vídeo por HTTP", () => {
     put("2026-10-01T10:00:00.000Z");
     inProgress = new Set([name]);
     const r = await request(app).post(`${BASE}/${id}/access`).set(bearer(admin)).send({ purpose: "download" });
-    expect([r.status, r.body.code]).toEqual([409, "recording_in_progress"]);
+    expect([r.status, r.body.error]).toEqual([409, "recording_in_progress"]);
     expect((await media(id)).status).toBe(409);
   });
 
@@ -524,7 +524,7 @@ describe("proteger, borrar y limpiar", () => {
     await request(app)
       .put("/admin/streaming/settings")
       .set(bearer(admin))
-      .send({ version: s.body.settings.version, retention: { enabled: true, maxAgeDays: 1, maxTotalGb: null } })
+      .send({ version: s.body.settings.version, retention: { enabled: true, maxAgeDays: 1, maxTotalBytes: null } })
       .expect(200);
     const run = (dryRun: boolean) =>
       request(app).post("/admin/streaming/retention").set(bearer(admin)).send({ dryRun }).expect(200);
@@ -553,14 +553,14 @@ describe("proteger, borrar y limpiar", () => {
     };
     const oldApp = appWith(oldStreamer);
     const refused = await request(oldApp).post("/admin/streaming/retention").set(bearer(admin)).send({ dryRun: false });
-    expect([refused.status, refused.body.code]).toEqual([409, "streamer_outdated"]);
+    expect([refused.status, refused.body.error]).toEqual([409, "streamer_outdated"]);
     expect(sent).not.toContain("/recordings/retention");
     const c = await idOf(put("2026-10-03T10:00:00.000Z"));
     const del = await request(oldApp)
       .post(`${BASE}/delete`)
       .set(bearer(admin))
       .send({ ids: [c], confirm: true });
-    expect([del.status, del.body.code]).toEqual([409, "streamer_outdated"]);
+    expect([del.status, del.body.error]).toEqual([409, "streamer_outdated"]);
   });
 
   it("[REC_CARRERA] proteger y borrar se turnan: lo que se protegió antes no se borra después", async () => {

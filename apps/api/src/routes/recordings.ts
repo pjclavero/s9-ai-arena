@@ -73,10 +73,11 @@ export function recordingRoutes(db: Db, deps: RecordingsDeps): Router {
   const router = Router();
 
   defineOperation(router, "listStreamingRecordings", async (req, res) => {
-    const cursor = req.query.cursor;
+    const cursor = req.query.cursor as string | undefined;
     if (cursor !== undefined && typeof cursor !== "string") throw badRequest("cursor no válido");
+    const limit = parseLimit(req.query.limit);
     res.setHeader("Cache-Control", "no-store");
-    res.json(await listRecordings(db, deps, { filters: filtersOf(req), limit: parseLimit(req.query.limit), cursor }));
+    res.json(await listRecordings(db, deps, { filters: filtersOf(req), limit, cursor }));
   });
 
   defineOperation(router, "protectStreamingRecording", async (req, res) => {
