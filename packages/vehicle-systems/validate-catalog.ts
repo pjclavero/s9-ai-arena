@@ -5,14 +5,14 @@
  * exactas y no se pueden esquivar. No juzga el equilibrio: eso es de quien aprueba el catálogo.
  */
 import {
-  RESOURCE_FAMILIES,
-  VEHICLE_ZONES,
   type ChassisDef,
   type ComponentDef,
   type ContainerSpec,
   type ResourceFamily,
   type VehicleCatalog,
 } from "./catalog.js";
+import { TICK_HZ } from "../game-rules/constants.js";
+import { catalogShapeIssues, type ShapeIssue } from "./shape.js";
 import { HEAT_MAX_MILLI, PRIORITY_MAX } from "./tick.js";
 import { INSTANCE_ID_PATTERN, isUnits } from "./units.js";
 
@@ -62,16 +62,27 @@ const isMilli = (v: unknown) =>
 type Add = (code: CatalogIssue["code"], field: string, why: string) => void;
 type Need = (ok: boolean, field: string, why: string) => void;
 
-/** Lista vacía = coherente. */
+/** Lista vacía = coherente. Primero la forma exacta; si falla, no se mira nada más. */
 export function validateCatalog(catalog: VehicleCatalog): CatalogIssue[] {
+  const shape = catalogShapeIssues(catalog);
+  if (shape.length > 0) return shape.map((x) => shapeIssue(catalog, x));
   const issues: CatalogIssue[] = [];
-  try {
-    check(catalog, issues);
-  } catch {
-    // Falta una parte entera de una ficha o no es del tipo esperado.
-    issues.push({ code: "malformed", ref: "", field: "", message: "falta una parte del catálogo" });
-  }
+  check(catalog, issues);
   return issues;
+}
+
+/** Nombra la ficha por su identificador cuando lo tiene; si no, por su lugar en la lista. */
+function shapeIssue(catalog: unknown, { code, path, message }: ShapeIssue): CatalogIssue {
+  const [, group, index, rest] = /^(chassis|components|resources|containers)\.(\d+)(?:\.(.*))?$/.exec(path) ?? [];
+  let ref = "";
+  let field = path;
+  if (group !== undefined) {
+    const d = (catalog as Record<string, { id?: unknown; version?: unknown }[]>)[group][Number(index)];
+    const named = typeof d?.id === "string" && typeof d.version === "number";
+    ref = named ? `${d.id}@${d.version}` : `${group}.${index}`;
+    field = rest ?? "";
+  }
+  return { code, ref, field, message: `${ref || "catálogo"} · ${field || "ficha"}: ${message}` };
 }
 
 function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
@@ -81,10 +92,6 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
   const need: Need = (ok, field, why) => {
     if (!ok) add("invalid_number", field, why);
   };
-
-  if (typeof c.version !== "string" || c.version === "") add("malformed", "version", "falta la versión");
-  if (c.profile !== "trial" && c.profile !== "official") add("malformed", "profile", "perfil desconocido");
-  if (c.model !== "classic" && c.model !== "systems") add("malformed", "model", "modelo desconocido");
 
   const seen = new Set<string>();
   const enter = (d: { id: string; version: number }) => {
@@ -111,7 +118,6 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
 
   for (const r of c.resources) {
     enter(r);
-    if (!RESOURCE_FAMILIES.includes(r.family)) add("malformed", "family", "familia desconocida");
     need(positiveInt(r.massMgPerUnit), "massMgPerUnit", "debe ser un entero > 0");
     need(positiveInt(r.volumeMlPerUnit), "volumeMlPerUnit", "debe ser un entero > 0");
     need(positiveInt(r.unitsPerDisplay), "unitsPerDisplay", "debe ser un entero > 0");
@@ -139,6 +145,11 @@ function check(c: VehicleCatalog, issues: CatalogIssue[]): void {
     enter(d);
     massAndCost(d);
     need(positive(d.hp), "hp", "debe ser > 0");
+    if (d.category === "weapon") {
+      // La misma cuenta que hará `resolveVehicle`: así un vehículo legal siempre se puede construir.
+      const ticks = (d.rangeM * TICK_HZ) / d.projectileSpeedMs;
+      need(ticks >= 1 && Math.abs(ticks - Math.round(ticks)) <= 1e-9, "rangeM", "debe recorrerse en ticks enteros");
+    }
     if (c.model === "classic") {
       const block = SYSTEMS_BLOCKS.find((k) => d[k] !== undefined);
       if (block) add("inconsistent", block, "un catálogo clásico no lleva bloques nuevos");
@@ -163,9 +174,6 @@ function checkComponent(d: ComponentDef, familyOf: ReadonlyMap<string, ResourceF
   if (carrier) {
     need(positive(carrier.maxMassKg), "carrier.maxMassKg", "debe ser > 0");
     need(positiveInt(carrier.capacityMl), "carrier.capacityMl", "debe ser un entero > 0");
-    if (carrier.exposure !== "internal" && carrier.exposure !== "external") {
-      add("malformed", "carrier.exposure", "interior o exterior");
-    }
   }
   if (mount) {
     need(positive(mount.turretRateRads), "mount.turretRateRads", "debe ser > 0");
@@ -204,7 +212,7 @@ function checkComponent(d: ComponentDef, familyOf: ReadonlyMap<string, ResourceF
     // Más de 1000 milésimas sería energía gratuita.
     need(permille(converter.efficiencyPermille), "converter.efficiencyPermille", "de 1 a 1000");
     need(positive(converter.euPerUnit) && isMilli(converter.euPerUnit), "converter.euPerUnit", "> 0, tres decimales");
-    if (converter.source !== "fuel" || familyOf.get(converter.resource) !== "fuel") {
+    if (familyOf.get(converter.resource) !== "fuel") {
       add("unknown_ref", "converter.resource", "no es un combustible");
     }
   }
@@ -228,7 +236,6 @@ function checkComponent(d: ComponentDef, familyOf: ReadonlyMap<string, ResourceF
 function checkChassis(d: ChassisDef, add: Add, need: Need): void {
   need(positive(d.hullHp), "hullHp", "debe ser > 0");
   need(positive(d.radiusM), "radiusM", "debe ser > 0");
-  need(d.maxLoadKg === undefined || notNegative(d.maxLoadKg), "maxLoadKg", "debe ser ≥ 0");
   need(positive(d.structuralMaxMassKg), "structuralMaxMassKg", "falta o no es > 0");
   if (d.structuralMaxMassKg < d.massKg) add("inconsistent", "structuralMaxMassKg", "el chasis vacío ya lo supera");
 
@@ -238,12 +245,6 @@ function checkChassis(d: ChassisDef, add: Add, need: Need): void {
     if (!INSTANCE_ID_PATTERN.test(s.id)) add("invalid_ref", at, "nombre de ranura no válido");
     if (slots.has(s.id)) add("duplicate_ref", at, "ranura repetida");
     slots.add(s.id);
-    if (!VEHICLE_ZONES.includes(s.zone)) add("malformed", `${at}.zone`, "zona desconocida");
-    if (s.exposure !== "internal" && s.exposure !== "external") {
-      add("malformed", `${at}.exposure`, "interior o exterior");
-    }
-    need(isNumber(s.positionM.x) && isNumber(s.positionM.y), `${at}.positionM`, "dos números");
-    need(isNumber(s.facingRad), `${at}.facingRad`, "un número");
     if (s.mount) {
       need(
         positive(s.mount.turretRateRads) && isArc(s.mount.turretArcRad),
@@ -256,10 +257,8 @@ function checkChassis(d: ChassisDef, add: Add, need: Need): void {
   const zones = new Set<string>();
   for (const z of d.zones) {
     const at = `zones.${z.zone}`;
-    if (!VEHICLE_ZONES.includes(z.zone)) add("malformed", at, "zona desconocida");
     if (zones.has(z.zone)) add("duplicate_ref", at, "zona repetida");
     zones.add(z.zone);
-    need(isNumber(z.centerM.x) && isNumber(z.centerM.y), `${at}.centerM`, "dos números");
     if (!z.externalLoad) continue;
     need(positive(z.externalLoad.maxMassKg), `${at}.maxMassKg`, "debe ser > 0");
     need(positiveInt(z.externalLoad.maxVolumeMl), `${at}.maxVolumeMl`, "debe ser un entero > 0");

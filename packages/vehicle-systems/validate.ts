@@ -27,6 +27,7 @@ import {
   type VehicleSlotDef,
   type VehicleZone,
 } from "./catalog.js";
+import { configShapeIssues } from "./shape.js";
 import { INSTANCE_ID_PATTERN, isUnits, kgToMg, mgToKg, type InstanceId, type VersionedRef } from "./units.js";
 import { validateCatalog } from "./validate-catalog.js";
 
@@ -224,20 +225,6 @@ const RECOMPUTED: ReadonlySet<Violation["code"]> = new Set(["mass_exceeded", "bu
 const kg = (mg: number) => `${mgToKg(mg)} kg`;
 const baseOf = (ref: VersionedRef) => splitVersioned(ref).base;
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-/** ¿Tiene al menos la forma de una configuración? Lo que llega de fuera puede ser cualquier cosa. */
-function hasConfigShape(c: unknown): boolean {
-  const rows = (v: unknown, texts: string[]) =>
-    Array.isArray(v) && v.every((x) => isObject(x) && texts.every((k) => typeof x[k] === "string"));
-  return (
-    isObject(c) &&
-    typeof c.chassis === "string" &&
-    rows(c.modules, ["instanceId", "slot", "moduleId"]) &&
-    rows(c.carried, ["instanceId", "containerRef", "carrier"]) &&
-    rows(c.stock, ["container", "resourceRef"])
-  );
-}
-
 /** Nunca lanza: una configuración ilegal es un resultado. Lista vacía = legal. Los límites son inclusivos. */
 export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, rules: VehicleRules): VehicleIssue[] {
   const issues: VehicleIssue[] = [];
@@ -247,7 +234,10 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
   // Sobre un catálogo incoherente ninguna cuenta vale: se para aquí.
   const broken = validateCatalog(catalog);
   if (broken.length > 0) add("catalog_invalid", `Catálogo no válido: ${broken[0].message}`);
-  else if (!hasConfigShape(config)) add("malformed_config", "La configuración no tiene la forma esperada");
+  else {
+    const [first] = configShapeIssues(config);
+    if (first) add("malformed_config", `Configuración no válida · ${first.path || "raíz"}: ${first.message}`);
+  }
   if (issues.length > 0) return issues;
 
   if (config.catalogVersion !== catalog.version) {
@@ -396,13 +386,16 @@ export function validateVehicle(config: VehicleConfig, catalog: VehicleCatalog, 
   }
 
   // ── totales: sólo si todo resuelve; con piezas desconocidas la suma engañaría
-  let ledger: VehicleLedger;
-  try {
-    ledger = vehicleLedger(config, catalog);
-  } catch {
-    if (issues.length === 0) add("incompatible_chassis", "El vehículo no se puede resolver con este catálogo");
-    return issues;
-  }
+  const known = (ref: string) => findComponent(catalog, ref) !== undefined;
+  const modules = new Set(config.modules.map((m) => m.instanceId));
+  const resolves =
+    config.modules.every(
+      (m) => known(m.moduleId) && (!m.ammo || findComponent(catalog, m.ammo)?.category === "ammo"),
+    ) &&
+    config.carried.every((c) => findContainer(catalog, c.containerRef) && modules.has(c.carrier)) &&
+    config.stock.every((s) => findResource(catalog, s.resourceRef) && containers.has(s.container) && isUnits(s.units));
+  if (!resolves) return issues;
+  const ledger = vehicleLedger(config, catalog);
   const payload = ledger.massMg - kgToMg(chassis.massKg);
   if (chassis.maxLoadKg !== undefined && payload > kgToMg(chassis.maxLoadKg)) {
     add("mass_exceeded", `Carga de salida ${kg(payload)}, máximo ${chassis.maxLoadKg} kg`);

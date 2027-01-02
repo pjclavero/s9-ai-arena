@@ -68,7 +68,7 @@ Refrigeración y alternador no están en las fichas: se añadirán con la tanda 
 - `classic` es el de hoy: genera energía sin gastar combustible y no lleva ningún bloque nuevo.
 - `systems` es el nuevo: toda generación gasta combustible.
 
-`validateCatalog` rechaza la mezcla. Comprueba además referencias, números enteros y positivos, y que ningún recipiente ocupe menos de lo que le cabe. Si el catálogo no pasa, `validateVehicle` responde `catalog_invalid` y no hace más cuentas.
+`validateCatalog` rechaza la mezcla. Comprueba además referencias, números enteros y positivos, y que ningún recipiente ocupe menos de lo que le cabe. Antes mira la forma exacta (`shape.ts`): tipos, listas, campos desconocidos y topes, que garantizan sumas exactas. La configuración pasa por la misma comprobación. Si el catálogo no pasa, `validateVehicle` responde `catalog_invalid` y no hace más cuentas.
 
 ## Unidades
 
@@ -127,7 +127,7 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 
 | Equipo | Ficheros |
 |---|---|
-| H | `units.ts`, `catalog.ts`, `validate.ts`, `validate-catalog.ts`, `index.ts`, `examples/vehicles.ts`, `connection.test.ts` |
+| H | `units.ts`, `catalog.ts`, `shape.ts`, `validate.ts`, `validate-catalog.ts`, `index.ts`, `examples/vehicles.ts`, `connection.test.ts` |
 | I | `control.ts`: capacidades, órdenes, observaciones y señales |
 | J | `inventory.ts`: reservar, consumir, mover, cancelar y recuperar |
 | K | `tick.ts`: orden del tick, estado mínimo, serialización y hash |

@@ -274,7 +274,7 @@ describe("validateCatalog", () => {
       "inconsistent structuralMaxMassKg",
     ],
     ["sin masa máxima", (c) => delete c.chassis[0].structuralMaxMassKg, "invalid_number structuralMaxMassKg"],
-    ["sin lista de recursos", (c) => delete c.resources, "malformed "],
+    ["sin lista de recursos", (c) => delete c.resources, "malformed resources"],
   ])("%s", (_, change, expected) => {
     const catalog = edit(EXAMPLE_CATALOG, (c) => void change(c));
     expect(validateCatalog(catalog).map((i) => `${i.code} ${i.field}`)).toEqual([expected]);
