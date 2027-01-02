@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       plan:
-        description: "short, long (45.000 ticks), systems (antes y después), bisect o release"
+        description: "short, long (45.000 ticks), systems (antes y después), bisect, release (12 largas en un proceso) o containers (8 bots reales)"
         type: choice
-        options: [short, long, systems, bisect, release]
+        options: [short, long, systems, bisect, release, containers]
         default: short
       base:
-        description: "SHA completo con el que se compara"
-        required: true
+        description: "SHA completo con el que se compara; containers no lo usa"
+        default: ""
       also:
         description: "bisect: más SHA completos, separados por espacios"
         default: ""
@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   bench:
+    if: inputs.plan != 'containers'
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -54,7 +55,7 @@ jobs:
           cache-dependency-path: candidate/package-lock.json
       - name: Preparar las copias
         run: |
-          for sha in $BASE $ALSO; do
+          for sha in "${BASE:-falta}" $ALSO; do
             [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::hace falta un SHA completo"; exit 1; }
             git -C candidate worktree add --detach "$GITHUB_WORKSPACE/$sha" "$sha"
             (cd "$sha" && npm ci --no-audit --no-fund)
@@ -76,3 +77,42 @@ jobs:
           name: engine-bench-${{ inputs.plan }}-${{ github.sha }}
           path: ${{ runner.temp }}/bench
           retention-days: 90
+
+  # 4v4 a ritmo real, clásico y con sistemas: los límites de cada bot los pone el sandbox; los del worker, systemd.
+  containers:
+    if: inputs.plan == 'containers'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DOCKER_SOCKET: /var/run/docker.sock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Imágenes de la rama y red de los bots
+        run: |
+          out="$RUNNER_TEMP/sdk"
+          bash tests/sdk-containers/run.sh prepare "$out" rama
+          echo "RUNTIME_DIGESTS_LOCK=$out/DIGESTS.lock" >> "$GITHUB_ENV"
+          echo "S9_SANDBOX_ADVERTISE_HOST=$(cat "$out/engine-host")" >> "$GITHUB_ENV"
+      - name: Medir con los límites del tournament-worker (2 CPU, 1 GiB, heap de 640 MiB)
+        run: |
+          nproc; free -m
+          sudo -E systemd-run --scope --quiet --uid="$(id -u)" -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
+            env "PATH=$PATH" "HOME=$HOME" NODE_OPTIONS=--max-old-space-size=640 \
+            npx tsx apps/tournament-worker/scripts/containers-bench.ts --out "$RUNNER_TEMP/bench"
+      - name: Resumen
+        if: always()
+        run: cat "$RUNNER_TEMP"/bench/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-bench-containers-${{ github.sha }}
+          path: ${{ runner.temp }}/bench
+          retention-days: 90
+      - name: Limpieza
+        if: always()
+        run: bash tests/sdk-containers/run.sh cleanup

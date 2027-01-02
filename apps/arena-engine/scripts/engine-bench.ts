@@ -47,7 +47,14 @@ interface Sample {
   }[];
   recipeBytes: number;
   viewBytes: number;
-  released: { heapMb: number; descriptors: number; tempFiles: number; physicsFreed: boolean };
+  released: {
+    heapMb: number;
+    externalMb: number;
+    rssMb: number;
+    descriptors: number;
+    tempFiles: number;
+    physicsFreed: boolean;
+  };
   finalHash: string;
 }
 
@@ -260,6 +267,8 @@ async function battle(job: Job, dir: string): Promise<Sample> {
     viewBytes,
     released: {
       heapMb: (process.memoryUsage().heapUsed - before.heap) / MB,
+      externalMb: process.memoryUsage().external / MB,
+      rssMb: process.memoryUsage().rss / MB,
       descriptors: descriptors() - before.fd,
       tempFiles: files(dir).filter((f) => !/\.s9[rv](\.part)?$/.test(f)).length,
       physicsFreed,
@@ -429,16 +438,17 @@ async function main(): Promise<void> {
     }
   } else if (plan === "release") {
     for (const kind of ["classic", "systems"] as const) {
-      const runs = measure({ root: here, kind, perSide: 4, ticks: 1500 }, 12);
+      // El worker es un proceso duradero: una fuga es lo que suma cada batalla, no lo que crece la primera.
+      const runs = measure({ root: here, kind, perSide: 4, ticks: 45_000 }, 12);
       const rows = runs.map(
-        ({ rssPeakMb, released: r }, i) =>
-          `| ${i + 1} | ${n(rssPeakMb)} | ${n(r.heapMb)} | ${r.descriptors} | ${r.tempFiles} | ${r.physicsFreed ? "sí" : "NO"} |`,
+        ({ rssPeakMb, curve, released: r }, i) =>
+          `| ${i + 1} | ${n(curve[0].rssMb)} | ${n(rssPeakMb)} | ${n(r.rssMb)} | ${n(r.heapMb)} | ${n(r.externalMb)} | ${r.descriptors} | ${r.tempFiles} | ${r.physicsFreed ? "sí" : "NO"} |`,
       );
       const head = [
-        `### 12 batallas 4v4 seguidas en el mismo proceso · ${kind}`,
+        `### 12 batallas 4v4 de 45.000 ticks seguidas en el mismo proceso · ${kind}`,
         "",
-        "| Batalla | RSS máx. MB | Heap que queda MB | Descriptores | Temporales | Física liberada |",
-        "|---|---|---|---|---|---|",
+        "| Batalla | RAM en la primera décima MB | RAM máx. MB | RAM al liberarla MB | Heap que añade MB | Fuera del heap MB | Descriptores | Temporales | Física liberada |",
+        "|---|---|---|---|---|---|---|---|---|",
       ];
       say({ kind, runs }, [...head, ...rows, ""].join("\n"));
     }
