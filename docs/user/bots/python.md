@@ -52,6 +52,8 @@ rumbo = angle_to(me["position"], blanco["position"])    # ángulo absoluto hacia
 giro = angle_diff(me["heading"], rumbo)                 # cuánto girar, en [-π, π]
 ```
 
+- Para las batallas con sistemas del vehículo: `find_components`, `available_units`, `self.aim` y `self.spin`. Ver [Tu equipo pieza a pieza](equipo-propio.md).
+
 ## Qué puedes importar
 
 La plataforma analiza tu código antes de ejecutarlo. Puedes usar la **biblioteca estándar de Python** salvo los módulos que dan acceso al sistema, y los paquetes `arena_sdk`, `websocket-client` y `numpy`.

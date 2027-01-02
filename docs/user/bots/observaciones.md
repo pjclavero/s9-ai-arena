@@ -19,6 +19,7 @@ En cada ciclo de decisión recibes una **observación** (`OBSERVATION`): tu esta
 | `self` | sí | Tu propio estado (abajo). |
 | `sensors` | no | Un bloque por cada sensor **operativo**. Ver [Sensores](sensores.md). Si no tienes ninguno, la clave no existe. |
 | `radio` | no | Mensajes de radio que te llegan en este ciclo. Ver [Radio](radio.md). |
+| `systems` | no | Tu vehículo pieza a pieza, con existencias y masa. Sólo en batallas con sistemas del vehículo: ver [Tu equipo pieza a pieza](equipo-propio.md). |
 | `score` | no | Marcador público del modo, por bando (`{"red": 1, "blue": 0}`). |
 | `objectives` | no | Estado público de banderas y zonas. Ver [Objetivos](objetivos.md). |
 

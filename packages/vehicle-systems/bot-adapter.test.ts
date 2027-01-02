@@ -207,3 +207,21 @@ describe("las órdenes del bot", () => {
     expect(first.ring.mode).toBe("angle");
   });
 });
+
+describe("la guía para autores de bots", () => {
+  const guide = readFileSync(new URL("../../docs/user/bots/equipo-propio.md", import.meta.url), "utf8");
+
+  it("explica cada campo y cada capacidad, y no cita motivos que no existen", () => {
+    const { systems } = JSON.parse(readFileSync(new URL("observation.schema.json", schemas), "utf8")).properties;
+    const component = systems.properties.components.items.properties;
+    const fields = [systems, systems.properties.status, component.mount, component.store].flatMap((x) =>
+      Object.keys(x.properties),
+    );
+    for (const name of [...fields, ...Object.keys(component), ...CAPABILITIES])
+      expect(guide, name).toContain(`\`${name}\``);
+    const table = guide.split("| `code` | Qué significa |")[1].split("\n\n")[0];
+    const cited = [...table.matchAll(/`([a-z_]+)`/g)].map((m) => m[1]);
+    expect(cited.length).toBeGreaterThan(8);
+    for (const code of cited) expect(Object.keys(ORDER_CODES)).toContain(code);
+  });
+});

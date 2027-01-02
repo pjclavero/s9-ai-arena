@@ -41,6 +41,8 @@ bot                                    motor
 
 `MEMORY` es opcional y sólo se admite después de `SHUTDOWN`. Un bot que no declara `memorySchema` en `HELLO` no recibe ni envía nada nuevo: ver [memoria de los bots](../../docs/technical/bot-memory.md).
 
+`HELLO.vehicleSystems` es opcional. Un bot que lo declara recibe `WELCOME.vehicleSystems`, que dice si la batalla tiene sistemas del vehículo; si los tiene, también `OBSERVATION.systems`, y puede mandar `COMMAND.orders`. Las órdenes se juzgan una a una: el servidor las separa del `COMMAND` antes de validarlo. Un bot que no lo declara no recibe ni envía nada nuevo: ver [equipo propio](../../docs/user/bots/equipo-propio.md).
+
 Todos viajan dentro del [envelope](schemas/envelope.schema.json):
 
 ```json
@@ -50,7 +52,7 @@ Todos viajan dentro del [envelope](schemas/envelope.schema.json):
 ## Uso
 
 ```bash
-# Suite completa: 24 ejemplos válidos deben pasar, 27 inválidos deben ser rechazados
+# Suite completa: 26 ejemplos válidos deben pasar, 29 inválidos deben ser rechazados
 node scripts/validate.js
 
 # Validar un documento concreto

@@ -17,6 +17,7 @@ const UPLOADABLE = [
   "sdks/javascript/tests/tutorial-bot.js",
   "example-bots/javascript/gunner.js",
   "example-bots/javascript/miner.js",
+  "example-bots/javascript/sentinel.js",
 ];
 
 describe("UX-05 · bots JavaScript documentados = JavaScript que el build acepta", () => {

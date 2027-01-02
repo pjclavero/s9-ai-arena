@@ -77,6 +77,7 @@ Es la ficha de tu batalla. Guárdate en `on_welcome` lo que vayas a necesitar:
 | `vehicle` | **Tu loadout ya resuelto**: `chassis` (`hullHp`, `radiusM`), `modules` (cada uno con su `slot`, `moduleId`, `category` y `specs` con sus prestaciones), `massKg` y `energy` (`capacityEU`, `generationEUs`). |
 | `map` | `mapId`, `mapVersion`, `widthM` y `heightM` (el ancho y el largo), y las listas `spawns` y `bases` (cada elemento con `team` y `position`). **No** trae los muros ni las cajas: para esquivarlos tienes que usar el lidar. |
 | `memory` | Lo que guardaste en batallas anteriores. Sólo está si tu bot usa memoria y la batalla la permite: ver [Memoria entre batallas](memoria.md). |
+| `vehicleSystems` | Si tu vehículo tiene sistemas que se manejan pieza a pieza (`active`). Sólo está si tu bot dice que sabe usarlos: ver [Tu equipo pieza a pieza](equipo-propio.md). |
 | `versions` | Versiones del motor, las reglas, el catálogo y el protocolo. |
 
 El `slot` de cada módulo de `vehicle.modules` es el nombre que usarás en tus órdenes: por ejemplo, `fire: ["turret_main"]` dispara el arma montada en la ranura `turret_main`. **No supongas** que se llama así: tu loadout puede ser distinto. Busca los módulos por su `category` (`weapon`, `sensor`, `radio`, `mine`…), como hacen los [ejemplos](ejemplos.md).

@@ -19,7 +19,8 @@ from typing import Any
 
 import websocket  # paquete "websocket-client"
 
-from .types import Command, Event, MemoryChanges, Observation, Shutdown, Welcome
+from .systems import VEHICLE_SYSTEMS_VERSION, json_number
+from .types import Command, Event, MemoryChanges, Observation, Order, Shutdown, Welcome
 
 PROTO = "arena/1"
 MEMORY_SCHEMA_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -32,6 +33,9 @@ class ArenaBot:
     # bot con la misma etiqueta comparten formato de datos. Con None, el bot no usa memoria.
     memory_schema: str | None = None
 
+    # Ponlo a True para ver tu vehículo pieza a pieza y dar órdenes a cada montura, si la batalla lo permite.
+    vehicle_systems: bool = False
+
     def __init__(self, bot_id: str, bot_version: str = "0.1.0", sdk_name: str = "arena-sdk-python"):
         self.bot_id = bot_id
         self.bot_version = bot_version
@@ -43,6 +47,7 @@ class ArenaBot:
         self._decision_every_n_ticks = 3  # valor por defecto hasta que llegue WELCOME
         self.welcome: Welcome | None = None
         self._can_save_memory = False
+        self._order_count = 0
 
     # ------------------------------------------------------------ ciclo de vida
     def on_welcome(self, welcome: Welcome) -> None:
@@ -70,6 +75,29 @@ class ArenaBot:
         self._send("MEMORY", {k: v for k, v in parts.items() if v is not None})
         return True
 
+    # ------------------------------------------------- sistemas del vehículo
+    @property
+    def systems_active(self) -> bool:
+        """True = esta batalla tiene sistemas y recibes observation['systems']. En una batalla clásica, False."""
+        return self.welcome is not None and self.welcome.get("vehicleSystems", {}).get("active") is True
+
+    def aim(self, component: str, angle_rad: float, frame: str = "world") -> Order:
+        """Orden de orientar una montura hasta un ángulo: respecto al mapa ("world") o al morro ("hull").
+
+        No envía nada: devuélvela en "orders". La respuesta llega en observation["systems"]["results"]
+        con el mismo orderId."""
+        return {"orderId": self._next_order_id(), "action": "aim", "component": component,
+                "mode": "angle", "angleRad": json_number(angle_rad), "frame": frame}
+
+    def spin(self, component: str, rate_rads: float) -> Order:
+        """Orden de girar una montura a una velocidad, en rad/s: positiva hacia la izquierda, 0 = quieta."""
+        return {"orderId": self._next_order_id(), "action": "aim", "component": component,
+                "mode": "rate", "rateRads": json_number(rate_rads)}
+
+    def _next_order_id(self) -> str:
+        self._order_count += 1
+        return f"o{self._order_count}"
+
     # ------------------------------------------------------------------- run()
     def run(self, url: str, battle_token: str) -> None:
         """Conecta, hace el handshake y corre el bucle hasta SHUTDOWN o desconexión."""
@@ -86,6 +114,8 @@ class ArenaBot:
             }
             if self.memory_schema is not None:
                 hello["memorySchema"] = self.memory_schema
+            if self.vehicle_systems:
+                hello["vehicleSystems"] = VEHICLE_SYSTEMS_VERSION
             self._send("HELLO", hello)
             self._loop()
         finally:
@@ -135,6 +165,9 @@ class ArenaBot:
 
     def _handle_observation(self, observation: Observation) -> None:
         command = dict(self.on_observation(observation) or {})
+        # Sin sistemas en esta batalla, las órdenes no se envían: el resto del comando vale igual.
+        if not (command.get("orders") is not None and self.systems_active):
+            command.pop("orders", None)
         for_tick = observation["tick"] + self._decision_every_n_ticks
         command["forTick"] = for_tick
         self._send("COMMAND", command, tick=for_tick)

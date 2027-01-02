@@ -32,6 +32,19 @@ explícita: sembrar en su ruta de avance conocida, no en un pasillo detectado.
 
 Loadout de referencia: arquetipo `miner` (`packages/module-catalog/resolve/archetypes.ts`).
 
+## Centinela (`sentinel.js`)
+
+**Estrategia, en un párrafo.** Enumera su propio vehículo y mueve cada montura
+por separado: barre a velocidad constante mientras no ve a nadie y apunta por
+ángulo en cuanto su radar capta algo. Dispara sólo cuando el arma ya está
+encarada y afloja la marcha con poco combustible. En una batalla clásica usa la
+torreta de siempre. Es el mismo bot que
+[`sentinel.py`](../python/sentinel.py): con las mismas observaciones envían los
+mismos mensajes (`sdks/shared-contract-tests/systems-scenario.json`). Guía:
+[Tu equipo pieza a pieza](../../docs/user/bots/equipo-propio.md).
+
+Loadout de referencia: arquetipo `gunner` (`packages/module-catalog/resolve/archetypes.ts`).
+
 ## Tests
 
 ```bash
