@@ -8,6 +8,7 @@
  * Los topes no son equilibrio: garantizan que toda suma de una configuración legal cabe en un entero exacto.
  */
 import {
+  DRIVE_ROLES,
   RESOURCE_FAMILIES,
   VEHICLE_ZONES,
   type BatteryDef,
@@ -23,12 +24,14 @@ import {
   type RepairKitDef,
   type ResourceDef,
   type RotatingMountDef,
+  type TerrainDef,
   type VehicleCatalog,
   type VehicleConfig,
   type VehicleModuleEntry,
   type VehicleSlotDef,
 } from "./catalog.js";
 import type { SignalChannel, SignalSignature } from "./control.js";
+import type { TerrainArea } from "./battle-input.js";
 import type { HeatParams } from "./tick.js";
 
 export interface ShapeIssue {
@@ -53,6 +56,8 @@ export const SHAPE_LIMITS = {
   text: 500,
   /** Entradas de cada lista de una configuración. */
   entries: 64,
+  /** Zonas de terreno de una batalla y terrenos de un catálogo. */
+  terrains: 64,
 } as const;
 
 // ─────────────────────────────────────── Piezas ─────────────────────────────────────────────────
@@ -264,6 +269,8 @@ const component = record<ComponentDef>({
   ),
   heat: optional(record<HeatParams>({ milliPerEU: num, coolMilliPerTick: num, shutdownMilli: num, restartMilli: num })),
   fuelUse: optional(record<ComponentDef["fuelUse"]>({ resource: text, unitsPerSecond: num })),
+  driveRole: optional(oneOf(...DRIVE_ROLES)),
+  penetration: optional(num),
 });
 
 const obstruction: Shape = (v, path, report) => {
@@ -282,6 +289,7 @@ const chassis = record<ChassisDef>({
   hullHp: num,
   radiusM: num,
   structuralMaxMassKg: massKg,
+  signature: optional(signature),
   slots: list(
     record<VehicleSlotDef>({
       id: text,
@@ -318,7 +326,26 @@ const catalogShape = record<VehicleCatalog>({
   components: list(component),
   resources: list(resource),
   containers: list(portable),
+  terrains: optional(
+    list(
+      record<TerrainDef>({
+        id: text,
+        version: num,
+        name: text,
+        gripPermille: num,
+        dragPermille: num,
+        fuelPermille: num,
+        noisePermille: num,
+      }),
+      SHAPE_LIMITS.terrains,
+    ),
+  ),
 });
+
+const terrainShape = list(
+  record<TerrainArea>({ terrain: versionedRef, min: point, max: point }),
+  SHAPE_LIMITS.terrains,
+);
 
 // ─────────────────────────────────────── Configuración ──────────────────────────────────────────
 
@@ -358,3 +385,5 @@ const issuesOf = (shape: Shape, v: unknown): ShapeIssue[] => {
 export const catalogShapeIssues = (v: unknown): ShapeIssue[] => issuesOf(catalogShape, v);
 /** Lista vacía = tiene la forma exacta de una configuración. */
 export const configShapeIssues = (v: unknown): ShapeIssue[] => issuesOf(configShape, v);
+/** Lista vacía = tiene la forma exacta de las zonas de terreno de una batalla. */
+export const terrainShapeIssues = (v: unknown): ShapeIssue[] => issuesOf(terrainShape, v);
