@@ -6,6 +6,7 @@ import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, LiveStatus, Panel } from "../../ui/primitives.js";
 import { NumberField } from "../competition/ScoringEditor.js";
 import { differences, fieldsOf, GROUPS, nameIn, refOf, withField, type Def, type Group } from "./catalog-fields.js";
+import { PracticeForm } from "./PracticeForm.js";
 import { VehicleEditor } from "./VehicleEditor.js";
 
 interface VariantSummary {
@@ -151,6 +152,7 @@ function VariantPage({ id, me }: { id: string; me: Me }) {
             />
             <Compare variant={v} />
             <VehicleEditor variant={v} me={me} />
+            <PracticeForm variant={v} me={me} />
             <CreateVariant content={v.content} />
           </>
         )}

@@ -13,7 +13,6 @@ import { createApp } from "./app.js";
 import { FakeBotManager } from "./services/bot-manager.js";
 import { frozenTrialBattle, TRIAL_LIMITS } from "./services/trial-catalog.js";
 import { createPublishedBot, type TestBot } from "../../tournament-worker/src/testing/fixtures.js";
-import { makeEngineExecutor } from "../../tournament-worker/src/engine-executor.js";
 import { TRIAL_CATALOG_ENABLED } from "../../../packages/system-settings/operation-settings.js";
 import { canonicalHashInput } from "../../../packages/competition/contracts.js";
 import { sha256Hex } from "../../../packages/competition/memory.js";
@@ -168,6 +167,9 @@ describe("variantes", () => {
     await fails(save({ ...c.content, x: "y".repeat(TRIAL_LIMITS.catalogBytes) }), 400, "bad_request");
     for (const name of [undefined, "", "  ", "x".repeat(61), 3, "a\0"])
       await fails(call("post", "/trial/catalogs", { name }), 400, "bad_request");
+    await fails(call("post", "/trial/catalogs", { name: "x", content: null }), 400, "bad_request");
+    for (const name of ["a\\u0000", "a\\\\ud800"]) expect((await variant(name)).name).toBe(name);
+    await fails(call("post", "/trial/catalogs", { name: "a\\\0" }), 400, "bad_request");
     expect((await ok("get", `/trial/catalogs/${c.id}`)).latestVersion).toBe(1);
   });
 
@@ -379,21 +381,6 @@ describe("batalla de práctica", () => {
     }
     const plain = await ok("post", "/battles", battle(mine));
     await fails(call("get", `/battles/${plain.id}/vehicles`), 404, "not_found");
-  });
-
-  it("[ENS_MOTOR] el worker nunca la juega ignorando los vehículos, y dice por qué", async () => {
-    const { trial } = await ready();
-    const created = await ok("post", "/battles", battle(mine, trial));
-    const exec = makeEngineExecutor({ db: worker, agentResolver: () => () => null } as never);
-    const run = async () =>
-      exec({
-        battle: await worker("battles").where({ id: created.id }).first(),
-        participants: await worker("participants").where({ battle_id: created.id }),
-        adminDisqualified: [],
-      } as never);
-    await expect(run()).rejects.toThrow("el motor todavía no juega con el catálogo de ensayo");
-    await turn(false);
-    await expect(run()).rejects.toThrow("desactivado en Ajustes");
   });
 });
 

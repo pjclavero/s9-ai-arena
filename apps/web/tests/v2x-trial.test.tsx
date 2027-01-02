@@ -233,6 +233,68 @@ describe("[WEB_ENS_VEHICULO] montar el vehículo", () => {
   });
 });
 
+describe("[WEB_ENS_JUGAR] lanzar la práctica", () => {
+  const vehicle = (revision: number, catalogVersion = 1) => ({
+    id: `v${revision}`,
+    revision,
+    catalogId: ID,
+    catalogVersion,
+    config: VEHICLE_HOLD,
+    totals: EXAMPLE_TOTALS,
+  });
+  beforeEach(() => {
+    const bot = (id: string, name: string, latestPublishedVersion: number | null = 3) => ({
+      id,
+      name,
+      ownerId: "u1",
+      latestPublishedVersion,
+    });
+    routes["GET /bots?limit=100"] = { items: [bot("b1", "Zorro"), bot("b2", "Lince"), bot("b3", "Nuevo", null)] };
+    routes["GET /bots/b1/vehicles"] = { items: [vehicle(2), vehicle(1)] };
+    routes["GET /bots/b2/vehicles"] = { items: [vehicle(4, 9), vehicle(3)] };
+    routes["GET /maps?limit=100"] = {
+      items: [
+        { mapId: "m0", version: 1, state: "published", modeCompatibility: { deathmatch: { ok: false } } },
+        { mapId: "m1", version: 2, state: "published", modeCompatibility: { deathmatch: { ok: true } } },
+      ],
+    };
+    routes["GET /rulesets"] = { items: [{ id: "dm", mode: "deathmatch" }] };
+  });
+
+  it("manda la versión publicada y el vehículo de cada bot, sin reaparición, y abre la batalla", async () => {
+    routes["POST /battles"] = { id: "x1" };
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Lanzar la batalla" }));
+    await waitFor(() => expect(window.location.hash).toBe("#/battles/x1"));
+    expect(sent()[0][2]).toEqual({
+      mode: "deathmatch",
+      rulesetId: "dm",
+      rules: { preset: "duel", teamSize: 1 },
+      mapId: "m1",
+      mapVersion: 2,
+      participants: [
+        { botId: "b1", version: 3, team: "red" },
+        { botId: "b2", version: 3, team: "blue" },
+      ],
+      trial: {
+        vehicles: [
+          { botId: "b1", revision: 2 },
+          { botId: "b2", revision: 3 },
+        ],
+      },
+    });
+  });
+
+  it("el mismo bot dos veces no se puede, y con un solo vehículo de esta versión dice qué falta", async () => {
+    show();
+    pick(await screen.findByLabelText("Bot 2"), "b1");
+    expect((screen.getByRole("button", { name: "Lanzar la batalla" }) as HTMLButtonElement).disabled).toBe(true);
+    routes["GET /bots/b2/vehicles"] = { items: [vehicle(4, 9)] };
+    fireEvent.click(screen.getByRole("button", { name: "Actualizar la lista" }));
+    expect(await screen.findByText(/Necesitas dos bots publicados/)).toBeTruthy();
+  });
+});
+
 it("[WEB_ENS_RUTA] la ruta es la de la página, y nada parecido", () => {
   expect(matchStaticPanelRoute("#/trial")).toBe("trial");
   expect(matchStaticPanelRoute(`#/trial/${ID}`)).toBe("trial");

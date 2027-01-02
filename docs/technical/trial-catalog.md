@@ -4,7 +4,7 @@
 
 Permite probar piezas y vehículos nuevos (depósitos, bodegas, bidones, monturas giratorias) en **batallas de práctica**, con los números que elija quien prueba. No toca el catálogo de juego, los montajes actuales ni la competición. El contrato de piezas y vehículos está en [vehicle-systems.md](vehicle-systems.md).
 
-**Estado:** implementados y probados el interruptor, la base de datos, la API y la copia congelada de cada batalla. **El motor todavía no la juega**: una práctica de ensayo falla al empezar, con el motivo. La pantalla «Ensayo» (`#/trial`) crea y compara variantes y monta vehículos ([guía de uso](../user/trial.md)).
+**Estado:** implementados y probados el interruptor, la base de datos, la API, la copia congelada de cada batalla, la pantalla «Ensayo» (`#/trial`, [guía de uso](../user/trial.md)) y el worker, que la juega con [el motor](vehicle-systems-tick.md).
 
 ## Índice
 
@@ -82,7 +82,7 @@ Lo ya publicado no se toca.
 | Vehículos de un bot | su dueño y moderación, también si el bot es público |
 | Con qué se jugó una práctica (`GET /battles/{id}/vehicles`) | cada cual, sus vehículos; moderación, todos |
 
-Para los demás, 404. Que una práctica es de ensayo (`trial: true`) lo ve quien puede ver la batalla.
+Para los demás, 404. Que una práctica es de ensayo (`trial: true`) lo ve quien puede ver la batalla, con el identificador de la variante y su versión en las reglas; no da acceso a ella.
 
 ## Base de datos
 

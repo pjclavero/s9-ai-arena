@@ -31,6 +31,12 @@ describe("entrada del motor", () => {
     ["otro bot", input(), ["a", "c"]],
     ["desordenado", { ...input(), vehicles: [...input().vehicles].reverse() }, ["a", "b"]],
     ["repetido", { ...input(), vehicles: [input().vehicles[0], input().vehicles[0]] }, ["a", "b"]],
+    ["un campo de más", { ...input(), x: 1 }, ["a", "b"]],
+    [
+      "un campo de más en un vehículo",
+      { ...input(), vehicles: input().vehicles.map((v) => ({ ...v, y: 2 })) },
+      ["a", "b"],
+    ],
     ["sin catálogo", { ...input(), catalog: undefined }, ["a", "b"]],
     ["otro catálogo", { ...input(), catalog: { ...EXAMPLE_CATALOG, version: "otro" } }, ["a", "b"]],
   ])("[ENT_RECHAZO] no se juega con %s", (_why, bad, bots) => {

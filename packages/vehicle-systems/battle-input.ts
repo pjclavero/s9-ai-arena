@@ -20,6 +20,7 @@ export interface BattleSystemsInput {
   vehicles: { botId: string; config: VehicleConfig }[];
 }
 
+const hasOnly = (o: object, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -30,6 +31,10 @@ export function battleSystemsProblem(input: unknown, botIds: readonly string[]):
   const s = input as BattleSystemsInput | null | undefined;
   if (typeof s !== "object" || s === null || s.schema !== BATTLE_SYSTEMS_SCHEMA) return "esquema no admitido";
   if (!Array.isArray(s.vehicles) || s.vehicles.some((v) => typeof v?.botId !== "string")) return "faltan los vehículos";
+  // Ni un campo de más: lo que pase de aquí se guarda en la cabecera del replay.
+  if (!hasOnly(s, ["schema", "catalog", "vehicles"]) || s.vehicles.some((v) => !hasOnly(v, ["botId", "config"]))) {
+    return "campo desconocido";
+  }
   const expected = [...botIds].sort(byText);
   if (s.vehicles.length !== expected.length || s.vehicles.some((v, i) => v.botId !== expected[i])) {
     return "los vehículos no son los de los participantes, uno por bot y en orden";

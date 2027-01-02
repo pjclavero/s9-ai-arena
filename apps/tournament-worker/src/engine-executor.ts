@@ -26,6 +26,7 @@ import type { Knex } from "knex";
 import { loadRuleset, type Ruleset } from "../../../packages/game-rules/index.js";
 import { resolveVehicle } from "../../../packages/module-catalog/resolve/index.js";
 import type { LoadoutInput, ModuleDefinition } from "../../../packages/module-catalog/types.js";
+import { vehicleSpecOf, type BattleSystemsInput } from "../../../packages/vehicle-systems/battle-input.js"; // v2x:H
 import { getCatalog, latestActiveCatalogVersion } from "../../api/src/services/catalog.js";
 import { toEngineMap } from "../../map-service/src/to-engine-map.js";
 import { deployBattle } from "./deployment.js";
@@ -228,16 +229,20 @@ function faultText(cause: unknown): string {
   return `${name}: ${code}${typeof e?.message === "string" ? e.message : String(cause)}`;
 }
 
-/** El motor de esta versión todavía no aplica los sistemas del vehículo: una práctica de ensayo falla antes de empezar. */
-async function assertNoTrialCatalog(db: Knex, battleId: string, botIds: string[]): Promise<void> {
-  let why = "el motor todavía no juega con el catálogo de ensayo";
+/**
+ * v2x:H · Lo que juega una práctica de ensayo: su copia congelada; `null` en las demás. Nunca se juega ignorándola: si no se
+ * puede usar, la batalla no empieza.
+ */
+async function trialSystems(db: Knex, battleId: string, botIds: string[]): Promise<BattleSystemsInput | null> {
   try {
-    if ((await frozenTrialBattle(db, battleId, botIds)) === null) return;
-    if (!(await trialCatalogEnabled(db))) why = "el catálogo de ensayo está desactivado en Ajustes";
+    const systems = await frozenTrialBattle(db, battleId, botIds);
+    if (systems && !(await trialCatalogEnabled(db))) {
+      throw new Error("el catálogo de ensayo está desactivado en Ajustes");
+    }
+    return systems;
   } catch (err) {
-    why = faultText(err);
+    throw new InfrastructureFailure("engine_start_failure", `trial_catalog: ${faultText(err)}`);
   }
-  throw new InfrastructureFailure("engine_start_failure", `trial_catalog: ${why}`);
 }
 
 export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor {
@@ -288,8 +293,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       throw new InfrastructureFailure("map_unavailable", `mapa ${battle.map_id} no convertible: ${String(err)}`);
     }
 
-    // --- v2x:H · catálogo de ensayo. Nunca se juega ignorándolo: si no se puede usar, la batalla no empieza.
-    await assertNoTrialCatalog(
+    const systems = await trialSystems(
       db,
       battle.id,
       participants.map((p) => p.bot_id),
@@ -325,7 +329,11 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
     const catalogVersion = (tournament?.catalog_version ?? snapshot?.catalogVersion ?? null) as string | null;
     let catalog: ModuleDefinition[];
     let effectiveCatalogVersion: string;
-    if (catalogVersion) {
+    if (systems) {
+      // v2x:H · va entero en la copia: no se busca en la base de datos.
+      catalog = [];
+      effectiveCatalogVersion = systems.catalog.version;
+    } else if (catalogVersion) {
       catalog = await getCatalog(db, catalogVersion);
       effectiveCatalogVersion = catalogVersion;
       if (catalog.length === 0) {
@@ -354,6 +362,17 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
     for (let i = 0; i < participants.length; i++) {
       const p = participants[i];
       if (ctx.adminDisqualified.includes(p.bot_id)) continue; // DQ E6: no se lanza
+      const vehicleId = `veh_${i + 1}`;
+      const join = (spec: Participant["spec"], chassis: string) => {
+        engineParticipants.push({ id: vehicleId, botId: p.bot_id, team: p.team, spec });
+        roster.push({ id: vehicleId, botId: p.bot_id, team: p.team, chassis });
+        vehicles.push({ vehicleId, botId: p.bot_id, version: p.version, team: p.team });
+      };
+      if (systems) {
+        const { config: vehicle } = systems.vehicles.find((v) => v.botId === p.bot_id)!;
+        join(vehicleSpecOf(vehicle, systems.catalog), vehicle.chassis);
+        continue;
+      }
       let loadoutRevision = null as number | null;
       if (battle.tournament_id) {
         // v1x:D · sólo si juega la versión inscrita: una añadida después usa su propia revisión, no la de la inscripción.
@@ -380,11 +399,7 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
         chassis: loadoutRow.chassis,
         modules: typeof loadoutRow.modules === "string" ? JSON.parse(loadoutRow.modules) : loadoutRow.modules,
       };
-      const spec = resolveVehicle(loadout, catalog);
-      const vehicleId = `veh_${i + 1}`;
-      engineParticipants.push({ id: vehicleId, botId: p.bot_id, team: p.team, spec });
-      roster.push({ id: vehicleId, botId: p.bot_id, team: p.team, chassis: loadout.chassis });
-      vehicles.push({ vehicleId, botId: p.bot_id, version: p.version, team: p.team });
+      join(resolveVehicle(loadout, catalog), loadout.chassis);
     }
 
     // Nombres de bot para la nómina (best-effort: no es camino crítico).
@@ -410,6 +425,10 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
       participants: engineParticipants,
       recordReplay: true,
     };
+    if (systems) {
+      const playing = new Set(engineParticipants.map((p) => p.botId));
+      config.systems = { ...systems, vehicles: systems.vehicles.filter((v) => playing.has(v.botId)) };
+    }
     // Formaciones del torneo. Sin ellas `initialPoses` no existe y la batalla es la de siempre.
     const deployment = await deployBattle(db, battle, config);
     if (deployment) config.initialPoses = deployment.poses;

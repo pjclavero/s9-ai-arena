@@ -75,7 +75,9 @@ export function rejectTrialCatalog(body: unknown): void {
 function storable(v: unknown, maxBytes: number): string {
   const json = JSON.stringify(v);
   if (Buffer.byteLength(json) > maxBytes) throw badRequest(`Es demasiado grande: admite ${maxBytes / 1024} KiB`);
-  if (/\\u(0000|d[89a-f][0-9a-f]{2})/i.test(json)) throw badRequest("Lleva caracteres que no se pueden guardar");
+  // Una barra escrita a mano va doblada: sólo cuenta la que queda suelta.
+  if (/(?<!\\)(?:\\\\)*\\u(0000|d[89a-f][0-9a-f]{2})/i.test(json))
+    throw badRequest("Lleva caracteres que no se pueden guardar");
   return json;
 }
 
@@ -172,7 +174,12 @@ export async function createTrialCatalog(db: Db, ctx: Ctx, body: Row) {
       throw conflict("trial_limit", `Cada cuenta puede tener ${TRIAL_LIMITS.catalogs} variantes`);
     }
     const [row] = await trx("trial_catalogs").insert({ owner_id: ctx.auth.userId, name }).returning("id");
-    await insertVersion(trx, row.id, 1, checkedCatalog(body.content ?? baseTrialCatalog(), row.id, 1));
+    await insertVersion(
+      trx,
+      row.id,
+      1,
+      checkedCatalog(body.content === undefined ? baseTrialCatalog() : body.content, row.id, 1),
+    );
     await audit(trx, {
       actorId: ctx.auth.userId,
       action: "trial_catalog.created",

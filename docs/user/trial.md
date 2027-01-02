@@ -4,13 +4,12 @@
 
 «Ensayo» permite probar depósitos, bidones, bodegas y monturas giratorias con los números que tú elijas. Sólo vale para batallas de práctica: no cambia tus bots ni entra en torneos ni en el Elo. Aparece en el menú si la administración lo ha encendido en Ajustes.
 
-**Estado:** ya se pueden crear variantes y montar vehículos. Todavía no se pueden jugar.
-
 ## Índice
 
 - [Crear una variante](#crear-una-variante)
 - [Comparar](#comparar)
 - [Montar un vehículo](#montar-un-vehículo)
+- [Jugar una práctica](#jugar-una-práctica)
 - [Documentación relacionada](#documentación-relacionada)
 
 ## Crear una variante
@@ -30,6 +29,10 @@ Elige con qué: los números de ejemplo, otra versión u otra de tus variantes. 
 Si algo no es legal, dice qué es y no deja guardar. Lo que sale en «Ten en cuenta» sí se puede guardar: por ejemplo, un motor sin combustible. Un bidón pesa aunque no alimente: hay que trasvasarlo para usarlo.
 
 Un bot lleva siempre el mismo chasis. Para usar otro, crea otro bot.
+
+## Jugar una práctica
+
+Hacen falta dos bots tuyos publicados, cada uno con un vehículo montado con la misma versión de la variante. Elige bots, vehículos y mapa, y pulsa «Lanzar la batalla»: uno contra uno, a una vida. La batalla guarda su copia, así que cambiar después la variante o el vehículo no la altera.
 
 ## Documentación relacionada
 

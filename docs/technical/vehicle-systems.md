@@ -4,7 +4,7 @@
 
 Los equipos que amplían el vehículo (catálogo, percepción y combate, carga, simulación) comparten un contrato en [`packages/vehicle-systems`](../../packages/vehicle-systems/index.ts): tipos, funciones puras y dos vehículos de ejemplo.
 
-**Estado:** diseñado y probado como contrato. La API ya lo usa en el [catálogo de ensayo](trial-catalog.md), apagado de fábrica; todavía no entra en ninguna batalla ni en la web. El catálogo de juego sigue siendo `mvp@1`.
+**Estado:** diseñado, probado y en uso en las prácticas con el [catálogo de ensayo](trial-catalog.md), apagado de fábrica. El catálogo de juego sigue siendo `mvp@1`.
 
 ## Índice
 
