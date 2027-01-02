@@ -93,6 +93,13 @@ describe("ningún dato de más desactiva los límites (revisión de J)", () => {
     },
   );
 
+  it("un chasis puesto como pieza también pesa y cuesta", () => {
+    const twice = edit(VEHICLE_HOLD, (c) => void (c.modules[0].moduleId = c.chassis));
+    expect(codes(twice)).toEqual(
+      expect.arrayContaining(["slot_type_mismatch", "mass_exceeded", "structural_mass_exceeded"]),
+    );
+  });
+
   it("una pieza desconocida tampoco", () => {
     const unknown = edit(heavy, (c) => void (c.modules.find((m) => m.instanceId === "radio")!.moduleId = "radio.x@1"));
     expect(codes(unknown, EXAMPLE_CATALOG, { budgetCredits: 1 })).toEqual(

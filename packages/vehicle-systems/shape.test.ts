@@ -4,7 +4,7 @@ import { loadCatalog } from "../module-catalog/loadCatalog.js";
 import { ARCHETYPES } from "../module-catalog/resolve/archetypes.js";
 import { resolveVehicle } from "../module-catalog/resolve/index.js";
 import { validateLoadout } from "../module-catalog/validator/index.js";
-import { fromLoadout, type VehicleCatalog, type VehicleConfig } from "./catalog.js";
+import { fromLoadout, type ChassisDef, type ComponentDef, type VehicleCatalog, type VehicleConfig } from "./catalog.js";
 import { exampleInventoryRules } from "./examples/inventory.js";
 import { trialSystemsOf } from "./examples/tick.js";
 import { EXAMPLE_CATALOG, VEHICLE_HOLD, VEHICLE_RACK } from "./examples/vehicles.js";
@@ -127,7 +127,7 @@ function rawTotals(config: VehicleConfig, catalog: VehicleCatalog) {
     if (d) [sum.kg, sum.credits] = [sum.kg + d.massKg, sum.credits + d.costCredits];
   };
   for (const m of config.modules) {
-    const def = find(catalog.components, m.moduleId);
+    const def = find<ComponentDef | ChassisDef>([...catalog.components, ...catalog.chassis], m.moduleId);
     add(def);
     const ammo = def?.category === "weapon" ? find(catalog.components, m.ammo) : undefined;
     if (ammo?.category === "ammo" && !config.modules.some((x) => x.moduleId === m.ammo)) add(ammo);
@@ -155,12 +155,11 @@ function checkLimits(config: VehicleConfig, catalog: VehicleCatalog, budgetCredi
   if (chassis && kg + chassis.massKg > chassis.structuralMaxMassKg + 1e-6) over.push("structural_mass_exceeded");
   expect([...codes]).toEqual(expect.arrayContaining(over));
 
-  // La munición que va en un recipiente no la conoce el validador actual.
-  const inStock = config.stock.length > 0;
-  const today = validateLoadout(config, moduleDefinitionsOf(catalog), budgetCredits)
-    .map((v) => v.code)
-    .filter((c) => !(inStock && c === "incompatible_ammo"));
-  expect([...codes]).toEqual(expect.arrayContaining(today));
+  // La munición que va en un recipiente no la conoce el validador actual, y la que está en una ranura equivocada se
+  // denuncia aquí por la ranura: de `incompatible_ammo` sólo se exige que el vehículo también se rechace.
+  const today = validateLoadout(config, moduleDefinitionsOf(catalog), budgetCredits).map((v) => v.code);
+  expect([...codes]).toEqual(expect.arrayContaining(today.filter((c) => c !== "incompatible_ammo")));
+  if (today.length > 0 && config.stock.length === 0) expect(codes.size).toBeGreaterThan(0);
   return over.length;
 }
 

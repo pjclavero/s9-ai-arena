@@ -131,7 +131,11 @@ export interface VehicleLedger {
 }
 
 /** Munición que viene con un arma. En lo que no es un arma, `ammo` no significa nada. */
-const builtInAmmo = (m: VehicleModuleEntry, def: ComponentDef, catalog: VehicleCatalog): ComponentDef | undefined => {
+const builtInAmmo = (
+  m: VehicleModuleEntry,
+  def: ComponentDef | ChassisDef,
+  catalog: VehicleCatalog,
+): ComponentDef | undefined => {
   const ammo = def.category === "weapon" && m.ammo !== undefined ? findComponent(catalog, m.ammo) : undefined;
   return ammo?.category === "ammo" ? ammo : undefined;
 };
@@ -164,7 +168,8 @@ export function vehicleLedger(config: VehicleConfig, catalog: VehicleCatalog): V
   for (const m of config.modules) {
     const zone = slotZone.get(m.slot) ?? "center";
     zoneOf.set(m.instanceId, zone);
-    const def = findComponent(catalog, m.moduleId);
+    // Un chasis puesto como pieza es ilegal, pero también pesa y cuesta.
+    const def = findComponent(catalog, m.moduleId) ?? findChassis(catalog, m.moduleId);
     if (!def) continue;
     addLine("component", m.instanceId, m.moduleId, zone, def);
     // No tiene identificador propio: darle el de su ranura pisaría la pieza que el jugador haya llamado igual.

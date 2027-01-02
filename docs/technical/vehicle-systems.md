@@ -118,6 +118,7 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 | `structural_mass_exceeded` | el total pasa de la masa máxima del chasis |
 | `mount_link_invalid` | vínculo a algo que no es una montura, o demasiados |
 | `ammo_counted_twice` | munición con el arma y además en un recipiente |
+| `ammo_not_applicable` | `ammo` en una pieza que no es un arma |
 
 ## Compatibilidad
 
