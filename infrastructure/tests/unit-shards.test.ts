@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 // El reparto de las unitarias en la CI no pierde, repite ni esconde ninguna prueba.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -5,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 // @ts-expect-error módulo .mjs sin tipos
-import { plan, UNIT_EXCLUDES, UNIT_ROOTS, verify } from "../../scripts/ci/unit-shards.mjs";
+import { plan, UNIT_EXCLUDES, UNIT_ROOTS, verify, listFiles } from "../../scripts/ci/unit-shards.mjs";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const CI = parse(readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8"));
@@ -87,3 +88,12 @@ describe("ci.yml", () => {
     for (const e of UNIT_EXCLUDES) expect(rest).toContain(`vitest run infrastructure/tests/${e.replace("**/", "")}`);
   });
 });
+
+it("el listado real coincide con los ficheros de prueba que hay en git", () => {
+  const git = execFileSync("git", ["ls-files", ...UNIT_ROOTS], { encoding: "utf8", maxBuffer: 1 << 26 })
+    .split("\n")
+    .filter((f) => /\.test\.tsx?$/.test(f) && !UNIT_EXCLUDES.some((e: string) => f.endsWith(e.replace("**/", "/"))));
+  const lista = new Set(listFiles());
+  expect(git.length).toBeGreaterThan(700);
+  expect(git.filter((f) => !lista.has(f))).toEqual([]);
+}, 60_000);

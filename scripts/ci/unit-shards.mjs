@@ -15,7 +15,8 @@
  * o vacío. Tests: infrastructure/tests/unit-shards.test.ts.
  */
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -77,12 +78,25 @@ export function verify(files, reports) {
   return { ok: errores.length === 0, errores, ficheros: visto.size, pruebas };
 }
 
-function listFiles() {
-  const args = ["list", "--filesOnly", "--json", ...UNIT_ROOTS, ...UNIT_EXCLUDES.flatMap((e) => ["--exclude", e])];
-  const r = spawnSync(process.execPath, [VITEST, ...args], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
-  if (r.status !== 0) throw new Error(`vitest list falló (${r.status}): ${r.stderr}`);
-  const rows = JSON.parse(r.stdout.slice(r.stdout.indexOf("[")));
-  return rows.map((x) => relative(REPO, x.file).split("\\").join("/")).sort();
+export function listFiles() {
+  // `--json` sin fichero se traga el argumento siguiente (o crea uno llamado «true»): siempre a un fichero propio.
+  const tmp = mkdtempSync(join(tmpdir(), "unit-shards-"));
+  const out = join(tmp, "files.json");
+  const args = [
+    "list",
+    "--filesOnly",
+    `--json=${out}`,
+    ...UNIT_ROOTS,
+    ...UNIT_EXCLUDES.flatMap((e) => ["--exclude", e]),
+  ];
+  try {
+    const r = spawnSync(process.execPath, [VITEST, ...args], { cwd: REPO, encoding: "utf8", maxBuffer: 1 << 28 });
+    if (r.status !== 0) throw new Error(`vitest list falló (${r.status}): ${r.stderr}`);
+    const rows = JSON.parse(readFileSync(out, "utf8"));
+    return rows.map((x) => relative(REPO, x.file).split("\\").join("/")).sort();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 function main([cmd, ...a]) {
