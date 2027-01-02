@@ -116,7 +116,15 @@ slow("1v1 de ensayo: Python contra JavaScript", () => {
           .flatMap((c: any) => c.command.orders ?? []);
         expect(orders.length, `${id} manda órdenes: ${pyErrors}`).toBeGreaterThan(50);
       }
-      const answers = js.seen.flatMap((o) => o.systems.results);
+      // Girar se acepta siempre. Una reparación puede acabar interrumpida por un disparo: aquí no se mira.
+      const aims = new Set(
+        replay.commands
+          .filter((c: any) => c.vehicleId === "veh_1")
+          .flatMap((c: any) => c.command.orders ?? [])
+          .filter((o: any) => o.action === "aim")
+          .map((o: any) => o.orderId),
+      );
+      const answers = js.seen.flatMap((o) => o.systems.results).filter((r: any) => aims.has(r.orderId));
       expect(answers.length).toBeGreaterThan(50);
       expect(new Set(answers.map((r: any) => r.status))).toEqual(new Set(["accepted"]));
       battle.getVehicles().forEach((v, i) => expect(v.massKg()).toBeLessThan(startKg[i]));

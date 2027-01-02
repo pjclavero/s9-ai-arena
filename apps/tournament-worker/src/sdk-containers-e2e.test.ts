@@ -213,11 +213,11 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
     const before = stock();
     // Lo que se va viendo mientras se juega: cuánto ha girado cada montura y qué se responde a sus órdenes.
     const turned = [0, 0];
-    const answers = [new Set<string>(), new Set<string>()];
+    const answers = [new Map<string, string>(), new Map<string, string>()];
     const watch = setInterval(() => {
       battle.getVehicles().forEach((v, i) => {
         turned[i] = Math.max(turned[i], Math.abs(v.systems!.offsets.ring ?? 0));
-        for (const r of v.systems!.orderResults) answers[i].add(r.code ?? r.status);
+        for (const r of v.systems!.orderResults) if (r.orderId) answers[i].set(r.orderId, r.code ?? r.status);
       });
     }, 10);
     try {
@@ -230,8 +230,11 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
         const who = i ? "sentinel.js" : "sentinel.py";
         expectHealthy(out, `bot_${i + 1}`);
         const orders = commandsOf(replay, `veh_${i + 1}`).flatMap((c) => c.orders ?? []);
-        expect(orders.filter((o: any) => o.action === "aim").length, who).toBeGreaterThan(50);
-        expect([...answers[i]], who).toEqual(["accepted"]);
+        const aims = orders.filter((o: any) => o.action === "aim");
+        expect(aims.length, who).toBeGreaterThan(50);
+        // Dañado y sin nadie a la vista, también repara: un disparo puede interrumpirlo. Girar, se acepta siempre.
+        const replies = aims.flatMap((o: any) => answers[i].get(o.orderId) ?? []);
+        expect([...new Set(replies)], who).toEqual(["accepted"]);
         expect(turned[i], `${who}: giro de la montura, en radianes`).toBeGreaterThan(0.2);
         expect(after[i].magazine, `${who}: disparos que le quedan`).toBeLessThan(before[i].magazine);
         expect(after[i].tank, `${who}: combustible que le queda`).toBeLessThan(before[i].tank);
@@ -250,6 +253,56 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
       battle.free();
     }
   }, 180_000);
+
+  it("dañados y con un muro entre los dos, los centinelas se paran, reparan la pieza y gastan repuestos", async () => {
+    const systems = battleSystemsInput(EXAMPLE_CATALOG, [
+      { botId: "bot_1", config: VEHICLE_HOLD },
+      { botId: "bot_2", config: VEHICLE_HOLD },
+    ]);
+    const map = emptyArena();
+    map.walls.push({ id: "wall_mid", position: { x: 60, y: 40 }, halfW: 1, halfH: 40 });
+    const battle = await Battle.create({
+      battleId: "sdk_repair",
+      seed: "sdk-contenedores",
+      ruleset: rules(300),
+      map,
+      participants: systems.vehicles.map(({ botId, config }, i) => ({
+        id: `veh_${i + 1}`,
+        botId,
+        team: i ? "blue" : "red",
+        spec: vehicleSpecOf(config, EXAMPLE_CATALOG),
+      })),
+      recordReplay: true,
+      systems,
+    });
+    const cannons = battle.getVehicles().map((v) => v.modules.get("turret_main")!);
+    const spares = () =>
+      (battle as any).systems.battle.inventory.holders.map(
+        (h: any) => h.containers.find((c: any) => c.id === "repair_kit").units,
+      );
+    const before = spares();
+    // El daño se pone a mano, antes de empezar: por eso esta batalla no se vuelve a simular.
+    for (const c of cannons) c.hp -= 5;
+    try {
+      const { out } = await play(battle, [py("sentinel.py"), js("sentinel.js")], fresh);
+      expect(out.result.disqualified).toEqual([]);
+      const after = spares();
+      const replay = replayFromBattle(battle, out.result);
+      for (const i of [0, 1]) {
+        const who = i ? "sentinel.js" : "sentinel.py";
+        expectHealthy(out, `bot_${i + 1}`);
+        const orders = commandsOf(replay, `veh_${i + 1}`).flatMap((c) => c.orders ?? []);
+        expect(
+          orders.filter((o: any) => o.action === "repair"),
+          who,
+        ).toMatchObject([{ component: "repair_kit", target: "cannon" }]);
+        expect(cannons[i].hp, `${who}: salud del cañón`).toBe(cannons[i].spec.hp);
+        expect(before[i] - after[i], `${who}: repuestos gastados`).toBe(5);
+      }
+    } finally {
+      battle.free();
+    }
+  }, 120_000);
 
   describe("los bots de antes", () => {
     /** Lo que ofrece a un bot el SDK que va dentro de una imagen. */

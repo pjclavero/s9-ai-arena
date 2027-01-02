@@ -17,6 +17,7 @@ El trabajo de CI [`sdk-containers`](../../.github/workflows/sdk-containers.yml) 
 | Prueba | Qué exige |
 |---|---|
 | `sentinel.py` contra `sentinel.js`, con piezas de ensayo | Cada uno manda más de 50 órdenes de giro y todas se aceptan. La montura gira, el cargador y el depósito bajan. Al volver a simular salen los mismos hashes de estado y, sin las órdenes de un bot, salen otros. |
+| Los dos centinelas, dañados y sin verse | Cada uno se para, ordena una reparación, el cañón vuelve a su salud máxima y faltan justo los repuestos que cuesta. |
 | Red | Desde la imagen se llega al motor y no a Internet. |
 | Bots de antes | Cuatro bots de ejemplo escritos con el SDK anterior juegan batallas clásicas con las imágenes anteriores y con las nuevas, sin mensajes inválidos. |
 | Funciones del SDK anterior | Siguen todas. En Python, con los mismos argumentos obligatorios; en JavaScript, con el mismo número de ellos. |
