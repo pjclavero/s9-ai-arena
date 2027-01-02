@@ -57,6 +57,9 @@ cleanup() {
   docker network rm arena >/dev/null 2>&1 || true
 }
 
+# Borra todos los contenedores de bots y la red de la máquina: sólo vale en una que no tenga nada más.
+[ "${CI:-}" = true ] || { echo "run.sh: sólo en una máquina de CI" >&2; exit 2; }
+
 case "${1:-}" in
   prepare) prepare "${2:-}" "${3:-}" ;;
   cleanup) cleanup ;;

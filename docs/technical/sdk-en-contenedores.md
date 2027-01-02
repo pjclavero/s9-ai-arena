@@ -19,7 +19,7 @@ El trabajo de CI [`sdk-containers`](../../.github/workflows/sdk-containers.yml) 
 | `sentinel.py` contra `sentinel.js`, con piezas de ensayo | Cada uno manda más de 50 órdenes de giro y todas se aceptan. La montura gira, el cargador y el depósito bajan. Al volver a simular salen los mismos hashes de estado y, sin las órdenes de un bot, salen otros. |
 | Red | Desde la imagen se llega al motor y no a Internet. |
 | Bots de antes | Cuatro bots de ejemplo escritos con el SDK anterior juegan batallas clásicas con las imágenes anteriores y con las nuevas, sin mensajes inválidos. |
-| Funciones del SDK anterior | Siguen todas, con los mismos argumentos obligatorios. |
+| Funciones del SDK anterior | Siguen todas. En Python, con los mismos argumentos obligatorios; en JavaScript, con el mismo número de ellos. |
 | Subir, validar, publicar y jugar | Las pruebas que ya existían, repetidas con las imágenes nuevas. |
 | SDK antiguo | Un bot que usa funciones nuevas sobre la imagen anterior no pasa la validación al subirlo: el motivo nombra la función que falta y la línea. Si llega a una batalla, la pierde por fallo propio y no se repite. |
 
@@ -39,7 +39,7 @@ Nadie lanza estos pasos sin autorización del propietario.
 1. **El hash del SDK de Python.** Si `sdks/python` ha cambiado, la construcción se para hasta que `runtimes/python/sdk-wheel.lock` lleve el hash nuevo, que sale en el propio error. `sdk-containers` tiene que estar en verde.
 2. **Publicar** desde la rama: `gh workflow run runtimes-publish.yml --ref <rama>`. Sube las dos imágenes; todavía no las usa nadie.
 3. **Fijar** en `runtimes/DIGESTS.lock`, tercera columna, los dos digests que salen en el resumen. En la misma PR.
-4. **Probar las publicadas:** `gh workflow run sdk-containers.yml --ref <rama> -f images=fijadas`, y la CI de la PR, que con ese fichero ya usa las nuevas. Para lanzarlo a mano, el fichero del trabajo tiene que estar antes en `main`.
+4. **Probar las publicadas:** `gh workflow run sdk-containers.yml --ref <rama> -f images=fijadas`, y la CI de la PR, que con ese fichero ya usa las nuevas.
 5. **Fusionar y desplegar** con la [lista de transición](../operations/upgrades.md#runtime-digest), que admite a la vez el digest anterior y el nuevo.
 
 Los bots ya publicados no se vuelven a validar: su artefacto es su código, y la imagen se elige al lanzarlo. Desde el despliegue juegan con la imagen nueva.

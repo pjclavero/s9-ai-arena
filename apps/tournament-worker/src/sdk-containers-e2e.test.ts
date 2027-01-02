@@ -236,7 +236,7 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
       // Y las órdenes cuentan: sin las de un bot, el estado final es otro.
       const without = copy(replay);
       for (const c of without.commands) if (c.vehicleId === "veh_1") delete c.command.orders;
-      expect((await verify(without)).matches).toBe(false);
+      expect(await verify(without)).toMatchObject({ matches: false, rejected: null });
       console.log(
         `SDK en contenedores: ${JSON.stringify({ before, after, turned, ticks: out.result.ticks, cpuMs: out.cpuMsByBot })}`,
       );
@@ -254,7 +254,7 @@ describe.skipIf(!ENABLED)("los SDK de esta rama en contenedores de verdad", () =
       );
 
     it.each(["python", "node"] as const)(
-      "%s: lo que ofrecía el SDK anterior sigue ahí, con los mismos argumentos",
+      "%s: lo que ofrecía el SDK anterior sigue ahí, con sus argumentos obligatorios",
       (rt) => {
         const before = surface(rt, old[rt]);
         const now = surface(rt, fresh[rt]);
