@@ -39,6 +39,13 @@ const valid = {
     battleToken: "btl_9f2c4a7e1b8d3506",
     memorySchema: "tactica-1",
   }),
+  "hello-with-vehicle-systems": env("HELLO", {
+    botId: "bot_scout01",
+    botVersion: "1.6.0",
+    sdk: { name: "arena-sdk-js", version: "0.1.0" },
+    battleToken: "btl_9f2c4a7e1b8d3506",
+    vehicleSystems: 1,
+  }),
   "hello-custom-sdk": env("HELLO", {
     botId: "bot_x9",
     botVersion: "0.0.1-dev",
@@ -280,6 +287,18 @@ const valid = {
     },
     { tick: 303 },
   ),
+  "command-with-orders": env(
+    "COMMAND",
+    {
+      forTick: 303,
+      move: { throttle: 0.5, steer: 0 },
+      orders: [
+        { orderId: "o1", action: "aim", component: "ring", mode: "angle", angleRad: 1.2, frame: "world" },
+        { orderId: "o2", action: "aim", component: "ring_rear", mode: "rate", rateRads: -0.5 },
+      ],
+    },
+    { tick: 303 },
+  ),
   "command-empty-is-valid": env("COMMAND", { forTick: 306 }, { tick: 306 }),
   "command-mine-and-modules": env(
     "COMMAND",
@@ -401,6 +420,56 @@ const invalid = {
         sdk: { name: "custom", version: "1" },
         battleToken: "btl_0123456789abcdef",
         memorySchema: "../otra cosa",
+      },
+    },
+  },
+  "command-order-two-modes": {
+    _why: "una montura se orienta por ángulo o por velocidad, no por las dos cosas a la vez",
+    doc: {
+      proto: "arena/1",
+      type: "COMMAND",
+      seq: 1,
+      tick: 303,
+      payload: {
+        forTick: 303,
+        orders: [
+          {
+            orderId: "o1",
+            action: "aim",
+            component: "ring",
+            mode: "angle",
+            angleRad: 1,
+            frame: "world",
+            rateRads: 1,
+          },
+        ],
+      },
+    },
+  },
+  "observation-systems-of-rival": {
+    _why: "`systems` sólo lleva el vehículo propio: no hay sitio para otro",
+    doc: {
+      proto: "arena/1",
+      type: "OBSERVATION",
+      seq: 1,
+      tick: 300,
+      payload: {
+        tick: 300,
+        self: {
+          position: { x: 1, y: 1 },
+          heading: 0,
+          velocity: { x: 0, y: 0 },
+          hullHp: 1,
+          energy: { storedEU: 1, capacityEU: 1 },
+          modules: [],
+        },
+        systems: {
+          massKg: 3000,
+          status: { mobility: "ok", weapons: "ok", perception: "ok", power: "ok" },
+          components: [],
+          results: [],
+          rivals: [{ id: "v_2", components: [] }],
+        },
       },
     },
   },

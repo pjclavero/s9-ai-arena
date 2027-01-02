@@ -1,0 +1,44 @@
+{
+  "_why": "`systems` sólo lleva el vehículo propio: no hay sitio para otro",
+  "proto": "arena/1",
+  "type": "OBSERVATION",
+  "seq": 1,
+  "tick": 300,
+  "payload": {
+    "tick": 300,
+    "self": {
+      "position": {
+        "x": 1,
+        "y": 1
+      },
+      "heading": 0,
+      "velocity": {
+        "x": 0,
+        "y": 0
+      },
+      "hullHp": 1,
+      "energy": {
+        "storedEU": 1,
+        "capacityEU": 1
+      },
+      "modules": []
+    },
+    "systems": {
+      "massKg": 3000,
+      "status": {
+        "mobility": "ok",
+        "weapons": "ok",
+        "perception": "ok",
+        "power": "ok"
+      },
+      "components": [],
+      "results": [],
+      "rivals": [
+        {
+          "id": "v_2",
+          "components": []
+        }
+      ]
+    }
+  }
+}

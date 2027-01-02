@@ -194,6 +194,164 @@
       }
     },
 
+    "systems": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["massKg", "status", "components", "results"],
+      "description": "Tu propio vehículo pieza a pieza. Sólo si WELCOME.vehicleSystems.active es true. Nunca contiene nada de otros vehículos.",
+      "properties": {
+        "massKg": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Masa total de tu vehículo ahora, con lo que lleva dentro."
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mobility", "weapons", "perception", "power"],
+          "description": "Resumen por función.",
+          "properties": {
+            "mobility": { "enum": ["ok", "degraded", "lost"] },
+            "weapons": { "enum": ["ok", "degraded", "lost"] },
+            "perception": { "enum": ["ok", "degraded", "lost"] },
+            "power": { "enum": ["ok", "degraded", "lost"] }
+          }
+        },
+        "components": {
+          "type": "array",
+          "description": "Todas tus piezas y bidones, ordenados por instanceId.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "instanceId",
+              "moduleId",
+              "zone",
+              "capabilities",
+              "enabled",
+              "state",
+              "hpMax",
+              "integrity",
+              "readyInTicks"
+            ],
+            "properties": {
+              "instanceId": { "$ref": "common.schema.json#/$defs/instanceId" },
+              "moduleId": { "$ref": "common.schema.json#/$defs/moduleId" },
+              "slot": { "$ref": "common.schema.json#/$defs/slotId" },
+              "carrier": {
+                "$ref": "common.schema.json#/$defs/instanceId",
+                "description": "Soporte que lleva este bidón. Un bidón no ocupa ranura."
+              },
+              "zone": { "enum": ["front", "left", "right", "rear", "center"] },
+              "capabilities": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "move",
+                    "aim",
+                    "fire",
+                    "deploy",
+                    "sense",
+                    "transmit",
+                    "power",
+                    "toggle",
+                    "repair",
+                    "protect",
+                    "store"
+                  ]
+                },
+                "description": "Lo que la pieza sabe hacer."
+              },
+              "enabled": { "type": "boolean", "description": "Encendida o apagada, según lo que pidió el bot." },
+              "state": { "$ref": "common.schema.json#/$defs/moduleState" },
+              "hpMax": { "type": "number", "exclusiveMinimum": 0 },
+              "integrity": { "$ref": "common.schema.json#/$defs/unitInterval", "description": "Salud, de 0 a 1." },
+              "readyInTicks": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Ticks que faltan para poder usarla. 0 = lista."
+              },
+              "actionCostEU": { "type": "number", "minimum": 0 },
+              "mount": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["facingRad", "turretArcRad", "turretRateRads", "offsetRad"],
+                "description": "Sólo en piezas que giran. Dirección en el mapa = heading + facingRad + offsetRad.",
+                "properties": {
+                  "facingRad": { "type": "number", "description": "Hacia dónde mira la ranura, respecto al morro." },
+                  "turretArcRad": {
+                    "type": "number",
+                    "minimum": 0,
+                    "description": "Arco útil ahora, repartido a los dos lados de facingRad."
+                  },
+                  "turretRateRads": { "type": "number", "minimum": 0, "description": "Velocidad máxima de giro en rad/s." },
+                  "offsetRad": { "type": "number", "description": "Giro actual, respecto a facingRad." }
+                }
+              },
+              "linkedTo": {
+                "$ref": "common.schema.json#/$defs/instanceId",
+                "description": "Montura que lleva a esta pieza."
+              },
+              "channel": {
+                "enum": ["lidar", "radar", "proximity", "acoustic", "optical", "thermal", "emissions"],
+                "description": "Canal, si es un sensor."
+              },
+              "supplyUnits": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Disparos o repuestos que esta pieza puede gastar ahora."
+              },
+              "repairLeft": { "$ref": "common.schema.json#/$defs/unitInterval" },
+              "store": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["resource", "units", "reservedUnits", "fill", "feeds"],
+                "description": "Sólo en depósitos, cargadores y bidones.",
+                "properties": {
+                  "resource": {
+                    "anyOf": [{"$ref": "common.schema.json#/$defs/moduleId"}, {"type": "null"}],
+                    "description": "Qué guarda. null = vacío."
+                  },
+                  "units": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Existencias, en la unidad mínima del recurso."
+                  },
+                  "reservedUnits": { "type": "integer", "minimum": 0, "description": "Parte de units que ya está apartada." },
+                  "fill": {
+                    "$ref": "common.schema.json#/$defs/unitInterval",
+                    "description": "Volumen ocupado, de 0 a 1."
+                  },
+                  "feeds": {
+                    "type": "boolean",
+                    "description": "true = alimenta a las piezas del vehículo. Un bidón transportado, no."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "results": {
+          "type": "array",
+          "description": "Respuesta a las órdenes del COMMAND anterior.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "tick", "status"],
+            "properties": {
+              "orderId": {
+                "anyOf": [{"$ref": "common.schema.json#/$defs/orderId"}, {"type": "null"}],
+                "description": "null si la orden no traía un identificador válido."
+              },
+              "tick": { "$ref": "common.schema.json#/$defs/tick" },
+              "status": { "enum": ["accepted", "in_progress", "completed", "rejected", "cancelled", "interrupted"] },
+              "code": { "type": "string", "pattern": "^[a-z_]{1,48}$", "description": "Motivo, si no se cumplió." }
+            }
+          }
+        }
+      }
+    },
+
     "score": {
       "type": "object",
       "description": "Marcador público del modo de juego. No revela posiciones.",

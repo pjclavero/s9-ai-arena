@@ -49,6 +49,8 @@ import {
   type CollectedMemory,
   type MemoryOffer,
 } from "../../../packages/competition/memory.js";
+import { BOT_ACTIONS, BOT_SYSTEMS_VERSION } from "../../../packages/vehicle-systems/bot-adapter.js";
+import { MAX_ORDERS_PER_CYCLE, normalizeOrders } from "../../../packages/vehicle-systems/control.js";
 import { MAX_BOT_MESSAGE_BYTES } from "../../../packages/protocol/limits.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -200,6 +202,9 @@ function schemaReason(
   return `${path} ${e.keyword ?? "invalid"}${missing}`.slice(0, 64);
 }
 
+/** v2x:I · categorías que no existen en `WELCOME.vehicle.modules`: esas piezas salen en `observation.systems`. */
+const SYSTEMS_ONLY_CATEGORIES: ReadonlySet<string> = new Set(["mount", "storage", "repair"]);
+
 type ConnectionState = "awaiting_hello" | "connected" | "closed";
 
 // ------------------------------------------------------------------- BotAgent
@@ -220,6 +225,9 @@ class WebSocketBotAgent implements BotAgent {
   readonly diag: BotProtocolDiagnostics;
   /** Ya se avisó al bot de un COMMAND inválido en el ciclo abierto (un aviso por ciclo). */
   private invalidNotifiedThisCycle = false;
+
+  /** v2x:I · HELLO trajo `vehicleSystems`. Sin eso, el bot no recibe ni puede mandar nada nuevo. */
+  declaresSystems = false;
 
   /** OLA 2 · MA · ids públicos de ESTE bot (cada bot es su propia audiencia). */
   readonly ids: BotIdBook;
@@ -254,7 +262,12 @@ class WebSocketBotAgent implements BotAgent {
     this.expectedForTick = forTick;
     this.windowOpen = true;
     this.invalidNotifiedThisCycle = false;
-    this.onSend(envelope("OBSERVATION", this.ids.observation(observation), observation.tick));
+    // `systems` no pasa por la traducción de ids: no lleva ids de vehículo, y sus nombres los elige el autor del bot. Si
+    // uno coincidiera con un id interno, traducirlo le diría a quién corresponde.
+    const { systems, ...rest } = observation;
+    const seen = this.ids.observation(rest);
+    if (systems !== undefined && this.declaresSystems) seen.systems = systems;
+    this.onSend(envelope("OBSERVATION", seen, observation.tick));
 
     this.deadlineTimer = setTimeout(() => {
       this.windowOpen = false;
@@ -456,6 +469,18 @@ export class ProtocolServer {
 
     const validate = envelopeValidator();
     const state = this.states.get(ws);
+    const sender = state === "connected" && msg.type === "COMMAND" ? this.agentOf(ws) : undefined;
+    // v2x:I · `orders` se juzga orden a orden: una mal escrita no anula el resto del COMMAND.
+    let orders: unknown;
+    if (sender && typeof msg.payload === "object" && msg.payload !== null && Object.hasOwn(msg.payload, "orders")) {
+      if (!sender.declaresSystems) {
+        sender.rejectInvalidCommand("/ additionalProperties", this.battle.tick);
+        return;
+      }
+      const { orders: sent, ...payload } = msg.payload;
+      orders = sent;
+      msg = { ...msg, payload };
+    }
     if (msg.type === "MEMORY") {
       // No pasa por el esquema: uno mal hecho tiene que constar como inválido, no desaparecer.
       if (state === "connected") this.collectorOf(ws)?.add(msg.payload);
@@ -464,8 +489,7 @@ export class ProtocolServer {
     if (!validate(msg)) {
       // Forma inválida: se descarta (regla 4). Si es el COMMAND de un bot ya
       // conectado, además se cuenta y se le dice por qué (UX-06 / G-13).
-      const agent = state === "connected" && msg.type === "COMMAND" ? this.agentOf(ws) : undefined;
-      agent?.rejectInvalidCommand(schemaReason(validate.errors), this.battle.tick);
+      sender?.rejectInvalidCommand(schemaReason(validate.errors), this.battle.tick);
       return;
     }
 
@@ -474,7 +498,9 @@ export class ProtocolServer {
       return; // cualquier otro type mientras se espera HELLO: se ignora.
     }
     if (state === "connected" && msg.type === "COMMAND") {
-      this.handleCommand(ws, msg.payload);
+      // En una batalla clásica las órdenes se descartan: el bot ya lo sabe por su WELCOME.
+      const withOrders = orders !== undefined && this.hasSystems();
+      this.handleCommand(ws, withOrders ? { ...msg.payload, orders: normalizeOrders(orders) } : msg.payload);
     }
     // Otros types en estado "connected" (el bot nunca los manda de verdad): ignorados.
   }
@@ -519,8 +545,16 @@ export class ProtocolServer {
       this.battle.attachBot(expected.vehicleId, agent);
     }
 
+    agent.declaresSystems = hello.vehicleSystems !== undefined;
     this.states.set(ws, "connected");
-    safeSend(ws, envelope("WELCOME", { ...this.buildWelcome(expected), ...this.memoryFor(expected, hello) }));
+    safeSend(
+      ws,
+      envelope("WELCOME", {
+        ...this.buildWelcome(expected),
+        ...this.memoryFor(expected, hello),
+        ...(agent.declaresSystems ? { vehicleSystems: this.systemsOffer() } : {}),
+      }),
+    );
     if (!this.helloAtByVehicle.has(expected.vehicleId)) {
       this.helloAtByVehicle.set(expected.vehicleId, performance.now());
       for (const l of [...this.helloListeners]) l(expected.vehicleId);
@@ -622,6 +656,22 @@ export class ProtocolServer {
     });
   }
 
+  // v2x:I · sistemas del vehículo (docs/user/bots/equipo-propio.md)
+  /** ¿Es una batalla con sistemas nuevos? Lo decide su configuración congelada, y vale para todos sus vehículos. */
+  private hasSystems(): boolean {
+    return (this.battle.config as { systems?: unknown }).systems !== undefined;
+  }
+
+  private systemsOffer(): Record<string, unknown> {
+    if (!this.hasSystems()) return { active: false };
+    return {
+      active: true,
+      version: BOT_SYSTEMS_VERSION,
+      actions: [...BOT_ACTIONS],
+      maxOrders: MAX_ORDERS_PER_CYCLE,
+    };
+  }
+
   // v1x:F · memoria persistente (docs/technical/bot-memory.md)
   /** Campo `memory` del WELCOME. Vacío si el bot no la declara o no hay memoria en esta batalla. */
   private memoryFor(expected: ExpectedBot, hello: { memorySchema?: string }): { memory?: unknown } {
@@ -671,7 +721,9 @@ export class ProtocolServer {
     // OLA 2 · MA · WELCOME = proyección `bot_team`/`self` de SU vehículo (contrato §12):
     // nunca el ModuleSpec entero; sólo propiedades de catálogo con efecto real o de
     // validación. Ningún aliado recibe el loadout de otro (teammates = sólo ids).
-    const modules = vehicle.spec.modules.map((m) => projectWelcomeModule(m as unknown as Record<string, unknown>));
+    const modules = vehicle.spec.modules
+      .map((m) => projectWelcomeModule(m as unknown as Record<string, unknown>))
+      .filter((m) => !SYSTEMS_ONLY_CATEGORIES.has(m.category));
 
     // Ids PÚBLICOS del canal del bot (nunca `veh_N`): selfId y aliados.
     const ids = this.agents.get(expected.vehicleId)?.ids ?? this.bookFor(vehicle);

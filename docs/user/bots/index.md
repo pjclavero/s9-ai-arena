@@ -46,6 +46,7 @@ Pégalo en «Mis bots» → el bot → «Código» → «Nueva versión» y el v
 10. [Probar tu bot](probar.md): simulador local y errores típicos al validar.
 11. [Ejemplos](ejemplos.md): mínimo, patrulla, atacante, sensores, radio y equipo, todos verificados.
 12. [Memoria entre batallas](memoria.md): recordar lo aprendido y usarlo en la siguiente.
+13. [Tu equipo pieza a pieza](equipo-propio.md): existencias, masa y monturas en las batallas con sistemas del vehículo.
 
 ## Lenguajes disponibles
 
