@@ -61,7 +61,7 @@ Todo daño a un vehículo pasa por `damageVehicle()` (1076) y se resuelve en `re
 
 ## Cómo está conectado
 
-`apps/arena-engine/src/sim/vehicle-systems.ts` une el tick con las funciones puras de `packages/vehicle-systems`. `Battle` lo crea sólo si hay `systems`.
+`apps/arena-engine/src/sim/vehicle-systems.ts` une el tick con las funciones puras de `packages/vehicle-systems`. `Battle` lo crea sólo si hay `systems`. Por qué se hace así: [ADR-040](../adr/ADR-040-sistemas-de-vehiculo-en-el-motor.md).
 
 | Llamada | Cuándo | Qué hace |
 |---|---|---|
