@@ -41,7 +41,8 @@ export const OPERATION_SETTING_DEFS: readonly SettingDef[] = [
     description:
       "Catálogo de ensayo: variantes de piezas y vehículos con carga, sólo en batallas de práctica; nunca en torneos ni " +
       "con Elo. Apagado, no se crean variantes, vehículos ni prácticas con él, y las que esperaban en la cola fallan al " +
-      "empezar. No se borra nada.",
+      "empezar. No se borra nada. Encendido, ninguna versión nueva de un bot puede cambiar de chasis, tampoco la de un bot " +
+      "que compite: para usar otro chasis hay que crear otro bot. Las versiones ya publicadas no cambian.",
   },
   {
     key: STREAM_RATE_CONTROL,

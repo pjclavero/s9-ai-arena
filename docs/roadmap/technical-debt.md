@@ -120,7 +120,7 @@ Estados posibles:
 | [TD-086](#td-086) | Coste de la auditoría y de «Versiones y comprobaciones» si crece el uso | P3 | API / administración | ABIERTA |
 | [TD-087](#td-087) | `scripts/frozen-reuse-mutants.mjs` busca una línea que ya no existe | P3 | Pruebas | CERRADA (PR #388) |
 | [TD-088](#td-088) | Un bot que no arranca hace perder a todo su equipo, y si fallan de los dos bandos sólo se culpa al primero | P2 | Batallas | ABIERTA |
-| [TD-089](#td-089) | La imagen de runtime de Python no se puede volver a publicar: su SDK cambió y el hash fijado no | P2 | Bots / imágenes | ABIERTA |
+| [TD-089](#td-089) | La imagen de runtime de Python está corregida y se construye en la CI; falta publicarla | P2 | Bots / imágenes | ABIERTA |
 | [TD-090](#td-090) | Un capitán solo no puede dejar un equipo que ya ha competido | P3 | Equipos | CERRADA (consolidada en TD-042) |
 | [TD-091](#td-091) | Un fallo de la plataforma con el código guardado de un bot lo descalifica | P2 | Batallas | ABIERTA |
 | [TD-092](#td-092) | El visor puede mostrar la bandera en manos de un bot destruido, y no señala la prórroga | P3 | Motor / visor | CERRADA (PR #404) |
@@ -1882,15 +1882,16 @@ Estados posibles:
 ## TD-089 — La imagen de runtime de Python no se puede volver a publicar
 
 - **Estado:** ABIERTA
-- **Auditoría 2027-01-01 (main `9c37f683`):** Sí. Los dos intentos del 31 de diciembre fallaron en la parte de Python, porque la huella fijada del SDK es de julio. Lo que ha cambiado en el SDK es texto de ayuda y un comentario: no hay diferencia de funcionamiento. Dónde: `runtimes/python/sdk-wheel.lock`; `.github/workflows/runtimes-publish.yml`; cambios en `sdks/python/README.md` y `sdks/python/arena_sdk/types.py`.
+- **Auditoría 2027-01-01 (main `9c37f683`):** Sí. Los dos intentos del 31 de diciembre fallaron en la parte de Python, porque la huella fijada del SDK es de julio. Lo que había cambiado en el SDK es texto de ayuda y un comentario: no hay diferencia de funcionamiento. Dónde: `runtimes/python/sdk-wheel.lock`; `.github/workflows/runtimes-publish.yml`; cambios en `sdks/python/README.md` y `sdks/python/arena_sdk/types.py`.
 - **Prioridad:** P2
+- **Situación (2027-01-02, #441):** **corregida en el código, falta publicar.** La huella fijada es la del SDK actual, y `sdk-containers` construye las dos imágenes en la CI y juega con ellas en contenedores reales ([qué demuestra](../technical/sdk-en-contenedores.md)). Las imágenes publicadas siguen siendo las anteriores: no llevan la memoria ni las órdenes por pieza.
 - **Planificación orientativa:** dificultad pequeña; versión V1.2.
 - **Área:** runtimes de bots (`runtimes/python/sdk-wheel.lock`, `.github/workflows/runtimes-publish.yml`)
 - **Detectado:** 2026-12-31, al publicar el runtime de Node con `ws` 8.23.4 (#397)
 - **Evidencia:** el trabajo de Python de `runtimes-publish` falla: el wheel construido desde `sdks/python` no tiene el sha256 de `sdk-wheel.lock`. El SDK cambió después de la última publicación. El fallo es deliberado: obliga a fijar el SDK que entra en la imagen.
 - **Problema:** el runtime publicado lleva un SDK anterior al del repositorio, y un arreglo urgente de esa imagen no se podría publicar sin resolver esto antes.
 - **Mitigación:** la imagen en uso está fijada por digest y sigue funcionando. Trivy no encuentra en ella ninguna CRITICAL.
-- **Solución prevista:** revisar qué cambió en el SDK, actualizar el hash, publicar y cambiar el digest en `runtimes/DIGESTS.lock`, con una batalla real de un bot de Python.
+- **Solución prevista:** publicar y cambiar el digest en `runtimes/DIGESTS.lock`, con una batalla real de un bot de Python.
 - **Condición de cierre:** `runtimes-publish` termina bien con los dos runtimes y `DIGESTS.lock` apunta a la imagen nueva.
 
 <a id="td-090"></a>

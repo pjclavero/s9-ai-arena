@@ -59,7 +59,7 @@ const giro = angleDiff(me.heading, rumbo); // cuánto girar, en [-π, π]
 
 Los tipos del protocolo (`WelcomePayload`, `ObservationPayload`, `CommandPayload`, `EventPayload`…) se generan desde los esquemas del contrato, así que nunca difieren de lo que recibes de verdad. Sirven en TypeScript para tu editor; el bot que subes sigue siendo JavaScript.
 
-Para las batallas con sistemas del vehículo: `findComponents`, `availableUnits`, `this.aim` y `this.spin`. Ver [Tu equipo pieza a pieza](equipo-propio.md).
+Para las batallas con sistemas del vehículo: `findComponents`, `availableUnits`, `this.aim` y `this.spin`. **Todavía no están en la imagen que ejecuta los bots:** si las importas, la validación rechaza el bot. Ver [Tu equipo pieza a pieza](equipo-propio.md).
 
 ## Qué puedes importar
 

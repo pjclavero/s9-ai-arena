@@ -4,6 +4,8 @@ En algunas batallas tu vehículo tiene **sistemas**: depósitos que se vacían, 
 
 **Todavía está en pruebas.** Sólo funciona en prácticas que lo permitan, con piezas de ensayo. Está apagado por defecto y nunca se usa en torneos. En las demás batallas no cambia nada.
 
+> **Aún no puedes subir un bot que use esto.** Las imágenes que ejecutan los bots llevan todavía un SDK anterior. Un bot que importa `find_components`, `findComponents` o las demás ayudas de esta página se rechaza al validarlo, y `orders` no llega a la batalla. Funcionará cuando la plataforma publique las imágenes nuevas. Mientras tanto, apunta con `turret`, como siempre.
+
 ## Cómo se usa
 
 1. Dile al SDK que tu bot sabe usarlo: `vehicle_systems = True` en Python, `vehicleSystems = true` en JavaScript.

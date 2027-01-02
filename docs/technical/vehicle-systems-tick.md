@@ -199,7 +199,8 @@ El punto de control del motor sigue siendo por resimulación. Esta serializació
 | Cambio | Qué se hace |
 |---|---|
 | Ninguna batalla actual cambia de resultado ni de hash y nadie puede usar aún lo nuevo | No se cambia la versión |
-| Se puede jugar con sistemas nuevos | Sube la versión del motor. La anterior entra en `reproduces` (`engine-deps.json`) si sus replays reales se verifican con su resultado y hash originales, con una prueba que lo demuestre |
+| Se puede jugar con sistemas nuevos, pero sólo en prácticas de ensayo | No se cambia la versión: es la excepción de [ADR-040](../adr/ADR-040-sistemas-de-vehiculo-en-el-motor.md). Su replay lleva el formato 4, que un motor anterior rechaza |
+| Se puede jugar con sistemas nuevos fuera de ensayo | Sube la versión del motor. La anterior entra en `reproduces` (`engine-deps.json`) si sus replays reales se verifican con su resultado y hash originales, con una prueba que lo demuestre |
 | Cambia el hash o el resultado de una batalla sin sistemas nuevos | Sube la versión, con ADR y golden regenerados a conciencia. La anterior sólo entra en `reproduces` si se conserva su regla (`reproduceEngine`, 818) |
 | Cambia la forma del hash por componentes | Cambia además `STATE_HASH_SCHEME`: los replays anteriores dejan de verificarse (`replay.ts:325`) |
 | Cambia la forma de `systems` | Sube `SYSTEMS_STATE_SCHEMA` y la versión del motor |

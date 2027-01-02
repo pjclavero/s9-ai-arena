@@ -145,6 +145,12 @@ describe("registro de ajustes: construcción", () => {
     expect(() => createSettingsRegistry([{ ...INT, default: 99 }])).toThrow(/por defecto/);
   });
 
+  it("el ajuste del catálogo de ensayo avisa a quien lo enciende de que nadie podrá cambiar de chasis, tampoco quien compite", () => {
+    const { description } = SYSTEM_SETTINGS_REGISTRY.defs.find((d) => d.key === "battles.trial_catalog_enabled")!;
+    expect(description).toContain("ninguna versión nueva de un bot puede cambiar de chasis");
+    expect(description).toContain("que compite");
+  });
+
   it("FABRICA_VACIA: el registro de producción no trae sondas ni claves sin consumidor real (PR-5/PR-6: replays.*; ADM-2: worker.*)", () => {
     expect(SYSTEM_SETTINGS_REGISTRY.defs.map((d) => d.key).sort()).toEqual([
       "accounts.activation_link_hours",

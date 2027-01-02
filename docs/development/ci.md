@@ -33,7 +33,8 @@ real (`functional-e2e`) es un job obligatorio del semáforo.
 | `e6-security.yml` (`E6 security`) | `pull_request`; `push` a `main` | chequeos estáticos de seguridad, digests, escaneo de runtimes, escape del sandbox |
 | `acceptance.yml` | cron `45 4 * * *` + manual | criterios de aceptación; publica `docs/aceptacion/ultimo-informe.md` como artefacto |
 | `runtimes-publish.yml` | sólo manual | construir y publicar las imágenes de runtime de bots en GHCR |
-| `sdk-containers.yml` | `pull_request` con cambios en `sdks/`, `runtimes/` o `example-bots/`; manual | prueba los SDK de la rama en contenedores reales sin publicar ([qué demuestra](../technical/sdk-en-contenedores.md)); informativo |
+| `sdk-containers.yml` | `pull_request` con cambios en `sdks/`, `runtimes/`, `packages/protocol/`, `example-bots/`, `apps/bot-manager/src/sandbox-bootstrap/`, `tests/sdk-containers/`, su prueba o el propio workflow; manual | prueba los SDK de la rama en contenedores reales sin publicar ([qué demuestra](../technical/sdk-en-contenedores.md)); informativo |
+| `engine-cost.yml` | `pull_request` con cambios en `apps/arena-engine/src/`, su `scripts/engine-cost.ts`, `packages/vehicle-systems/`, `packages/protocol/schemas/`, `example-bots/`, `sdks/` o el propio workflow | `cost` compara el coste del motor con el de la base, en el mismo trabajo: sólo falla si no puede medir o si cambia el hash de una batalla clásica. `trial-match` juega un combate de ensayo entre un bot de Python y otro de JavaScript, sin contenedores. Informativo |
 
 Concurrencia de `ci.yml`: un grupo por ref; en PR se cancela la ejecución anterior.
 
@@ -44,7 +45,7 @@ Node `22.15` en todos los jobs (`NODE_VERSION`).
 | Job | Depende de | Qué hace |
 |---|---|---|
 | `lint-format-types` | — | `npm ci`, `npm run lint`, `typecheck`, `format:check` |
-| `unit` | — | habilita userns sin privilegios en el runner y ejecuta `vitest run apps packages infrastructure` con cobertura V8 (excluye los dos E2E SFTP) |
+| `unit` | — | habilita userns sin privilegios en el runner y ejecuta `vitest run apps packages infrastructure tests/acceptance tests/gamedays` con cobertura V8 (excluye los dos E2E SFTP) |
 | `contracts` | — | `vitest run sdks` + `pytest` del SDK Python |
 | `regression-battles` | — | goldens, determinismo (100) y bots de ejemplo: `vitest run apps/arena-engine/tests example-bots` |
 | `build-images` | lint, unit, contracts, regression | matriz de 10 imágenes (gateway, arena-engine, web, api, tournament-worker, bot-manager, replay-service, streamer, backup, bot-runtime-python) con `BUILD_COMMIT`; **push sólo en `main`** con etiquetas `sha-<sha>` y `v<versión>`. Trivy escanea cada una y bloquea si hay una CRITICAL con arreglo (`scan-service-image.sh`); la base antigua, como control, tiene que salir en rojo |

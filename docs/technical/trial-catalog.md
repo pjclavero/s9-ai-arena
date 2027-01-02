@@ -6,6 +6,8 @@ Permite probar piezas y vehículos nuevos (depósitos, bodegas, bidones, montura
 
 **Estado:** implementados y probados el interruptor, la base de datos, la API, la copia congelada de cada batalla, la pantalla «Ensayo» (`#/trial`, [guía de uso](../user/trial.md)) y el worker, que la juega con [el motor](vehicle-systems-tick.md).
 
+**Antes de que un bot pueda dar órdenes a sus monturas hay que publicar los runtimes.** Los bots se ejecutan con las imágenes fijadas en [`DIGESTS.lock`](../../runtimes/DIGESTS.lock), que llevan el SDK anterior: no tienen `orders`, `find_components` ni las demás ayudas, y un bot que las importe se rechaza al validarlo ([TD-089](../roadmap/technical-debt.md#td-089)). Mientras tanto se juega con las órdenes de siempre: `turret` mueve la montura del arma.
+
 ## Índice
 
 - [Interruptor](#interruptor)
