@@ -94,6 +94,23 @@ class ArenaBot:
         return {"orderId": self._next_order_id(), "action": "aim", "component": component,
                 "mode": "rate", "rateRads": json_number(rate_rads)}
 
+    def repair(self, kit: str, target: str) -> Order:
+        """Orden de reparar una pieza con un kit. Tarda, gasta repuestos y pide estar parado."""
+        return {"orderId": self._next_order_id(), "action": "repair", "component": kit, "target": target}
+
+    def transfer(self, source: str, target: str, units: int) -> Order:
+        """Orden de pasar units (unidad mínima del recurso) de un recipiente tuyo a otro. Tarda."""
+        return {"orderId": self._next_order_id(), "action": "transfer", "component": source,
+                "target": target, "units": json_number(units)}
+
+    def stow(self, container: str, carrier: str) -> Order:
+        """Orden de cambiar un bidón de bodega o soporte, con lo que lleve dentro. Tarda."""
+        return {"orderId": self._next_order_id(), "action": "stow", "component": container, "target": carrier}
+
+    def cancel(self, order_id: str) -> Order:
+        """Orden de detener otra que está en marcha. Lo ya gastado y lo ya hecho se conservan."""
+        return {"orderId": self._next_order_id(), "action": "cancel", "cancelOrderId": order_id}
+
     def _next_order_id(self) -> str:
         self._order_count += 1
         return f"o{self._order_count}"

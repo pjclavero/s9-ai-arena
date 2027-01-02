@@ -52,9 +52,8 @@ class ScriptBot(ArenaBot):
     def on_observation(self, observation):
         step = next(self.script)
         orders = []
-        for name, component, value, *frame in step["calls"]:
-            value = NAN if value is None else value
-            orders.append(self.aim(component, value, *frame) if name == "aim" else self.spin(component, value))
+        for name, *args in step["calls"]:
+            orders.append(getattr(self, name)(*(NAN if a is None else a for a in args)))
         return {**step["command"], "orders": orders}
 
 

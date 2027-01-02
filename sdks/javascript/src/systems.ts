@@ -8,6 +8,7 @@ import type { CommandPayload, ObservationPayload } from "./types.js";
 export const VEHICLE_SYSTEMS_VERSION = 1;
 
 export type OwnComponent = NonNullable<ObservationPayload["systems"]>["components"][number];
+export type Signal = NonNullable<ObservationPayload["systems"]>["signals"][number];
 export type Capability = OwnComponent["capabilities"][number];
 export type Order = NonNullable<CommandPayload["orders"]>[number];
 

@@ -108,6 +108,23 @@ describe("observación filtrada", () => {
     expect(statusOf([])).toEqual({ mobility: "lost", weapons: "lost", perception: "lost", power: "lost" });
   });
 
+  it("con el tren por partes se queda quieto sin motor, sin transmisión o sin los dos lados", () => {
+    const base = OWN_COMPONENTS.find((c) => c.instanceId === "tracks")!;
+    const roles = ["left", "right", "engine", "steering", "transmission"] as const;
+    const mobility = (...broken: string[]) =>
+      statusOf(
+        roles.map((role) => ({
+          ...base,
+          instanceId: role,
+          driveRole: role,
+          ...(broken.includes(role) ? { state: "destroyed" as const, integrity: 0 } : {}),
+        })),
+      ).mobility;
+    expect(mobility()).toBe("ok");
+    for (const one of ["left", "right", "steering"]) expect(mobility(one), one).toBe("degraded");
+    for (const stop of [["engine"], ["transmission"], ["left", "right"]]) expect(mobility(...stop)).toBe("lost");
+  });
+
   it("viaja como JSON sin perder nada, no comparte objetos con el motor y no admite un observador ajeno", () => {
     const w = copy(WORLD);
     const o = observe(w);

@@ -32,6 +32,8 @@
         "power": "ok"
       },
       "components": [],
+      "signals": [],
+      "activeOrders": [],
       "results": [],
       "rivals": [
         {

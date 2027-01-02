@@ -197,7 +197,7 @@
     "systems": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["massKg", "status", "components", "results"],
+      "required": ["massKg", "status", "components", "signals", "activeOrders", "results"],
       "description": "Tu propio vehículo pieza a pieza. Sólo si WELCOME.vehicleSystems.active es true. Nunca contiene nada de otros vehículos.",
       "properties": {
         "massKg": {
@@ -288,6 +288,10 @@
                   "offsetRad": { "type": "number", "description": "Giro actual, respecto a facingRad." }
                 }
               },
+              "driveRole": {
+                "enum": ["left", "right", "engine", "steering", "transmission"],
+                "description": "Qué hace en la marcha, si tu tren va por partes."
+              },
               "linkedTo": {
                 "$ref": "common.schema.json#/$defs/instanceId",
                 "description": "Montura que lleva a esta pieza."
@@ -331,9 +335,58 @@
             }
           }
         },
+        "signals": {
+          "type": "array",
+          "description": "Lo que captan tus sensores en este ciclo. Una señal nunca dice de quién es ni a qué velocidad va.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sensor", "channel", "kind", "bearingRad", "intensity"],
+            "properties": {
+              "sensor": { "$ref": "common.schema.json#/$defs/instanceId", "description": "Sensor tuyo que la captó." },
+              "channel": { "enum": ["lidar", "radar", "proximity", "acoustic", "optical", "thermal", "emissions"] },
+              "kind": { "type": "string", "pattern": "^[a-z_]{1,32}$", "description": "Qué clase de cosa es." },
+              "bearingRad": { "type": "number", "description": "Dirección en el mapa." },
+              "distanceM": { "type": "number", "minimum": 0, "description": "Sólo en los canales que miden distancia." },
+              "errorM": { "type": "number", "minimum": 0, "description": "Error posible de distanceM." },
+              "intensity": { "$ref": "common.schema.json#/$defs/unitInterval" }
+            }
+          }
+        },
+        "activeOrders": {
+          "type": "array",
+          "description": "Reparación o movimiento de carga en marcha.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "action", "component", "progress"],
+            "properties": {
+              "orderId": { "$ref": "common.schema.json#/$defs/orderId" },
+              "action": { "enum": ["repair", "transfer", "stow"] },
+              "component": { "$ref": "common.schema.json#/$defs/instanceId" },
+              "target": { "$ref": "common.schema.json#/$defs/instanceId" },
+              "progress": { "$ref": "common.schema.json#/$defs/unitInterval" }
+            }
+          }
+        },
+        "motion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["speedMs", "slip", "fuelUnits"],
+          "description": "Cómo responde tu marcha.",
+          "properties": {
+            "speedMs": { "type": "number", "description": "Velocidad real hacia el morro; negativa, hacia atrás." },
+            "slip": { "$ref": "common.schema.json#/$defs/unitInterval", "description": "Parte de tu velocidad que va de lado. Parado, 0." },
+            "fuelUnits": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Combustible que gastó la marcha en el último tick, en su unidad mínima."
+            }
+          }
+        },
         "results": {
           "type": "array",
-          "description": "Respuesta a las órdenes del COMMAND anterior.",
+          "description": "Respuesta a las órdenes del COMMAND anterior, y final de las que tardan.",
           "items": {
             "type": "object",
             "additionalProperties": false,

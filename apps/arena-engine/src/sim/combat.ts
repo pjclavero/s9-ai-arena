@@ -26,6 +26,8 @@ export interface Projectile {
   damage: number;
   explosionRadiusM: number;
   ttlTicks: number;
+  /** Lo que resta a la reducción del blindaje. Sólo si la munición la declara: en una batalla clásica no existe. */
+  penetration?: number;
 }
 
 export interface Mine {
@@ -204,6 +206,7 @@ export function fire(v: Vehicle, slot: string, tick: number, origin: Vec2, rng: 
     damage,
     explosionRadiusM: ammo.spec.explosionRadiusM ?? 0,
     ttlTicks,
+    ...(ammo.spec.penetration ? { penetration: ammo.spec.penetration } : {}),
   };
 }
 

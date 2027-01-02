@@ -19,6 +19,7 @@ import type { DamageRecord, InterferenceChannel, TurretMountDef, Vec2 } from "..
 import { splitVersioned } from "../module-catalog/types.js";
 import type {
   ComponentDef,
+  DriveRole,
   InitialStockEntry,
   SystemCategory,
   VehicleCatalog,
@@ -104,6 +105,8 @@ export interface OwnComponent {
   /** Energía que gasta cada uso. */
   actionCostEU?: number;
   mount?: MountState;
+  /** Qué hace en la marcha, si el tren va por partes. Sin papel, una pieza de movimiento lo hace todo. */
+  driveRole?: DriveRole;
   /** Montura que la lleva. Varias piezas pueden compartir una. */
   linkedTo?: InstanceId;
   /** Canal, si es un sensor. */
@@ -225,6 +228,7 @@ export function ownComponents(
     if (def.power?.perActionEU !== undefined) part.actionCostEU = def.power.perActionEU;
     if (m.linkedTo !== undefined) part.linkedTo = m.linkedTo;
     if (def.sensorType !== undefined) part.channel = def.sensorType;
+    if (def.driveRole !== undefined) part.driveRole = def.driveRole;
     const supply = supplyOf(def, m, config, catalog, stock);
     if (supply !== undefined) part.supplyUnits = supply;
     return part;
@@ -253,9 +257,9 @@ export interface VehicleStatus {
 export interface ActiveOrder {
   orderId: string;
   action: OrderAction;
-  /** Pieza que trabaja. */
+  /** Pieza que trabaja, o de la que sale la carga. */
   component: InstanceId;
-  /** Pieza que se repara. Queda fuera de servicio mientras dura. */
+  /** Pieza que se repara (fuera de servicio mientras dura) o a la que va la carga. */
   target?: InstanceId;
   /** Avance de 0 a 1. */
   progress: number;
@@ -275,9 +279,22 @@ export interface SelfView {
   status: VehicleStatus;
   components: OwnComponent[];
   activeOrders: ActiveOrder[];
+  /** Lectura de la marcha. Ausente si el motor no la da. */
+  motion?: MotionReading;
 }
 
-const working = (c: OwnComponent) => c.enabled && c.state !== "destroyed" && c.state !== "offline";
+/** Lo que el bot nota de su propia marcha. Nunca el nombre ni los números del terreno. */
+export interface MotionReading {
+  /** Velocidad real hacia el morro; negativa, hacia atrás. */
+  speedMs: number;
+  /** Parte de la velocidad que va de lado, de 0 a 1. Parado, 0. */
+  slip: number;
+  /** Unidades de combustible que gastó la marcha en el último tick. */
+  fuelUnits: number;
+}
+
+/** Encendida, entera y con servicio. */
+export const isWorking = (c: OwnComponent) => c.enabled && c.state !== "destroyed" && c.state !== "offline";
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const byInstance = (a: OwnComponent, b: OwnComponent) => compareText(a.instanceId, b.instanceId);
 
@@ -287,17 +304,24 @@ export function findByCapability(
   capability: Capability,
   onlyWorking = false,
 ): OwnComponent[] {
-  return components.filter((c) => c.capabilities.includes(capability) && (!onlyWorking || working(c))).sort(byInstance);
+  return components
+    .filter((c) => c.capabilities.includes(capability) && (!onlyWorking || isWorking(c)))
+    .sort(byInstance);
 }
 
 /** Cada función se mira por separado. Sin ninguna pieza que funcione: perdida. Alguna rota, apagada o dañada: degradada. */
 export function statusOf(components: readonly OwnComponent[]): VehicleStatus {
   const of = (capability: Capability): FunctionState => {
     const all = findByCapability(components, capability);
-    if (!all.some(working)) return "lost";
-    return all.every((c) => working(c) && c.state === "operational") ? "ok" : "degraded";
+    if (!all.some(isWorking)) return "lost";
+    return all.every((c) => isWorking(c) && c.state === "operational") ? "ok" : "degraded";
   };
-  return { mobility: of("move"), weapons: of("fire"), perception: of("sense"), power: of("power") };
+  // Con el tren por partes, sin motor, sin transmisión o sin los dos lados no se mueve aunque lo demás funcione.
+  const drive = findByCapability(components, "move");
+  const split = drive.some((c) => c.driveRole !== undefined);
+  const runs = (role: DriveRole) => drive.some((c) => c.driveRole === role && isWorking(c));
+  const stuck = split && !(runs("engine") && runs("transmission") && (runs("left") || runs("right")));
+  return { mobility: stuck ? "lost" : of("move"), weapons: of("fire"), perception: of("sense"), power: of("power") };
 }
 
 // ─────────────────────────────────────────── Órdenes ───────────────────────────────────────────
@@ -336,12 +360,27 @@ export interface RepairOrder extends OrderBase {
   component: InstanceId;
   target: InstanceId;
 }
+/** Pasa `units` unidades mínimas de un recipiente propio (`component`) a otro (`target`). */
+export interface TransferOrder extends OrderBase {
+  action: "transfer";
+  component: InstanceId;
+  target: InstanceId;
+  units: number;
+}
+/** Cambia un recipiente transportado (`component`) de bodega o soporte (`target`), con lo que lleve dentro. */
+export interface StowOrder extends OrderBase {
+  action: "stow";
+  component: InstanceId;
+  target: InstanceId;
+}
 /** Detiene una orden en curso. Lo ya consumido y lo ya reparado se conservan. */
 export interface CancelOrder extends OrderBase {
   action: "cancel";
   cancelOrderId: string;
 }
-export type Order = AimAngleOrder | AimRateOrder | SetEnabledOrder | FireOrder | RepairOrder | CancelOrder;
+/** Órdenes que tardan y gastan o mueven existencias: su respuesta la da el inventario. */
+export type HandlingOrder = RepairOrder | TransferOrder | StowOrder;
+export type Order = AimAngleOrder | AimRateOrder | SetEnabledOrder | FireOrder | CancelOrder | HandlingOrder;
 export type OrderAction = Order["action"];
 
 /** Motivos por los que una orden no se cumple. El código es estable; el texto es para personas. */
@@ -366,7 +405,7 @@ export const ORDER_CODES = {
   no_supplies: "No quedan suministros de reparación.",
   not_stopped: "Para reparar, el vehículo tiene que estar parado.",
   repair_in_progress: "Ya hay una reparación en marcha.",
-  invalid_target: "Un kit no puede repararse a sí mismo.",
+  invalid_target: "Esa pieza no puede ser a la vez el origen y el destino.",
   under_repair: "La pieza se está reparando y no se puede usar hasta que termine.",
   nothing_to_repair: "La pieza no necesita reparación.",
   repair_limit_reached: "Esa pieza ya ha recuperado todo lo permitido en esta batalla.",
@@ -401,6 +440,7 @@ const ARC_EPSILON = 1e-6;
 const isOrderId = (v: unknown): v is string => typeof v === "string" && ORDER_ID_PATTERN.test(v);
 const isInstanceId = (v: unknown): v is InstanceId => typeof v === "string" && INSTANCE_ID_PATTERN.test(v);
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isUnitCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
 /** Forma exacta de una orden: ni campos de menos ni de más. `null` = mal escrita. */
@@ -438,6 +478,14 @@ export function parseOrder(raw: unknown): Order | null {
       return has("component", "target") && isInstanceId(o.target)
         ? { orderId, action: "repair", component, target: o.target }
         : null;
+    case "transfer":
+      return has("component", "target", "units") && isInstanceId(o.target) && isUnitCount(o.units)
+        ? { orderId, action: "transfer", component, target: o.target, units: o.units }
+        : null;
+    case "stow":
+      return has("component", "target") && isInstanceId(o.target)
+        ? { orderId, action: "stow", component, target: o.target }
+        : null;
     default:
       return null;
   }
@@ -448,6 +496,8 @@ const NEEDS: Readonly<Record<Exclude<OrderAction, "cancel">, Capability>> = {
   fire: "fire",
   repair: "repair",
   set_enabled: "toggle",
+  transfer: "store",
+  stow: "store",
 };
 
 /** Motivo por el que esta orden no vale ahora, o `null`. Recibe sólo lo que el propio bot ve. */
@@ -460,13 +510,15 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
   const c = own(order.component);
   if (!c) return "unknown_component";
   if (!c.capabilities.includes(NEEDS[order.action])) return "missing_capability";
-  if (self.activeOrders.some((a) => a.action === "repair" && a.target === c.instanceId)) return "under_repair";
+  const underRepair = (x: OwnComponent) =>
+    self.activeOrders.some((a) => a.action === "repair" && a.target === x.instanceId);
+  if (underRepair(c)) return "under_repair";
   if (c.state === "destroyed") return "module_destroyed";
 
   if (order.action === "set_enabled") {
     return order.enabled && !c.enabled && c.readyInTicks > 0 ? "reactivating" : null;
   }
-  if (!working(c)) return "component_inactive";
+  if (!isWorking(c)) return "component_inactive";
 
   switch (order.action) {
     case "aim":
@@ -491,6 +543,17 @@ export function orderProblem(order: Order, self: SelfView): OrderCode | null {
       if ((c.supplyUnits ?? 0) <= 0) return "no_supplies";
       if (target.integrity >= 1) return "nothing_to_repair";
       return target.repairLeft !== undefined && target.repairLeft <= 0 ? "repair_limit_reached" : null;
+    }
+    case "transfer":
+    case "stow": {
+      // Si es compatible, cabe o pesa demasiado lo decide el inventario.
+      const target = own(order.target);
+      if (!target) return "unknown_component";
+      if (target === c) return "invalid_target";
+      if (!target.capabilities.includes("store")) return "missing_capability";
+      if (order.action === "stow" && c.carrier === undefined) return "missing_capability";
+      if (underRepair(target)) return "under_repair";
+      return target.state === "destroyed" ? "module_destroyed" : null;
     }
   }
 }
@@ -521,6 +584,12 @@ function claimsOf(order: Order): { exclusive: string[]; shared: string[] } {
       return { exclusive: ["repair:", `part:${order.component}`, `part:${order.target}`], shared: [] };
     case "set_enabled":
       return { exclusive: [`part:${order.component}`], shared: [] };
+    case "transfer":
+    case "stow":
+      return {
+        exclusive: [`${order.action}:${order.component}`],
+        shared: [`part:${order.component}`, `part:${order.target}`],
+      };
     default:
       return { exclusive: [`${order.action}:${order.component}`], shared: [`part:${order.component}`] };
   }
@@ -748,6 +817,7 @@ function componentView(c: OwnComponent): OwnComponent {
   }
   if (c.linkedTo !== undefined) view.linkedTo = c.linkedTo;
   if (c.channel !== undefined) view.channel = c.channel;
+  if (c.driveRole !== undefined) view.driveRole = c.driveRole;
   if (c.supplyUnits !== undefined) view.supplyUnits = c.supplyUnits;
   if (c.repairLeft !== undefined) view.repairLeft = r6(c.repairLeft);
   if (c.store) {
@@ -813,6 +883,15 @@ export function filterObservation(world: InternalWorld, observerId: string): Obs
       energy: { storedEU: r6(s.energy.storedEU), capacityEU: r6(s.energy.capacityEU) },
       status: statusOf(s.components),
       components: s.components.map(componentView).sort(byInstance),
+      ...(s.motion
+        ? {
+            motion: {
+              speedMs: r6(s.motion.speedMs),
+              slip: r6(clamp(s.motion.slip, 0, 1)),
+              fuelUnits: s.motion.fuelUnits,
+            },
+          }
+        : {}),
       activeOrders: s.activeOrders.map((a) => ({
         orderId: a.orderId,
         action: a.action,

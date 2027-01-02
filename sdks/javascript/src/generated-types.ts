@@ -472,6 +472,10 @@ export interface OBSERVATIONMotorBot {
         offsetRad: number;
       };
       /**
+       * Qué hace en la marcha, si tu tren va por partes.
+       */
+      driveRole?: "left" | "right" | "engine" | "steering" | "transmission";
+      /**
        * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
        */
       linkedTo?: string;
@@ -511,7 +515,70 @@ export interface OBSERVATIONMotorBot {
       };
     }[];
     /**
-     * Respuesta a las órdenes del COMMAND anterior.
+     * Lo que captan tus sensores en este ciclo. Una señal nunca dice de quién es ni a qué velocidad va.
+     */
+    signals: {
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      sensor: string;
+      channel: "lidar" | "radar" | "proximity" | "acoustic" | "optical" | "thermal" | "emissions";
+      /**
+       * Qué clase de cosa es.
+       */
+      kind: string;
+      /**
+       * Dirección en el mapa.
+       */
+      bearingRad: number;
+      /**
+       * Sólo en los canales que miden distancia.
+       */
+      distanceM?: number;
+      /**
+       * Error posible de distanceM.
+       */
+      errorM?: number;
+      intensity: number;
+    }[];
+    /**
+     * Reparación o movimiento de carga en marcha.
+     */
+    activeOrders: {
+      /**
+       * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+       */
+      orderId: string;
+      action: "repair" | "transfer" | "stow";
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      component: string;
+      /**
+       * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+       */
+      target?: string;
+      progress: number;
+    }[];
+    /**
+     * Cómo responde tu marcha.
+     */
+    motion?: {
+      /**
+       * Velocidad real hacia el morro; negativa, hacia atrás.
+       */
+      speedMs: number;
+      /**
+       * Parte de tu velocidad que va de lado. Parado, 0.
+       */
+      slip: number;
+      /**
+       * Combustible que gastó la marcha en el último tick, en su unidad mínima.
+       */
+      fuelUnits: number;
+    };
+    /**
+     * Respuesta a las órdenes del COMMAND anterior, y final de las que tardan.
      */
     results: {
       /**
@@ -1981,6 +2048,66 @@ export interface COMMANDBotMotor {
          * Velocidad de giro en rad/s: positiva hacia la izquierda, 0 = quieta.
          */
         rateRads: number;
+      }
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "repair";
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        component: string;
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        target: string;
+      }
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "transfer";
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        component: string;
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        target: string;
+        /**
+         * Cantidad, en la unidad mínima del recurso.
+         */
+        units: number;
+      }
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "stow";
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        component: string;
+        /**
+         * Nombre de UNA pieza dentro de tu vehículo. Dos piezas del mismo modelo tienen nombres distintos.
+         */
+        target: string;
+      }
+    | {
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        orderId: string;
+        action: "cancel";
+        /**
+         * Identificador de una orden. Lo elige el bot y vuelve en la respuesta.
+         */
+        cancelOrderId: string;
       }
   )[];
   /**

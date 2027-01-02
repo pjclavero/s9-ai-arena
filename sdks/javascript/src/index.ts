@@ -18,7 +18,14 @@ import type {
 import { VEHICLE_SYSTEMS_VERSION, type Order } from "./systems.js";
 
 export * from "./types.js";
-export { availableUnits, findComponents, type Capability, type Order, type OwnComponent } from "./systems.js";
+export {
+  availableUnits,
+  findComponents,
+  type Capability,
+  type Order,
+  type OwnComponent,
+  type Signal,
+} from "./systems.js";
 
 const PROTO = "arena/1" as const;
 const MEMORY_SCHEMA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -99,6 +106,26 @@ export abstract class ArenaBot {
   /** Orden de girar una montura a una velocidad, en rad/s: positiva hacia la izquierda, 0 = quieta. */
   spin(component: string, rateRads: number): Order {
     return { orderId: this.nextOrderId(), action: "aim", component, mode: "rate", rateRads };
+  }
+
+  /** Orden de reparar una pieza con un kit. Tarda, gasta repuestos y pide estar parado. */
+  repair(kit: string, target: string): Order {
+    return { orderId: this.nextOrderId(), action: "repair", component: kit, target };
+  }
+
+  /** Orden de pasar `units` (unidad mínima del recurso) de un recipiente tuyo a otro. Tarda. */
+  transfer(from: string, to: string, units: number): Order {
+    return { orderId: this.nextOrderId(), action: "transfer", component: from, target: to, units };
+  }
+
+  /** Orden de cambiar un bidón de bodega o soporte, con lo que lleve dentro. Tarda. */
+  stow(container: string, carrier: string): Order {
+    return { orderId: this.nextOrderId(), action: "stow", component: container, target: carrier };
+  }
+
+  /** Orden de detener otra que está en marcha. Lo ya gastado y lo ya hecho se conservan. */
+  cancel(orderId: string): Order {
+    return { orderId: this.nextOrderId(), action: "cancel", cancelOrderId: orderId };
   }
 
   private nextOrderId(): string {

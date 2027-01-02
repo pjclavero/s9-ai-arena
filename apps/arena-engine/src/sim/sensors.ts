@@ -44,6 +44,11 @@ export interface WorldView {
   /** Sonidos generados este ciclo: disparos, explosiones, motores. */
   sounds: { position: Vec2; kind: "gunshot" | "engine" | "explosion"; intensity: number }[];
   mines: { id: string; position: Vec2; team: string; detectable: boolean }[];
+  /**
+   * Sólo en una batalla con sistemas de vehículo. La carga exterior tapa sectores de un sensor (dirección respecto al
+   * morro), y una detección no dice quién es ni a qué velocidad va.
+   */
+  systems?: { blocked: (slot: string, bearingRad: number) => boolean };
 }
 
 /**
@@ -108,6 +113,18 @@ export function buildObservation(
     if (!moduleActs(state, rng.next())) continue;
     const perf = v.performanceOf(slot);
     const range = (s.spec.rangeM ?? 0) * perf;
+    /** ¿Tapa la carga exterior este punto a este sensor? */
+    const hidden = (to: Vec2): boolean => {
+      if (!world.systems) return false;
+      const bearing = Math.atan2(to.y - pose.position.y, to.x - pose.position.x);
+      return world.systems.blocked(slot, norm(bearing - pose.heading));
+    };
+
+    /** De 1 (encima) a 0 (en el límite). Con sistemas, en décimas: con más decimales daría la distancia exacta. */
+    const closeness = (d: number): number => {
+      const x = Math.max(0, 1 - d / range);
+      return world.systems ? Math.ceil(10 * x) / 10 : r6(x);
+    };
 
     switch (s.spec.sensorType) {
       case "lidar": {
@@ -118,6 +135,7 @@ export function buildObservation(
         for (let i = 0; i < nRays; i++) {
           const t = nRays === 1 ? 0.5 : i / (nRays - 1);
           const a = pose.heading - fov / 2 + fov * t;
+          if (world.systems?.blocked(slot, norm(a - pose.heading))) continue;
           const hit = world.physics.castRay(origin, a, range, v.id);
           rays.push({
             angle: r6(norm(a - pose.heading)),
@@ -144,20 +162,21 @@ export function buildObservation(
           if (d > range) continue;
           // El radar atraviesa... nada: los muros bloquean. Sin línea de visión, no hay contacto.
           if (!world.physics.hasLineOfSight(pose.position, op.position, v.id)) continue;
+          if (hidden(op.position)) continue;
 
           // Posición con ERROR (D8): el radar no da coordenadas exactas.
           const ex = (rng.next() * 2 - 1) * err;
           const ey = (rng.next() * 2 - 1) * err;
           contacts.push({
             // El entityId solo se revela si el contacto es nítido (cerca). Lejos, es un eco.
-            ...(d < range * 0.5 ? { entityId: other.id } : {}),
+            ...(d < range * 0.5 && !world.systems ? { entityId: other.id } : {}),
             kind: "vehicle",
             // El equipo se revela solo si es aliado (IFF): un enemigo no se identifica gratis.
             ...(other.team === v.team ? { team: other.team } : {}),
             position: round({ x: op.position.x + ex, y: op.position.y + ey }),
-            velocity: round(op.velocity),
+            ...(world.systems ? {} : { velocity: round(op.velocity) }),
             errorM: r6(err),
-            confidence: r6(Math.max(0, 1 - d / range)),
+            confidence: closeness(d),
           });
         }
         (sensors.radar ??= []).push({ slot, contacts });
@@ -170,13 +189,13 @@ export function buildObservation(
           if (other.id === v.id || !other.alive) continue;
           const op = world.poses.get(other.id)!;
           const d = dist(pose.position, op.position);
-          if (d <= range) {
+          if (d <= range && !hidden(op.position)) {
             bearings.push(r6(norm(Math.atan2(op.position.y - pose.position.y, op.position.x - pose.position.x))));
           }
         }
         for (const m of world.mines) {
           if (!m.detectable) continue;
-          if (dist(pose.position, m.position) <= range) {
+          if (dist(pose.position, m.position) <= range && !hidden(m.position)) {
             bearings.push(r6(norm(Math.atan2(m.position.y - pose.position.y, m.position.x - pose.position.x))));
           }
         }
@@ -187,11 +206,11 @@ export function buildObservation(
       case "acoustic": {
         // Solo DIRECCIÓN, jamás posición (cap. 11). Un sonido no te dice dónde, te dice hacia dónde.
         const sources = world.sounds
-          .filter((snd) => dist(pose.position, snd.position) <= range)
+          .filter((snd) => dist(pose.position, snd.position) <= range && !hidden(snd.position))
           .map((snd) => ({
             bearing: r6(norm(Math.atan2(snd.position.y - pose.position.y, snd.position.x - pose.position.x))),
             kind: snd.kind,
-            intensity: r6(Math.max(0, 1 - dist(pose.position, snd.position) / range)),
+            intensity: closeness(dist(pose.position, snd.position)),
           }));
         (sensors.acoustic ??= []).push({ slot, sources });
         break;

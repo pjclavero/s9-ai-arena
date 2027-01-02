@@ -2,7 +2,7 @@
 from .bot import ArenaBot
 from .simulator import LocalSimulator
 from .systems import available_units, find_components
-from .types import Command, Event, MemoryChanges, Observation, Order, OwnComponent, Shutdown, Vec2, Welcome, angle_diff, angle_to, distance
+from .types import Command, Event, MemoryChanges, Observation, Order, OwnComponent, Shutdown, Signal, Vec2, Welcome, angle_diff, angle_to, distance
 
 __all__ = [
     "ArenaBot",
@@ -13,6 +13,7 @@ __all__ = [
     "Observation",
     "Order",
     "OwnComponent",
+    "Signal",
     "Shutdown",
     "Vec2",
     "Welcome",
