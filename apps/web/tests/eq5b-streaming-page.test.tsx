@@ -112,13 +112,18 @@ function route(method: string, path: string, body?: unknown): unknown {
       ...targetOver,
     };
   }
-  if (path === "/admin/streaming/recordings")
+  if (path.startsWith("/admin/streaming/recordings"))
     return {
-      dir: "arena_replays/video",
-      count: 1,
-      totalBytes: 2048,
-      disk: { totalBytes: 1e10, freeBytes: 5e9 },
-      files: [{ name: "broadcast-x.mp4", sizeBytes: 2048, modifiedAt: "", inProgress: false }],
+      items: [],
+      nextCursor: null,
+      total: 0,
+      count: 0,
+      totalBytes: 0,
+      protectedCount: 0,
+      protectedBytes: 0,
+      streamerReachable: true,
+      folderReadable: true,
+      disk: null,
     };
   if (path.startsWith("/admin/streaming/audit"))
     return [

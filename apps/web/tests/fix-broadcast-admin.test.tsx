@@ -144,7 +144,19 @@ beforeEach(() => {
     if (path.startsWith(`/admin/streaming/target?kind=tournament&id=${T_ID}`)) return T_INFO;
     if (path.startsWith(`/admin/streaming/target?kind=battle&id=${B_ID}`)) return B_INFO;
     if (path.startsWith("/admin/streaming/audit")) return [];
-    if (path === "/admin/streaming/recordings") return { dir: "x", count: 0, totalBytes: 0, disk: null, files: [] };
+    if (path.startsWith("/admin/streaming/recordings"))
+      return {
+        items: [],
+        nextCursor: null,
+        total: 0,
+        count: 0,
+        totalBytes: 0,
+        protectedCount: 0,
+        protectedBytes: 0,
+        streamerReachable: true,
+        folderReadable: true,
+        disk: null,
+      };
     return {};
   });
 });

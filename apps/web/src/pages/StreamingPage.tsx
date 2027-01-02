@@ -34,6 +34,7 @@ import { broadcastReasonText } from "./PublicAccessSettings.js";
 import { ErrorState, FormError, LoadingState, LiveStatus, StatusBadge, type StatusVariant } from "../ui/primitives.js";
 import { helpHref } from "../help/tree.js";
 import { OperationSetting, OperationSettings } from "./admin/OperationSetting.js";
+import { RecordingsSection } from "./admin/RecordingsSection.js";
 
 // ── tipos del contrato (apps/api/openapi.yaml, tag streaming) ───────────────
 interface Branding {
@@ -171,13 +172,10 @@ export interface Destination {
   broadcastAvailable?: boolean;
   reason?: string | null;
 }
-interface Recordings {
-  dir: string;
-  count: number;
-  totalBytes: number;
-  disk: { totalBytes: number; freeBytes: number } | null;
-  dirError?: string | null;
-  files: { name: string; sizeBytes: number; modifiedAt: string; inProgress: boolean }[];
+/** Lo que borra la limpieza, o lo que borraría al simularla: es la misma función del servidor. */
+interface RetentionResult {
+  deleted: { name: string; sizeBytes: number; reason: "age" | "size" }[];
+  protectedKept?: number;
 }
 interface AuditRow {
   id: string;
@@ -2042,8 +2040,9 @@ function BrandingCard({ st, busy, act }: { st: StreamingAdminState; busy: string
 
 function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: string | null; act: Act }) {
   const r0 = st.settings.retention;
-  const [rec, setRec] = useState<Recordings | null>(null);
-  const [recError, setRecError] = useState<unknown>(null);
+  const [plan, setPlan] = useState<RetentionResult | null>(null);
+  /** Cambia al limpiar: la lista se vuelve a pedir. */
+  const [cleaned, setCleaned] = useState(0);
   const preset =
     r0.maxAgeDays === 7 || r0.maxAgeDays === 14 || r0.maxAgeDays === 30
       ? String(r0.maxAgeDays)
@@ -2057,19 +2056,6 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
     r0.maxTotalBytes ? String(Math.round((r0.maxTotalBytes / 1024 ** 3) * 10) / 10) : "",
   );
 
-  const load = useCallback(async () => {
-    if (!st.capabilities.streamerReachable) return;
-    try {
-      setRec(await api<Recordings>("GET", "/admin/streaming/recordings"));
-      setRecError(null);
-    } catch (e) {
-      setRecError(e);
-    }
-  }, [st.capabilities.streamerReachable]);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   const maxAgeDays = ageSel === "none" ? null : ageSel === "custom" ? customDays : Number(ageSel);
   const maxTotalBytes = maxGiB.trim() ? Math.round(Number(maxGiB) * 1024 ** 3) : null;
   const invalid =
@@ -2078,27 +2064,8 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
 
   return (
     <div className="card" data-testid="streaming-recordings">
-      <h3>Grabaciones y retención</h3>
-      {recError ? (
-        <FormError error={recError} />
-      ) : rec ? (
-        <p data-testid="rec-summary">
-          Carpeta <code>{rec.dir}</code> · {rec.count} grabaciones · {fmtBytes(rec.totalBytes)} · libre en disco{" "}
-          {fmtBytes(rec.disk?.freeBytes)} de {fmtBytes(rec.disk?.totalBytes)}
-        </p>
-      ) : (
-        <p>Sin datos de grabaciones (el streamer no responde).</p>
-      )}
-      {rec && rec.files.length > 0 && (
-        <ul>
-          {rec.files.slice(-10).map((f) => (
-            <li key={f.name}>
-              {f.name} · {fmtBytes(f.sizeBytes)}
-              {f.inProgress ? " · grabando (nunca se borra)" : ""}
-            </li>
-          ))}
-        </ul>
-      )}
+      <RecordingsSection key={cleaned} />
+      <h3>Limpieza automática</h3>
       <form
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
@@ -2161,8 +2128,8 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
         )}
         <p>
           <small>
-            Sólo se borran las grabaciones MP4 de esta carpeta: nunca replays, ni otros ficheros, ni la grabación en
-            curso. Cada borrado queda en la auditoría.
+            Sólo borra grabaciones MP4: nunca replays de batalla, ni otros ficheros, ni las grabaciones en curso o
+            protegidas. Las protegidas cuentan para el tamaño total. Cada borrado queda en la auditoría.
           </small>
         </p>
         <p>
@@ -2175,7 +2142,8 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
             disabled={busy !== null || !st.capabilities.streamerReachable}
             onClick={() =>
               void act("ret-dry", async () => {
-                const r = await api<{ deleted: unknown[] }>("POST", "/admin/streaming/retention", { dryRun: true });
+                const r = await api<RetentionResult>("POST", "/admin/streaming/retention", { dryRun: true });
+                setPlan(r);
                 return `Simulación con la política guardada: se borrarían ${r.deleted.length} grabaciones.`;
               })
             }
@@ -2189,8 +2157,9 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
             onClick={() => {
               if (!window.confirm("¿Aplicar ahora la política guardada? Los MP4 borrados no se recuperan.")) return;
               void act("ret-apply", async () => {
-                const r = await api<{ deleted: unknown[] }>("POST", "/admin/streaming/retention", {});
-                await load();
+                const r = await api<RetentionResult>("POST", "/admin/streaming/retention", {});
+                setPlan(null);
+                setCleaned((n) => n + 1);
                 return `Retención aplicada: ${r.deleted.length} grabaciones borradas (auditadas).`;
               });
             }}
@@ -2198,6 +2167,24 @@ function RecordingsCard({ st, busy, act }: { st: StreamingAdminState; busy: stri
             Aplicar ahora
           </button>
         </p>
+        {plan && (
+          <div data-testid="ret-plan">
+            <p>
+              {plan.deleted.length === 0
+                ? "La limpieza no borraría nada ahora mismo."
+                : `La limpieza borraría ${plan.deleted.length} (${fmtBytes(plan.deleted.reduce((a, d) => a + d.sizeBytes, 0))}):`}
+              {plan.protectedKept ? ` Protegidas que se quedan: ${plan.protectedKept}.` : ""}
+            </p>
+            <ul>
+              {plan.deleted.slice(0, 50).map((d) => (
+                <li key={d.name}>
+                  {d.name} · {fmtBytes(d.sizeBytes)} · por {d.reason === "age" ? "antigüedad" : "tamaño total"}
+                </li>
+              ))}
+            </ul>
+            {plan.deleted.length > 50 && <p>y {plan.deleted.length - 50} más.</p>}
+          </div>
+        )}
       </form>
     </div>
   );

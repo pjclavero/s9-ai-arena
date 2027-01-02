@@ -98,6 +98,11 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
       "listStreamingAudit",
       "setStreamingIngests",
       "listStreamingDestinations",
+      // MB-045 · pestaña Grabaciones.
+      "protectStreamingRecording",
+      "deleteStreamingRecordings",
+      "openStreamingRecording",
+      "getStreamingRecordingMedia",
     ],
     minRole: "admin",
   },

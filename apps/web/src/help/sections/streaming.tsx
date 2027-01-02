@@ -137,11 +137,22 @@ export function StreamingHelp() {
         salvo que las reglas digan otra cosa; la final va sin retardo). La pantalla lo muestra al comprobar el destino.
         Ver <a href={helpHref("referencia", "reglas")}>Reglas</a>.
       </p>
-      <h4>Grabaciones y retención</h4>
+      <h4>Grabaciones</h4>
       <p>
-        En modo «Sólo grabar» se guarda un MP4 por emisión. La retención borra los MP4 más antiguos que 7, 14, 30 días o
-        un valor propio, o los más viejos si se supera un tamaño total. Nunca borra replays, otros ficheros ni la
-        grabación en curso, y cada borrado queda en la auditoría.
+        En modo «Sólo grabar» se guarda un vídeo MP4 por emisión. La pestaña <strong>Grabaciones</strong> los lista con
+        su fecha, duración, tamaño, resolución, estado y lo que contienen, aunque el streamer esté parado. Lo que no se
+        puede averiguar sale como «No se sabe». Desde ahí se ven, se descargan, se protegen y se borran, de uno en uno o
+        varios a la vez. Un vídeo MP4 no es un replay: el replay guarda los datos de la batalla y se ve en el visor.
+      </p>
+      <p>
+        <strong>Los vídeos no entran en las copias de seguridad.</strong> Descarga los que quieras conservar.
+        «Incompleta» significa que la grabación no se cerró bien, por ejemplo por un corte, y puede que no se vea.
+      </p>
+      <p>
+        La limpieza automática borra los MP4 más antiguos que 7, 14, 30 días o un valor propio, o los más viejos si se
+        supera un tamaño total. «Simular» enseña cuáles borraría. Nunca borra replays de batalla, otros ficheros ni las
+        grabaciones en curso o protegidas. Las descargas, los cambios de protección y los borrados quedan en la
+        auditoría.
       </p>
       <h4>Branding</h4>
       <p>Nombre del evento, logo (https:// o una ruta del propio sitio) y dos colores #hex, con vista previa.</p>

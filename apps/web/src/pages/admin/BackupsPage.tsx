@@ -488,6 +488,10 @@ export function BackupsPage(props: { me: Me }) {
   return (
     <Panel data-testid="backups-panel">
       <h2>Copias de seguridad</h2>
+      <p data-testid="backups-no-recordings">
+        Los vídeos grabados en MP4 no entran en las copias. Descárgalos en{" "}
+        <a href="#/streaming?tab=recordings">Streaming → Grabaciones</a>.
+      </p>
       {notice && (
         <p role="status" data-testid="backups-notice">
           {notice}

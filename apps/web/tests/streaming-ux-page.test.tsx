@@ -164,7 +164,19 @@ function route(method: string, path: string, body?: unknown): unknown {
   if (path === "/admin/streaming/settings")
     return { changed: ["preset"], impact: {}, warnings: [], pendingRestart: false, stopped: false };
   if (path.startsWith("/admin/streaming/audit")) return [];
-  if (path === "/admin/streaming/recordings") return { dir: "x", count: 0, totalBytes: 0, disk: null, files: [] };
+  if (path.startsWith("/admin/streaming/recordings"))
+    return {
+      items: [],
+      nextCursor: null,
+      total: 0,
+      count: 0,
+      totalBytes: 0,
+      protectedCount: 0,
+      protectedBytes: 0,
+      streamerReachable: true,
+      folderReadable: true,
+      disk: null,
+    };
   return {};
 }
 
