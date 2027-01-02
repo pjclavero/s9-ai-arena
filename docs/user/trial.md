@@ -38,4 +38,3 @@ Hacen falta dos bots tuyos publicados, cada uno con un vehículo montado con la 
 
 - [Equipamiento de los bots](bots/index.md)
 - [Batallas](battles.md)
-- [Cómo funciona por dentro](../technical/trial-catalog.md)
