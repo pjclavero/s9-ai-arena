@@ -9,6 +9,7 @@
 import type { ImpactEffect } from "./control.js";
 import {
   applyInventoryTick,
+  availableUnits,
   massByZone,
   type InventoryErrorCode,
   type InventoryOp,
@@ -83,9 +84,16 @@ export function stepCargo(
   const bots = input.bots ?? [];
   const engine: EngineOp[] = [...battle.pendingOps, ...(input.engine ?? [])];
   // Lo que cada uno puede gastar se mira DESPUÉS de fugas y cancelaciones: un depósito vaciado ya no mueve a nadie.
-  const seen = previewInventory(rules, inventory, tick, [...bots, ...numberEngineOps(inventory, engine)]);
+  const numberedNow = numberEngineOps(inventory, engine);
+  const seen = previewInventory(rules, inventory, tick, [...bots, ...numberedNow]);
+  // …pero el gasto se aplica ANTES que ellas: lo que liberan al interrumpir una cesión no se puede gastar hasta el siguiente.
+  const spent = numberedNow.filter((op) => op.op === "consume");
+  const before = applyInventoryTick(rules, inventory, tick, spent).state;
   for (const { id: holder } of inventory.holders.filter((h) => h.kind === "vehicle")) {
-    const feeds = feedsOf(seen, holder);
+    const feeds = feedsOf(seen, holder).map((f) => ({
+      ...f,
+      units: Math.min(f.units, availableUnits(before, { holder, container: f.container })),
+    }));
     for (const { container, units } of drainFeeds(feeds, input.spend(holder, unitsBySource(feeds)))) {
       engine.push({ op: "consume", from: { holder, container }, units });
     }
@@ -94,7 +102,8 @@ export function stepCargo(
   const { state, results } = applyInventoryTick(rules, inventory, tick, [...bots, ...numbered]);
   const engineRejected: CargoStep["engineRejected"] = [];
   results.slice(bots.length).forEach((r, i) => {
-    if (r.ok === true) return;
+    // Cancelar lo que se cumplió justo al empezar el tick no es un fallo: ya no queda nada que cancelar.
+    if (r.ok === true || (numbered[i].op === "cancel" && r.code === "reservation_not_active")) return;
     const { id: _number, ...op } = numbered[i];
     engineRejected.push({ op: op as EngineOp, code: r.code });
   });
@@ -178,5 +187,8 @@ export function queueDamage(
     }
   }
 
-  return { ...battle, pendingOps: addPendingOps([], pending) };
+  // `destroy` se aplica antes que `lose` y ya cuenta todo el contenido, aunque el daño se anotara en otra llamada.
+  const destroyed = new Set(pending.flatMap((op) => (op.op === "destroy" ? [op.holder] : [])));
+  const kept = pending.filter((op) => op.op !== "lose" || !destroyed.has(op.from.holder));
+  return { ...battle, pendingOps: addPendingOps([], kept) };
 }

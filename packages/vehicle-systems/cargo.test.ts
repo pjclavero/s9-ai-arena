@@ -9,7 +9,7 @@ import {
   type CargoInput,
   type DamageInput,
 } from "./cargo.js";
-import { FUEL_REF, exampleInventory, exampleInventoryRules as rules } from "./examples/inventory.js";
+import { FUEL_REF, exampleHolder, exampleInventory, exampleInventoryRules as rules } from "./examples/inventory.js";
 import { EXAMPLE_CATALOG } from "./examples/vehicles.js";
 import { auditInventory, type InventoryOp } from "./inventory.js";
 import {
@@ -181,6 +181,110 @@ describe("carga · derrame por daño (ENSAYO)", () => {
     });
     const fixed = battle.inventory.holders[0].fixed.reduce((n, f) => n + f.massMg, 0);
     expect(masses.get("alfa")!.totalMg).toBe(fixed);
+  });
+});
+
+describe("carga · lo ofrecido siempre se puede gastar", () => {
+  const cede = (units: number): InventoryOp => ({
+    id: { actor: "bravo", seq: 1 },
+    op: "transfer",
+    from: { holder: "bravo", container: "tank" },
+    to: { holder: "alfa", container: "tank" },
+    resource: FUEL_REF,
+    units,
+    acceptedBy: "alfa",
+  });
+  /** `bravo` cede todo su depósito. */
+  const ceding = () => {
+    const b = step(start(), 1, burn({ alfa: 90_000 })).battle;
+    const r = step(b, 2, idle, { bots: [cede(100_000)] });
+    expect(r.botResults[0].ok).toBe(true);
+    return r.battle;
+  };
+
+  it("un impacto que interrumpe una cesión no deja gastar en ese tick lo que estaba reservado", () => {
+    const b = queue(ceding(), 2, { impacts: [hit("bravo", "tank", 1, 0.5)] });
+    const after = step(b, 3, burn({ bravo: 10 })).battle; // `step` exige que el motor no tenga rechazos
+    expect(after.inventory.reservations).toEqual([]);
+    const left = box(after, "bravo", "tank").units;
+    expect(box(step(after, 4, burn({ bravo: 10 })).battle, "bravo", "tank").units).toBe(left - 10);
+  });
+
+  it("cancelar una cesión, lo mismo", () => {
+    const engine: EngineOp[] = [{ op: "cancel", reservation: "bravo#1" }];
+    const after = step(ceding(), 3, burn({ bravo: 10 }), { engine }).battle;
+    expect(after.inventory.reservations).toEqual([]);
+    expect(step(after, 4, burn({ bravo: 10 })).battle.inventory.ledger).not.toEqual(after.inventory.ledger);
+  });
+
+  it("daño y destrucción anotados en dos llamadas no dejan una pérdida imposible", () => {
+    const destroy: EngineOp = { op: "destroy", holder: "alfa", wreckId: "alfa_resto", storagePermille: 0 };
+    const b = queue(start(), 5, { impacts: [hit("alfa", "tank", 1, 0.5)] });
+    step(queue(b, 5, { engine: [destroy] }), 6);
+  });
+
+  it("100 batallas al azar con disparos, daño, destrucción, reaparición y cesiones: el motor nunca pide algo imposible", () => {
+    const seen = new Set<string>();
+    for (let seed = 1; seed <= 100; seed++) {
+      let x = seed;
+      const next = (max: number) => {
+        x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+        return Math.floor((x / 2 ** 32) * max);
+      };
+      let b = start();
+      let seq = 0;
+      const health = new Map<string, number>();
+      for (let t = 1; t <= 40; t++) {
+        const bots: InventoryOp[] = [];
+        for (const actor of ["alfa", "bravo"]) {
+          const other = actor === "alfa" ? "bravo" : "alfa";
+          const id = { actor, seq: ++seq };
+          const from = { holder: actor, container: "tank" };
+          const to = next(2) ? { holder: other, container: "tank" } : { holder: "posta", container: "tanque" };
+          const resource = FUEL_REF;
+          if (next(3) === 0) {
+            bots.push({ id, op: "transfer", from, to, resource, units: 1 + next(99_999), acceptedBy: other });
+          } else if (next(8) === 0) {
+            bots.push({ id, op: "use", from, units: 1 + next(50_000), ticks: 1 + next(30) });
+          }
+        }
+        const open = b.inventory.reservations;
+        const engine: EngineOp[] =
+          open.length > 0 && next(6) === 0 ? [{ op: "cancel", reservation: open[next(open.length)].id }] : [];
+        const r = stepCargo(rules, b, t, { bots, engine, spend: burn({ alfa: next(20_000), bravo: next(20_000) }) });
+        expect(r.engineRejected, `semilla ${seed}, tick ${t}`).toEqual([]);
+        r.botResults.forEach((res, i) => res.ok && seen.add(bots[i].op));
+        b = r.battle;
+        for (const vehicle of ["alfa", "bravo"]) {
+          const dead = b.inventory.holders.find((h) => h.id === vehicle)!.destroyed;
+          if (dead) {
+            if (next(4) === 0) {
+              const holder = exampleHolder(vehicle as "alfa" | "bravo");
+              b = queue(b, t, { engine: [{ op: "deploy", holder }] });
+              health.delete(vehicle);
+              seen.add("deploy");
+            }
+            continue;
+          }
+          const shots =
+            (ammoLeft(b, vehicle).get(AMMO) ?? 0) > 0 && next(2) ? [{ vehicle, source: AMMO, units: 1 }] : [];
+          const from = health.get(vehicle) ?? 1;
+          const to = next(4) === 0 ? 0 : from * (next(100) / 100);
+          const impacts = from > 0 && next(4) === 0 ? [hit(vehicle, "tank", from, to)] : [];
+          if (impacts.length) health.set(vehicle, to);
+          b = queue(b, t, { shots, impacts });
+          if (b.pendingOps.some((op) => op.op === "lose")) seen.add("lose");
+          if (next(15) === 0) {
+            b = queue(b, t, { engine: [{ op: "destroy", holder: vehicle, wreckId: `r${++seq}`, storagePermille: 0 }] });
+            seen.add("destroy");
+          }
+        }
+        expect(auditInventory(rules, b.inventory, { initial: exampleInventory(), pendingOps: b.pendingOps })).toEqual(
+          [],
+        );
+      }
+    }
+    expect([...seen].sort()).toEqual(["deploy", "destroy", "lose", "transfer", "use"]);
   });
 });
 
