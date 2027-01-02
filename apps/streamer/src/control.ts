@@ -8,7 +8,8 @@
  *   POST /control/test   {ingestUrl, credential} → TLS + handshake + connect, SIN publicar
  *   GET  /status                          → estado + métricas (SIN clave)
  *   GET  /recordings                      → grabaciones MP4, espacio en disco
- *   POST /recordings/retention {policy, dryRun} → retención (devuelve lo borrado para auditar)
+ *   POST /recordings/retention {policy, dryRun, protected, notAfter} → retención (devuelve lo borrado para auditar)
+ *   POST /recordings/delete {names, notAfter} → borra esas grabaciones y dice cuáles no y por qué
  *   GET  /metrics                         → Prometheus para E10
  *   GET  /healthz                         → healthcheck del Compose
  *   GET  /version                         → identidad de build (ADR-016)
@@ -44,12 +45,22 @@ import { effectiveRateControl, type Logger, type StreamerConfig } from "./config
 import { renderPrometheus } from "./metrics.js";
 import { parseIngestUrl, RtmpPublisher, type Dialer, type IngestTarget } from "./rtmp/publisher.js";
 import { parseStartRequest, presetOf, sessionFingerprint, type Capabilities } from "./session.js";
-import { applyRetention, listRecordings, validateRetentionPolicy } from "./recordings.js";
+import {
+  applyRetention,
+  deleteRecordings,
+  listRecordings,
+  parseRecordingNames,
+  validateRetentionPolicy,
+} from "./recordings.js";
 import { checkWritableDataDir } from "../../../packages/data-dir/index.js";
 import { readFile } from "node:fs/promises";
 import { decodeTapJpeg, readLatestCapture, type IngestTap } from "./tap.js";
 
 const MAX_BODY = 16 * 1024;
+/** MB-045 · las órdenes de grabaciones llevan listas de nombres (unos 45 bytes cada uno). */
+const MAX_RECORDINGS_BODY = 1024 * 1024;
+/** Lo que sabe hacer este streamer con las grabaciones: la API no limpia si no consta que respeta las protegidas. */
+const RECORDING_FEATURES = ["protected", "delete"] as const;
 /** Plazo total de /control/test (TLS + handshake + connect); vencido, se cierra el socket. */
 export const TEST_DEADLINE_MS = 15_000;
 
@@ -86,13 +97,13 @@ export interface ControlOptions {
   decodeJpeg?: (flvPath: string) => Promise<Buffer>;
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, max: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let raw = "";
     let size = 0;
     req.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > MAX_BODY) {
+      if (size > max) {
         reject(new Error("too_large"));
         req.destroy();
         return;
@@ -357,21 +368,25 @@ export function createControlServer(opts: ControlOptions): Server {
       // dice por qué y el disco queda sin medir: la API no empieza a grabar
       // (fail-closed).
       const dirCheck = checkWritableDataDir(config.recordDir);
-      const view = listRecordings(config.recordDir, supervisor.recordingFile);
+      const view = listRecordings(config.recordDir, supervisor.recordingsInProgress);
       return respond(200, {
         dir: "arena_replays/video",
         ...view,
+        files: view.files.map((f) => ({ ...f, sessionId: supervisor.recordingSessions.get(f.name) ?? null })),
+        features: RECORDING_FEATURES,
         disk: dirCheck.ok ? view.disk : null,
         dirError: dirCheck.ok ? null : dirCheck.reason,
       });
     }
 
     if (req.method !== "POST") return respond(404, { error: "not_found" });
-    if (!["/control/start", "/control/stop", "/control/test", "/recordings/retention"].includes(url)) {
+    if (
+      !["/control/start", "/control/stop", "/control/test", "/recordings/retention", "/recordings/delete"].includes(url)
+    ) {
       return respond(404, { error: "not_found" });
     }
 
-    void readBody(req)
+    void readBody(req, url.startsWith("/recordings/") ? MAX_RECORDINGS_BODY : MAX_BODY)
       .then(async (raw) => {
         let body: Record<string, unknown> = {};
         if (raw.trim()) {
@@ -410,11 +425,28 @@ export function createControlServer(opts: ControlOptions): Server {
           return respond(200, { state: supervisor.state, wasActive });
         }
 
+        // MB-045 · una orden que llega tarde (la API ya dio el plazo por vencido y soltó su cerrojo) no borra nada:
+        // entretanto alguien pudo proteger una de esas grabaciones.
+        if (url.startsWith("/recordings/") && typeof body.notAfter === "number" && now() > body.notAfter) {
+          return respond(409, { error: "order_expired" });
+        }
+
+        if (url === "/recordings/delete") {
+          const names = parseRecordingNames(body.names);
+          if (!names || names.length === 0) return respond(400, { error: "names inválido" });
+          const result = deleteRecordings(config.recordDir, names, () => supervisor.recordingsInProgress);
+          logger("info", "borrado de grabaciones", { deleted: result.deleted.length, skipped: result.skipped.length });
+          return respond(200, result);
+        }
+
         if (url === "/recordings/retention") {
+          const protectedNames = parseRecordingNames(body.protected ?? []);
+          if (!protectedNames) return respond(400, { error: "protected inválido" });
           const policy = validateRetentionPolicy(body.policy);
           if (typeof policy === "string") return respond(400, { error: policy });
-          const result = applyRetention(config.recordDir, policy, supervisor.recordingFile, {
+          const result = applyRetention(config.recordDir, policy, supervisor.recordingsInProgress, {
             dryRun: body.dryRun === true,
+            protectedNames: new Set(protectedNames),
           });
           logger("info", "retención de grabaciones", {
             dryRun: result.dryRun,

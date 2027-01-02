@@ -8,7 +8,7 @@
  */
 import { generateKeyPairSync } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 import { createLogger, DEFAULT_CONFIG, SecretRegistry, type StreamerConfig } from "./config.js";
 import { createControlServer } from "./control.js";
 import { StreamSupervisor, type SpawnedProcess, type Spawner } from "./supervisor.js";
-import { applyRetention, listRecordings } from "./recordings.js";
+import { applyRetention, deleteRecordings, listRecordings } from "./recordings.js";
 import { sealSecret } from "../../../packages/stream-secrets/index.js";
 
 const { publicKey: PUB, privateKey: PRIV } = generateKeyPairSync("rsa", {
@@ -269,6 +269,115 @@ describe("EQ5b · grabaciones y retención", () => {
         const list = await (await fetch(`${base}/recordings`, { headers: H })).json();
         expect(list.dir).toBe("arena_replays/video");
         expect(current).toBeTruthy();
+      },
+      { recordDir: v },
+    );
+  });
+});
+
+describe("MB-045 · protegidas, en curso y borrado a mano", () => {
+  const A = "broadcast-2026-09-01T00-00-00-000Z.mp4";
+  const B = "broadcast-2026-09-02T00-00-00-000Z.mp4";
+  const C = "broadcast-2026-09-03T00-00-00-000Z.mp4";
+  const old = new Date("2026-09-01T00:00:00Z");
+  function folder(size = 100) {
+    const v = mkdtempSync(join(tmpdir(), "mb045-"));
+    for (const n of [A, B, C]) {
+      writeFileSync(join(v, n), Buffer.alloc(size));
+      utimesSync(join(v, n), old, old);
+    }
+    return v;
+  }
+  const age = { maxAgeDays: 7, maxTotalBytes: null };
+
+  it("[REC_PROTEGIDAS] la limpieza no borra las protegidas y dice lo mismo al simular", () => {
+    const v = folder();
+    const opts = { protectedNames: new Set([B]) };
+    const dry = applyRetention(v, age, null, { ...opts, dryRun: true });
+    expect(readdirSync(v)).toHaveLength(3);
+    const real = applyRetention(v, age, null, opts);
+    expect(real.deleted).toEqual(dry.deleted);
+    expect(real.deleted.map((d) => d.name)).toEqual([A, C]);
+    expect(real).toMatchObject({ protectedKept: 1, keptCount: 1, keptBytes: 100 });
+    expect(readdirSync(v)).toEqual([B]);
+  });
+
+  it("[REC_PROTEGIDAS_TAMANO] por tamaño, la protegida cuenta para el total pero se borra otra", () => {
+    const v = folder(600 * 1024);
+    const r = applyRetention(v, { maxAgeDays: null, maxTotalBytes: 1024 * 1024 }, null, {
+      protectedNames: new Set([A]),
+    });
+    expect(r.deleted.map((d) => d.name)).toEqual([B, C]);
+    expect(readdirSync(v)).toEqual([A]);
+  });
+
+  it("[REC_BORRAR] borra sólo lo elegido; en curso, enlaces y nombres ajenos se saltan con su motivo", () => {
+    const v = folder();
+    const link = "broadcast-2026-09-04T00-00-00-000Z.mp4";
+    symlinkSync(join(v, A), join(v, link));
+    writeFileSync(join(v, "notas.txt"), "x");
+    const missing = "broadcast-2026-09-05T00-00-00-000Z.mp4";
+    const r = deleteRecordings(v, [A, B, link, missing, "notas.txt", "../fuera.mp4"], () => new Set([B]));
+    expect(r.deleted.map((d) => d.name)).toEqual([A]);
+    expect(r.skipped).toEqual([
+      { name: B, reason: "in_progress" },
+      { name: link, reason: "invalid_name" },
+      { name: missing, reason: "not_found" },
+      { name: "notas.txt", reason: "invalid_name" },
+      { name: "../fuera.mp4", reason: "invalid_name" },
+    ]);
+    expect(readdirSync(v).sort()).toEqual([B, C, link, "notas.txt"]);
+  });
+
+  it("[REC_API_INTERNA] protegidas inválidas o un orden caducado: no borra nada", async () => {
+    const v = folder();
+    await withServer(
+      async (base) => {
+        const retention = (body: object) => post(base, "/recordings/retention", { policy: age, ...body });
+        expect((await retention({ protected: "todas" })).status).toBe(400);
+        expect((await retention({ protected: ["../x"] })).status).toBe(400);
+        expect((await retention({ notAfter: Date.now() - 1 })).status).toBe(409);
+        const names = [A];
+        expect((await post(base, "/recordings/delete", { names, notAfter: Date.now() - 1 })).status).toBe(409);
+        expect((await post(base, "/recordings/delete", { names: [] })).status).toBe(400);
+        expect((await post(base, "/recordings/delete", { names }, {})).status).toBe(401);
+        expect(readdirSync(v)).toHaveLength(3);
+        const view = await (await fetch(`${base}/recordings`, { headers: H })).json();
+        expect(view.features).toEqual(["protected", "delete"]);
+        // Una lista larga de protegidas cabe en la orden (con 16 KiB no cabría).
+        const many = Array.from(
+          { length: 2000 },
+          (_, i) => `broadcast-2025-01-01T00-00-00-${String(i % 1000).padStart(3, "0")}Z.mp4`,
+        );
+        const r = await (await retention({ protected: [...many, C], notAfter: Date.now() + 5000 })).json();
+        expect(r.deleted.map((d: { name: string }) => d.name)).toEqual([A, B]);
+      },
+      { recordDir: v },
+    );
+  });
+
+  it("[REC_CERRANDOSE] tras parar, el MP4 sigue en curso hasta que ffmpeg termina; y recuerda su sesión", async () => {
+    const v = folder();
+    await withServer(
+      async (base, { sup, spawned }) => {
+        const r = await post(base, "/control/start", startBody({ mode: "record", credential: null, ingestUrl: null }));
+        expect(r.status).toBe(200);
+        const ff = spawned.find((p) => p.cmd === "ffmpeg")!;
+        const path = ff.args.find((a) => a.endsWith(".mp4"))!;
+        const name = path.split("/").at(-1)!;
+        writeFileSync(path, "x");
+        sup.stop();
+        expect(sup.recordingFile).toBeNull();
+        const view = await (await fetch(`${base}/recordings`, { headers: H })).json();
+        expect(view.files.find((f: { name: string }) => f.name === name)).toMatchObject({
+          inProgress: true,
+          sessionId: "s-1",
+        });
+        const del = async () => (await post(base, "/recordings/delete", { names: [name] })).json();
+        expect(await del()).toEqual({ deleted: [], skipped: [{ name, reason: "in_progress" }] });
+        ff.emit("exit", 0, null);
+        expect((await del()).deleted).toHaveLength(1);
+        expect(existsSync(path)).toBe(false);
       },
       { recordDir: v },
     );

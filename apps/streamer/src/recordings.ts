@@ -5,7 +5,8 @@
  *  - sólo se consideran ficheros REGULARES (lstat, nunca enlaces) directamente
  *    en el directorio de grabación, sin recursión, cuyo nombre es exactamente
  *    el que produce ffmpeg.ts (`broadcast-<ISO>.mp4`);
- *  - NUNCA el fichero que se está grabando;
+ *  - NUNCA el fichero que se está grabando (ni el que ffmpeg aún está cerrando);
+ *  - NUNCA una grabación protegida (MB-045): la lista la manda la API, que guarda la protección;
  *  - NUNCA replays ni ningún otro fichero (los replays viven en el directorio
  *    PADRE del volumen: aquí no se sale de `recordDir`);
  *  - cada borrado se devuelve con nombre, tamaño, fecha y motivo para que la API
@@ -30,14 +31,22 @@ export interface RecordingsView {
   disk: { totalBytes: number; freeBytes: number } | null;
 }
 
-function scan(dir: string, inProgress: string | null): (RecordingInfo & { mtimeMs: number })[] {
+/** Ficheros que se están escribiendo: una ruta, un nombre o un conjunto de ellos. */
+export type InProgress = string | null | ReadonlySet<string>;
+
+function inProgressNames(p: InProgress): ReadonlySet<string> {
+  if (p === null) return new Set();
+  return new Set((typeof p === "string" ? [p] : [...p]).map((x) => basename(x)));
+}
+
+function scan(dir: string, inProgress: InProgress): (RecordingInfo & { mtimeMs: number })[] {
   let names: string[];
   try {
     names = readdirSync(dir);
   } catch {
     return [];
   }
-  const current = inProgress ? basename(inProgress) : null;
+  const current = inProgressNames(inProgress);
   const out: (RecordingInfo & { mtimeMs: number })[] = [];
   for (const name of names) {
     if (!RECORDING_NAME.test(name)) continue;
@@ -53,13 +62,13 @@ function scan(dir: string, inProgress: string | null): (RecordingInfo & { mtimeM
       sizeBytes: st.size,
       modifiedAt: st.mtime.toISOString(),
       mtimeMs: st.mtimeMs,
-      inProgress: name === current,
+      inProgress: current.has(name),
     });
   }
   return out.sort((a, b) => a.mtimeMs - b.mtimeMs);
 }
 
-export function listRecordings(dir: string, inProgress: string | null): RecordingsView {
+export function listRecordings(dir: string, inProgress: InProgress): RecordingsView {
   const files = scan(dir, inProgress);
   let disk: RecordingsView["disk"] = null;
   try {
@@ -96,6 +105,8 @@ export interface RetentionResult {
   errors: { name: string; error: string }[];
   keptCount: number;
   keptBytes: number;
+  /** Grabaciones de la carpeta que no se han tocado por estar protegidas. */
+  protectedKept: number;
 }
 
 export function validateRetentionPolicy(p: unknown): RetentionPolicy | string {
@@ -117,14 +128,20 @@ export function validateRetentionPolicy(p: unknown): RetentionPolicy | string {
 export function applyRetention(
   dir: string,
   policy: RetentionPolicy,
-  inProgress: string | null,
-  opts: { now?: number; dryRun?: boolean; unlink?: (path: string) => void } = {},
+  inProgress: InProgress,
+  opts: {
+    now?: number;
+    dryRun?: boolean;
+    unlink?: (path: string) => void;
+    protectedNames?: ReadonlySet<string>;
+  } = {},
 ): RetentionResult {
   const now = opts.now ?? Date.now();
   const dryRun = opts.dryRun === true;
   const unlink = opts.unlink ?? unlinkSync;
   const all = scan(dir, inProgress);
-  const candidates = all.filter((f) => !f.inProgress);
+  const isProtected = (name: string) => opts.protectedNames?.has(name) === true;
+  const candidates = all.filter((f) => !f.inProgress && !isProtected(f.name));
   const plan: RetentionDeletion[] = [];
   const doomed = new Set<string>();
 
@@ -138,7 +155,7 @@ export function applyRetention(
     }
   }
   if (policy.maxTotalBytes !== null) {
-    // El fichero en curso cuenta para el total aunque no se pueda borrar.
+    // El fichero en curso y los protegidos cuentan para el total aunque no se puedan borrar.
     let total = all.filter((f) => !doomed.has(f.name)).reduce((a, f) => a + f.sizeBytes, 0);
     for (const f of candidates) {
       if (total <= policy.maxTotalBytes) break;
@@ -173,5 +190,56 @@ export function applyRetention(
     errors,
     keptCount: kept.length,
     keptBytes: kept.reduce((a, f) => a + f.sizeBytes, 0),
+    protectedKept: all.filter((f) => isProtected(f.name)).length,
   };
+}
+
+export type DeleteSkipReason = "invalid_name" | "not_found" | "in_progress" | "error";
+
+export interface DeleteResult {
+  deleted: { name: string; sizeBytes: number; modifiedAt: string }[];
+  skipped: { name: string; reason: DeleteSkipReason }[];
+}
+
+/**
+ * MB-045 · Borra las grabaciones elegidas a mano. Mismas reglas que la retención: sólo el nombre exacto de ffmpeg y
+ * sólo ficheros regulares. `inProgress` se consulta justo antes de cada borrado; como todo es síncrono, una grabación
+ * no puede empezar entre la comprobación y el borrado.
+ */
+export function deleteRecordings(
+  dir: string,
+  names: readonly string[],
+  inProgress: () => InProgress,
+  unlink: (path: string) => void = unlinkSync,
+): DeleteResult {
+  const out: DeleteResult = { deleted: [], skipped: [] };
+  for (const name of new Set(names)) {
+    if (!RECORDING_NAME.test(name)) {
+      out.skipped.push({ name, reason: "invalid_name" });
+      continue;
+    }
+    if (inProgressNames(inProgress()).has(name)) {
+      out.skipped.push({ name, reason: "in_progress" });
+      continue;
+    }
+    const path = join(dir, name);
+    try {
+      const st = lstatSync(path);
+      if (!st.isFile()) {
+        out.skipped.push({ name, reason: "invalid_name" });
+        continue;
+      }
+      unlink(path);
+      out.deleted.push({ name, sizeBytes: st.size, modifiedAt: st.mtime.toISOString() });
+    } catch (e) {
+      out.skipped.push({ name, reason: (e as NodeJS.ErrnoException).code === "ENOENT" ? "not_found" : "error" });
+    }
+  }
+  return out;
+}
+
+/** Lista de nombres de grabación recibida de la API; `null` si no lo es. */
+export function parseRecordingNames(v: unknown): string[] | null {
+  if (!Array.isArray(v)) return null;
+  return v.every((n) => typeof n === "string" && RECORDING_NAME.test(n)) ? (v as string[]) : null;
 }

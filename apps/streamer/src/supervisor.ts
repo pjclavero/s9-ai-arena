@@ -23,6 +23,7 @@
  */
 import { EventEmitter } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import type { Readable } from "node:stream";
 import type { Duplex } from "node:stream";
 import { buildChromiumArgs, buildFfmpegArgs, MEDIA_FD, redactArgs } from "./ffmpeg.js";
@@ -84,6 +85,9 @@ export const STOP_GRACE_MS = 5000;
  * diagnóstico (bytes). El resto se lee y se descarta.
  */
 export const CHROMIUM_OUTPUT_TAIL_BYTES = 2048;
+
+/** MB-046 · cuántas grabaciones recuerdan su sesión en memoria (la API la guarda en su base). */
+const MAX_RECORDING_SESSIONS = 500;
 
 export type SupervisorState = "idle" | "streaming" | "retrying" | "stopped" | "failed";
 
@@ -190,6 +194,10 @@ export class StreamSupervisor {
   private startedAt: number | null = null;
   private lastError_: { message: string; at: string } | null = null;
   private recordFile_: string | null = null;
+  /** MB-045 · MP4 con un ffmpeg vivo detrás: también el que se está cerrando tras parar o reintentar. */
+  private readonly recordingsOpen = new Set<string>();
+  /** MB-046 · sesión que escribió cada MP4 desde que arrancó el proceso (nombre → sesión). */
+  private readonly recordingSessions_ = new Map<string, string>();
   private fingerprint: string | null = null;
   private readonly secrets: SecretRegistry;
   readonly counters: StreamCounters = { starts: 0, stops: 0, failures: 0, killed: 0 };
@@ -235,6 +243,18 @@ export class StreamSupervisor {
   }
   get recordingFile(): string | null {
     return this.active ? this.recordFile_ : null;
+  }
+  /**
+   * MB-045 · Nombres de los MP4 que NO se pueden borrar ahora. Al parar o reintentar, ffmpeg tarda en escribir el
+   * índice: hasta que termina, su fichero sigue en curso.
+   */
+  get recordingsInProgress(): ReadonlySet<string> {
+    const names = new Set(this.recordingsOpen);
+    if (this.recordingFile) names.add(basename(this.recordingFile));
+    return names;
+  }
+  get recordingSessions(): ReadonlyMap<string, string> {
+    return this.recordingSessions_;
   }
   get relayState(): string | null {
     return this.publisher?.state ?? null;
@@ -687,6 +707,7 @@ export class StreamSupervisor {
 
     const child = this.opts.spawner(this.opts.ffmpegBin ?? "ffmpeg", plan.args, { mediaFd: cfg.mode === "rtmps" });
     this.ffmpeg = child;
+    if (plan.recordFile) this.trackRecording(basename(plan.recordFile), child);
     // Solo argv REDACTADO sale por el logger (y desde EQ5b ya no contiene la clave).
     this.opts.logger("info", "ffmpeg lanzado", {
       target: cfg.mode === "rtmps" ? this.describeTarget() : plan.describeTarget,
@@ -742,6 +763,17 @@ export class StreamSupervisor {
       this.opts.logger("warn", "ffmpeg terminó", { code });
       void this.retry();
     });
+  }
+
+  private trackRecording(name: string, child: SpawnedProcess): void {
+    this.recordingsOpen.add(name);
+    child.once("exit", () => this.recordingsOpen.delete(name));
+    const session = this.plan?.sessionId;
+    if (!session) return;
+    this.recordingSessions_.set(name, session);
+    if (this.recordingSessions_.size > MAX_RECORDING_SESSIONS) {
+      this.recordingSessions_.delete(this.recordingSessions_.keys().next().value!);
+    }
   }
 
   /**
