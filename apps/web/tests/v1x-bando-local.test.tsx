@@ -45,7 +45,8 @@ it("en la batalla, los 3 puntos y la victoria son de los bots del local, que est
           failureKind: "none",
           replayAvailable: false,
         }
-      : null,
+      : // Sin replay no hay estadísticas: la misma respuesta que da la API.
+        { battleId: "b1", status: "unavailable", perBot: {}, diagnostics: {} },
   );
   render(<BattleDetailPage id="b1" />);
   await waitFor(() => expect(screen.getAllByTestId("side-row")).toHaveLength(2));
