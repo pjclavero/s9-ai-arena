@@ -25,7 +25,7 @@ import { parse } from "yaml";
 import { evaluarSemaforo, JOBS_CI } from "../scripts/ci-gate.mjs";
 import { DEFAULT_STARTUP_TIMEOUTS } from "../../apps/bot-manager/src/startup-clock.js";
 // @ts-expect-error módulo .mjs sin tipos
-import { evaluarE2E, evaluarVitest, FASES } from "../../scripts/ci/assert-functional-e2e.mjs";
+import { evaluarE2E, evaluarPartes, evaluarVitest, FASES, PARTES } from "../../scripts/ci/assert-functional-e2e.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = join(here, "..", "..");
@@ -108,8 +108,8 @@ describe("G3 · functional-e2e.yml ejecuta el E2E completo y activa el opt-in", 
     expect(FE.on).toHaveProperty("workflow_dispatch");
   });
 
-  it("jobs golden y docker-e2e, sin if: ni continue-on-error, con timeout propio", () => {
-    for (const id of ["golden", "docker-e2e"]) {
+  it("las partes de golden y docker-e2e, sin if: ni continue-on-error, con timeout propio", () => {
+    for (const id of ["golden-parte", "docker-e2e"]) {
       const job = FE.jobs[id];
       expect(job, id).toBeDefined();
       expect(job.if).toBeUndefined();
@@ -119,8 +119,34 @@ describe("G3 · functional-e2e.yml ejecuta el E2E completo y activa el opt-in", 
     }
   });
 
+  it("golden conserva el contexto obligatorio, corre siempre y cae si una parte no está en verde", () => {
+    const g = FE.jobs.golden;
+    // Nombre fijado por la protección de main.
+    expect(g.name).toBe("golden (navegador real + build y batalla reales)");
+    // Sin always(), una parte en rojo lo dejaría «skipped», y un obligatorio saltado deja fusionar.
+    expect(g.if).toBe("always()");
+    expect(g.needs).toEqual(["golden-parte"]);
+    expect(g["continue-on-error"]).toBeUndefined();
+    expect(g.steps[0].env.RESULTADO).toBe("${{ needs.golden-parte.result }}");
+    expect(g.steps[0].run).toBe('test "$RESULTADO" = success');
+    for (const s of g.steps as Step[]) {
+      expect(s.if, s.name).toBeUndefined();
+      expect(s["continue-on-error"], s.name).toBeUndefined();
+    }
+    expect(steps("golden").some((s) => s.run?.includes("assert-functional-e2e.mjs partes"))).toBe(true);
+  });
+
+  it("la matriz lanza todas las partes y entre ellas están todas las fases", () => {
+    const m = FE.jobs["golden-parte"].strategy;
+    expect([...m.matrix.parte].sort()).toEqual(Object.keys(PARTES).sort());
+    expect([...new Set(Object.values(PARTES as Record<string, string[]>).flat())].sort()).toEqual([...FASES].sort());
+    const sh = readFileSync(join(REPO, "tests/browser/run.sh"), "utf8");
+    for (const [parte, fases] of Object.entries(PARTES as Record<string, string[]>))
+      expect(sh, parte).toContain(`  ${parte}) FASES="${fases.join(" ")}"`);
+  });
+
   it("golden ejecuta npm run test:browser sin S9_E2E_SKIP_GOLDEN y con imágenes fijadas", () => {
-    const run = steps("golden").find((s) => s.run?.includes("npm run test:browser"));
+    const run = steps("golden-parte").find((s) => s.run?.includes("npm run test:browser"));
     expect(run, "falta el paso npm run test:browser").toBeDefined();
     expect(run!.if).toBeUndefined();
     expect(run!["timeout-minutes" as keyof Step]).toBeGreaterThan(0);
@@ -128,17 +154,16 @@ describe("G3 · functional-e2e.yml ejecuta el E2E completo y activa el opt-in", 
     expect(FE.env.S9_E2E_NGINX_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
     expect(FE.env.PW_IMAGE).toMatch(/@sha256:[0-9a-f]{64}$/);
     expect(FE.env.NODE_VERSION).toMatch(/^22\.15\.\d+$/);
-    for (const svc of Object.values(FE.jobs.golden.services) as { image: string }[])
+    for (const svc of Object.values(FE.jobs["golden-parte"].services) as { image: string }[])
       expect(svc.image).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
-  it("el veredicto independiente, la evidencia y la limpieza corren SIEMPRE", () => {
-    const g = steps("golden");
-    const assertStep = g.find((s) => s.run?.includes("assert-functional-e2e.mjs browser"));
+  it("la evidencia y la limpieza corren SIEMPRE", () => {
+    const g = steps("golden-parte");
     const collect = g.find((s) => s.run?.includes("collect-functional-evidence.sh"));
     const upload = g.find((s) => s.uses?.startsWith("actions/upload-artifact"));
     const clean = g.find((s) => s.run?.includes("cleanup-functional-e2e.sh"));
-    for (const s of [assertStep, collect, upload, clean]) {
+    for (const s of [collect, upload, clean]) {
       expect(s).toBeDefined();
       expect(s!.if).toBe("always()");
     }
@@ -290,6 +315,87 @@ describe("G4 · assert-functional-e2e (browser): skipped no es verde", () => {
 
   it("directorio inexistente → FAIL", () => {
     expect(evaluarE2E(join(tmpdir(), "no-existe-fe2e")).ok).toBe(false);
+  });
+});
+
+describe("G4 · assert-functional-e2e (partes): repartir no pierde ni esconde pruebas", () => {
+  const T: Record<string, string[]> = {
+    golden: ["golden-path.spec.ts", "nuevo.spec.ts"],
+    suelto: ["review-h3-perimeter.spec.ts"],
+    fase1: ["ux.spec.ts"],
+    escenario: ["v1x-escenario.spec.ts"],
+    fase2: ["degraded.spec.ts"],
+    fase3: ["ayuda.spec.ts"],
+  };
+  const pw = (files: string[], stats: Record<string, number> = {}) =>
+    JSON.stringify({
+      suites: files.map((f) => ({
+        title: f,
+        file: f,
+        suites: [{ title: "bloque", specs: [{ file: f, title: "prueba" }] }],
+      })),
+      stats: { expected: files.length, unexpected: 0, flaky: 0, skipped: 0, ...stats },
+    });
+  const fixture = (mut: (dir: string) => void = () => {}) => {
+    const dir = mkdtempSync(join(tmpdir(), "fe2e-p-"));
+    for (const [parte, fases] of Object.entries(PARTES as Record<string, string[]>)) {
+      for (const f of [...fases, "listado"]) mkdirSync(join(dir, parte, f), { recursive: true });
+      writeFileSync(join(dir, parte, "summary.txt"), `PARTE=${parte} FASES=x\nBROWSER_E2E_RC=0 (x)\n`);
+      writeFileSync(join(dir, parte, "listado", "report.json"), pw(Object.values(T).flat()));
+      for (const f of fases)
+        writeFileSync(join(dir, parte, f, "report.json"), pw(T[parte === "perimetro" ? "suelto" : f]));
+    }
+    const whole = fixtureOut();
+    for (const f of ["golden/evidence.json", "ticket-probe.json"])
+      writeFileSync(join(dir, "recorrido", f), readFileSync(join(whole, f)));
+    mut(dir);
+    return dir;
+  };
+
+  it("control positivo → PASS (CLI rc 0)", () => {
+    const dir = fixture();
+    expect(evaluarPartes(dir).filas.filter((f: { ok: boolean }) => !f.ok)).toEqual([]);
+    const r = spawnSync(process.execPath, [ASSERT, "partes", dir], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_STEP_SUMMARY: "" },
+    });
+    expect(r.status).toBe(0);
+  });
+
+  const casos: [string, (d: string) => void][] = [
+    ["una parte no subió nada", (d) => writeFileSync(join(d, "escenario", "summary.txt"), "")],
+    [
+      "una parte terminó en rojo",
+      (d) => writeFileSync(join(d, "perimetro", "summary.txt"), "PARTE=perimetro \nBROWSER_E2E_RC=1\n"),
+    ],
+    [
+      "una parte ejecutó lo de otra",
+      (d) => writeFileSync(join(d, "perimetro", "summary.txt"), "PARTE=recorrido \nBROWSER_E2E_RC=0\n"),
+    ],
+    [
+      "una prueba no la ejecutó nadie",
+      (d) => writeFileSync(join(d, "recorrido/golden/report.json"), pw(["golden-path.spec.ts"])),
+    ],
+    [
+      "una prueba corrió en dos partes",
+      (d) =>
+        writeFileSync(join(d, "perimetro/golden/report.json"), pw(["review-h3-perimeter.spec.ts", "nuevo.spec.ts"])),
+    ],
+    ["una parte sin pruebas", (d) => writeFileSync(join(d, "perimetro/golden/report.json"), pw([]))],
+    ["una prueba saltada", (d) => writeFileSync(join(d, "recorrido/fase1/report.json"), pw(T.fase1, { skipped: 1 }))],
+    [
+      "una prueba en rojo en la parte suelta",
+      (d) => writeFileSync(join(d, "perimetro/golden/report.json"), pw(T.suelto, { unexpected: 1 })),
+    ],
+    ["sin inventario", (d) => writeFileSync(join(d, "escenario/listado/report.json"), "")],
+    ["sin evidencia de la batalla", (d) => writeFileSync(join(d, "recorrido/golden/evidence.json"), "")],
+  ];
+  for (const [nombre, mut] of casos)
+    it(`${nombre} → FAIL`, () => {
+      expect(evaluarPartes(fixture(mut)).ok).toBe(false);
+    });
+  it("directorio inexistente → FAIL", () => {
+    expect(evaluarPartes(join(tmpdir(), "no-existe-partes")).ok).toBe(false);
   });
 });
 

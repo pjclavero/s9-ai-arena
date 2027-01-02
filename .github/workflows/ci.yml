@@ -57,10 +57,23 @@ jobs:
         # ERR-GES-05: formateador real. Ámbito en .prettierignore (solo código
         # TS/JS; arena-engine entra cuando se fusione R2.7).
         run: npm run format:check
+      - name: Fallos baratos primero (enlaces y textos de la documentación, listas de migraciones)
+        # Siguen dentro de `unit`, que las ejecuta igual. Aquí sólo avisan antes: caían después de
+        # media hora de espera.
+        run: node scripts/ci/fast-checks.mjs --solo pruebas
 
   # ── Etapa 2: pruebas unitarias ─────────────────────────────────────────────
-  unit:
+  # Repartidas en partes por tiempo medido: juntas tardaban 30 min y retenían imágenes y escaneo.
+  # El veredicto es el trabajo `unit` (más abajo), que comprueba que no falta ni sobra ninguna prueba.
+  unit-shard:
+    name: unit-shard (${{ matrix.parte }} de 3)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      # Sin fail-fast: un rojo no esconde los de las otras partes y se corrigen todos de una vez.
+      fail-fast: false
+      matrix:
+        parte: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -112,7 +125,47 @@ jobs:
         # V1 · tests/acceptance y tests/gamedays (doc-b/doc-c: topologia interna y enlaces rotos en
         # docs; mapas publicados) no corria en NINGUN job: el filtro posicional de
         # esta orden solo cubria apps/packages/infrastructure. Ligero, sin Docker.
-        run: npx vitest run apps packages infrastructure tests/acceptance tests/gamedays --exclude "**/backup-sftp-e2e.test.ts" --exclude "**/restore-sftp-bootstrap.test.ts" --exclude "**/admin-executor-e2e.test.ts" --maxWorkers=2 --coverage.enabled --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=html --coverage.reportsDirectory=coverage
+        # El conjunto (raíces y exclusiones) está en scripts/ci/unit-shards.mjs.
+        run: node scripts/ci/unit-shards.mjs run ${{ matrix.parte }} 3 "$RUNNER_TEMP/unit"
+      - name: Informe de la parte
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-shard-${{ matrix.parte }}
+          path: |
+            ${{ runner.temp }}/unit/*.json
+            ${{ runner.temp }}/unit/blob/
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+
+  # Veredicto de las unitarias. `if: always()` a propósito: sin él, una parte en rojo dejaría este trabajo
+  # «skipped», que no es un fallo.
+  unit:
+    if: always()
+    needs: [unit-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Todas las partes en verde
+        env:
+          RESULTADO: ${{ needs.unit-shard.result }}
+        run: test "$RESULTADO" = success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unit-shard-*
+          path: ${{ runner.temp }}/unit
+          merge-multiple: true
+      - name: El conjunto entero, una sola vez
+        run: node scripts/ci/unit-shards.mjs verify 3 "$RUNNER_TEMP/unit"
+      - name: Cobertura conjunta
+        run: npx vitest run --merge-reports="$RUNNER_TEMP/unit/blob" --coverage.enabled --coverage.provider=v8 --coverage.reporter=text --coverage.reporter=html --coverage.reportsDirectory=coverage
       - name: Informe de cobertura como artefacto
         if: always()
         uses: actions/upload-artifact@v4

@@ -21,6 +21,7 @@
     "build:docker-proxy": "node infrastructure/scripts/build-docker-proxy-bundle.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:fast": "node scripts/ci/fast-checks.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version"
   },

@@ -53,8 +53,13 @@ env:
   S9_E2E_NGINX_IMAGE: nginxinc/nginx-unprivileged:1.30-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
 
 jobs:
-  golden:
-    name: golden (navegador real + build y batalla reales)
+  golden-parte:
+    name: golden-parte (${{ matrix.parte }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cada parte levanta su entorno ENTERO en su ejecutor: no comparten base, puertos ni contenedores.
+        parte: [recorrido, perimetro, escenario]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
@@ -106,11 +111,9 @@ jobs:
         # empieza a los 8 min de programarse. Con menos, un runner algo peor tumbaría un check obligatorio sin que
         # nada fallase. Sigue por debajo de los 90 del job.
         timeout-minutes: 75
+        env:
+          S9_E2E_PARTE: ${{ matrix.parte }}
         run: npm run test:browser
-      - name: Veredicto independiente (skipped / 0 tests / sin batalla real ⇒ FALLA)
-        if: always()
-        timeout-minutes: 2
-        run: node scripts/ci/assert-functional-e2e.mjs browser "$S9_E2E_STATE/out"
       - name: Preparar evidencia SIN secretos
         if: always()
         timeout-minutes: 3
@@ -119,7 +122,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: functional-e2e-golden-${{ github.run_attempt }}
+          name: functional-e2e-golden-${{ matrix.parte }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/functional-e2e-evidence/
           if-no-files-found: error
           retention-days: 14
@@ -127,6 +130,38 @@ jobs:
         if: always()
         timeout-minutes: 3
         run: bash scripts/ci/cleanup-functional-e2e.sh "$S9_E2E_TAG" "$S9_E2E_STATE"
+
+  # Contexto OBLIGATORIO de la protección de main: su nombre no se cambia. `if: always()` porque sin él una
+  # parte en rojo lo dejaría «skipped», y GitHub da por bueno un obligatorio saltado.
+  golden:
+    name: golden (navegador real + build y batalla reales)
+    if: always()
+    needs: [golden-parte]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Las tres partes en verde
+        env:
+          RESULTADO: ${{ needs.golden-parte.result }}
+        run: test "$RESULTADO" = success
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: functional-e2e-golden-*
+          path: ${{ runner.temp }}/bruto
+      - name: Evidencia de las tres partes
+        # Al repetir sólo lo fallido, cada parte conserva el número de SU intento: vale el último.
+        run: |
+          mkdir -p "$RUNNER_TEMP/partes"
+          for p in recorrido perimetro escenario; do
+            d=$(ls -d "$RUNNER_TEMP/bruto/functional-e2e-golden-$p-"* | sort -V | tail -1)
+            mv "$d/out" "$RUNNER_TEMP/partes/$p"
+          done
+      - name: Veredicto independiente (skipped / 0 tests / prueba perdida / sin batalla real ⇒ FALLA)
+        run: node scripts/ci/assert-functional-e2e.mjs partes "$RUNNER_TEMP/partes"
 
   docker-e2e:
     name: docker-e2e (sandbox real + build → published + batalla A+B)
