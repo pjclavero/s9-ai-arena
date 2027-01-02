@@ -13,6 +13,8 @@ En una práctica sólo recuerdan los bots de quien la crea. Lo aprendido en prá
 
 En un torneo con memoria, los juegos de un mismo enfrentamiento se juegan **uno detrás de otro**: el segundo empieza con lo aprendido en el primero. Si uno falla o se cancela, los demás siguen sin lo que habría enseñado. Sin memoria pueden jugarse a la vez.
 
+Dos enfrentamientos distintos sí pueden jugarse a la vez. Si en los dos tu bot (o tu equipo) escribe el mismo dato, por ejemplo `tactica_favorita`, sólo queda uno de los dos valores, y puede no ser el de la batalla que se jugó más tarde. Los contadores no tienen ese problema: se suman los de las dos.
+
 ## Quién la ve
 
 Sólo su dueño. La memoria que un equipo guarda en un torneo la ven sus miembros actuales y la gestiona su capitán. Ni el rival, ni el organizador, ni un administrador ven los datos, y no aparecen en la batalla ni en su replay.

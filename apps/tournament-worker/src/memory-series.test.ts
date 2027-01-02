@@ -12,6 +12,7 @@ import { onBattleJobExhausted } from "./battle-failure.js";
 import { InfrastructureFailure } from "./errors.js";
 import { createBots, insertScheduledBattle } from "./testing/fixtures.js";
 import { policyOf, startLineupFixture, type LineupFixture } from "./testing/lineup-fixture.js";
+import { sweepExpiredBattles } from "./orphan-recovery.js";
 import { enqueueJob } from "./queue.js";
 import { TournamentWorker } from "./worker.js";
 
@@ -201,6 +202,35 @@ describe("serie de tres con memoria", () => {
   });
 });
 
+it("un juego ya empezado se recupera de un worker muerto aunque se haya repetido el anterior", async () => {
+  const { battleIds } = await series(true);
+  const [first, second] = battleIds;
+  const job = async (id: string, change: object) =>
+    f.h
+      .db("jobs")
+      .where({ id: (await jobOf(id)).id })
+      .update(change);
+  await job(first, { status: "failed" });
+  await f.h.db("battles").where({ id: first }).update({ status: "failed" });
+  during = () => {
+    throw new InfrastructureFailure("storage_unavailable", "corte");
+  };
+  await expect(f.play(second, { executor })).rejects.toThrow(/corte/);
+  during = () => undefined;
+  // El worker muere con el segundo en marcha, y el administrador repite el primero.
+  const past = f.h.db.raw("now() - interval '1 hour'");
+  const dead = { status: "running", claimed_by: "muerto", lease_expires_at: past };
+  await f.h.db("battles").where({ id: second }).update(dead);
+  await f.h.db("jobs").update({ status: "done" });
+  await job(second, { status: "running", attempts: 1, locked_by: "muerto", locked_at: past });
+  await job(first, { status: "queued", run_after: f.h.db.raw("now() + interval '1 hour'") });
+  await f.h.db("battles").where({ id: first }).update({ status: "scheduled" });
+
+  await (await workerOf("vivo")).runOnce();
+  expect(await jobOf(second)).toMatchObject({ status: "done", attempts: 2, last_error: null });
+  expect(await statuses(battleIds)).toEqual(["scheduled", "finished", "scheduled"]);
+});
+
 it("sin memoria, los juegos de una serie corren a la vez, como en la V1", async () => {
   const { battleIds } = await series(false);
   const all = gate();
@@ -211,6 +241,61 @@ it("sin memoria, los juegos de una serie corren a la vez, como en la V1", async 
   const workers = await Promise.all(["w1", "w2", "w3"].map(workerOf));
   await Promise.all(workers.map((w) => w.runOnce()));
   expect(await statuses(battleIds)).toEqual(["finished", "finished", "finished"]);
+});
+
+describe("con el reloj del proceso un día adelantado", () => {
+  /** Segundos que faltan, según la base, para que se pueda reclamar el trabajo. */
+  const wait = async (id: string): Promise<number> => {
+    const left = f.h.db.raw("extract(epoch FROM run_after - clock_timestamp())::float AS left");
+    return (
+      (await f.h
+        .db("jobs")
+        .where({ dedupe_key: `run_battle:${id}` })
+        .first(left)) as Row
+    ).left;
+  };
+  const ahead = async (fn: () => Promise<unknown>) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 24 * 3600_000 });
+    try {
+      await fn();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("el reintento de un fallo técnico espera lo suyo, no un día más", async () => {
+    const [id] = (await series(false)).battleIds;
+    await f.h
+      .db("jobs")
+      .whereNot({ dedupe_key: `run_battle:${id}` })
+      .update({ status: "done" });
+    during = () => {
+      throw new InfrastructureFailure("storage_unavailable", "corte");
+    };
+    const w = await workerOf("adelantado");
+    await ahead(() => w.runOnce());
+    expect(await jobOf(id)).toMatchObject({ status: "queued", attempts: 1 });
+    expect(await wait(id)).toBeGreaterThan(0);
+    expect(await wait(id)).toBeLessThan(600);
+  });
+
+  it("la batalla huérfana que rescata el barrido se puede reclamar ya, tenga trabajo o no", async () => {
+    const ids = (await series(false)).battleIds.slice(0, 2);
+    const past = f.h.db.raw("now() - interval '1 hour'");
+    const dead = { status: "running", claimed_by: "muerto", lease_expires_at: past, run_attempts: 1 };
+    await f.h.db("battles").whereIn("id", ids).update(dead);
+    await f.h
+      .db("jobs")
+      .where({ dedupe_key: `run_battle:${ids[0]}` })
+      .update({ status: "running", attempts: 1, locked_by: "muerto", locked_at: past });
+    await f.h
+      .db("jobs")
+      .where({ dedupe_key: `run_battle:${ids[1]}` })
+      .delete();
+    const db = await f.h.as("s9_worker");
+    await ahead(async () => expect((await sweepExpiredBattles(db)).requeued.sort()).toEqual([...ids].sort()));
+    for (const id of ids) expect(await wait(id)).toBeLessThanOrEqual(0);
+  });
 });
 
 describe("aplazar", () => {
