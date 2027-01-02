@@ -19,7 +19,13 @@ import {
   nextAims,
   type PartRuntime,
 } from "../../../../packages/vehicle-systems/bot-adapter.js";
-import { ammoLeft, massesOf, queueDamage, stepCargo } from "../../../../packages/vehicle-systems/cargo.js";
+import {
+  ammoLeft,
+  massesOf,
+  queueDamage,
+  stepCargo,
+  type VehicleMass,
+} from "../../../../packages/vehicle-systems/cargo.js";
 import type { VehicleConfig } from "../../../../packages/vehicle-systems/catalog.js";
 import {
   mountHeading,
@@ -38,6 +44,7 @@ import {
   createBattleSystems,
   createSystems,
   euToQuanta,
+  MAX_LOAD_PERMILLE,
   normalizeParams,
   numberEngineOps,
   QUANTA_PER_EU,
@@ -49,9 +56,23 @@ import {
   type VehicleSystemsParams,
   type VehicleSystemsState,
 } from "../../../../packages/vehicle-systems/tick.js";
+import {
+  driveEffect,
+  driveOrder,
+  massLayout,
+  motionReading,
+  PLAIN_GROUND,
+  surfaceAt,
+  WHOLE_DRIVE,
+  type DriveHealth,
+  type DriveOrder,
+  type MassLayout,
+  type SurfaceEffect,
+} from "../../../../packages/vehicle-systems/motion.js";
 import { mgToKg } from "../../../../packages/vehicle-systems/units.js";
 import { findComponent } from "../../../../packages/vehicle-systems/validate.js";
 import { splitVersioned } from "../../../../packages/module-catalog/types.js";
+import { performanceOf, stateFromHealth } from "../../../../packages/game-rules/index.js";
 import { normalizeAngle } from "../../../../packages/game-rules/damage-contract.js";
 import type { EngineDamageRecord } from "./damage.js";
 import { clamp, type PhysicsWorld, type Vec2 } from "./physics.js";
@@ -65,6 +86,10 @@ export interface VehicleSystemsRuntime {
   unpowered: string[];
   /** Masa de verdad, con lo que queda dentro. */
   massMg: number;
+  /** Dónde está esa masa: centro, inercia y cuánto cuesta girar. */
+  layout: Omit<MassLayout, "massKg">;
+  /** Combustible que gastó la marcha en el último tick. */
+  burnedUnits: number;
   /** Último objetivo de cada montura y cuánto ha girado respecto a su ranura, por id de instancia. */
   aims: Record<string, AimTarget>;
   offsets: Record<string, number>;
@@ -91,6 +116,8 @@ interface Car {
   readonly ammoAt: ReadonlyMap<string, readonly { source: string; spec: ModuleSpec }[]>;
   /** Montura que apunta cada arma, por ranura. */
   readonly mountAt: ReadonlyMap<string, string>;
+  /** Ranura de cada parte de la movilidad; `null` si una sola pieza lo hace todo. */
+  readonly driveAt: Readonly<Record<keyof DriveHealth, string>> | null;
 }
 
 /** Lo que dura un tick: de `supply` a `close`. No es estado. */
@@ -111,6 +138,7 @@ export class BattleSystems {
   battle: BattleSystemsState;
   private readonly rules: InventoryRules;
   private readonly cars = new Map<string, Car>();
+  private readonly terrains: ReadonlyMap<string, SurfaceEffect>;
   private readonly turns = new Map<string, Turn>();
   private shots: { vehicle: string; source: string; units: number }[] = [];
   private impacts: { vehicleId: string; component: string; integrityBefore: number; integrityAfter: number }[] = [];
@@ -124,6 +152,7 @@ export class BattleSystems {
   ) {
     const { catalog } = input;
     this.rules = { resources: catalog.resources, seed };
+    this.terrains = new Map((catalog.terrains ?? []).map((t) => [`${t.id}@${t.version}`, t]));
     const configOf = (v: Vehicle) => input.vehicles.find((x) => x.botId === v.botId)!.config;
     const inventory = createInventory(
       this.rules,
@@ -134,7 +163,7 @@ export class BattleSystems {
     for (const v of vehicles) {
       const config = configOf(v);
       const params = normalizeParams(systemsParamsOf(config, catalog));
-      v.systems = { ...this.fresh(params), massMg: masses.get(v.id)!.totalMg };
+      v.systems = { ...this.fresh(params), massMg: 0, layout: { center: { x: 0, y: 0 }, inertia: 0, turnFactor: 1 } };
       const car: Car = {
         v: v as Car["v"],
         config,
@@ -143,14 +172,44 @@ export class BattleSystems {
         slotOf: new Map(config.modules.map((m) => [m.instanceId, m.slot])),
         ammoAt: new Map(v.modulesOf("weapon").map((w) => [w.spec.slot, this.ammoFor(w.spec)])),
         mountAt: new Map(config.modules.map((m) => [m.slot, m.linkedTo ?? m.instanceId])),
+        driveAt: this.drivePartsOf(config),
       };
       this.cars.set(v.id, car);
+      this.setMass(car, masses.get(v.id)!);
       this.mirrorEnergy(car);
     }
   }
 
-  private fresh(params: VehicleSystemsParams): Omit<VehicleSystemsRuntime, "massMg"> {
-    return { energy: createSystems(params)!, unpowered: [], aims: {}, offsets: {}, orderResults: [] };
+  private drivePartsOf(config: VehicleConfig): Car["driveAt"] {
+    const parts = config.modules.flatMap((m) => {
+      const role = findComponent(this.input.catalog, m.moduleId)!.driveRole;
+      return role ? [[role, m.slot] as const] : [];
+    });
+    return parts.length === 0 ? null : (Object.fromEntries(parts) as Record<keyof DriveHealth, string>);
+  }
+
+  /** Masa y reparto de ahora. Devuelve si han cambiado: mover carga dentro cambia el reparto y no el total. */
+  private setMass({ v, config }: Car, { zones, totalMg }: VehicleMass): boolean {
+    const chassis = this.input.catalog.chassis.find((c) => `${c.id}@${c.version}` === config.chassis)!;
+    const { massKg: _total, ...layout } = massLayout(zones, chassis.zones, v.spec.radiusM);
+    const old = v.systems;
+    const same =
+      old.massMg === totalMg &&
+      old.layout.inertia === layout.inertia &&
+      old.layout.center.x === layout.center.x &&
+      old.layout.center.y === layout.center.y;
+    v.systems.massMg = totalMg;
+    v.systems.layout = layout;
+    return !same;
+  }
+
+  /** Lleva a la física la masa y el reparto de todos. Al crear la batalla, cuando los cuerpos ya existen. */
+  settle(physics: PhysicsWorld): void {
+    for (const { v } of this.cars.values()) physics.setVehicleMass(v.id, mgToKg(v.systems.massMg), v.systems.layout);
+  }
+
+  private fresh(params: VehicleSystemsParams): Omit<VehicleSystemsRuntime, "massMg" | "layout"> {
+    return { energy: createSystems(params)!, unpowered: [], burnedUnits: 0, aims: {}, offsets: {}, orderResults: [] };
   }
 
   /** Fichas de munición (daño y explosión) de los recursos que admite un arma. */
@@ -170,6 +229,7 @@ export class BattleSystems {
           costCredits: 0,
           damageMultiplier: def.damageMultiplier,
           explosionRadiusM: def.explosionRadiusM,
+          penetration: def.penetration,
         };
         return { source: r.id, spec };
       });
@@ -211,6 +271,7 @@ export class BattleSystems {
         capacityEU: params.batteries.reduce((n, b) => n + b.capacityQ, 0) / QUANTA_PER_EU,
       },
       activeOrders: [],
+      motion: { ...motionReading(pose.velocity, pose.heading), fuelUnits: v.systems.burnedUnits },
       parts,
     });
   }
@@ -242,23 +303,63 @@ export class BattleSystems {
   // ─────────────────────────────────── energy, heat e inventory ───────────────────────────────────
 
   /** Reparte la energía de cada vehículo y aplica el inventario UNA vez para toda la batalla. Actualiza masas. */
-  supply(tick: number, commands: ReadonlyMap<string, any>, physics: PhysicsWorld): void {
+  supply(
+    tick: number,
+    commands: ReadonlyMap<string, any>,
+    poses: ReadonlyMap<string, any>,
+    physics: PhysicsWorld,
+  ): void {
     const wanted = new Map(
       [...this.cars.values()].map((car) => [car.v.id, this.wanted(car, commands.get(car.v.id), tick)]),
     );
     const { battle, masses, engineRejected } = stepCargo(this.rules, this.battle, tick, {
-      spend: (id, sourceUnits) => this.share(this.cars.get(id)!, wanted.get(id)!, sourceUnits),
+      spend: (id, sourceUnits) =>
+        this.share(this.cars.get(id)!, wanted.get(id)!, sourceUnits, this.surfaceOf(poses.get(id))),
     });
     if (engineRejected.length > 0) {
       throw new Error(`sistemas de vehículo: el inventario rechazó ${JSON.stringify(engineRejected)}`);
     }
     this.battle = battle;
-    for (const { v } of this.cars.values()) {
-      const massMg = masses.get(v.id)?.totalMg;
-      if (massMg === undefined || massMg === v.systems.massMg) continue;
-      v.systems.massMg = massMg;
-      physics.setVehicleMass(v.id, mgToKg(massMg));
+    for (const car of this.cars.values()) {
+      const mass = masses.get(car.v.id);
+      if (!mass || !this.setMass(car, mass)) continue;
+      physics.setVehicleMass(car.v.id, mgToKg(mass.totalMg), car.v.systems.layout);
     }
+  }
+
+  // ─────────────────────────────────── marcha y terreno ───────────────────────────────────
+
+  private surfaceOf(pose: { position: Vec2 } | undefined): SurfaceEffect {
+    return pose && this.input.terrain ? surfaceAt(this.input.terrain, this.terrains, pose.position) : PLAIN_GROUND;
+  }
+
+  /** Con qué mando y límites se mueve este tick: piezas, masa, reparto y terreno. `null` = no se mueve. */
+  drive(v: Vehicle, pose: any): (DriveOrder & { noise: number }) | null {
+    const { driveAt, v: own } = this.cars.get(v.id)!;
+    let rated = null;
+    let effect: ReturnType<typeof driveEffect> = WHOLE_DRIVE;
+    if (!driveAt) rated = v.movementCaps();
+    else {
+      const perf = (role: keyof DriveHealth) => v.performanceOf(driveAt[role]);
+      effect = driveEffect({
+        left: perf("left"),
+        right: perf("right"),
+        engine: perf("engine"),
+        steering: perf("steering"),
+        transmission: perf("transmission"),
+      });
+      const { spec } = v.modules.get(driveAt.engine)!;
+      const f = v.massFactor(spec.ratedLoadKg);
+      rated = {
+        maxSpeedMs: (spec.maxSpeedMs ?? 0) * f,
+        accelerationMs2: (spec.accelerationMs2 ?? 0) * f,
+        turnRateRads: (spec.turnRateRads ?? 0) * f,
+      };
+    }
+    if (!rated || !effect) return null;
+    const surface = this.surfaceOf(pose);
+    const order = driveOrder(v.lastMove, rated, effect, surface, own.systems.layout.turnFactor);
+    return { ...order, noise: surface.noisePermille / 1000 };
   }
 
   /** Disparos y minas que se intentan este tick y no están descartados ya por recarga, avería o falta de munición. */
@@ -295,14 +396,26 @@ export class BattleSystems {
     car: Car,
     wanted: readonly Action[],
     sourceUnits: ReadonlyMap<string, number>,
+    surface: SurfaceEffect,
   ): ReadonlyMap<string, number> {
     const { v, params } = car;
     const before = v.systems.energy;
     const active = v.alive && !v.disqualified;
     const ids = [...params.components, ...params.batteries, ...params.converters, ...params.burners].map((x) => x.id);
     const inoperative = new Set(ids.filter((id) => !active || !this.serviceable(v.modules.get(car.slotOf.get(id)!)!)));
-    const load = Math.round(1000 * Math.max(Math.abs(v.lastMove.throttle), Math.abs(v.lastMove.steer)));
-    const base = { inoperative, sourceUnits, loadPermille: new Map(params.burners.map((b) => [b.id, load])) };
+    const effort = Math.max(Math.abs(v.lastMove.throttle), Math.abs(v.lastMove.steer));
+    const load = Math.min(MAX_LOAD_PERMILLE, Math.round(effort * surface.fuelPermille));
+    // Un generador dañado rinde menos, como cualquier otra pieza.
+    const outputOf = (id: string) => {
+      const m = v.modules.get(car.slotOf.get(id)!)!;
+      return Math.round(1000 * performanceOf(stateFromHealth(m.hp / m.spec.hp)));
+    };
+    const base = {
+      inoperative,
+      sourceUnits,
+      loadPermille: new Map(params.burners.map((b) => [b.id, load])),
+      outputPermille: new Map(params.converters.map((c) => [c.id, outputOf(c.id)])),
+    };
     const passive = new Map(params.components.map((c) => [c.id, c.demandQ]));
 
     let actions = [...wanted];
@@ -328,6 +441,7 @@ export class BattleSystems {
       }
       v.systems.unpowered = [...off].sort(byText);
       v.systems.energy = state;
+      v.systems.burnedUnits = report.burnedUnits;
       this.mirrorEnergy(car);
       return report.sourceUnitsUsed;
     }
@@ -466,9 +580,9 @@ export class BattleSystems {
     if (results[0].ok !== true)
       throw new Error(`sistemas de vehículo: ${v.id} no puede reaparecer (${results[0].code})`);
     this.battle = { ...this.battle, inventory: state };
-    const massMg = massesOf(this.rules, state).get(v.id)!.totalMg;
-    car.v.systems = { ...this.fresh(car.params), massMg, orderResults: car.v.systems.orderResults };
-    physics.setVehicleMass(v.id, mgToKg(massMg));
+    car.v.systems = { ...car.v.systems, ...this.fresh(car.params), orderResults: car.v.systems.orderResults };
+    this.setMass(car, massesOf(this.rules, state).get(v.id)!);
+    physics.setVehicleMass(v.id, mgToKg(car.v.systems.massMg), car.v.systems.layout);
     this.mirrorEnergy(car);
   }
 }

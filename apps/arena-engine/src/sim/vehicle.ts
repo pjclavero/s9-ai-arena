@@ -72,6 +72,8 @@ export interface ModuleSpec {
   rounds?: number;
   damageMultiplier?: number;
   explosionRadiusM?: number;
+  /** Sólo con sistemas: cuánto blindaje ignora. */
+  penetration?: number;
   // mine
   charges?: number;
   triggerRadiusM?: number;
@@ -300,6 +302,13 @@ export class Vehicle {
     return this.systems ? mgToKg(this.systems.massMg) : this.spec.massKg;
   }
 
+  /** Lo que queda de las prestaciones con la masa de ahora, respecto a la carga nominal de la pieza de movimiento (D7). */
+  massFactor(ratedLoadKg: number | undefined): number {
+    const massKg = this.massKg();
+    const massRatio = massKg / (ratedLoadKg ?? massKg);
+    return clamp(massRatio <= 1 ? 1 : 1 / massRatio, MASS_SPEED_FLOOR, 1);
+  }
+
   /**
    * Prestaciones de movimiento efectivas: módulo de movimiento degradado por su estado
    * Y por el exceso de masa (D7). Sin movimiento operativo ⇒ el vehículo no se mueve.
@@ -319,11 +328,7 @@ export class Vehicle {
     }
     if (!best) return null;
 
-    const massKg = this.massKg();
-    const rated = best.caps.ratedLoadKg ?? massKg;
-    const massRatio = massKg / rated;
-    const massFactor = clamp(massRatio <= 1 ? 1 : 1 / massRatio, MASS_SPEED_FLOOR, 1);
-    const f = best.perf * massFactor;
+    const f = best.perf * this.massFactor(best.caps.ratedLoadKg);
 
     return {
       maxSpeedMs: (best.caps.maxSpeedMs ?? 0) * f,
