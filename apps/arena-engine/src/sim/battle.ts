@@ -422,7 +422,7 @@ export class Battle {
       this.physics.addVehicle(p.id, spawn.position, spawn.heading, p.spec.radiusM, v.massKg());
       v.heading = spawn.heading;
       v.turretHeading = pose ? pose.turretHeading : spawn.heading;
-      this.systems?.placed(v, this.physics.pose(v.id));
+      this.systems?.placed(v);
       this.pendingEvents.set(p.id, []);
     }
   }
@@ -759,7 +759,7 @@ export class Battle {
       }
 
       // Giro de torreta hacia el objetivo: tasa y arco de la MONTURA (D-B2), en vehicle.ts.
-      if (this.systems) this.systems.turnMounts(v, poses.get(v.id), this.tick);
+      if (this.systems) this.systems.turnMounts(v);
       else v.stepTurret(TICK_DT);
     }
     this.physics.step();
@@ -906,7 +906,7 @@ export class Battle {
 
       for (const slot of slots) {
         // Con sistemas, las mismas reglas leen munición, energía y dirección de donde corresponde; sin ellos, es `v`.
-        const shooter = this.systems?.actingView(v, slot, pose, this.tick) ?? v;
+        const shooter = this.systems?.actingView(v, slot) ?? v;
         const rejection = canFire(shooter, slot, this.tick, this.rng.stream("combat"));
         if (rejection) {
           this.emit({ kind: "rejected_action", slot, reason: rejection }, v.id);
@@ -928,7 +928,7 @@ export class Battle {
       if (cmd.deployMine) {
         const mineCount = this.mines.filter((m) => m.ownerId === v.id).length;
         const mineSlot = cmd.deployMine.slot;
-        const layer = this.systems?.actingView(v, mineSlot, pose, this.tick) ?? v;
+        const layer = this.systems?.actingView(v, mineSlot) ?? v;
         const rej = canDeployMine(
           layer,
           cmd.deployMine.slot,

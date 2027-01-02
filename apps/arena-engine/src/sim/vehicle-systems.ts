@@ -23,6 +23,7 @@ import { ammoLeft, massesOf, queueDamage, stepCargo } from "../../../../packages
 import type { VehicleConfig } from "../../../../packages/vehicle-systems/catalog.js";
 import {
   mountHeading,
+  ownComponents,
   stepMount,
   type AimTarget,
   type MountState,
@@ -91,6 +92,8 @@ interface Car {
   readonly ammoAt: ReadonlyMap<string, readonly { source: string; spec: ModuleSpec }[]>;
   /** Montura que apunta cada arma, por ranura. */
   readonly mountAt: ReadonlyMap<string, string>;
+  /** Fichas de montura ya calculadas para la carga `key`. */
+  readonly fixedMounts: { key: string | null; list: (readonly [string, MountState])[] };
 }
 
 /** Lo que dura un tick: de `supply` a `close`. No es estado. */
@@ -143,6 +146,7 @@ export class BattleSystems {
         slotOf: new Map(config.modules.map((m) => [m.instanceId, m.slot])),
         ammoAt: new Map(v.modulesOf("weapon").map((w) => [w.spec.slot, this.ammoFor(w.spec)])),
         mountAt: new Map(config.modules.map((m) => [m.slot, m.linkedTo ?? m.instanceId])),
+        fixedMounts: { key: null, list: [] },
       };
       this.cars.set(v.id, car);
       this.mirrorEnergy(car);
@@ -341,21 +345,36 @@ export class BattleSystems {
   }
 
   /** Salida con la torreta ya girada (despliegue): la primera montura empieza ahí, dentro de su arco. */
-  placed(v: Vehicle, pose: any): void {
+  placed(v: Vehicle): void {
     const car = this.cars.get(v.id)!;
     const slot = this.mainSlot(car);
     const id = slot === undefined ? undefined : car.mountAt.get(slot);
-    const mount = id === undefined ? undefined : this.mounts(car, pose, 0).get(id);
+    const mount = id === undefined ? undefined : this.mounts(car).get(id);
     if (!mount) return;
     const half = mount.turretArcRad / 2;
     const offset = clamp(normalizeAngle(v.turretHeading - mountHeading(mount, v.heading)), -half, half);
     if (offset !== 0) car.v.systems.offsets = { [id!]: offset };
   }
 
-  /** Montura con el arco de ahora mismo: la carga exterior que lleve puede estorbarla. */
-  private mounts(car: Car, pose: any, tick: number): Map<string, MountState> {
-    const self = this.selfOf(car, pose, tick);
-    return new Map(self.components.flatMap((c) => (c.mount ? [[c.instanceId, c.mount] as const] : [])));
+  /**
+   * Montura con el arco de ahora mismo: la carga exterior que lleve puede estorbarla. La ficha sólo depende de qué
+   * recipientes lleva y dónde, que casi nunca cambia: se guarda con esa clave. No es estado, se puede rehacer siempre.
+   */
+  private mounts({ v, config, fixedMounts }: Car): Map<string, MountState> {
+    const holder = this.battle.inventory.holders.find((h) => h.id === v.id)!;
+    let key = "";
+    for (const c of holder.containers) if (c.portable) key += `${c.id}>${c.portable.carrier};`;
+    if (fixedMounts.key !== key) {
+      const carried = holder.containers.flatMap((c) =>
+        c.portable ? [{ instanceId: c.id, containerRef: c.portable.ref, carrier: c.portable.carrier }] : [],
+      );
+      fixedMounts.list = ownComponents({ ...config, carried }, this.input.catalog, []).flatMap((c) =>
+        c.mount ? [[c.instanceId, c.mount] as const] : [],
+      );
+      fixedMounts.key = key;
+    }
+    const { offsets } = v.systems;
+    return new Map(fixedMounts.list.map(([id, mount]) => [id, { ...mount, offsetRad: offsets[id] ?? 0 }]));
   }
 
   private headingOf(car: Car, slot: string, mounts: ReadonlyMap<string, MountState>): number {
@@ -364,10 +383,10 @@ export class BattleSystems {
   }
 
   /** Un tick de giro de cada montura hacia su último objetivo. Sin objetivo, acompaña al casco. */
-  turnMounts(v: Vehicle, pose: any, tick: number): void {
+  turnMounts(v: Vehicle): void {
     const car = this.cars.get(v.id)!;
     const s = car.v.systems;
-    const mounts = this.mounts(car, pose, tick);
+    const mounts = this.mounts(car);
     const offsets = { ...s.offsets };
     for (const [id, mount] of mounts) {
       const aim = Object.hasOwn(s.aims, id) ? s.aims[id] : undefined;
@@ -386,7 +405,7 @@ export class BattleSystems {
    * para UNA ranura: munición del inventario, energía ya apartada y dirección de la montura de esa arma. Los cambios de
    * munición y energía se quedan aquí; la recarga, que es de la pieza, sí llega al vehículo.
    */
-  actingView(v: Vehicle, slot: string, pose: any, tick: number): Vehicle {
+  actingView(v: Vehicle, slot: string): Vehicle {
     const car = this.cars.get(v.id)!;
     const turn = this.turns.get(v.id)!;
     const action = turn.wanted.get(slot);
@@ -405,7 +424,7 @@ export class BattleSystems {
       : [];
     const view = Object.create(v) as Vehicle;
     view.energyEU = turn.actions.has(slot) ? Number.POSITIVE_INFINITY : 0;
-    view.turretHeading = this.headingOf(car, slot, this.mounts(car, pose, tick));
+    view.turretHeading = this.headingOf(car, slot, this.mounts(car));
     view.modulesOf = (category) => (category === "ammo" ? ammo : v.modulesOf(category));
     // El arco ya lo impone el giro de la montura.
     view.mountArcOf = () => Math.PI * 2;
