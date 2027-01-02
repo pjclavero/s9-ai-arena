@@ -53,7 +53,8 @@ Una ficha sólo se nombra de una forma: `radio.short@01` se rechaza, aunque se l
 - un vehículo por cada bot, todos de la **misma versión de la misma variante**;
 - sólo con bots de quien crea la batalla;
 - con reglas sin reaparición, o en las que sólo se rearme quien reaparece. Hoy las que tienen reaparición rearman a todos: 409 `trial_rules_unsupported`;
-- los topes de créditos y masa de las reglas cuentan el vehículo de ensayo, con su carga.
+- los topes de créditos y masa de las reglas cuentan el vehículo de ensayo, con su carga;
+- `terrain`, opcional, pone un terreno de la variante en todo el mapa. Sin él, suelo normal; uno que no está en la variante, 400.
 
 Al crearla se guarda la copia **entera** del catálogo y de los vehículos (`battle_systems`), con su huella. Editar después la variante o montar otro vehículo no cambia la batalla. El worker comprueba la huella antes de empezar; es lo que recibirá el motor, [`BattleSystemsInput`](../../packages/vehicle-systems/battle-input.ts).
 

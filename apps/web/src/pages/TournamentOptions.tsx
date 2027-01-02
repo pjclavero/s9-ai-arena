@@ -1,25 +1,59 @@
 /**
  * W-21 · Opciones de un torneo que la API ya admitía y el formulario no enviaba: conjunto de mapas, presupuesto por
- * bot, partidas por enfrentamiento y cierre de inscripciones. Todas son opcionales: vacías NO se envían y el torneo
+ * bot, límites de masa y de equipo, partidas por enfrentamiento y cierre de inscripciones. Todas son opcionales: vacías NO se envían y el torneo
  * nace como siempre. Aquí está también cómo se enseñan en la ficha (`TournamentSettings`).
  */
-import { useCallback, useEffect, useRef } from "react";
+import { Fragment, useCallback, useEffect, useRef } from "react";
 import { api } from "../api.js";
 import { modeName } from "../battle-result.js";
 import { categoryName } from "../help/names.js";
 import { useResource } from "../resource.js";
 import { Button, Field } from "../ui/primitives.js";
 import { maxParticipantsWithin, type TournamentFormat } from "../../../../packages/game-rules/tournament-size.js";
+import { RULES_LIMITS } from "../../../../packages/game-rules/battle-rules.js";
 import { TournamentSizePreview, battlesText, type CreationLimits } from "./TournamentSizePreview.js";
 
 export interface TournamentOptions {
   mapPool: string[];
   budget: string;
+  botMassKg: string;
+  /** Los dos de equipo sólo cuentan en un torneo por equipos. */
+  teamCredits: string;
+  teamMassKg: string;
   rounds: string;
   /** Valor de `datetime-local` (hora del navegador). */
   closesAt: string;
 }
-export const EMPTY_TOURNAMENT_OPTIONS: TournamentOptions = { mapPool: [], budget: "", rounds: "", closesAt: "" };
+export const EMPTY_TOURNAMENT_OPTIONS: TournamentOptions = {
+  mapPool: [],
+  budget: "",
+  botMassKg: "",
+  teamCredits: "",
+  teamMassKg: "",
+  rounds: "",
+  closesAt: "",
+};
+
+const LIMIT_FIELDS = {
+  botMassKg: {
+    label: "Masa máxima por bot (kg)",
+    what: "La masa máxima por bot",
+    hint: "El bot entero, con su munición.",
+  },
+  teamCredits: {
+    label: "Créditos máximos por equipo",
+    what: "El máximo de créditos por equipo",
+    hint: "La suma de los titulares.",
+  },
+  teamMassKg: {
+    label: "Masa máxima por equipo (kg)",
+    what: "La masa máxima por equipo",
+    hint: "La suma de los titulares.",
+  },
+} as const;
+type LimitField = keyof typeof LIMIT_FIELDS;
+const limitFieldsFor = (format: string | undefined): LimitField[] =>
+  format === "teams" ? ["botMassKg", "teamCredits", "teamMassKg"] : ["botMassKg"];
 
 /** Los mismos límites que `createTournament` en la API. */
 export const BUDGET_MIN = 200;
@@ -27,7 +61,7 @@ export const BUDGET_MAX = 5000;
 /** Sólo si la API no dice su límite (`creationLimits`): el máximo que cabe en la base de datos. */
 const ROUNDS_MAX = 2_147_483_647;
 
-export type TournamentOptionField = "budget" | "rounds" | "closesAt";
+export type TournamentOptionField = "budget" | LimitField | "rounds" | "closesAt";
 export interface TournamentOptionsError {
   field: TournamentOptionField;
   message: string;
@@ -35,6 +69,7 @@ export interface TournamentOptionsError {
 export interface TournamentOptionsBody {
   mapPool?: string[];
   budgetCredits?: number;
+  limits?: Partial<Record<LimitField, number>>;
   roundsPerPairing?: number;
   entriesCloseAt?: string;
 }
@@ -56,6 +91,22 @@ export function tournamentOptionsBody(
       };
     }
     body.budgetCredits = n;
+  }
+  for (const field of limitFieldsFor(size?.format)) {
+    if (!o[field].trim()) continue;
+    const n = integer(o[field].trim());
+    const { min, max } = RULES_LIMITS[field];
+    if (!(n >= min && n <= max)) {
+      return { error: { field, message: `${LIMIT_FIELDS[field].what} debe ser un entero entre ${min} y ${max}.` } };
+    }
+    body.limits = { ...body.limits, [field]: n };
+  }
+  const { botMassKg, teamCredits, teamMassKg } = body.limits ?? {};
+  if (botMassKg !== undefined && teamMassKg !== undefined && botMassKg > teamMassKg) {
+    return { error: { field: "botMassKg", message: "La masa por bot no puede pasar de la del equipo." } };
+  }
+  if (body.budgetCredits !== undefined && teamCredits !== undefined && body.budgetCredits > teamCredits) {
+    return { error: { field: "teamCredits", message: "No puede ser menor que el presupuesto por bot." } };
   }
   if (o.rounds.trim()) {
     const n = integer(o.rounds.trim());
@@ -206,6 +257,26 @@ export function TournamentOptionsFields(props: {
           />
         )}
       </Field>
+      {limitFieldsFor(props.format).map((field) => (
+        <Field
+          key={field}
+          label={LIMIT_FIELDS[field].label}
+          hint={`Entre ${RULES_LIMITS[field].min} y ${RULES_LIMITS[field].max}. ${LIMIT_FIELDS[field].hint} Vacío: sin límite.`}
+          error={errorOf(field)}
+        >
+          {(c) => (
+            <input
+              {...c}
+              ref={keep(field)}
+              data-testid={`tournament-${field}`}
+              inputMode="numeric"
+              autoComplete="off"
+              value={value[field]}
+              onChange={(e) => onChange({ ...value, [field]: e.target.value })}
+            />
+          )}
+        </Field>
+      ))}
       <Field
         label="Partidas por enfrentamiento"
         hint={`${roundsRange}. Los bandos se alternan en cada partida. Vacío: 1.`}
@@ -265,6 +336,7 @@ export function TournamentSettings(props: {
     format?: string;
     mapPool?: string[];
     budgetCredits?: number;
+    limits?: Partial<Record<LimitField, number | null>>;
     roundsPerPairing?: number;
     entriesCloseAt?: string;
     rules?: { forbiddenCategories?: string[] } | null;
@@ -284,6 +356,14 @@ export function TournamentSettings(props: {
       <dd data-testid="tournament-settings-budget">
         {t.budgetCredits != null ? `${t.budgetCredits} créditos` : "sin presupuesto propio"}
       </dd>
+      {(Object.keys(LIMIT_FIELDS) as LimitField[])
+        .filter((field) => t.limits?.[field] != null)
+        .map((field) => (
+          <Fragment key={field}>
+            <dt>{LIMIT_FIELDS[field].label}</dt>
+            <dd data-testid={`tournament-settings-${field}`}>{t.limits![field]}</dd>
+          </Fragment>
+        ))}
       {forbidden.length > 0 && (
         <>
           <dt>Categorías de módulo prohibidas</dt>

@@ -12,7 +12,7 @@ import { NAMED_ROLLBACK_ALLOWED, migrateNamed, rollbackNamed, rollbackOne } from
 let h: TestDbHandle;
 const NAME = "044_bot_memory";
 /** Las posteriores, de la última a la primera. */
-const NEXT = ["046_trial_catalog", "045_champion_review"];
+const NEXT = ["047_tournament_limits", "046_trial_catalog", "045_champion_review"];
 const ids: Record<"user" | "bot" | "team" | "tournament" | "battle", string> = {} as never;
 
 const result = (q: Promise<unknown>) =>

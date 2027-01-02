@@ -26,9 +26,11 @@ El número de titulares lo fijan las reglas del torneo. Además se configuran: m
 
 `resolveLineup` recorre las alineaciones en orden: la elegida para ese enfrentamiento, la de por defecto y la de la inscripción.
 
-1. Un titular que no puede jugar lo sustituye, en su mismo puesto, el primer suplente disponible de **esa** alineación. Queda el motivo.
+1. Un titular que no puede jugar lo sustituye, en su mismo puesto, el primer suplente disponible de **esa** alineación. Queda el motivo. Si el torneo tiene [límites de equipo](tournaments.md#límites-de-masa-y-de-equipo), un suplente con el que se pasarían no entra y se prueba el siguiente.
 2. Si no hay suplentes bastantes, se prueba la siguiente alineación.
 3. Si ninguna da un equipo completo, se usa la que más bots disponibles reúne, con el ausente en su puesto: decide la regla de V1 (descalificación del ausente; incomparecencia si no queda nadie).
+
+Guardar una alineación cuyos titulares pasan de un límite de equipo se rechaza con `team_over_limits`; los suplentes no cuentan. Las cifras sólo salen si todos los bots que suman son de quien pregunta.
 
 No hay azar ni reloj: las mismas entradas dan siempre el mismo resultado.
 

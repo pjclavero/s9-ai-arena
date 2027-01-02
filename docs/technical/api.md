@@ -206,7 +206,7 @@ Rol mínimo según `x-min-role`. «anón.» = `visitor` sin credencial.
 
 ## Rutas del contrato no recogidas en las tablas anteriores
 
-Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 274 operaciones (versión 0.51.0, 2027-01-02); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md), [Elo](rating-scopes.md), [resultados anulados](champion-review.md), [alineaciones](lineups.md), [mapas, bandos y salida](deployment.md) y [memoria](bot-memory.md). Las de ensayo, en [trial-catalog.md](trial-catalog.md).
+Las tablas de «Recursos por área» se escribieron sobre `27f70bb` (octubre de 2026) y se han ido ampliando. El contrato `apps/api/openapi.yaml` tiene hoy 274 operaciones (versión 0.52.0, 2027-01-02); ésta es la lista de las que no aparecen arriba. El rol mínimo sale de `x-min-role`. El contrato manda sobre este documento. Las de competición se explican en [temporadas](seasons.md), [campeonatos](championships.md), [puntos](competition-scoring.md), [Elo](rating-scopes.md), [resultados anulados](champion-review.md), [alineaciones](lineups.md), [mapas, bandos y salida](deployment.md) y [memoria](bot-memory.md). Las de ensayo, en [trial-catalog.md](trial-catalog.md).
 
 | operationId | Método y ruta | Rol mínimo |
 |---|---|---|
@@ -440,7 +440,7 @@ Verificado contra `27f70bb`.
 |---|---|---|
 | Rutas y roles del contrato (tablas anteriores) | CODE_VERIFIED | `apps/api/openapi.yaml` (operaciones con `x-min-role` volcadas con un script) |
 | El rol mínimo sale del contrato | CODE_VERIFIED | `apps/api/src/registry.ts:20-60` |
-| Rutas del contrato que faltan en las tablas (0.51.0, 274 operaciones) | CODE_VERIFIED (2027-01-02) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
+| Rutas del contrato que faltan en las tablas (0.52.0, 274 operaciones) | CODE_VERIFIED (2027-01-02) | contraste por script de las operaciones de `apps/api/openapi.yaml` con este documento |
 | Los endpoints «sin pantalla» (lista corregida el 2026-11-20: ya tienen pantalla bots, borradores de mapa, auditoría y estadísticas de batalla, quitar miembro y la emisión) | CODE_VERIFIED (`80f4952`) | llamadas `api(...)` de `apps/web/src` |
 | 8 extensiones con `defineExtension` | CODE_VERIFIED | `grep -rn "defineExtension(" apps/api/src/routes` |
 | Prefijo `/api/v1` quitado por nginx | CODE_VERIFIED | `infrastructure/gateway/nginx-behind-proxy.conf:72-76` |

@@ -608,6 +608,33 @@ describe("W-21 · opciones del torneo", () => {
     });
   });
 
+  it("LIM_WEB_ENVIA el límite de masa viaja en `limits`; los de equipo sólo se ofrecen en los torneos por equipos", async () => {
+    serve(routes());
+    render(<TournamentsPage me={ME} />);
+    await screen.findByTestId("tournament-map-arena-1");
+    expect(screen.queryByTestId("tournament-teamCredits")).toBeNull();
+    fill("tournament-botMassKg", "1500");
+    submit();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0].body).toMatchObject({ limits: { botMassKg: 1500 } });
+  });
+
+  it("LIM_WEB_REGLAS lo que no cuenta no se envía, y lo que no puede ser se dice en su campo", () => {
+    const body = (o: object, format = "teams") =>
+      tournamentOptionsBody({ ...EMPTY_TOURNAMENT_OPTIONS, ...o }, { format });
+    const all = { botMassKg: "900", teamCredits: "3000", teamMassKg: "3600" };
+    expect(body(all).body).toEqual({ limits: { botMassKg: 900, teamCredits: 3000, teamMassKg: 3600 } });
+    expect(body(all, "league").body).toEqual({ limits: { botMassKg: 900 } });
+    for (const [o, field] of [
+      [{ botMassKg: "499" }, "botMassKg"],
+      [{ teamMassKg: "40001" }, "teamMassKg"],
+      [{ teamCredits: "300.5" }, "teamCredits"],
+      [{ botMassKg: "901", teamMassKg: "900" }, "botMassKg"],
+      [{ budget: "901", teamCredits: "900" }, "teamCredits"],
+    ] as const)
+      expect(body(o).error?.field, JSON.stringify(o)).toBe(field);
+  });
+
   it("W21_WEB_MAPAS se ofrecen todos los publicados sin retirar, una vez cada uno", async () => {
     serve(routes());
     render(<TournamentsPage me={ME} />);
@@ -674,6 +701,7 @@ describe("W-21 · opciones del torneo", () => {
         tournament({
           mapPool: ["arena-1", "zona-2"],
           budgetCredits: 750,
+          limits: { botMassKg: 1500, teamCredits: null, teamMassKg: null },
           roundsPerPairing: 3,
           entriesCloseAt: closesAt,
         }),
@@ -683,6 +711,8 @@ describe("W-21 · opciones del torneo", () => {
     render(<TournamentDetailPage id="t1" me={null} />);
     expect((await screen.findByTestId("tournament-settings-maps")).textContent).toBe("arena-1, zona-2");
     expect(screen.getByTestId("tournament-settings-budget").textContent).toBe("750 créditos");
+    expect(screen.getByTestId("tournament-settings-botMassKg").textContent).toBe("1500");
+    expect(screen.queryByTestId("tournament-settings-teamCredits")).toBeNull();
     expect(screen.getByTestId("tournament-settings-rounds").textContent).toBe("3");
     expect(screen.getByTestId("tournament-settings-closes-at").textContent).toBe(new Date(closesAt).toLocaleString());
     cleanup();

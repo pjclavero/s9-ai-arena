@@ -15,6 +15,7 @@ beforeAll(async () => {
   h = await startTestDb();
   await seedDev(h.db);
   bots = await createBots(h.db, 2, "m46");
+  await rollbackNamed(h.db, "047_tournament_limits"); // la 046 pasa a ser la última aplicada
 }, 120_000);
 afterAll(async () => {
   await h?.stop();

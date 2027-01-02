@@ -460,6 +460,8 @@ describe("STREAMER · #241 R4-2 · `rollback:name` con lista cerrada", () => {
       "045_champion_review",
       // v2x:H · catálogo de ensayo: tablas propias (migration-046.test.ts).
       "046_trial_catalog",
+      // v2x:H · límites de torneo: CHECK y disparador propios (migration-047.test.ts).
+      "047_tournament_limits",
     ]);
   });
   it("`rollbackNamed('001_identity')` se RECHAZA y la tabla users sigue ahí; 002..015 también", async () => {

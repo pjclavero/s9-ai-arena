@@ -86,6 +86,7 @@ export function TeamLineupPanel(props: { tournamentId: string; team: TeamOption;
                   key={data.default.lineup?.version ?? 0}
                   title="Por defecto"
                   policy={data.policy}
+                  caps={data.limits}
                   roster={data.roster}
                   initial={current}
                   formation={data.default.lineup?.formation}
@@ -262,6 +263,7 @@ function MatchCard(props: {
               key={m.lineup?.version ?? 0}
               title={`Jornada ${m.round}`}
               policy={data.policy}
+              caps={data.limits}
               roster={data.roster}
               initial={m.lineup ?? data.default.lineup ?? data.default.fallback}
               formation={(m.lineup ?? data.default.lineup)?.formation}

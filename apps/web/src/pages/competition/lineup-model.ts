@@ -53,11 +53,14 @@ export interface HistoryItem {
   by: string | null;
   at: string;
 }
+/** Límites del torneo; `null` = sin ese límite. */
+export type TournamentCaps = Record<"botCredits" | "teamCredits" | "botMassKg" | "teamMassKg", number | null>;
 export interface TeamLineups {
   tournament: { id: string; name: string; state: string; mode: string };
   team: { id: string; name: string };
   serverTime: string;
   policy: RosterPolicy;
+  limits?: TournamentCaps;
   canEdit: boolean;
   roster: RosterBotView[];
   reservesEditable: boolean;
@@ -97,11 +100,21 @@ export const SCOPE_LABEL: Record<RosterPolicy["scope"], string> = {
 const REASON: Record<string, string> = {
   version_not_playable: "esa versión ya no está publicada",
   loadout_not_eligible: "su equipamiento ya no es válido",
-  over_budget: "no cumple el presupuesto o las categorías del torneo",
+  over_budget: "no cumple los límites del torneo",
   not_in_roster: "ya no está en la plantilla",
   disqualified: "está suspendido o su código no supera la comprobación",
 };
 export const reasonText = (code: string) => REASON[code] ?? "no puede jugar";
+/** «Entre todos los titulares, hasta 3000 créditos y 9000 kg.»; vacío si el torneo no limita al equipo. */
+export function teamCapsText(caps: TournamentCaps | undefined): string {
+  const parts = [
+    caps?.teamCredits != null && `${caps.teamCredits} créditos`,
+    caps?.teamMassKg != null && `${caps.teamMassKg} kg`,
+  ].filter(Boolean);
+  return parts.length === 0
+    ? ""
+    : `Entre todos los titulares, hasta ${parts.join(" y ")}. Un suplente con el que se pasaría no entra.`;
+}
 export const SOURCE_LABEL = {
   chosen: "la que preparaste",
   default: "la de por defecto",

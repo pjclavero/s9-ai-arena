@@ -11,7 +11,9 @@ En algunos torneos por equipos puedes inscribir suplentes y elegir quién juega 
 
 Las dos alineaciones se bloquean a la vez. Después no se puede cambiar nada.
 
-**Si un titular no puede jugar** (versión retirada, equipamiento no válido, suspensión), entra en su puesto el primer suplente disponible, en el orden que pusiste. El motivo queda en el historial del equipo. Si no quedan suplentes, juegan los que pueden y el ausente queda descalificado.
+**Si un titular no puede jugar** (versión retirada, equipamiento no válido, suspensión), entra en su puesto el primer suplente disponible, en el orden que pusiste. El motivo queda en el historial del equipo. Si el torneo limita los créditos o la masa del equipo, un suplente con el que os pasaríais no entra: se prueba el siguiente. Si no quedan suplentes, juegan los que pueden y el ausente queda descalificado.
+
+**Límites del equipo.** Si el torneo los tiene, el editor dice cuántos créditos y kilos pueden sumar los titulares. Una alineación que se pasa no se guarda. Si algún titular es de otra persona, el aviso no da cifras: dirían lo que lleva su bot.
 
 **Formación de salida.** Puedes elegir una de las formaciones del equipo que valgan para cualquier mapa. Cada titular sale en su puesto, y un suplente, en el de quien sustituye. Cuando se bloquea la alineación, la formación también: cambiarla o borrarla después no afecta a esa batalla. Si no eliges ninguna, se usa la de la preparación del torneo. Cómo se hacen: [formaciones de salida](maps.md#formaciones-de-salida).
 

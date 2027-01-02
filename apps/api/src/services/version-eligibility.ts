@@ -45,6 +45,15 @@ import {
 } from "../../../../packages/module-catalog/validator/index.js";
 import type { ModuleCategory, ModuleDefinition } from "../../../../packages/module-catalog/types.js";
 import { BUDGET_CREDITS_MVP } from "../../../../packages/game-rules/index.js";
+import {
+  checkComposition,
+  limitsOf,
+  redactComposition,
+  type CompositionEntry,
+  type CompositionLimits,
+  type CompositionReport,
+} from "../../../../packages/game-rules/battle-rules.js";
+import { resolveVehicle } from "../../../../packages/module-catalog/resolve/index.js";
 import { rulesOf } from "./battle-rules.js";
 
 /** Sube cuando cambie la tabla de clases o el criterio: invalida la caché. */
@@ -377,7 +386,7 @@ export async function assertTournamentEligible(
   }
   const ref = { botId: String(version.bot_id), version: Number(version.version) };
   await assertVersionsEligible(db, [ref], viewer);
-  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);
+  await assertWithinTournamentLimits(db, [ref], limits, viewer);
 }
 
 /** Lo que un torneo exige al equipamiento, fijado al crearlo. */
@@ -386,12 +395,15 @@ export interface TournamentLimits {
   budgetCredits?: number | null;
   /** W-19 · categorías que la plataforma prohibía al crear el torneo (copia de reglas). */
   forbiddenCategories?: ModuleCategory[];
+  /** v2x:H · masa por bot, y créditos y masa por equipo. Su `botCredits` no se usa: es `budgetCredits`. */
+  composition?: CompositionLimits;
 }
 
 export function tournamentLimitsOf(t: Record<string, unknown> | undefined): Required<TournamentLimits> {
   return {
     budgetCredits: (t?.budget_credits as number | null | undefined) ?? null,
     forbiddenCategories: rulesOf(t)?.forbiddenCategories ?? [],
+    composition: rulesOf(t)?.composition ?? limitsOf(null),
   };
 }
 
@@ -404,7 +416,9 @@ export interface BudgetVerdict {
   budgetCredits: number | null;
   /** `budget_exceeded`, `module_cost_cap_exceeded` y/o `category_forbidden_by_ruleset` (`validateLoadout`). */
   violations: Violation[];
-  /** true si se supera el total o el tope por pieza, o lleva una categoría prohibida en el torneo. */
+  /** Masa de salida, sólo si el torneo la limita y su tope; `null` = no se pudo calcular, y entonces no compite. */
+  mass?: { kg: number | null; maxKg: number; over: boolean };
+  /** true si se supera el total, el tope por pieza o la masa, o lleva una categoría prohibida en el torneo. */
   over: boolean;
 }
 
@@ -428,10 +442,60 @@ export async function evaluateTournamentBudget(
   refs: BudgetRef[],
   budgetCredits: number | null | undefined,
   forbiddenCategories: ModuleCategory[] = [],
+  botMassKg: number | null = null,
 ): Promise<Map<string, BudgetVerdict>> {
   const out = new Map<string, BudgetVerdict>();
   const budget = typeof budgetCredits === "number" && Number.isFinite(budgetCredits) ? budgetCredits : null;
-  if ((budget === null && forbiddenCategories.length === 0) || refs.length === 0) return out;
+  if (budget === null && forbiddenCategories.length === 0 && botMassKg === null) return out;
+  for (const [key, { botId, version, loadout, catalog }] of await pinnedLoadouts(db, refs)) {
+    const violations = tournamentViolations(loadout, catalog, budget, forbiddenCategories);
+    const verdict: BudgetVerdict = {
+      botId,
+      version,
+      loadoutRevision: loadout.revision,
+      costCredits: loadoutCostCredits(loadout, catalog),
+      budgetCredits: budget,
+      violations,
+      over: violations.length > 0,
+    };
+    if (botMassKg !== null) {
+      verdict.mass = massVerdict(massOf(loadout, catalog), botMassKg);
+      verdict.over ||= verdict.mass.over;
+    }
+    out.set(key, verdict);
+  }
+  return out;
+}
+
+/** Con el redondeo y el límite inclusivo de la práctica (`checkComposition`). */
+function massVerdict(massKg: number | null, maxKg: number): NonNullable<BudgetVerdict["mass"]> {
+  if (massKg === null) return { kg: null, maxKg, over: true };
+  const entry = { botId: "", label: "", team: "", costCredits: 0, massKg };
+  const report = checkComposition([entry], { ...limitsOf(null), botMassKg: maxKg });
+  return { kg: report.teams[0].bots[0].massKg, maxKg, over: !report.ok };
+}
+
+interface PinnedLoadout {
+  botId: string;
+  version: number;
+  loadout: { loadoutId: string; revision: number; catalogVersion: string; chassis: string; modules: LoadoutModule[] };
+  catalog: ModuleDefinition[];
+}
+type LoadoutModule = { slot: string; moduleId: string; ammo?: string };
+
+/** Masa de salida con la cuenta del motor; `null` si el montaje ya no se puede resolver. */
+function massOf(loadout: PinnedLoadout["loadout"], catalog: ModuleDefinition[]): number | null {
+  try {
+    return resolveVehicle(loadout, catalog).massKg;
+  } catch {
+    return null;
+  }
+}
+
+/** Montaje de cada versión con su catálogo: la revisión FIJADA, o la de la versión si no se da. */
+async function pinnedLoadouts(db: Knex, refs: BudgetRef[]): Promise<Map<string, PinnedLoadout>> {
+  const out = new Map<string, PinnedLoadout>();
+  if (refs.length === 0) return out;
   const rows = (await db("bot_versions as v")
     .join("bot_loadouts as l", function () {
       this.on("l.bot_id", "=", "v.bot_id").andOn("l.revision", "=", "v.loadout_revision");
@@ -455,7 +519,7 @@ export async function evaluateTournamentBudget(
         .select("bot_id", "revision", "catalog_version", "chassis", "modules")) as Record<string, unknown>[])
     : [];
   const catalogs = new Map<string, ModuleDefinition[]>();
-  const verdict = async (botId: string, version: number, revision: number, row: Record<string, unknown>) => {
+  const add = async (botId: string, version: number, revision: number, row: Record<string, unknown>) => {
     const cv = String(row.catalog_version);
     if (!catalogs.has(cv)) catalogs.set(cv, await getCatalog(db, cv));
     const modules = parseModules(row.modules);
@@ -463,35 +527,25 @@ export async function evaluateTournamentBudget(
     // (`evaluateVersionsEligibility`/`loadout_not_eligible`) ya la bloquea fallando cerrado, y en BD es
     // inalcanzable (FK NOT NULL + RESTRICT sobre revisión y catálogo). No se duplica aquí.
     if (!Array.isArray(modules)) return;
-    const catalog = catalogs.get(cv)!;
     const loadout = {
       loadoutId: "budget",
       revision,
       catalogVersion: cv,
       chassis: String(row.chassis),
-      modules: modules as { slot: string; moduleId: string; ammo?: string }[],
+      modules: modules as LoadoutModule[],
     };
-    const violations = tournamentViolations(loadout, catalog, budget, forbiddenCategories);
-    out.set(eligibilityKey(botId, version), {
-      botId,
-      version,
-      loadoutRevision: revision,
-      costCredits: loadoutCostCredits(loadout, catalog),
-      budgetCredits: budget,
-      violations,
-      over: violations.length > 0,
-    });
+    out.set(eligibilityKey(botId, version), { botId, version, loadout, catalog: catalogs.get(cv)! });
   };
   for (const r of rows) {
     const key = eligibilityKey(String(r.bot_id), Number(r.version));
     if (pinned.has(key)) continue;
-    await verdict(String(r.bot_id), Number(r.version), Number(r.revision), r);
+    await add(String(r.bot_id), Number(r.version), Number(r.revision), r);
   }
   for (const r of pinned.values()) {
     const row = pinnedRows.find(
       (x) => canonicalUuid(String(x.bot_id)) === canonicalUuid(r.botId) && Number(x.revision) === r.loadoutRevision,
     );
-    if (row) await verdict(canonicalUuid(r.botId), r.version, Number(r.loadoutRevision), row);
+    if (row) await add(canonicalUuid(r.botId), r.version, Number(r.loadoutRevision), row);
   }
   return out;
 }
@@ -510,7 +564,14 @@ function budgetMessage(b: BudgetVerdict, label: string): string {
   if (b.violations.some((v) => v.code === "category_forbidden_by_ruleset")) {
     parts.push("lleva módulos de una categoría prohibida en este torneo");
   }
-  return `${label} ${parts.join("; ")}. La versión sigue siendo válida para batallas sueltas; usa otra versión o crea una con un loadout más barato.`;
+  if (b.mass?.over) {
+    parts.push(
+      b.mass.kg === null
+        ? "no se puede calcular cuánto pesa, y este torneo limita la masa"
+        : `pesa ${b.mass.kg} kg y el máximo por bot de este torneo es de ${b.mass.maxKg} kg`,
+    );
+  }
+  return `${label} ${parts.join("; ")}. La versión sigue siendo válida para batallas sueltas; usa otra versión o crea una con otro equipamiento.`;
 }
 
 /**
@@ -529,8 +590,9 @@ export async function assertWithinTournamentBudget(
   budgetCredits: number | null | undefined,
   viewer?: EligibilityViewer,
   forbiddenCategories: ModuleCategory[] = [],
+  botMassKg: number | null = null,
 ): Promise<void> {
-  const verdicts = await evaluateTournamentBudget(db, refs, budgetCredits, forbiddenCategories);
+  const verdicts = await evaluateTournamentBudget(db, refs, budgetCredits, forbiddenCategories, botMassKg);
   const over = refs
     .map((r) => verdicts.get(eligibilityKey(r.botId, r.version)))
     .filter((x): x is BudgetVerdict => !!x?.over);
@@ -561,7 +623,8 @@ export async function assertWithinTournamentBudget(
           costCredits: b.costCredits,
           budgetCredits: b.budgetCredits,
           excessCredits: b.budgetCredits === null ? 0 : Math.max(0, b.costCredits - b.budgetCredits),
-          rules: b.violations.map((v) => v.code),
+          ...(b.mass ? { massKg: b.mass.kg } : {}),
+          rules: [...b.violations.map((v) => v.code), ...(b.mass?.over ? ["bot_mass_exceeded"] : [])],
         }
       : { botId: b.botId, version: b.version },
   );
@@ -572,12 +635,112 @@ export async function assertWithinTournamentBudget(
     "bot_version_not_eligible",
     detailFor(f.botId)
       ? budgetMessage(f, labelOf(f))
-      : `${f.botId} v${f.version}: ${overBudget ? "supera el presupuesto" : "no cumple las reglas"} del torneo.`,
+      : `${f.botId} v${f.version}: ${overBudget ? "supera el presupuesto" : f.mass?.over ? "supera la masa máxima" : "no cumple las reglas"} del torneo.`,
     overBudget
       ? { reason: "exceeds_tournament_budget", budgetCredits: f.budgetCredits, overBudget: items }
-      : { reason: "forbidden_in_tournament", forbiddenCategories },
+      : f.mass?.over
+        ? { reason: "exceeds_tournament_mass", botMassKg, overMass: items }
+        : { reason: "forbidden_in_tournament", forbiddenCategories },
   );
 }
+
+const hasTeamLimits = (c: CompositionLimits | undefined) => !!c && (c.teamCredits !== null || c.teamMassKg !== null);
+
+/** v2x:H · Todos los límites de UN bot en un torneo, con su montaje fijado. */
+export const evaluateTournamentLimits = (db: Knex, refs: BudgetRef[], l: TournamentLimits) =>
+  evaluateTournamentBudget(db, refs, l.budgetCredits, l.forbiddenCategories, l.composition?.botMassKg ?? null);
+export const assertWithinTournamentLimits = (
+  db: Knex,
+  refs: BudgetRef[],
+  l: TournamentLimits,
+  viewer?: EligibilityViewer,
+) =>
+  assertWithinTournamentBudget(
+    db,
+    refs,
+    l.budgetCredits,
+    viewer,
+    l.forbiddenCategories,
+    l.composition?.botMassKg ?? null,
+  );
+
+/** Coste y masa de un bot con dueño, para juntarlo con los demás de su equipo. */
+export interface TeamFigure extends Omit<CompositionEntry, "team"> {
+  ownerId: string;
+}
+
+/**
+ * v2x:H · Coste y masa de cada versión para los límites de EQUIPO, con su montaje fijado. `null` si el torneo no los tiene.
+ * Una versión que ya no se puede calcular cuenta como infinita: con límite de equipo, no cabe.
+ */
+export async function teamFigures(
+  db: Knex,
+  refs: BudgetRef[],
+  limits: TournamentLimits,
+): Promise<Map<string, TeamFigure> | null> {
+  if (!hasTeamLimits(limits.composition)) return null;
+  const loadouts = await pinnedLoadouts(db, refs);
+  const bots = (await db("bots")
+    .whereIn("id", [...new Set(refs.map((r) => canonicalUuid(r.botId)))])
+    .select("id", "name", "owner_id")) as { id: string; name: string; owner_id: string }[];
+  const out = new Map<string, TeamFigure>();
+  for (const r of refs) {
+    const key = eligibilityKey(r.botId, r.version);
+    const found = loadouts.get(key);
+    const bot = bots.find((b) => b.id === canonicalUuid(r.botId));
+    out.set(key, {
+      botId: canonicalUuid(r.botId),
+      label: `${bot?.name ?? r.botId} v${r.version}`,
+      ownerId: String(bot?.owner_id),
+      costCredits: found ? loadoutCostCredits(found.loadout, found.catalog) : Infinity,
+      massKg: (found && massOf(found.loadout, found.catalog)) ?? Infinity,
+    });
+  }
+  return out;
+}
+
+/** La cuenta de la práctica (`checkComposition`), sólo con los límites de equipo: los de cada bot van aparte. */
+export function teamReport(
+  figures: ReadonlyMap<string, TeamFigure>,
+  team: string,
+  refs: VersionRef[],
+  c: CompositionLimits,
+): CompositionReport {
+  const entries = refs.flatMap((r) => {
+    const f = figures.get(eligibilityKey(r.botId, r.version));
+    return f ? [{ botId: f.botId, label: f.label, team, costCredits: f.costCredits, massKg: f.massKg }] : [];
+  });
+  return checkComposition(entries, { ...c, botCredits: null, botMassKg: null });
+}
+
+/** Lo que puede leer `viewer`: el total de un equipo con algún bot ajeno sale sin cifras (restando se sabría el suyo). */
+export function teamReportFor(
+  report: CompositionReport,
+  figures: ReadonlyMap<string, TeamFigure>,
+  viewer: EligibilityViewer,
+) {
+  const owner = new Map([...figures.values()].map((f) => [f.botId, f.ownerId]));
+  return redactComposition(report, (id) => viewer.staff || owner.get(id) === viewer.userId);
+}
+
+/** 409 `team_over_limits` si esos bots, juntos, pasan de los límites de equipo del torneo. */
+export async function assertTeamWithinLimits(
+  db: Knex,
+  refs: BudgetRef[],
+  team: string,
+  limits: TournamentLimits,
+  viewer: EligibilityViewer,
+): Promise<void> {
+  const figures = await teamFigures(db, refs, limits);
+  if (!figures) return;
+  const report = teamReport(figures, team, refs, limits.composition!);
+  if (report.ok) return;
+  const composition = teamReportFor(report, figures, viewer);
+  throw new ApiError(409, "team_over_limits", teamLimitText(composition.violations), { composition });
+}
+
+export const teamLimitText = (violations: readonly { message: string }[]): string =>
+  `Los titulares no caben en los límites del torneo: ${violations.map((v) => v.message).join("; ")}`;
 
 /**
  * H9 · Campo aditivo `battleEligibility` para las filas de versión que devuelve la API.
@@ -768,7 +931,8 @@ export function teamSizeOf(t: Record<string, unknown>): number | null {
 export type EntryIssue =
   | "version_not_competing" // estado fuera de published|frozen (suspendida, retirada…)
   | "loadout_not_eligible" // su loadout no pasa hoy el validador
-  | "over_budget" // no cumple los límites del torneo (créditos, tope por pieza o categoría prohibida), con la revisión FIJADA en la inscripción
+  | "over_budget" // no cumple los límites del torneo por bot (créditos, tope por pieza, masa o categoría prohibida), con la revisión FIJADA en la inscripción
+  | "team_over_limits" // su equipo, entero, pasa de los límites de equipo del torneo
   | "not_in_team" // inscrita con un equipo del que el bot ya no forma parte
   | "bot_retired" // bot retirado tras inscribirse con su equipo
   | "no_team" // torneo NvN e inscripción sin equipo efectivo (alta anterior a la 022)
@@ -810,6 +974,7 @@ export async function entryCompetitionIssues(
     })),
     limits.budgetCredits,
     limits.forbiddenCategories,
+    limits.composition.botMassKg,
   );
   const teamSized = teamSizeOf(tournament) !== null;
   const ids = [...new Set(refs.map((r) => r.botId))];
@@ -826,15 +991,29 @@ export async function entryCompetitionIssues(
   // evaluadas): si se excluye un miembro, el resto de su equipo deja de competir y también
   // se puede excluir — nada queda bloqueado por un equipo a medias.
   const teamCount = new Map<string, number>();
+  const overTeams = new Set<string>();
   if (teamSized) {
     const all = (await db("entries")
       .join("bots", "bots.id", "entries.bot_id")
       .where({ "entries.tournament_id": tournament.id })
-      .select(db.raw("COALESCE(entries.team_id, bots.team_id) AS effective_team_id"))) as {
-      effective_team_id: string | null;
-    }[];
+      .select(
+        "entries.bot_id",
+        "entries.version",
+        "entries.loadout_revision",
+        db.raw("COALESCE(entries.team_id, bots.team_id) AS effective_team_id"),
+      )) as { bot_id: string; version: number; loadout_revision: number; effective_team_id: string | null }[];
+    const members = new Map<string, BudgetRef[]>();
     for (const r of all) {
-      if (r.effective_team_id) teamCount.set(r.effective_team_id, (teamCount.get(r.effective_team_id) ?? 0) + 1);
+      if (!r.effective_team_id) continue;
+      teamCount.set(r.effective_team_id, (teamCount.get(r.effective_team_id) ?? 0) + 1);
+      const ref = { botId: r.bot_id, version: Number(r.version), loadoutRevision: Number(r.loadout_revision) };
+      members.set(r.effective_team_id, [...(members.get(r.effective_team_id) ?? []), ref]);
+    }
+    const figures = await teamFigures(db, [...members.values()].flat(), limits);
+    if (figures) {
+      for (const [team, list] of members) {
+        if (!teamReport(figures, team, list, limits.composition).ok) overTeams.add(team);
+      }
     }
   }
   const n = teamSizeOf(tournament);
@@ -858,6 +1037,7 @@ export async function entryCompetitionIssues(
       }
       const effective = (e.team_id as string | null) ?? (bot?.team_id as string | null) ?? null;
       if (effective && teamCount.get(effective) !== n) issues.push("team_incomplete");
+      if (effective && overTeams.has(effective)) issues.push("team_over_limits");
     }
     out.set(String(e.id), issues);
   }
@@ -874,7 +1054,15 @@ export type EntryBlockReason = "entries_not_eligible" | "team_roster_changed" | 
  * ve quien organiza en la ficha, así que las dos dicen lo mismo. `null` si compite.
  */
 export function entryBlockReason(issues: readonly EntryIssue[]): EntryBlockReason | null {
-  if (issues.some((i) => i === "version_not_competing" || i === "loadout_not_eligible" || i === "over_budget")) {
+  if (
+    issues.some(
+      (i) =>
+        i === "team_over_limits" ||
+        i === "version_not_competing" ||
+        i === "loadout_not_eligible" ||
+        i === "over_budget",
+    )
+  ) {
     return "entries_not_eligible";
   }
   if (issues.some((i) => ROSTER_ISSUES.has(i))) return "team_roster_changed";
@@ -908,7 +1096,7 @@ export async function entryCompetitionGate(
     throw new ApiError(
       409,
       "entries_not_eligible",
-      `${badVersion.length} inscripción(es) usan una versión que ya no compite (no está publicada ni congelada, su loadout ya no es elegible o no cumple el presupuesto o las categorías del torneo); se conserva para el histórico. ${UNBLOCK}`,
+      `${badVersion.length} inscripción(es) usan una versión que ya no compite (no está publicada ni congelada, su loadout ya no es elegible, o no cumple el presupuesto o los límites del torneo); se conserva para el histórico. ${UNBLOCK}`,
       { notEligibleEntries: ids(badVersion) },
     );
   }
@@ -967,11 +1155,16 @@ export async function replaceIneligibleEntry(
   if (issues.length === 0) return null;
   // Cambio y rastro de auditoría juntos: o las dos cosas o ninguna.
   const updated = await db.transaction(async (trx) => {
+    // De uno en uno: dos cambios a la vez del mismo equipo no verían la versión nueva del otro.
+    if (entry.team_id) await trx("tournaments").where({ id: tournament.id }).forUpdate().first("id");
     const [row] = await trx("entries")
       .where({ id: entry.id, frozen: false })
       .update({ version: n, loadout_revision: version.loadout_revision })
       .returning("*");
     if (!row) return null;
+    // Un equipo que ya se pasaba se arregla de uno en uno: el cierre lo vuelve a mirar entero.
+    if (!issues.includes("team_over_limits"))
+      await assertEntryTeamWithinLimits(trx, tournament, row, { userId: actorId, staff: false });
     // #287 (H5) · en una inscripción de equipo, el dueño que cambia su versión renueva con
     // ella su autorización (la del equipo es por versión).
     if (entry.team_id) {
@@ -1007,6 +1200,32 @@ export async function replaceIneligibleEntry(
     frozen: updated.frozen,
     replacedVersion: Number(entry.version),
   };
+}
+
+/** Con la versión ya cambiada, su equipo entero tiene que seguir cabiendo; si no, la transacción se deshace. */
+async function assertEntryTeamWithinLimits(
+  trx: Knex,
+  tournament: Record<string, unknown>,
+  entry: Record<string, unknown>,
+  viewer: EligibilityViewer,
+): Promise<void> {
+  const limits = tournamentLimitsOf(tournament);
+  if (!hasTeamLimits(limits.composition) || teamSizeOf(tournament) === null) return;
+  const members = (await trx("entries as e")
+    .join("bots as b", "b.id", "e.bot_id")
+    .leftJoin("teams as t", (j) => j.on(trx.raw("t.id = COALESCE(e.team_id, b.team_id)")))
+    .where("e.tournament_id", tournament.id as string)
+    .whereRaw("COALESCE(e.team_id, b.team_id) = COALESCE(?::uuid, (SELECT team_id FROM bots WHERE id = ?))", [
+      entry.team_id as string | null,
+      entry.bot_id as string,
+    ])
+    .select("e.bot_id", "e.version", "e.loadout_revision", "t.name")) as Record<string, unknown>[];
+  const refs = members.map((m) => ({
+    botId: String(m.bot_id),
+    version: Number(m.version),
+    loadoutRevision: Number(m.loadout_revision),
+  }));
+  await assertTeamWithinLimits(trx, refs, String(members[0]?.name), limits, viewer);
 }
 
 /**

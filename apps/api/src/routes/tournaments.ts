@@ -23,7 +23,8 @@ import {
 import {
   assertTournamentEligible,
   assertVersionsEligible,
-  assertWithinTournamentBudget,
+  assertTeamWithinLimits,
+  assertWithinTournamentLimits,
   canonicalUuid,
   eligibilityKey,
   entryBlockReason,
@@ -133,6 +134,13 @@ function rejectTournamentMode(mode: unknown, extra: Record<string, unknown> = {}
   });
 }
 
+/** v2x:H · los límites de masa y de equipo, con la misma forma que al crearlo; ausentes si no fijó ninguno. */
+function limitsToJson(t: Record<string, unknown>) {
+  const { botMassKg, teamCredits, teamMassKg } = tournamentLimitsOf(t).composition;
+  const limits = { botMassKg, teamCredits, teamMassKg };
+  return Object.values(limits).some((x) => x !== null) ? limits : undefined;
+}
+
 function tournamentToJson(t: Record<string, unknown>) {
   return {
     id: t.id,
@@ -141,6 +149,7 @@ function tournamentToJson(t: Record<string, unknown>) {
     mode: t.mode,
     rulesetId: t.ruleset_id,
     budgetCredits: t.budget_credits ?? undefined,
+    limits: limitsToJson(t),
     catalogVersion: t.catalog_version ?? undefined,
     mapPool: t.map_pool ?? [],
     roundsPerPairing: t.rounds_per_pairing ?? undefined,
@@ -281,6 +290,7 @@ export function tournamentRoutes(
       mode,
       rulesetId,
       budgetCredits,
+      limits,
       catalogVersion,
       mapPool,
       roundsPerPairing,
@@ -364,6 +374,7 @@ export function tournamentRoutes(
         rulesetId,
         format,
         rules,
+        limits,
         budgetCredits: budget,
         catalogVersion: catalogVersion ?? null,
       });
@@ -912,7 +923,8 @@ export function tournamentRoutes(
         await assertVersionsEligible(trx, roster, { userId, staff: false });
         const limits = tournamentLimitsOf(t);
         const viewer = { userId, staff: false };
-        await assertWithinTournamentBudget(trx, roster, limits.budgetCredits, viewer, limits.forbiddenCategories); // B4
+        await assertWithinTournamentLimits(trx, roster, limits, viewer); // B4
+        await assertTeamWithinLimits(trx, roster, String(team.name), limits, viewer);
         if (await trx("entries").where({ tournament_id: t.id, team_id: teamId }).first()) {
           throw conflict("team_already_entered", "El equipo ya está inscrito en este torneo");
         }

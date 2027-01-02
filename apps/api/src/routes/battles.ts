@@ -49,6 +49,7 @@ import {
   freezeTrialBattle,
   isTrialCatalogName,
   resolveTrialBattle,
+  trialCatalogLabel,
 } from "../services/trial-catalog.js"; // v2x:H
 import { battleSeedFields } from "../seed-disclosure.js";
 import { freezePracticeMemory } from "../services/memory-battles.js";
@@ -651,6 +652,7 @@ export function battleRoutes(
       ...(battle.reverted_at && (req.auth?.rank ?? 0) >= ROLE_RANK.admin
         ? { ratingReturnPending: await ratingReturnPending(db, battle.id) }
         : {}),
+      trialCatalogName: await trialCatalogLabel(db, req.auth, rulesOf(battle)?.catalogVersion), // v2x:H
     });
   });
 
@@ -700,6 +702,7 @@ export function battleRoutes(
       req.body?.trial,
       participants,
       content.ruleset.forbiddenCategories,
+      content.map,
     );
 
     // R-RULES (ADR-021) · reglas: preset/personalizado/clásico, topes de créditos y

@@ -21,6 +21,7 @@ Las batallas de un torneo las juega el `tournament-worker` con el ruleset elegid
 
 - [Qué es](#qué-es)
 - [Ciclo de vida](#ciclo-de-vida)
+- [Límites de masa y de equipo](#límites-de-masa-y-de-equipo)
 - [Formatos](#formatos)
 - [Calendario y batallas](#calendario-y-batallas)
 - [Resultados, cuadro y rating](#resultados-cuadro-y-rating)
@@ -103,6 +104,29 @@ Tests: `seed-disclosure.test.ts` (`SEED264_*`), `justice.test.ts` (`SEED264_WORK
 - **Web**: `TournamentBlockedEntries.tsx`. El `reason` que exige la API (queda en `audit_log`) lo pone la web a partir del motivo.
 
 Tests: `tournament-action-ownership.test.ts` (TAO-L), `team-enrollment.test.ts` (`T287_BLOCKED_LIST`), `tournament-blocked-entries.test.tsx` (TBE) y, en navegador, `tournament-exclude.spec.ts` (excluir y cerrar).
+
+## Límites de masa y de equipo
+
+Además de `budgetCredits`, `POST /tournaments` admite `limits`, con todos los campos opcionales:
+
+| Campo | Rango | Qué cuenta |
+|---|---|---|
+| `botMassKg` | 500 a 10.000 | masa de salida de cada bot, con su munición |
+| `teamCredits` | 200 a 20.000 | suma de los titulares; sólo con formato `teams` |
+| `teamMassKg` | 500 a 40.000 | suma de los titulares; sólo con formato `teams` |
+
+Van aparte de `rules` para que valgan igual con cualquier conjunto de reglas: mandarlos dentro da 400 `rules_invalid`. Se guardan en la copia del torneo (`rules.composition`) y no cambian: la migración 047 lo impide también en la base. La cuenta es la de la práctica (`checkComposition`), con el equipamiento fijado en la inscripción. Justo en el límite vale; una unidad más, no.
+
+| Cuándo | Qué pasa si no cabe |
+|---|---|
+| Inscribir un bot | 409 `bot_version_not_eligible`, `reason: exceeds_tournament_mass` |
+| Inscribir un equipo | lo mismo por cada bot; 409 `team_over_limits` por el total. No entra nadie |
+| Cambiar la versión de una inscripción | 409; la inscripción queda como estaba. Un equipo que **ya** se pasaba sí puede cambiar sus bots de uno en uno |
+| Cerrar inscripciones | 409 `entries_not_eligible` con las inscripciones, sin cifras. Quien organiza puede excluirlas |
+| Guardar una alineación | se rechaza con `team_over_limits` ([alineaciones](lineups.md#quién-juega)) |
+| Empezar la batalla | el bot que se pasa queda descalificado; si es el equipo, queda descalificado entero, porque no se elige a quién quitar |
+
+Las cifras de un bot sólo las ven su dueño y el staff. El total de un equipo sale sin cifras si suma algún bot ajeno: restando se sabría el suyo. Lo prueba `apps/tournament-worker/src/team-limits.test.ts`.
 
 ## Formatos
 

@@ -27,7 +27,9 @@ import { SYSTEM_SETTINGS_TABLE } from "../../../../packages/system-settings/read
 import {
   battleSystemsInput,
   battleSystemsProblem,
+  terrainProblem,
   type BattleSystemsInput,
+  type TerrainArea,
 } from "../../../../packages/vehicle-systems/battle-input.js";
 import type { VehicleCatalog, VehicleConfig } from "../../../../packages/vehicle-systems/catalog.js";
 import { EXAMPLE_CATALOG } from "../../../../packages/vehicle-systems/examples/vehicles.js";
@@ -349,8 +351,8 @@ export interface TrialBattle {
 }
 
 /**
- * Lo que pide `trial` al crear una práctica: `{ vehicles: [{ botId, revision }] }`, uno por participante. `null` si no lo
- * pide. Llamar DESPUÉS de comprobar que quien crea la batalla puede usar esos bots.
+ * Lo que pide `trial` al crear una práctica: `{ vehicles: [{ botId, revision }], terrain? }`, un vehículo por participante y
+ * el suelo de todo el mapa. `null` si no lo pide. Llamar DESPUÉS de comprobar que quien crea la batalla puede usar esos bots.
  */
 export async function resolveTrialBattle(
   db: Db,
@@ -358,6 +360,7 @@ export async function resolveTrialBattle(
   trial: unknown,
   participants: { botId: string; version: number; team: string }[],
   forbiddenCategories: string[],
+  map: { mapId: string; version: number },
 ): Promise<TrialBattle | null> {
   if (trial === undefined) return null;
   if (!(await trialCatalogEnabled(db))) {
@@ -405,7 +408,22 @@ export async function resolveTrialBattle(
     const { massKg, costCredits } = totalsOf(config, catalog);
     entries.push({ botId: p.botId, label: `${bot.name} v${p.version}`, team: p.team, massKg, costCredits });
   }
-  return { input: battleSystemsInput(catalog!, chosen), entries };
+  const terrain = await groundOf(db, (trial as Row).terrain, catalog!, map);
+  return { input: battleSystemsInput(catalog!, chosen, terrain), entries };
+}
+
+/** Un terreno de la variante en todo el mapa; `undefined` = suelo normal. */
+async function groundOf(
+  db: Db,
+  terrain: unknown,
+  catalog: VehicleCatalog,
+  map: { mapId: string; version: number },
+): Promise<TerrainArea[] | undefined> {
+  if (terrain === undefined || terrain === null) return undefined;
+  const size = await db("map_versions").where({ map_id: map.mapId, version: map.version }).first("width_m", "height_m");
+  const areas = [{ terrain, min: { x: 0, y: 0 }, max: { x: Number(size?.width_m), y: Number(size?.height_m) } }];
+  if (terrainProblem(areas, catalog)) throw badRequest("trial.terrain: la variante no tiene ese terreno");
+  return areas as TerrainArea[];
 }
 
 /** El motor no sabe rearmar a todos cuando la munición se lleva en el inventario. */
@@ -441,6 +459,14 @@ export async function frozenTrialBattle(
       : "la copia no coincide con su huella";
   if (problem) throw new Error(`catálogo de ensayo de la batalla: ${problem}`);
   return input;
+}
+
+/** Nombre de la variante con la que se jugó, sólo para quien puede leerla; también con el interruptor apagado. */
+export async function trialCatalogLabel(db: Db, auth: Auth, catalogVersion: unknown): Promise<string | undefined> {
+  const id = isTrialCatalogName(catalogVersion) && String(catalogVersion).slice(PREFIX.length).split("@")[0];
+  if (!auth || !id || !isUuid(id)) return undefined;
+  const row = await db("trial_catalogs").where({ id }).first("name", "owner_id");
+  return row && (row.owner_id === auth.userId || auth.rank >= ROLE_RANK.admin) ? row.name : undefined;
 }
 
 /** Con qué se jugó una práctica. Cada cual ve sólo sus vehículos; sin ninguno, la respuesta es la de «no existe». */

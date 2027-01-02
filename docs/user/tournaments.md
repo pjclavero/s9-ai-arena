@@ -45,11 +45,13 @@ En «Crear torneo»:
 | **Temporada** | La oficial abierta, o una de pruebas. Sólo se puede elegir si hay más de una. Se cambia en la ficha mientras el torneo no haya jugado ninguna batalla. |
 | **Conjunto de mapas** | Opcional. Marca los mapas publicados en los que se jugará; las partidas se reparten entre ellos. Sin marcar ninguno se juega en `mvp-arena-01`. |
 | **Presupuesto por bot** | Opcional. Entre 200 y 5000 créditos. Vacío: el torneo nace sin presupuesto propio; si un administrador ha cambiado alguna vez el de la plataforma, se guarda el vigente. La ficha del torneo dice cuál tiene. |
+| **Masa máxima por bot** | Opcional. Entre 500 y 10.000 kg, con la munición. Vacío: sin límite. |
+| **Créditos y masa máximos por equipo** | Opcionales, sólo en torneos **Por equipos**. Suman los titulares, repartidos como cada equipo quiera; los suplentes no cuentan hasta que entran. Entre 200 y 20.000 créditos, y entre 500 y 40.000 kg. |
 | **Partidas por enfrentamiento** | Opcional. De 1 a 10 (un administrador puede cambiar el máximo); los bandos se alternan en cada partida. Vacío: 1. |
 | **Participantes previstos** | Sólo para calcular el tamaño del torneo ([más abajo](#cuántas-batallas-tendrá)). No se guarda ni limita las inscripciones. |
 | **Cierre de inscripciones previsto** | Opcional. La fecha que verán los jugadores en la ficha. Es **informativa**: las inscripciones **no se cierran solas**, hay que pulsar «Cerrar inscripciones». |
 
-El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. El conjunto de mapas, el presupuesto, las partidas y el cierre previsto se ven después en la ficha del torneo y no se pueden cambiar. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
+El formulario se muestra a todos, pero sin el rol verás «Requiere rol organizer» al pulsar. El conjunto de mapas, el presupuesto, los límites, las partidas y el cierre previsto se ven después en la ficha del torneo y no se pueden cambiar. La plataforma guarda una **copia inmutable de las reglas** del torneo al crearlo: aunque un conjunto de reglas cambie después, el torneo conserva las suyas.
 
 ### Cuántas batallas tendrá
 

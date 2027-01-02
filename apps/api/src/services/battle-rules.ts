@@ -18,6 +18,7 @@ import { getCatalog, latestActiveCatalogVersion } from "./catalog.js";
 import { loadRuleset, type Ruleset } from "../../../../packages/game-rules/index.js";
 import {
   BATTLE_RULES_SCHEMA,
+  RULES_LIMITS,
   READABLE_BATTLE_RULES_SCHEMAS,
   TIEBREAK_RULES,
   checkComposition,
@@ -31,6 +32,7 @@ import {
   summarizeParams,
   type BattleRulesSnapshot,
   type CompositionEntry,
+  type CompositionLimits,
   type CompositionReport,
   type PublicCompositionReport,
   redactComposition,
@@ -363,6 +365,8 @@ export interface TournamentRulesInput {
   format: string;
   /** Cuerpo `rules` de POST /tournaments; ausente = reglas clásicas del ruleset (en `teams` es obligatorio). */
   rules: unknown;
+  /** Cuerpo `limits` de POST /tournaments. Los créditos por bot siguen siendo `budgetCredits`. */
+  limits?: unknown;
   budgetCredits: number | null;
   catalogVersion: string | null;
 }
@@ -388,16 +392,16 @@ async function rejectUnplayableRuleset(db: Db, input: TournamentRulesInput): Pro
  * crearlo. El scheduler la copia tal cual en cada batalla del torneo: cambiar después un
  * preset, la tabla `rulesets` o el código del registro no altera el torneo.
  *
- * Límites de esta fase (documentados en docs/user/rules.md): en torneos no se aceptan
- * todavía topes de composición por bot/equipo (el presupuesto del torneo sigue siendo
- * `budgetCredits`, validado en la inscripción como siempre); el tamaño de bando del preset
- * se comprueba al cerrar inscripciones.
+ * Límites de masa y de equipo: van en `limits`, aparte de las reglas, para que valgan igual con un preset o sin reglas,
+ * y se guardan en `composition`. El tope de créditos por bot es `budgetCredits`, como siempre. El tamaño de bando del
+ * preset se comprueba al cerrar inscripciones.
  *
  * #310 · un torneo `teams` exige `rules` (400 rules_required): sin ellas nacía sin tamaño de equipo y admitía bots
  * sueltos. Los creados antes siguen como estaban.
  */
 export async function buildTournamentRules(db: Db, input: TournamentRulesInput): Promise<BattleRulesSnapshot> {
   const isTeams = input.format === "teams";
+  const composition = tournamentComposition(input.limits, isTeams, input.budgetCredits);
   if (input.rules === undefined || input.rules === null) {
     if (isTeams) {
       throw new RulesRejected(
@@ -418,7 +422,7 @@ export async function buildTournamentRules(db: Db, input: TournamentRulesInput):
       mode: input.mode,
       platformRulesetId: input.rulesetId,
       params: null,
-      composition: limitsOf(null),
+      composition,
       catalogVersion: input.catalogVersion,
       // El presupuesto del torneo manda sobre el del ruleset (como en el worker, T9.4).
       engineRuleset: withTournamentSpectatorDelay(
@@ -464,7 +468,7 @@ export async function buildTournamentRules(db: Db, input: TournamentRulesInput):
         field: "rules.params",
         code: "incompatible",
         message:
-          "los topes de créditos/masa por bot o por equipo aún no se aplican en torneos: usa budgetCredits del torneo",
+          "en un torneo los topes no van en las reglas: créditos por bot en `budgetCredits` y los demás en `limits`",
       },
     ]);
   }
@@ -485,11 +489,41 @@ export async function buildTournamentRules(db: Db, input: TournamentRulesInput):
     mode: r.mode,
     platformRulesetId: input.rulesetId,
     params: r.params,
-    composition: limitsOf(r.params),
+    composition,
     catalogVersion: input.catalogVersion,
     engineRuleset,
     engineVersion: engineDeps.engine.version,
   };
+}
+
+/** `limits` de un torneo, validados y en la forma de la copia. Ausente, `null` o un campo a `null` = sin ese límite. */
+function tournamentComposition(raw: unknown, isTeams: boolean, budgetCredits: number | null): CompositionLimits {
+  const none = limitsOf(null);
+  if (raw === undefined || raw === null) return none;
+  const errors: RulesError[] = [];
+  const add = (key: string, code: RulesError["code"], message: string) =>
+    errors.push({ field: key ? `limits.${key}` : "limits", code, message });
+  if (typeof raw !== "object" || Array.isArray(raw)) add("", "type", "limits debe ser un objeto");
+  else {
+    for (const [key, v] of Object.entries(raw)) {
+      if (key !== "botMassKg" && key !== "teamCredits" && key !== "teamMassKg") {
+        add(key.slice(0, 40), "unknown_field", "sólo existen botMassKg, teamCredits y teamMassKg");
+        continue;
+      }
+      if (v === null) continue;
+      const { min, max } = RULES_LIMITS[key];
+      if (!Number.isInteger(v)) add(key, "type", "debe ser un número entero");
+      else if (v < min || v > max) add(key, "range", `debe estar entre ${min} y ${max}`);
+      else if (!isTeams && key !== "botMassKg") add(key, "incompatible", "sólo en torneos por equipos");
+      else none[key] = v;
+    }
+    if (none.teamMassKg !== null && none.botMassKg !== null && none.botMassKg > none.teamMassKg)
+      add("botMassKg", "incompatible", "la masa máxima por bot no puede superar la del equipo");
+    if (none.teamCredits !== null && budgetCredits !== null && budgetCredits > none.teamCredits)
+      add("teamCredits", "incompatible", "no puede ser menor que el presupuesto por bot");
+  }
+  if (errors.length > 0) throw rulesInvalid(errors);
+  return none;
 }
 
 /** Lector de una petición autenticada (dueño por id; staff = moderador o más). */

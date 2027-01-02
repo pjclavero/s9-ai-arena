@@ -56,6 +56,7 @@ en disco. Todo está verificado en `27f70bb` (octubre de 2026). Este documento n
 | `044_bot_memory` | memoria de los bots: configuración, política por torneo, espacios, instantáneas, memoria con la que empieza cada batalla y registro legible. Apagada al nacer. Ver [bot-memory.md](bot-memory.md) |
 | `045_champion_review` | `tournaments.champion_status` (`firm` en los que ya había) y `tournament_champion_events`, el historial del campeón, que sólo crece ([champion-review.md](champion-review.md)) |
 | `046_trial_catalog` | catálogo de ensayo: `trial_catalogs`, `trial_catalog_versions`, `bot_vehicles` y `battle_systems`, la copia que juega cada práctica. Vacías mientras no se use ([trial-catalog.md](trial-catalog.md)) |
+| `047_tournament_limits` | sin tablas ni columnas: los límites de masa y de equipo van en `tournaments.rules.composition`. Un CHECK impide guardar uno fuera de rango y un disparador, cambiarlo después ([tournaments.md](tournaments.md#límites-de-masa-y-de-equipo)) |
 
 ## Cómo se aplican
 

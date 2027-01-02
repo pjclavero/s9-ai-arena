@@ -54,6 +54,7 @@ export function battleRulesRoutes(db: Db): Router {
       req.body?.trial,
       participants,
       content.ruleset.forbiddenCategories,
+      content.map,
     );
 
     // Reglas inválidas: 200 con ok:false y los errores por campo (la UI los pinta);

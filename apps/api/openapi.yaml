@@ -271,7 +271,11 @@ info:
   # 0.51.0 · v2x:H · catálogo de ensayo (aditivo, 8 operaciones, tag trial): variantes, vehículos y la copia que juega cada
   # práctica. Apagado de fábrica (`battles.trial_catalog_enabled`): las rutas responden 404 y `trial` en una práctica, 400.
   # createTournament e importCatalogVersion responden 422 `trial_catalog_forbidden`. Migración 046.
-  version: 0.51.0
+  # 0.52.0 · v2x:H · límites de torneo (aditivo, sin operaciones nuevas): createTournament admite `limits` (masa por bot, y
+  # créditos y masa por equipo) y se comprueban al inscribir, al cerrar, en las alineaciones y al jugar: 409
+  # bot_version_not_eligible con `reason: exceeds_tournament_mass` y 409 team_over_limits. Las prácticas de ensayo
+  # admiten `trial.terrain` y getBattle da `trialCatalogName` a quien puede leer la variante. Migración 047.
+  version: 0.52.0
   description: |
     Contrato de la API de plataforma (capítulos 16, 17 y 23 del Dosier técnico).
 
@@ -6617,6 +6621,14 @@ components:
         team: { type: object, additionalProperties: true }
         serverTime: { type: string, format: date-time }
         policy: { $ref: '#/components/schemas/RosterPolicy' }
+        limits:
+          type: object
+          description: 'v2x:H · límites del torneo; null = sin ese límite'
+          properties:
+            botCredits: { type: integer, nullable: true }
+            botMassKg: { type: integer, nullable: true }
+            teamCredits: { type: integer, nullable: true }
+            teamMassKg: { type: integer, nullable: true }
         canEdit: { type: boolean }
         reservesEditable: { type: boolean }
         reservesVersion: { type: integer }
@@ -7670,6 +7682,18 @@ components:
             una liga "skirmish" puede fijar 600, una "asedio" 2000. Si se omite, se usa el valor
             por defecto del ruleset (BUDGET_CREDITS_MVP=1000). Se congela para todas las batallas
             del torneo al cerrar inscripciones (E9/T9.4) y es igual para todos los participantes.
+        limits:
+          type: object
+          nullable: true
+          description: >-
+            v2x:H · OPCIONAL. Límites de masa y de equipo, con el equipamiento real de la versión inscrita; un campo ausente o
+            null es «sin límite». Justo en el límite vale. Los de equipo suman los titulares y sólo se admiten con format
+            `teams`. Un valor fuera de rango, `botMassKg` mayor que `teamMassKg` o `teamCredits` menor que `budgetCredits`:
+            400 rules_invalid. No cambian después de crear el torneo. En las respuestas falta si no hay ninguno.
+          properties:
+            botMassKg: { type: integer, nullable: true, minimum: 500, maximum: 10000 }
+            teamCredits: { type: integer, nullable: true, minimum: 200, maximum: 20000 }
+            teamMassKg: { type: integer, nullable: true, minimum: 500, maximum: 40000 }
         catalogVersion: { type: string }
         mapPool: { type: array, items: { type: string } }
         roundsPerPairing: { type: integer, minimum: 1, description: 'Con intercambio de lados (cap. 19.2). Si se omite, 1. Máximo configurable (TD-085): el vigente está en `creationLimits` de listTournaments.' }
@@ -7703,7 +7727,7 @@ components:
             teamSize, params? }); teamSize = 1 salvo format teams (≥ 2). OBLIGATORIO con format teams (#310, 400
             rules_required); en los demás formatos es opcional y sin él se guarda una copia CLÁSICA del ruleset
             de plataforma. Se guarda una COPIA INMUTABLE que el scheduler copia en cada
-            batalla. En esta fase no se admiten topes de créditos/masa por bot o equipo (400 rules_invalid).
+            batalla. Los topes de créditos y masa no van aquí (400 rules_invalid): son `budgetCredits` y `limits`.
           properties:
             preset: { type: string }
             teamSize: { type: integer, minimum: 1, maximum: 4 }
@@ -7829,6 +7853,10 @@ components:
                 properties:
                   botId: { type: string }
                   revision: { type: integer, minimum: 1 }
+            terrain:
+              type: string
+              nullable: true
+              description: 'Terreno de la variante (`id@versión`) para todo el mapa. Sin él, suelo normal. Uno que no está: 400.'
 
     Battle:
       type: object
@@ -7844,6 +7872,7 @@ components:
         rulesetId: { type: string }
         mapName: { type: string, description: 'UX-D · nombre del mapa para la UI.' }
         annulled: { type: boolean, description: 'Presente y true si un administrador anuló el resultado: no cuenta en ningún sitio' }
+        trialCatalogName: { type: string, description: 'v2x:H · sólo en getBattle y a quien puede leer la variante (su dueño y un administrador)' }
         ratingReturnPending: { type: boolean, description: 'Sólo en getBattle, a un administrador y si está anulada: su Elo aún no se ha devuelto' }
         createdAt: { type: string, format: date-time }
         participants:

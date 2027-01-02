@@ -134,6 +134,13 @@ describe("validación de lo que guarda el capitán", () => {
       "too_many_reserves",
     );
   });
+  it("[LIM_ALINEACION] el límite de equipo mira a los titulares, no a los suplentes, y dice por qué", () => {
+    const over = (starters: { botId: string }[]) => (starters.some((s) => s.botId === R1) ? "pesa de más" : null);
+    const check = (starters: string[], reserves?: string[]) =>
+      validateLineup(p, roster, choice(starters, reserves), undefined, over);
+    expect(check([A, B, C, D], [R1])).toEqual([]);
+    expect(check([A, B, C, R1])).toEqual([{ code: "team_over_limits", message: "pesa de más" }]);
+  });
   it("cuenta cambios de bot o de versión respecto a la base, no los de puesto", () => {
     const base = choice([A, B, C, D], [R1]);
     expect(countChanges(base, choice([D, C, B, A]))).toBe(0);
@@ -187,6 +194,21 @@ describe("resolución al llegar el plazo", () => {
     expect(ids(r)).toEqual([R2, B, C, D]);
     // A igualdad de ausentes manda la que eligió el capitán.
     expect(resolveLineup(sources, out(A, B, R1, R2)).resolution.source).toBe("chosen");
+  });
+
+  it("[LIM_SUPLENTE] no entra el suplente que haría pasar al equipo de sus límites: se prueba el siguiente", () => {
+    const heavy = (max: number) => (playing: { botId: string }[]) =>
+      playing.reduce((kg, r) => kg + (r.botId === R1 ? 3 : 1), 0) <= max;
+    const only = [sources[1]];
+    expect(ids(resolveLineup(only, out(B), heavy(6)))).toEqual([A, R1, C, D]); // justo en el límite
+    const r = resolveLineup(only, out(B), heavy(5));
+    expect(ids(r)).toEqual([A, R2, C, D]);
+    expect(r).toMatchObject({ complete: true, reserves: [v(R1)] });
+    // Con dos bajas hacen falta los dos: no caben, así que entra uno y queda un hueco.
+    const two = resolveLineup(only, out(B, C), heavy(5));
+    expect(two.complete).toBe(false);
+    expect(ids(two)).toEqual([A, R1, C, D]);
+    expect(two.skipped).toEqual([{ source: "default", reason: "team_over_limits" }]);
   });
 
   it("mismas entradas, mismo resultado; y no toca lo que recibe", () => {

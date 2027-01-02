@@ -225,11 +225,10 @@ describe("[WEB_ENS_BATALLA] práctica con catálogo de ensayo", () => {
 
   it("la variante sale por su nombre, y las existencias propias, al salir y al final", async () => {
     mockApi({
-      [`/battles/${ID}`]: () => json(BATTLE),
+      [`/battles/${ID}`]: () => json({ ...BATTLE, trialCatalogName: "Mi variante" }),
       [`/battles/${ID}/stats`]: () =>
         json({ ...STATS_READY, perBot: { [MINE]: STAT("red", { supplies }), [RIVAL]: STAT("blue") } }),
       [`/battles/${ID}/audit`]: () => json(versions),
-      [`/trial/catalogs/${CATALOG}?version=2`]: () => json({ name: "Mi variante" }),
     });
     render(<BattleDetailPage id={ID} />);
     await screen.findByText(/catálogo de ensayo «Mi variante», versión 2/);
@@ -243,8 +242,8 @@ describe("[WEB_ENS_BATALLA] práctica con catálogo de ensayo", () => {
     ]);
   });
 
-  it("quien no puede leer la variante ve sólo la versión, sin su identificador", async () => {
-    mockApi({
+  it("quien no puede leer la variante ve sólo la versión, sin su identificador ni una petición que falle", async () => {
+    const urls = mockApi({
       [`/battles/${ID}`]: () => json(BATTLE),
       [`/battles/${ID}/stats`]: () => json(STATS_READY),
       [`/battles/${ID}/audit`]: () => json(versions),
@@ -255,6 +254,7 @@ describe("[WEB_ENS_BATALLA] práctica con catálogo de ensayo", () => {
     );
     await screen.findAllByTestId("stats-row");
     expect(screen.queryByTestId("battle-supplies")).toBeNull();
+    expect(urls.filter((u) => u.includes("/trial/"))).toEqual([]);
   });
 });
 

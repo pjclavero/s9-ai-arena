@@ -108,7 +108,7 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);",
+        from: "  await assertWithinTournamentLimits(db, [ref], limits, viewer);",
         to: "",
       },
     ],
@@ -141,8 +141,8 @@ const MUTANTS = [
     edits: [
       {
         file: T,
-        from: "      await assertWithinTournamentBudget(trx, roster,",
-        to: "      if (false) await assertWithinTournamentBudget(trx, roster,",
+        from: "      await assertWithinTournamentLimits(trx, roster,",
+        to: "      if (false) await assertWithinTournamentLimits(trx, roster,",
       },
     ],
     tests: [API],
@@ -180,7 +180,7 @@ const MUTANTS = [
   {
     id: "M14",
     name: "el cierre emite over_budget pero no lo trata como inscripción no elegible",
-    edits: [{ file: VE, from: ' || i === "over_budget")) {', to: ")) {" }],
+    edits: [{ file: VE, from: '        i === "over_budget",\n', to: "        false,\n" }],
     tests: [TAMPER],
     kill: "B4_TAMPER_LOWER_BUDGET",
   },
@@ -203,7 +203,7 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: "    if (row) await verdict(canonicalUuid(r.botId), r.version, Number(r.loadoutRevision), row);\n",
+        from: "    if (row) await add(canonicalUuid(r.botId), r.version, Number(r.loadoutRevision), row);\n",
         to: "",
       },
     ],
@@ -216,7 +216,7 @@ const MUTANTS = [
     edits: [
       {
         file: VE,
-        from: "  await assertWithinTournamentBudget(db, [ref], limits.budgetCredits, viewer, limits.forbiddenCategories);",
+        from: "  await assertWithinTournamentLimits(db, [ref], limits, viewer);",
         to: "",
       },
     ],
@@ -256,8 +256,8 @@ const MUTANTS = [
     edits: [
       {
         file: WR,
-        from: "          loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),",
-        to: "          loadoutRevision: undefined,",
+        from: "        loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),",
+        to: "        loadoutRevision: undefined,",
       },
     ],
     tests: [EXEC],
@@ -269,13 +269,13 @@ const MUTANTS = [
     edits: [
       {
         file: WR,
-        from: "if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {",
+        from: "if (limited || limits.forbiddenCategories.length > 0) {",
         to: "if (true) {",
       },
       {
         file: WR,
-        from: "        limits.budgetCredits,\n",
-        to: "        limits.budgetCredits ?? 0,\n",
+        from: "live.map(refOf), limits);\n      for (const p of live) {",
+        to: "live.map(refOf), { ...limits, budgetCredits: limits.budgetCredits ?? 0 });\n      for (const p of live) {",
       },
     ],
     tests: [EXEC],

@@ -362,6 +362,33 @@ describe("batalla de práctica", () => {
       await fails(call("post", path, custom(respawn)), 409, "trial_rules_unsupported");
   });
 
+  it("[ENS_SUELO] un terreno de la variante cubre todo el mapa y queda en la copia; otro, o uno mal escrito, no vale", async () => {
+    const { trial } = await ready();
+    const copy = async (b: Body) => (await h.db("battle_systems").where({ battle_id: b.id }).first()).input.terrain;
+    expect(await copy(await ok("post", "/battles", battle(mine, trial)))).toBeUndefined();
+    const terrain = "terrain.trial_mud@1";
+    const size = await h.db("map_versions").where({ map_id: "mvp-arena-02" }).first("width_m", "height_m");
+    expect(await copy(await ok("post", "/battles", battle(mine, { ...trial, terrain })))).toEqual([
+      { terrain, min: { x: 0, y: 0 }, max: { x: size.width_m, y: size.height_m } },
+    ]);
+    for (const bad of ["terrain.trial_mud@2", "", 7, [terrain], { terrain }])
+      await fails(call("post", "/battles", battle(mine, { ...trial, terrain: bad })), 400, "bad_request");
+  });
+
+  it("[ENS_NOMBRE] la batalla dice cómo se llama la variante sólo a quien puede leerla, también con esto apagado", async () => {
+    const { trial } = await ready();
+    const b = await ok("post", "/battles", battle(mine, trial));
+    await h.db("battles").where({ id: b.id }).update({ status: "running" });
+    await turn(false);
+    const name = async (who: Who) => (await call("get", `/battles/${b.id}`, undefined, who)).body.trialCatalogName;
+    expect(await name("user")).toEqual(expect.any(String));
+    expect(await name("admin")).toBe(await name("user"));
+    for (const who of ["moderator", "organizer", "developer", "none"] as const)
+      expect(await name(who), who).toBeUndefined();
+    const plain = await ok("post", "/battles", battle(mine));
+    expect(await ok("get", `/battles/${plain.id}`)).not.toHaveProperty("trialCatalogName");
+  });
+
   it("[ENS_SECRETO] con qué se jugó lo ve cada dueño y el staff; nadie más, ni si la batalla es visible", async () => {
     const { trial } = await ready();
     const b = await ok("post", "/battles", battle(mine, trial));

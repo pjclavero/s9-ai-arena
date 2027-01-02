@@ -104,6 +104,7 @@ describe("terreno de la batalla", () => {
   it.each<[string, unknown]>([
     ["terreno que no existe", [{ ...mud, terrain: "terrain.trial_ice@1" }]],
     ["rectángulo vacío", [{ ...mud, max: { x: 0, y: 5 } }]],
+    ["sin altura", [{ ...mud, max: { x: 10, y: 0 } }]],
     ["al revés", [{ ...mud, max: { x: 10, y: -5 } }]],
     ["número no finito", [{ ...mud, max: { x: Infinity, y: 5 } }]],
     ["campo de más", [{ ...mud, z: 1 }]],

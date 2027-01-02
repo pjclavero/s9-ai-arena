@@ -4,15 +4,25 @@ import type {
   ComponentDef,
   PortableContainerDef,
   ResourceDef,
+  TerrainDef,
   VehicleCatalog,
 } from "../../../../../packages/vehicle-systems/catalog.js";
 import { TICK_HZ } from "../../../../../packages/game-rules/constants.js";
 import { MG_PER_KG, ML_PER_L } from "../../../../../packages/vehicle-systems/units.js";
 
-export type Def = ChassisDef | ComponentDef | ResourceDef | PortableContainerDef;
-export const GROUPS = { chassis: "Chasis", components: "Piezas", resources: "Recursos", containers: "Bidones y cajas" };
+export type Def = ChassisDef | ComponentDef | ResourceDef | PortableContainerDef | TerrainDef;
+export const GROUPS = {
+  chassis: "Chasis",
+  components: "Piezas",
+  resources: "Recursos",
+  containers: "Bidones y cajas",
+  terrains: "Terrenos",
+};
 export type Group = keyof typeof GROUPS;
 const GROUP_KEYS = Object.keys(GROUPS) as Group[];
+
+/** Una variante guardada antes de que hubiera terrenos no trae la lista. */
+export const defsOf = (catalog: VehicleCatalog, group: Group): Def[] => catalog[group] ?? [];
 
 export const refOf = (d: { id: string; version: number }) => `${d.id}@${d.version}`;
 /** Nombre de una ficha; con su versión si otra ficha de la misma lista se llama igual. */
@@ -33,6 +43,7 @@ const sec = { unit: "s", scale: TICK_HZ, int: true };
 const litres = { unit: "L", scale: ML_PER_L, int: true };
 const pct = { unit: "%", scale: 10, int: true };
 const deg = { unit: "°", scale: Math.PI / 180 };
+const level = { unit: "de 0 a 10" };
 
 const FIELDS: FieldSpec[] = [
   { path: "massKg", label: "Masa", unit: "kg" },
@@ -75,6 +86,19 @@ const FIELDS: FieldSpec[] = [
   { path: "repairKit.maxPerPartPermille", label: "Vida recuperable por pieza", ...pct },
   { path: "recoverablePermille", label: "Lo que se recupera de los restos", ...pct },
   { path: "handling.ticks", label: "Tiempo por cada vez", ...sec },
+  { path: "penetration", label: "Blindaje que atraviesa", unit: "%", scale: 0.01 },
+  { path: "fovRad", label: "Campo de visión", ...deg },
+  { path: "signature.radar", label: "Firma: radar", ...level },
+  { path: "signature.lidar", label: "Firma: lidar", ...level },
+  { path: "signature.proximity", label: "Firma: de cerca", ...level },
+  { path: "signature.acoustic", label: "Firma: ruido", ...level },
+  { path: "signature.optical", label: "Firma: a la vista", ...level },
+  { path: "signature.thermal", label: "Firma: calor", ...level },
+  { path: "signature.emissions", label: "Firma: señales de radio", ...level },
+  { path: "gripPermille", label: "Agarre", ...pct },
+  { path: "dragPermille", label: "Frenada añadida", ...pct },
+  { path: "fuelPermille", label: "Consumo respecto al suelo normal", ...pct },
+  { path: "noisePermille", label: "Ruido respecto al suelo normal", ...pct },
 ];
 
 /** Las cantidades de un recurso se guardan por unidad mínima y se enseñan por litro, disparo o pieza. */
@@ -133,13 +157,13 @@ export function withField(
   original: VehicleCatalog = catalog,
 ): VehicleCatalog {
   const next = structuredClone(catalog);
-  const def = (next[group] as Def[]).find((d) => refOf(d) === ref)!;
+  const def = defsOf(next, group).find((d) => refOf(d) === ref)!;
   const keys = field.path.split(".");
   const last = keys.pop()!;
   const raw = value * (field.scale ?? 1);
   const target = keys.reduce<any>((v, k) => v[k], def);
   const kept = read(
-    (original[group] as Def[]).find((d) => refOf(d) === ref)!,
+    defsOf(original, group).find((d) => refOf(d) === ref)!,
     field.path,
   );
   if (typeof kept === "number" && shown(kept, field) === value) target[last] = kept;
@@ -173,7 +197,7 @@ const textOf = (v: unknown) => JSON.stringify(sorted(v));
 export function differences(a: VehicleCatalog, b: VehicleCatalog): Difference[] {
   const out: Difference[] = [];
   for (const group of GROUP_KEYS) {
-    const [left, right] = [a[group] as Def[], b[group] as Def[]];
+    const [left, right] = [defsOf(a, group), defsOf(b, group)];
     for (const ref of new Set([...left, ...right].map(refOf))) {
       const [x, y] = [left.find((d) => refOf(d) === ref), right.find((d) => refOf(d) === ref)];
       const row = { group, ref, name: (y ?? x)!.name };

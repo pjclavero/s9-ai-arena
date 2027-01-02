@@ -9,7 +9,7 @@ import { api, ApiRequestError } from "../src/api.js";
 import { LineupsPage } from "../src/pages/competition/LineupsPage.js";
 import { emptySidesText } from "../src/battle-result.js";
 import { BattlesBoard } from "../src/pages/TournamentDetailPage.js";
-import { timeLeft, when } from "../src/pages/competition/lineup-model.js";
+import { teamCapsText, timeLeft, when } from "../src/pages/competition/lineup-model.js";
 
 const T = "t-1";
 const TEAM = "team-1";
@@ -191,7 +191,7 @@ describe("pantalla de alineaciones", () => {
     show();
     const card = within(await screen.findByTestId("lineup-match-m1"));
     expect(card.getByText("Alineación bloqueada")).toBeTruthy();
-    expect(card.getByText(/Gamma sustituye a Beta: no cumple el presupuesto/)).toBeTruthy();
+    expect(card.getByText(/Gamma sustituye a Beta: no cumple los límites del torneo/)).toBeTruthy();
     expect(card.queryByRole("button")).toBeNull();
   });
 
@@ -266,6 +266,14 @@ describe("pantalla de alineaciones", () => {
     rerender(<BattlesBoard battles={[battle]} ended />);
     expect(screen.getByTestId("finished-battles").textContent).toContain("(anulada)");
     expect(screen.getByTestId("battle-feed").textContent).toMatch(/1 terminada$/);
+  });
+
+  it("[LIM_WEB_EQUIPO] dice cuánto pueden sumar los titulares, y nada si el torneo no limita al equipo", () => {
+    const caps = { botCredits: 1000, botMassKg: 2000, teamCredits: null, teamMassKg: null };
+    expect(teamCapsText(caps)).toBe("");
+    expect(teamCapsText(undefined)).toBe("");
+    expect(teamCapsText({ ...caps, teamCredits: 3000, teamMassKg: 9000 })).toContain("3000 créditos y 9000 kg");
+    expect(teamCapsText({ ...caps, teamMassKg: 9000 })).toContain("hasta 9000 kg.");
   });
 
   it("las reglas dicen cuándo empieza de verdad la primera jornada, y cuentan en singular", async () => {

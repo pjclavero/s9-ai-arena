@@ -8,11 +8,13 @@ import {
   reasonText,
   refValue,
   SIDE_LABEL,
+  teamCapsText,
   type Choice,
   type Preset,
   type RosterBotView,
   type RosterPolicy,
   type SavedLineup,
+  type TournamentCaps,
 } from "./lineup-model.js";
 
 interface Draft {
@@ -41,6 +43,7 @@ function options(roster: RosterBotView[]) {
 export function LineupEditor(props: {
   title: string;
   policy: RosterPolicy;
+  caps?: TournamentCaps;
   roster: RosterBotView[];
   initial: Choice;
   formation: SavedLineup["formation"];
@@ -150,6 +153,7 @@ export function LineupEditor(props: {
         </Field>
       )}
       {draft.starters.map((_, i) => picker("starters", i, `Titular ${i + 1}`, "Elige un bot"))}
+      {teamCapsText(props.caps) && <p data-testid="lineup-caps">{teamCapsText(props.caps)}</p>}
       <Field label="Formación de salida">
         {(c) => (
           <select

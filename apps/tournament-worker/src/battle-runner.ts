@@ -45,7 +45,9 @@ import { administrativeDisqualifications } from "../../bot-manager/src/suspensio
 import {
   eligibilityKey,
   eligibilityOf,
-  evaluateTournamentBudget,
+  evaluateTournamentLimits,
+  teamFigures,
+  teamReport,
   tournamentLimitsOf,
   evaluateVersionsEligibility,
 } from "../../api/src/services/version-eligibility.js";
@@ -399,13 +401,15 @@ async function adminDisqualifications(
   }
   // V1 · B4 (D-OP-18 c) · ÚLTIMA GARANTÍA del presupuesto del torneo: con la versión y la
   // revisión de loadout FIJADAS en la inscripción y el MISMO cálculo que la inscripción y el cierre
-  // (`evaluateTournamentBudget`), un participante que supera `budgetCredits` (total o tope por
+  // (`evaluateTournamentLimits`), un participante que supera `budgetCredits` (total o tope por
   // pieza) no juega: descalificación administrativa explícita (walkover), igual que ELIG. Sólo LEE;
   // no toca resultados históricos ni la versión. Sin presupuesto ni categorías propias no restringe.
   if (tournamentId) {
     const t = await db("tournaments").where({ id: tournamentId }).first("budget_credits", "rules");
     const limits = tournamentLimitsOf(t);
-    if (limits.budgetCredits !== null || limits.forbiddenCategories.length > 0) {
+    const { botMassKg, teamCredits, teamMassKg } = limits.composition;
+    const limited = [limits.budgetCredits, botMassKg, teamCredits, teamMassKg].some((x) => x !== null);
+    if (limited || limits.forbiddenCategories.length > 0) {
       const live = participants.filter((p) => !adminDq.includes(p.bot_id));
       const entries = (await db("entries")
         .where({ tournament_id: tournamentId })
@@ -419,18 +423,21 @@ async function adminDisqualifications(
         loadout_revision: number;
       }[];
       const revOf = new Map(entries.map((e) => [`${e.bot_id}@${e.version}`, e.loadout_revision]));
-      const verdicts = await evaluateTournamentBudget(
-        db,
-        live.map((p) => ({
-          botId: p.bot_id,
-          version: p.version,
-          loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),
-        })),
-        limits.budgetCredits,
-        limits.forbiddenCategories,
-      );
+      const refOf = (p: ParticipantRow) => ({
+        botId: p.bot_id,
+        version: p.version,
+        loadoutRevision: revOf.get(`${p.bot_id}@${p.version}`),
+      });
+      const verdicts = await evaluateTournamentLimits(db, live.map(refOf), limits);
       for (const p of live) {
         if (verdicts.get(eligibilityKey(p.bot_id, p.version))?.over) adminDq.push(p.bot_id);
+      }
+      // v2x:H · y los de equipo: no se elige a quién quitar, no juega el equipo.
+      const figures = await teamFigures(db, live.map(refOf), limits);
+      for (const team of new Set(live.map((p) => p.team))) {
+        const playing = live.filter((p) => p.team === team && !adminDq.includes(p.bot_id));
+        if (figures && !teamReport(figures, team, playing.map(refOf), limits.composition).ok)
+          adminDq.push(...playing.map((p) => p.bot_id));
       }
     }
   }

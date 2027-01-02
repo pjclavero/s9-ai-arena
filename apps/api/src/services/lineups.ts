@@ -44,13 +44,17 @@ import { managesTeam, type TeamActor } from "./team-membership.js";
 import { assertCanManageTournament } from "./tournament-access.js";
 import {
   assertVersionsEligible,
-  assertWithinTournamentBudget,
+  assertWithinTournamentLimits,
   canonicalUuid,
   eligibilityKey,
   eligibilityOf,
-  evaluateTournamentBudget,
+  evaluateTournamentLimits,
   evaluateVersionsEligibility,
   isCompetitionState,
+  teamFigures,
+  teamLimitText,
+  teamReport,
+  teamReportFor,
   teamSizeOf,
   tournamentLimitsOf,
   type BudgetRef,
@@ -250,7 +254,11 @@ interface TeamRoster {
   bots: RosterMember[];
   /** La inscripción como alineación: titulares de `entries` y suplentes registrados, en orden. */
   entry: LineupChoice;
+  /** Límites de equipo del torneo: si esos bots, juntos, caben; y por qué no, sin cifras que `actor` no pueda ver. */
+  fits: (playing: BotVersionRef[]) => boolean;
+  overLimits: (actor: TeamActor) => (starters: BotVersionRef[]) => string | null;
 }
+const viewerOf = (actor: TeamActor) => ({ userId: actor.userId, staff: actor.rank >= ROLE_RANK.moderator });
 
 /** Por qué no puede jugar cada referencia, con las mismas reglas que la inscripción y el inicio de V1. */
 async function unavailableReasons(db: Db, t: Row, refs: BudgetRef[]): Promise<Map<string, string>> {
@@ -267,8 +275,7 @@ async function unavailableReasons(db: Db, t: Row, refs: BudgetRef[]): Promise<Ma
       .map((v) => keyOf({ botId: v.bot_id, version: Number(v.version) })),
   );
   const eligible = await evaluateVersionsEligibility(db, refs);
-  const limits = tournamentLimitsOf(t);
-  const budget = await evaluateTournamentBudget(db, refs, limits.budgetCredits, limits.forbiddenCategories);
+  const budget = await evaluateTournamentLimits(db, refs, tournamentLimitsOf(t));
   for (const r of refs) {
     if (!playable.has(keyOf(r))) out.set(keyOf(r), "version_not_playable");
     else if (!eligibilityOf(eligible, r).eligible) out.set(keyOf(r), "loadout_not_eligible");
@@ -315,12 +322,19 @@ async function teamRoster(db: Db, t: Row, teamId: string): Promise<TeamRoster> {
         .map((x) => ({ botId: String(x.bot_id), version: Number(x.version) })),
     ] as BudgetRef[],
   }));
-  const reasons = await unavailableReasons(
-    db,
-    t,
-    members.flatMap((m) => m.refs),
-  );
+  const refs = members.flatMap((m) => m.refs);
+  const reasons = await unavailableReasons(db, t, refs);
+  const limits = tournamentLimitsOf(t);
+  const figures = await teamFigures(db, refs, limits);
+  const team = figures && String((await db("teams").where({ id: teamId }).first("name"))?.name);
+  const reportOf = (list: BotVersionRef[]) => teamReport(figures, team, list, limits.composition);
   return {
+    fits: (playing) => !figures || reportOf(playing).ok,
+    overLimits: (actor) => (starters) => {
+      const report = figures && reportOf(starters);
+      if (!report || report.ok) return null;
+      return teamLimitText(teamReportFor(report, figures, viewerOf(actor)).violations);
+    },
     bots: members.map(({ refs, ...m }) => ({
       ...m,
       versions: refs.map((r) => ({ version: r.version, unavailable: reasons.get(keyOf(r)) ?? null })),
@@ -429,7 +443,7 @@ async function lockDue(trx: Db, t: Row, matchId?: string): Promise<void> {
       if (chosen) sources.push({ source: "chosen", choice: choiceOf(chosen) });
       if (byDefault) sources.push({ source: "default", choice: choiceOf(byDefault) });
       sources.push({ source: "entry", choice: roster.entry });
-      const r = resolveLineup(sources, unavailableIn(roster));
+      const r = resolveLineup(sources, unavailableIn(roster), roster.fits);
       const row = {
         starters: json(r.starters),
         reserves: json(r.reserves),
@@ -575,7 +589,7 @@ export async function settleBattleLineups(
         // Una a una: la comprobación de V1 contesta por bot, y aquí importa la versión.
         if ((await disqualify(trx, { bot_id: r.botId, version: r.version })).length > 0) extra.set(key, "disqualified");
       }
-      const r = resolveLineup(sources, unavailableIn(roster, extra));
+      const r = resolveLineup(sources, unavailableIn(roster, extra), roster.fits);
       const side = (teamId === home) === homeIsA ? "A" : "B";
       await trx("participants").insert(
         r.starters.map((s) => ({ battle_id: battle.id, bot_id: s.bot.botId, version: s.bot.version, team: side })),
@@ -739,6 +753,8 @@ async function teamView(db: Db, actor: TeamActor, tournamentId: string, teamId: 
   await lockDueForReading(db, t);
   const now = await dbNow(db);
   const roster = await teamRoster(db, t, team.id);
+  const overLimits = roster.overLimits(actor);
+  const limits = tournamentLimitsOf(t);
   const rows: Row[] = await db("team_lineups").where({ tournament_id: t.id, team_id: team.id });
   const byDefault = rows.find((r) => r.match_id === null);
   const base = byDefault ? choiceOf(byDefault) : roster.entry;
@@ -765,6 +781,7 @@ async function teamView(db: Db, actor: TeamActor, tournamentId: string, teamId: 
     team: { id: team.id, name: team.name },
     serverTime: now.toISOString(),
     policy,
+    limits: { ...limits.composition, botCredits: limits.budgetCredits },
     canEdit: ctx.canEdit && isLive(t),
     roster: roster.bots.map((b) => ({
       botId: b.botId,
@@ -777,7 +794,10 @@ async function teamView(db: Db, actor: TeamActor, tournamentId: string, teamId: 
     reservesVersion: await reservesVersion(db, t.id, team.id),
     default: {
       editable: ctx.canEdit && isLive(t) && !defaultIsFrozen(t, policy),
-      lineup: lineupJson(byDefault, byDefault ? validateLineup(policy, roster.bots, choiceOf(byDefault)) : []),
+      lineup: lineupJson(
+        byDefault,
+        byDefault ? validateLineup(policy, roster.bots, choiceOf(byDefault), undefined, overLimits) : [],
+      ),
       fallback: roster.entry,
     },
     matches: matches.map((m) => {
@@ -793,7 +813,10 @@ async function teamView(db: Db, actor: TeamActor, tournamentId: string, teamId: 
         locked: now >= new Date(m.lock_at),
         started: !!m.started_at,
         editable: ctx.canEdit && isLive(t) && matchClosedReason(policy, matches, m, now) === null,
-        lineup: lineupJson(row, row?.state === "draft" ? validateLineup(policy, roster.bots, choiceOf(row), base) : []),
+        lineup: lineupJson(
+          row,
+          row?.state === "draft" ? validateLineup(policy, roster.bots, choiceOf(row), base, overLimits) : [],
+        ),
       };
     }),
     history: history.map((h) => ({
@@ -883,7 +906,7 @@ export async function saveTeamLineup(
     const roster = await teamRoster(trx, t, team.id);
     const saved = matchId && (await trx("team_lineups").where(where).whereNull("match_id").first());
     const base = matchId ? (saved ? choiceOf(saved) : roster.entry) : undefined;
-    assertValid(validateLineup(policy, roster.bots, choice, base));
+    assertValid(validateLineup(policy, roster.bots, choice, base, roster.overLimits(actor)));
     let formation: ChosenFormation | null = null;
     if (choice.formationId) {
       const problem = live && formationProblem(live, policy.starters);
@@ -1077,8 +1100,7 @@ async function assertPlayable(trx: Db, t: Row, refs: BotVersionRef[], userId: st
   // El detalle del equipamiento, sólo para los bots de quien pregunta.
   const viewer = { userId, staff: false };
   await assertVersionsEligible(trx, refs, viewer);
-  const limits = tournamentLimitsOf(t);
-  await assertWithinTournamentBudget(trx, refs, limits.budgetCredits, viewer, limits.forbiddenCategories);
+  await assertWithinTournamentLimits(trx, refs, tournamentLimitsOf(t), viewer);
 }
 
 /** Huella de cada parte de un bot. Munición y minas cuentan como armas; el resto de módulos, como equipamiento. */

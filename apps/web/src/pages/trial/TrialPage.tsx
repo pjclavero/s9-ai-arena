@@ -5,7 +5,7 @@ import { api, type Me } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, LiveStatus, Panel } from "../../ui/primitives.js";
 import { NumberField } from "../competition/ScoringEditor.js";
-import { differences, fieldsOf, GROUPS, nameIn, refOf, withField, type Def, type Group } from "./catalog-fields.js";
+import { defsOf, differences, fieldsOf, GROUPS, nameIn, refOf, withField, type Group } from "./catalog-fields.js";
 import { PracticeForm } from "./PracticeForm.js";
 import { VehicleEditor } from "./VehicleEditor.js";
 
@@ -168,7 +168,7 @@ function NumbersEditor({ variant, onSaved }: { variant: Variant; onSaved: (versi
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [group, ref] = picked.split(" ") as [Group, string];
-  const def = (draft[group] as Def[]).find((d) => refOf(d) === ref)!;
+  const def = defsOf(draft, group).find((d) => refOf(d) === ref)!;
   const changes = differences(variant.content, draft);
   const old = variant.version !== variant.latestVersion;
   async function save() {
@@ -192,15 +192,17 @@ function NumbersEditor({ variant, onSaved }: { variant: Variant; onSaved: (versi
       <Field label="Pieza o recurso">
         {(c) => (
           <select {...c} value={picked} onChange={(e) => setPicked(e.target.value)}>
-            {(Object.keys(GROUPS) as Group[]).map((g) => (
-              <optgroup key={g} label={GROUPS[g]}>
-                {(draft[g] as Def[]).map((d) => (
-                  <option key={refOf(d)} value={`${g} ${refOf(d)}`}>
-                    {nameIn(draft[g] as Def[], d)}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
+            {(Object.keys(GROUPS) as Group[])
+              .filter((g) => defsOf(draft, g).length > 0)
+              .map((g) => (
+                <optgroup key={g} label={GROUPS[g]}>
+                  {defsOf(draft, g).map((d) => (
+                    <option key={refOf(d)} value={`${g} ${refOf(d)}`}>
+                      {nameIn(defsOf(draft, g), d)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
           </select>
         )}
       </Field>

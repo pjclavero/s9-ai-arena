@@ -472,11 +472,11 @@ donde esté. Sólo admite una **lista cerrada** (`NAMED_ROLLBACK_ALLOWED` en
 `019_visibility_broadcast`, `020_streaming_ingests`, `021_runtime_settings`, `022_entries_team`,
 `024_replay_artifacts`, `026_tournament_invitations`, `027_web_setup_recovery_kit`, `028_replay_janitor`,
 `029_battle_admin_cancel`, `030_replay_admin_actions`, `031_backup_admin`, `033_service_heartbeats`,
-`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory`, `045_champion_review` y `046_trial_catalog`, las que sólo crean o quitan sus propias tablas o
-columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, y la 019 además
+`034_moderation_content`, `035_maintenance_reset`, `036_build_worker_heartbeat`, `037_pending_accounts`, `038_team_invitations`, `039_seasons`, `040_rule_templates`, `041_scoped_ratings`, `042_lineups`, `043_deployment`, `044_bot_memory`, `045_champion_review`, `046_trial_catalog` y `047_tournament_limits`, las que sólo crean o quitan sus propias tablas o
+columnas; la 036 sólo cambia el CHECK de `service_heartbeats`, la 047 sólo pone un CHECK y un disparador en `tournaments`, y la 019 además
 reescribe la función compartida `s9_bot_version_guard` (ver su vuelta atrás). La **023 y la 025 no
 están**: la 025 reescribe las guardas de la 023 y quita una de sus columnas, así que las dos se
-revierten sólo en orden, con `rollback:1` (046 → 045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
+revierten sólo en orden, con `rollback:1` (047 → 046 → 045 → 044 → 043 → … → 023, sin la 032, que no existe). Cualquier otra, `001_identity`
 incluida, se rechaza sin tocar la BD (#241, R4-2). `rollback:all` destruye el esquema
 ([first-run.md](first-run.md#comandos-prohibidos-en-producción)).
 
@@ -1070,6 +1070,9 @@ No hay datos que recuperar: el servicio no guardaba nada.
 - **Catálogo de ensayo (migración 046, `046_trial_catalog`):** ver [trial-catalog.md](../technical/trial-catalog.md). Nace apagado: sin encenderlo en Ajustes, todo sigue como antes.
   - **Orden:** después de la 045. Lleva permisos nuevos: aplica los roles. Después `api`, `tournament-worker` y `web`, juntos. Probada en `apps/api/src/db/migration-046.test.ts`.
   - **Vuelta atrás:** apaga el ajuste y espera a que no queden prácticas de ensayo en la cola; el código anterior funciona con ella aplicada, y una práctica de ensayo que quedara en la cola falla por falta de catálogo, no se juega con otro. `rollback:name 046_trial_catalog` se niega si hay variantes, vehículos o batallas de ensayo, porque los borraría. El reset previo a V1 del código anterior se niega mientras siga aplicada.
+- **Límites de torneo (migración 047, `047_tournament_limits`):** ver [tournaments.md](../technical/tournaments.md#límites-de-masa-y-de-equipo). Ningún torneo existente cambia.
+  - **Orden:** después de la 046. Sin permisos nuevos. Después `api`, `tournament-worker` y `web`, juntos: el worker anterior no comprobaría los límites al empezar una batalla. Probada en `apps/api/src/db/migration-047.test.ts`.
+  - **Vuelta atrás:** no borra nada, pero el código anterior no mira estos límites. `rollback:name 047_tournament_limits` se niega mientras haya torneos sin terminar que los lleven: termínalos o cancélalos antes.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
   - **Orden:** `api`; después `gateway`, en una orden aparte. La configuración del gateway se monta desde el árbol: antes hay que actualizar en él esa configuración y `infrastructure/scripts/smoke.sh`, que el humo ejecuta desde ahí, y después recrear el contenedor.

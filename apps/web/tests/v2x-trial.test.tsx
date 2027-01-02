@@ -10,6 +10,7 @@ import { matchStaticPanelRoute } from "../src/App.js";
 import { TrialPage } from "../src/pages/trial/TrialPage.js";
 import { differences, fieldsOf, withField } from "../src/pages/trial/catalog-fields.js";
 import * as model from "../src/pages/trial/vehicle-model.js";
+import { resolveRulesRequest } from "../../../packages/game-rules/battle-rules.js";
 import type { VehicleCatalog } from "../../../packages/vehicle-systems/catalog.js";
 import {
   EXAMPLE_CATALOG,
@@ -124,7 +125,7 @@ const capacity = () => {
 
 describe("[WEB_ENS_NUMEROS] los números van y vuelven", () => {
   it("escribir lo que ya se ve deja un catálogo válido y sin cambios que se noten", () => {
-    for (const group of ["chassis", "components", "resources", "containers"] as const) {
+    for (const group of ["chassis", "components", "resources", "containers", "terrains"] as const) {
       for (const d of EXAMPLE_CATALOG[group]) {
         for (const f of fieldsOf(d)) {
           const same = withField(EXAMPLE_CATALOG, group, `${d.id}@${d.version}`, f, f.value);
@@ -352,6 +353,38 @@ describe("[WEB_ENS_JUGAR] lanzar la práctica", () => {
         ],
       },
     });
+  });
+
+  it("con límites manda el mismo duelo personalizado, y el suelo elegido; un límite imposible no se envía", async () => {
+    routes["POST /battles"] = { id: "x1" };
+    show();
+    pick(await screen.findByLabelText("Suelo"), "terrain.trial_mud@1");
+    pick(screen.getByLabelText("Masa máxima por bot (kg)"), "499");
+    const launch = screen.getByRole("button", { name: "Lanzar la batalla" });
+    fireEvent.click(launch);
+    expect((await screen.findByTestId("trial-practice-error")).textContent).toContain("la masa va de 500 a 10000");
+    expect(sent()).toEqual([]);
+    pick(screen.getByLabelText("Masa máxima por bot (kg)"), "3370");
+    fireEvent.click(launch);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    const { rules, trial } = sent()[0][2];
+    expect(trial.terrain).toBe("terrain.trial_mud@1");
+    expect(rules).toMatchObject({ preset: "custom", teamSize: 1, params: { botMassKg: 3370, botCredits: null } });
+    const [custom, duel] = [rules, { preset: "duel", teamSize: 1 }].map(resolveRulesRequest);
+    expect(custom).toMatchObject({ ok: true, params: { ...(duel as any).params, botMassKg: 3370 } });
+  });
+
+  it("una variante guardada antes de que hubiera terrenos se ve, se compara y se juega en suelo normal", async () => {
+    const old = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+    delete old.terrains;
+    routes[`GET /trial/catalogs/${ID}`] = variant(1, old);
+    show();
+    await screen.findByLabelText("Mapa");
+    expect(screen.queryByLabelText("Suelo")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Terrenos" })).toBeNull();
+    expect(differences(old, EXAMPLE_CATALOG).map((d) => [d.name, d.a, d.b])).toEqual([
+      [EXAMPLE_CATALOG.terrains![0].name, "no está", "está"],
+    ]);
   });
 
   it("el mismo bot dos veces no se puede, y con un solo vehículo de esta versión dice qué falta", async () => {

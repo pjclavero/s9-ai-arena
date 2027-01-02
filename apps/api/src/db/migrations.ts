@@ -26,6 +26,8 @@ import { m044_bot_memory } from "./migration-044.js";
 import { m045_champion_review } from "./migration-045.js";
 // v2x:H · catálogo de ensayo · import de la migración 046
 import { m046_trial_catalog } from "./migration-046.js";
+// v2x:H · límites de torneo · import de la migración 047
+import { m047_tournament_limits } from "./migration-047.js";
 
 export interface Migration {
   name: string;
@@ -2120,6 +2122,8 @@ export const MIGRATIONS: Migration[] = [
   m045_champion_review,
   // v2x:H · catálogo de ensayo · migración 046
   m046_trial_catalog,
+  // v2x:H · límites de masa y de equipo de un torneo · migración 047
+  m047_tournament_limits,
 ];
 
 class ProgrammaticMigrationSource {
@@ -2275,6 +2279,8 @@ export const NAMED_ROLLBACK_ALLOWED: readonly string[] = Object.freeze([
   "045_champion_review",
   // v2x:H · tablas propias (migration-046.test.ts). Se niega si ya hay catálogos, vehículos o batallas de ensayo.
   "046_trial_catalog",
+  // v2x:H · sólo su CHECK y su disparador sobre `tournaments.rules`, sin dependencias posteriores.
+  "047_tournament_limits",
 ]);
 
 /**

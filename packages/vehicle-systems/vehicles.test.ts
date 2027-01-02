@@ -230,6 +230,15 @@ describe("validateCatalog", () => {
     expect(new Set(validateCatalog(disguised).map((i) => i.code))).toEqual(new Set(["inconsistent"]));
   });
 
+  it.each<[string, (c: VehicleCatalog) => unknown]>([
+    ["terrains", (c) => (c.terrains = structuredClone(EXAMPLE_CATALOG.terrains))],
+    ["driveRole", (c) => (c.components.find((d) => d.category === "movement")!.driveRole = "left")],
+    ["penetration", (c) => (c.components.find((d) => d.category === "ammo")!.penetration = 0.1)],
+  ])("el catálogo clásico de hoy, con %s, deja de valer", (field, change) => {
+    const classic = edit(catalogFromModules(CATALOG_VERSION, loadCatalog()), change);
+    expect(validateCatalog(classic).map((i) => [i.code, i.field])).toEqual([["inconsistent", field]]);
+  });
+
   it.each<[string, (c: VehicleCatalog) => unknown, string]>([
     ["masa unitaria negativa", (c) => (c.resources[0].massMgPerUnit = -800), "invalid_number massMgPerUnit"],
     ["masa unitaria con decimales", (c) => (c.resources[0].massMgPerUnit = 0.8), "invalid_number massMgPerUnit"],
@@ -394,14 +403,14 @@ describe("tanda 2 · tren por partes, firmas, sensores, penetración y terrenos"
     }
   });
 
-  it("ni las cinco con unas orugas enteras además: serían dos trenes", () => {
+  it.each(["movement.tracks@1", "movement.trial_engine@1"])("ni las cinco y además %s", (moduleId) => {
     const wider = edit(EXAMPLE_CATALOG, (c) => {
       const split = c.chassis.find((x) => x.id === "chassis.trial_split")!;
       split.slots.push({ ...structuredClone(split.slots[0]), id: "drive_extra" });
     });
     const both = edit(
       VEHICLE_SPLIT,
-      (c) => void c.modules.push({ instanceId: "extra", slot: "drive_extra", moduleId: "movement.tracks@1" }),
+      (c) => void c.modules.push({ instanceId: "extra", slot: "drive_extra", moduleId }),
     );
     expect(
       validateVehicle(both, wider, { budgetCredits: null }).filter((i) => i.code === "drive_incomplete"),
@@ -421,12 +430,19 @@ describe("tanda 2 · tren por partes, firmas, sensores, penetración y terrenos"
     ["inconsistent", "penetration", (c) => void (part(c, "weapon.cannon").penetration = 0.1)],
     ["invalid_number", "penetration", (c) => void (part(c, "ammo.ap").penetration = 1.01)],
     ["invalid_number", "penetration", (c) => void (part(c, "ammo.ap").penetration = -0.1)],
-    ["invalid_number", "signature.radar", (c) => void (c.chassis[0].signature!.radar = 10.5)],
+    ["invalid_number", "signature.radar", (c) => void (c.chassis[0].signature = { radar: 10.5 })],
+    ["invalid_number", "signature.thermal", (c) => void (c.containers[0].signature = { thermal: 11 })],
+    ["invalid_number", "signature.thermal", (c) => void (part(c, "radio.short").signature = { thermal: 11 })],
     ["invalid_number", "signature.radar", (c) => void (c.resources[0].signature = { radar: 11 })],
     ["inconsistent", "sensorType", (c) => void delete part(c, "sensor.trial_camera").sensorType],
     ["invalid_number", "rangeM", (c) => void (part(c, "sensor.trial_camera").rangeM = 0)],
     ["invalid_number", "fovRad", (c) => void (part(c, "sensor.trial_camera").fovRad = 7)],
     ["invalid_number", "gripPermille", (c) => void (c.terrains![0].gripPermille = 0)],
+    ["invalid_number", "gripPermille", (c) => void (c.terrains![0].gripPermille = 1001)],
+    ["invalid_number", "noisePermille", (c) => void (c.terrains![0].noisePermille = -1)],
+    ["invalid_number", "noisePermille", (c) => void (c.terrains![0].noisePermille = 10_001)],
+    ["invalid_number", "dragPermille", (c) => void (c.terrains![0].dragPermille = -1)],
+    ["invalid_number", "dragPermille", (c) => void (c.terrains![0].dragPermille = 1001)],
     ["invalid_number", "fuelPermille", (c) => void (c.terrains![0].fuelPermille = 1.5)],
     [
       "inconsistent",
@@ -441,5 +457,20 @@ describe("tanda 2 · tren por partes, firmas, sensores, penetración y terrenos"
     ["duplicate_ref", "id", (c) => void c.terrains!.push(c.terrains![0])],
   ])("catálogo: %s %s", (code, field, change) => {
     expect(validateCatalog(edit(EXAMPLE_CATALOG, change)).map((i) => [i.code, i.field])).toEqual([[code, field]]);
+  });
+
+  it("en el centro, lo que no depende de una dirección sí vale", () => {
+    const load = edit(EXAMPLE_CATALOG, (c) => {
+      const zones = c.chassis[0].zones;
+      const { id: slot } = c.chassis[0].slots[0];
+      zones.find((z) => z.zone === "center")!.externalLoad = {
+        ...structuredClone(zones.find((z) => z.externalLoad)!.externalLoad!),
+        obstructions: [
+          { kind: "disables", slot },
+          { kind: "limits_arc", slot, arcRad: 1 },
+        ],
+      };
+    });
+    expect(validateCatalog(load)).toEqual([]);
   });
 });

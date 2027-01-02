@@ -3,6 +3,9 @@ import { useState } from "react";
 import { api, type Me } from "../../api.js";
 import { ResourceView, useResource } from "../../resource.js";
 import { Button, EmptyState, Field, FormError, Panel } from "../../ui/primitives.js";
+import { findPreset, RULES_LIMITS } from "../../../../../packages/game-rules/battle-rules.js";
+import type { TerrainDef } from "../../../../../packages/vehicle-systems/catalog.js";
+import { refOf } from "./catalog-fields.js";
 import type { Variant } from "./TrialPage.js";
 
 interface OwnBot {
@@ -30,6 +33,27 @@ interface Side {
 const MODE = "deathmatch";
 /** Sin reaparición: con el catálogo de ensayo no se puede rearmar a todos. */
 const RULES = { preset: "duel", teamSize: 1 };
+const LIMITS = {
+  botCredits: { label: "Créditos máximos por bot", what: "los créditos" },
+  botMassKg: { label: "Masa máxima por bot (kg)", what: "la masa" },
+};
+type Limits = Record<keyof typeof LIMITS, string>;
+
+/** El mismo duelo; con algún límite, como reglas personalizadas, que son las que los admiten. */
+function practiceRules(limits: Limits): { rules?: object; error?: string } {
+  const chosen: Partial<Record<keyof Limits, number>> = {};
+  for (const key of Object.keys(LIMITS) as (keyof Limits)[]) {
+    const text = limits[key].trim();
+    if (text === "") continue;
+    const { min, max } = RULES_LIMITS[key];
+    const n = /^\d+$/.test(text) ? Number(text) : NaN;
+    if (!(n >= min && n <= max))
+      return { error: `El límite de ${LIMITS[key].what} va de ${min} a ${max}, sin decimales.` };
+    chosen[key] = n;
+  }
+  if (Object.keys(chosen).length === 0) return { rules: RULES };
+  return { rules: { preset: "custom", teamSize: 1, params: { ...findPreset(RULES.preset)!.params, ...chosen } } };
+}
 
 export function PracticeForm({ variant, me }: { variant: Variant; me: Me }) {
   const [res, reload] = useResource(async () => {
@@ -67,7 +91,7 @@ export function PracticeForm({ variant, me }: { variant: Variant; me: Me }) {
           ) : maps.length === 0 || !rulesetId ? (
             <EmptyState message="No hay ningún mapa publicado para jugar uno contra uno." />
           ) : (
-            <Launch ready={ready} maps={maps} rulesetId={rulesetId} />
+            <Launch ready={ready} maps={maps} rulesetId={rulesetId} terrains={variant.content.terrains ?? []} />
           )
         }
       </ResourceView>
@@ -75,10 +99,13 @@ export function PracticeForm({ variant, me }: { variant: Variant; me: Me }) {
   );
 }
 
-function Launch({ ready, maps, rulesetId }: { ready: Ready[]; maps: MapVersion[]; rulesetId: string }) {
+function Launch(props: { ready: Ready[]; maps: MapVersion[]; rulesetId: string; terrains: TerrainDef[] }) {
+  const { ready, maps, rulesetId, terrains } = props;
   const first = (b: Ready): Side => ({ botId: b.id, revision: b.vehicles[0].revision });
   const [sides, setSides] = useState<[Side, Side]>([first(ready[0]), first(ready[1])]);
   const [map, setMap] = useState(0);
+  const [terrain, setTerrain] = useState("");
+  const [limits, setLimits] = useState<Limits>({ botCredits: "", botMassKg: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const same = sides[0].botId === sides[1].botId;
@@ -86,13 +113,15 @@ function Launch({ ready, maps, rulesetId }: { ready: Ready[]; maps: MapVersion[]
   const botOf = (s: Side) => ready.find((b) => b.id === s.botId)!;
   async function play() {
     if (busy) return;
+    const { rules, error: wrong } = practiceRules(limits);
+    if (wrong) return setError(new Error(wrong));
     setBusy(true);
     setError(null);
     try {
       const made = await api<{ id: string }>("POST", "/battles", {
         mode: MODE,
         rulesetId,
-        rules: RULES,
+        rules,
         mapId: maps[map].mapId,
         mapVersion: maps[map].version,
         participants: sides.map((s, i) => ({
@@ -100,7 +129,7 @@ function Launch({ ready, maps, rulesetId }: { ready: Ready[]; maps: MapVersion[]
           version: botOf(s).latestPublishedVersion,
           team: i === 0 ? "red" : "blue",
         })),
-        trial: { vehicles: sides },
+        trial: { vehicles: sides, ...(terrain ? { terrain } : {}) },
       });
       window.location.hash = `#/battles/${made.id}`;
     } catch (e) {
@@ -152,6 +181,37 @@ function Launch({ ready, maps, rulesetId }: { ready: Ready[]; maps: MapVersion[]
           </select>
         )}
       </Field>
+      {terrains.length > 0 && (
+        <Field label="Suelo" hint="El mismo en todo el mapa.">
+          {(c) => (
+            <select {...c} value={terrain} onChange={(e) => setTerrain(e.target.value)}>
+              <option value="">Normal</option>
+              {terrains.map((t) => (
+                <option key={refOf(t)} value={refOf(t)}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      {(Object.keys(LIMITS) as (keyof Limits)[]).map((key) => (
+        <Field
+          key={key}
+          label={LIMITS[key].label}
+          hint="Opcional. Cuenta todo lo que lleva el vehículo al salir, también la carga."
+        >
+          {(c) => (
+            <input
+              {...c}
+              inputMode="numeric"
+              autoComplete="off"
+              value={limits[key]}
+              onChange={(e) => setLimits({ ...limits, [key]: e.target.value })}
+            />
+          )}
+        </Field>
+      ))}
       {same && <p className="warn">Elige dos bots distintos.</p>}
       <FormError error={error} data-testid="trial-practice-error" />
       <Button onClick={() => void play()} disabled={same} aria-disabled={busy}>

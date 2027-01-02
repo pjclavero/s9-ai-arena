@@ -28,7 +28,7 @@ Los equipos que amplían el vehículo (catálogo, percepción y combate, carga, 
 | Validador | `packages/module-catalog/validator/index.ts` | ranuras, duplicados, energía, tope por pieza, arma y munición | no conoce volumen, zonas, recipientes ni masa total, sólo `maxLoadKg` de módulos |
 | Coste | `loadoutCostCredits`, en el validador | una sola suma para editor, práctica y torneo | no hay existencias: la munición va en lotes cerrados |
 | Composición | `checkComposition`, en `packages/game-rules/battle-rules.ts` | topes por bot y por equipo, inclusivos | sólo la usa la práctica |
-| Límites de torneo | `evaluateTournamentBudget`, en `apps/api/src/services/version-eligibility.ts` | un único cálculo para inscripción, cierre y ejecución | sólo créditos por bot, tope por pieza y categorías prohibidas |
+| Límites de torneo | `evaluateTournamentBudget`, en `apps/api/src/services/version-eligibility.ts` | un único cálculo para inscripción, cierre y ejecución | por bot; los de equipo, en `teamFigures` y `teamReport`, del mismo fichero |
 | Motor | `vehicle.ts` y `physics.ts`, en `apps/arena-engine/src/sim` | un estado por vehículo, daño por sector y por módulo | la masa se fija al crear el cuerpo; no hay reparto por zonas |
 | Identidad | tablas `bots` y `bot_loadouts` | revisiones inmutables y versión inscrita fija | nada impide que una revisión nueva cambie de chasis |
 
@@ -39,13 +39,13 @@ Qué se comprueba hoy en el servidor:
 | Límite | Práctica | Torneo |
 |---|---|---|
 | Créditos por bot | `botCredits`, 200 a 5.000, opcional | `budgetCredits`, 200 a 5.000, opcional; con él, ninguna pieza pasa del 35 % |
-| Créditos por equipo | `teamCredits`, 200 a 20.000, opcional; no en 1 contra 1 | **no existe**: se rechaza con `rules_invalid` |
-| Masa por bot | `botMassKg`, 500 a 10.000 kg, opcional | **no existe**: se rechaza con `rules_invalid` |
-| Masa por equipo | `teamMassKg`, 500 a 40.000 kg, opcional; no en 1 contra 1 | **no existe**: se rechaza con `rules_invalid` |
+| Créditos por equipo | `teamCredits`, 200 a 20.000, opcional; no en 1 contra 1 | `limits.teamCredits`, el mismo rango; sólo por equipos |
+| Masa por bot | `botMassKg`, 500 a 10.000 kg, opcional | `limits.botMassKg`, el mismo rango |
+| Masa por equipo | `teamMassKg`, 500 a 40.000 kg, opcional; no en 1 contra 1 | `limits.teamMassKg`, el mismo rango; sólo por equipos |
 
 Además, al guardar cualquier equipamiento se aplican el presupuesto de la plataforma (1.000 de fábrica) y el `maxLoadKg` del chasis.
 
-El rechazo en torneos está en `buildTournamentRules` (`apps/api/src/services/battle-rules.ts`). La tanda 2 debe llevar `checkComposition` a la inscripción y a la alineación, no escribir otra comprobación.
+La suma y el redondeo son siempre los de `checkComposition`, también en torneos. Cuándo se comprueban los de un torneo: [límites de masa y de equipo](tournaments.md#límites-de-masa-y-de-equipo). El catálogo de ensayo no entra en torneos, con límites o sin ellos.
 
 ## Qué añade el contrato
 
@@ -61,10 +61,10 @@ Una ficha nueva es un `ModuleDefinition` con bloques opcionales. Una configuraci
 
 - **Energía.** `battery` separa lo que se guarda de lo que se puede dar por segundo. `converter` es un generador que gasta combustible. `power` admite mínimo de funcionamiento y prioridad. `heat` lleva los cuatro valores del calor.
 
-- **Tren por partes.** `driveRole` reparte el movimiento en cinco piezas: izquierda, derecha, motor, dirección y transmisión. O van las cinco, una de cada y cada lado en su zona, o una sola pieza sin papel, como hoy. Los números de marcha y el consumo van sólo en el motor.
+- **Tren por partes.** `driveRole` reparte el movimiento en cinco piezas: izquierda, derecha, motor, dirección y transmisión. O van las cinco, una de cada y cada lado en su zona, o una sola pieza sin papel, como hoy. Los números de marcha y el consumo de combustible van sólo en el motor; la energía eléctrica, en la pieza que la gaste.
 - **Firma.** `signature` dice cuánto se nota algo por cada canal, de 0 a 10; 1 es lo normal y ausente es nada. La llevan el chasis, las piezas, los recursos y los bidones.
 - **Penetración.** `penetration`, sólo en la munición y de 0 a 1, se resta a la reducción del blindaje.
-- **Terreno.** El catálogo describe los terrenos en milésimas del suelo normal: agarre, resistencia, consumo y ruido. Dónde están lo dice la copia de la batalla (`BattleSystemsInput.terrain`), en rectángulos; si dos se solapan, manda el último.
+- **Terreno.** El catálogo describe los terrenos en milésimas del suelo normal: agarre, resistencia, consumo y ruido. Dónde están lo dice la copia de la batalla (`BattleSystemsInput.terrain`), en rectángulos; si dos se solapan, manda el último. El borde inferior es de la zona y el superior no, así que dos contiguas no se pisan. Cuenta el centro del vehículo al empezar el tick.
 
 Refrigeración y alternador no están en las fichas: se añadirán con la tanda que los use.
 

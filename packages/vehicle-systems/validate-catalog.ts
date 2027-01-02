@@ -82,7 +82,8 @@ export function validateCatalog(catalog: VehicleCatalog): CatalogIssue[] {
 
 /** Nombra la ficha por su identificador cuando lo tiene; si no, por su lugar en la lista. */
 function shapeIssue(catalog: unknown, { code, path, message }: ShapeIssue): CatalogIssue {
-  const [, group, index, rest] = /^(chassis|components|resources|containers)\.(\d+)(?:\.(.*))?$/.exec(path) ?? [];
+  const [, group, index, rest] =
+    /^(chassis|components|resources|containers|terrains)\.(\d+)(?:\.(.*))?$/.exec(path) ?? [];
   let ref = "";
   let field = path;
   if (group !== undefined) {

@@ -69,6 +69,8 @@ interface BattleDetail extends BattleLike {
   annulled?: boolean;
   /** v1x:A · sólo le llega a un administrador. */
   ratingReturnPending?: boolean;
+  /** v2x:H · práctica de ensayo: cómo se llama la variante, si quien mira puede leerla. */
+  trialCatalogName?: string;
   createdAt?: string;
   participants: DetailParticipant[];
   /** R-RULES · copia de las reglas con que se jugó (ausente en batallas anteriores). */
@@ -375,29 +377,18 @@ function SeedInfo({ b, audit }: { b: BattleDetail; audit: AuditView }) {
   );
 }
 
-/** v2x:H · «Mi variante», versión 2; si quien mira no puede leer la variante, sólo la versión. */
-function useTrialCatalogText(catalog: string | undefined): string | null {
-  const [, id, version] = /^trial\.([0-9a-f-]{36})@(\d+)$/.exec(catalog ?? "") ?? [];
-  const [name] = useResource(
-    async () =>
-      id === undefined
-        ? null
-        : api<{ name: string }>("GET", `/trial/catalogs/${id}?version=${version}`).then(
-            (v) => v.name,
-            () => null,
-          ),
-    [id, version],
-  );
-  if (id === undefined) return null;
-  const known = name.status === "ready" ? name.data : null;
-  return known ? `catálogo de ensayo «${known}», versión ${version}` : `catálogo de ensayo, versión ${version}`;
+/** v2x:H · «Mi variante», versión 2. El nombre sólo lo manda el servidor a quien puede leer la variante. */
+function trialCatalogText(catalog: string | undefined, name: string | undefined): string | null {
+  const version = /^trial\.[0-9a-f-]{36}@(\d+)$/.exec(catalog ?? "")?.[1];
+  if (version === undefined) return null;
+  return name ? `catálogo de ensayo «${name}», versión ${version}` : `catálogo de ensayo, versión ${version}`;
 }
 
 function BattleFacts({ b, audit }: { b: BattleDetail; audit: AuditView | null }) {
   const v = summarizeBattle(b);
   const r = (b.result && typeof b.result === "object" ? b.result : {}) as { ticks?: number };
   const ticks = Number(r.ticks);
-  const trialCatalog = useTrialCatalogText(audit?.versions?.catalog);
+  const trialCatalog = trialCatalogText(audit?.versions?.catalog, b.trialCatalogName);
   return (
     <>
       <dl data-testid="battle-facts">

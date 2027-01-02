@@ -188,7 +188,8 @@ export interface LineupIssue {
     | "version_not_admitted"
     | "bot_unavailable"
     | "too_many_reserves"
-    | "too_many_changes";
+    | "too_many_changes"
+    | "team_over_limits";
   message: string;
   botId?: string;
   reason?: string;
@@ -202,12 +203,16 @@ export function countChanges(base: LineupChoice, next: LineupChoice): number {
   return next.starters.filter((s) => !before.has(refKey(s.bot))).length;
 }
 
-/** `base`: alineación de referencia para el límite de cambios; sin ella no se cuenta (es la propia referencia). */
+/**
+ * `base`: alineación de referencia para el límite de cambios; sin ella no se cuenta (es la propia referencia).
+ * `overLimits`: por qué esos titulares, juntos, pasan de los límites de equipo; los suplentes no cuentan hasta que entran.
+ */
 export function validateLineup(
   p: Pick<RosterPolicy, "starters" | "maxReserves" | "maxChanges">,
   roster: RosterBot[],
   choice: LineupChoice,
   base?: LineupChoice,
+  overLimits: (starters: BotVersionRef[]) => string | null = () => null,
 ): LineupIssue[] {
   const issues: LineupIssue[] = [];
   const slots = choice.starters.map((s) => s.slot).sort((a, b) => a - b);
@@ -245,6 +250,8 @@ export function validateLineup(
         message: `Como máximo ${p.maxChanges} cambios respecto a la alineación por defecto (hay ${n})`,
       });
   }
+  const over = overLimits(choice.starters.map((s) => s.bot));
+  if (over !== null) issues.push({ code: "team_over_limits", message: over });
   return issues;
 }
 
@@ -263,44 +270,76 @@ export interface ResolvedLineup extends LineupChoice {
  * Si ninguna llega, devuelve la que más bots disponibles reúne (a igualdad, la primera) con el titular que falla en su
  * puesto: la descalificación y la incomparecencia son las de V1, aquí no se inventan. Sin azar y sin reloj: las mismas
  * entradas dan el mismo resultado.
+ *
+ * `fits` dice si unos bots, juntos, caben en los límites de equipo. Un suplente que los rompería no entra: se prueba el
+ * siguiente, o otro reparto de los suplentes. Añadir un bot nunca puede hacer que quepa lo que no cabía.
  */
 export function resolveLineup(
   sources: readonly { source: LineupSource; choice: LineupChoice }[],
   unavailable: (ref: BotVersionRef) => string | null,
+  fits: (playing: BotVersionRef[]) => boolean = () => true,
 ): ResolvedLineup {
   if (sources.length === 0) throw new Error("resolveLineup: falta al menos la alineación de la inscripción");
   const skipped: ResolvedLineup["skipped"] = [];
   let best: { lineup: ResolvedLineup; missing: number } | null = null;
   for (const { source, choice } of sources) {
-    const bench = [...choice.reserves];
-    const substitutions: ResolvedLineup["resolution"]["substitutions"] = [];
-    let missing = 0;
-    const starters = [...choice.starters]
-      .sort((a, b) => a.slot - b.slot)
-      .map(({ slot, bot }): LineupSlot => {
-        const reason = unavailable(bot);
-        if (reason === null) return { slot, bot };
-        const i = bench.findIndex((r) => unavailable(r) === null);
-        if (i < 0) {
-          missing++;
-          return { slot, bot };
-        }
-        const [sub] = bench.splice(i, 1);
-        substitutions.push({ out: bot.botId, in: sub.botId, reason });
-        return { slot, bot: sub };
-      });
+    const starters = [...choice.starters].sort((a, b) => a.slot - b.slot);
+    const out = starters.flatMap(({ bot }, at) => {
+      const reason = unavailable(bot);
+      return reason === null ? [] : [{ at, reason }];
+    });
+    const available = starters.map((s) => s.bot).filter((_, at) => !out.some((o) => o.at === at));
+    const bench = choice.reserves.filter((r) => unavailable(r) === null);
+    const fewest = Math.max(0, out.length - bench.length);
+    const entering = fits(available) ? substitutes(out.length, bench, available, fits) : null;
+    const missing = entering ? entering.filter((r) => r === null).length : starters.length;
     const lineup: ResolvedLineup = {
-      starters,
-      reserves: bench,
-      resolution: { source, substitutions },
+      starters: starters.map(({ slot, bot }, at) => {
+        const n = out.findIndex((o) => o.at === at);
+        return { slot, bot: entering?.[n] ?? bot };
+      }),
+      reserves: choice.reserves.filter((r) => !entering?.includes(r)),
+      resolution: {
+        source,
+        substitutions: out.flatMap(({ at, reason }, n) => {
+          const sub = entering?.[n];
+          return sub ? [{ out: starters[at].bot.botId, in: sub.botId, reason }] : [];
+        }),
+      },
       complete: missing === 0,
       skipped: [],
     };
     if (missing === 0) return { ...lineup, skipped };
-    skipped.push({ source, reason: "not_enough_available_bots" });
+    skipped.push({ source, reason: missing > fewest ? "team_over_limits" : "not_enough_available_bots" });
     if (!best || missing < best.missing) best = { lineup, missing };
   }
   return { ...best!.lineup, skipped };
+}
+
+/** Quién entra en cada uno de los `holes` huecos (`null` = nadie): los menos huecos posibles y, a igualdad, por orden. */
+function substitutes(
+  holes: number,
+  bench: BotVersionRef[],
+  available: BotVersionRef[],
+  fits: (playing: BotVersionRef[]) => boolean,
+): (BotVersionRef | null)[] {
+  const fewest = Math.max(0, holes - bench.length);
+  let best: (BotVersionRef | null)[] = Array(holes).fill(null);
+  let bestMissing = holes;
+  const walk = (chosen: (BotVersionRef | null)[], missing: number): void => {
+    if (bestMissing === fewest || missing >= bestMissing) return;
+    if (chosen.length === holes) {
+      [best, bestMissing] = [chosen, missing];
+      return;
+    }
+    const entered = chosen.filter((r) => r !== null);
+    for (const r of bench) {
+      if (!entered.includes(r) && fits([...available, ...entered, r])) walk([...chosen, r], missing);
+    }
+    walk([...chosen, null], missing + 1);
+  };
+  walk([], 0);
+  return best;
 }
 
 // ------------------------------------------------------------------------ plazos
