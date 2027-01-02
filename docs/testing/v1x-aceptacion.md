@@ -69,6 +69,13 @@ La prueba exige la tabla nueva si el esquema tiene temporadas (`seasons`) **y** 
 | `V1X_ANULADA_DOBLE` | Lo mismo en doble eliminación cuando la segunda final no llegó a jugarse | Roja: no avisaba. **Corregido**, verde en la rama conjunta |
 | `V1X_ANULADA_SERIE` | Anulado un juego con la serie abierta, decide el que queda | Verde. Cubre una regla que ninguna prueba vigilaba: se pone roja al quitar `b.reverted_at` de la cuenta de la serie |
 
+`apps/tournament-worker/src/v1x-bando-anulacion.test.ts` comprueba dos reglas que cruzan a varios equipos:
+
+| Etiqueta | Qué se comprueba |
+|---|---|
+| `V1X_BANDO` | El local juega en A o en B, en juego par o impar, con empate y en batallas anteriores a `home_team`. Puntos, bonificaciones, serie, clasificación, los tres Elo, la API y lo que enseña la web dan el mismo resultado. Recalcular no duplica |
+| `V1X_EQUIVALENTE` | Anular una batalla, con el torneo en marcha o terminado, deja los puntos, los desempates, el campeonato y la clasificación de una ejecución en la que esa batalla no tuvo resultado. El Elo devuelve el cambio exacto y sólo coincide con esa ejecución si nadie jugó después. El título no cambia solo |
+
 ## La instalación ficticia de la V1
 
 `apps/api/src/testing/v1-installation.ts` sirve a todos los equipos. Crea una instalación con:
