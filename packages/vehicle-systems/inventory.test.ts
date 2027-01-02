@@ -840,12 +840,18 @@ describe("inventario · conservación en secuencias generadas", () => {
     };
   };
 
+  /** El resultado comparte piezas con el estado de partida: si algo escribiera en ellas, esto lanza. */
+  const freeze = <T>(x: T): T => {
+    if (typeof x === "object" && x !== null && !Object.isFrozen(x)) Object.values(Object.freeze(x)).forEach(freeze);
+    return x;
+  };
+
   it("inicial + entradas = final + consumos + pérdidas, tras cada tick y en cualquier orden de llegada", () => {
     const reached = new Set<string>();
     for (let seed = 1; seed <= 60; seed++) {
       const next = generator(seed);
       const pick = <T>(xs: readonly T[]): T => xs[next(xs.length)];
-      let s = exampleInventory();
+      let s = freeze(exampleInventory());
       let seq = 0;
       const sent: InventoryOp[] = [];
       for (let tick = 0; tick < 400; tick += 1 + next(20)) {
@@ -892,7 +898,7 @@ describe("inventario · conservación en secuencias generadas", () => {
         forward.results.forEach((r, i) => {
           reached.add(r.ok === false ? r.code : r.replayed ? "repetida" : ops[i].op);
         });
-        s = forward.state;
+        s = freeze(forward.state);
         expect(auditInventory(rules, s), `semilla ${seed}, tick ${tick}`).toEqual([]);
       }
     }
