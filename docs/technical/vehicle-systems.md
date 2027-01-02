@@ -61,6 +61,11 @@ Una ficha nueva es un `ModuleDefinition` con bloques opcionales. Una configuraci
 
 - **Energía.** `battery` separa lo que se guarda de lo que se puede dar por segundo. `converter` es un generador que gasta combustible. `power` admite mínimo de funcionamiento y prioridad. `heat` lleva los cuatro valores del calor.
 
+- **Tren por partes.** `driveRole` reparte el movimiento en cinco piezas: izquierda, derecha, motor, dirección y transmisión. O van las cinco, una de cada y cada lado en su zona, o una sola pieza sin papel, como hoy. Los números de marcha y el consumo van sólo en el motor.
+- **Firma.** `signature` dice cuánto se nota algo por cada canal, de 0 a 10; 1 es lo normal y ausente es nada. La llevan el chasis, las piezas, los recursos y los bidones.
+- **Penetración.** `penetration`, sólo en la munición y de 0 a 1, se resta a la reducción del blindaje.
+- **Terreno.** El catálogo describe los terrenos en milésimas del suelo normal: agarre, resistencia, consumo y ruido. Dónde están lo dice la copia de la batalla (`BattleSystemsInput.terrain`), en rectángulos; si dos se solapan, manda el último.
+
 Refrigeración y alternador no están en las fichas: se añadirán con la tanda que los use.
 
 ### Dos modelos de catálogo
@@ -86,7 +91,7 @@ La munición entra por un solo camino: como `ammo` del arma (su masa ya incluye 
 
 ## Los dos vehículos de ejemplo
 
-En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts). Los dos tienen el mismo chasis y las mismas piezas: depósito, kit de reparación, soporte exterior, montura giratoria y radar redundante. Cambia dónde va un bidón de 50 litros.
+En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts). Los dos tienen el mismo chasis y las mismas piezas: depósito, kit de reparación, soporte exterior, montura giratoria y radar redundante. Cambia dónde va un bidón de 50 litros. Hay un tercero, `VEHICLE_SPLIT`, igual que el primero pero con el tren por partes.
 
 | | `VEHICLE_HOLD` | `VEHICLE_RACK` |
 |---|---|---|
@@ -119,6 +124,7 @@ En [`examples/vehicles.ts`](../../packages/vehicle-systems/examples/vehicles.ts)
 | `mount_link_invalid` | vínculo a algo que no es una montura, o demasiados |
 | `ammo_counted_twice` | munición con el arma y además en un recipiente |
 | `ammo_not_applicable` | `ammo` en una pieza que no es un arma |
+| `drive_incomplete` | el tren por partes no lleva las cinco piezas, repite alguna, la mezcla con una entera o tiene un lado en el otro |
 | `weapon_underpowered` | baterías y generadores juntos no dan en un tick lo que pide un disparo (sólo en catálogos `systems`) |
 
 ## Compatibilidad

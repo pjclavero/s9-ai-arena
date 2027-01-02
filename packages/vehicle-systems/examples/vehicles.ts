@@ -13,13 +13,15 @@ import generator from "../../module-catalog/data/power.generator@1.json" with { 
 import radio from "../../module-catalog/data/radio.short@1.json" with { type: "json" };
 import radar from "../../module-catalog/data/sensor.radar@1.json" with { type: "json" };
 import cannon from "../../module-catalog/data/weapon.cannon@1.json" with { type: "json" };
-import type {
-  ChassisDef,
-  ComponentDef,
-  PortableContainerDef,
-  ResourceDef,
-  VehicleCatalog,
-  VehicleConfig,
+import {
+  DRIVE_ROLES,
+  type ChassisDef,
+  type ComponentDef,
+  type DriveRole,
+  type PortableContainerDef,
+  type ResourceDef,
+  type VehicleCatalog,
+  type VehicleConfig,
 } from "../catalog.js";
 import { kgToMg } from "../units.js";
 import type { VehicleIssueCode, VehicleRules } from "../validate.js";
@@ -46,6 +48,7 @@ const chassis: ChassisDef = {
   radiusM: 1.6,
   maxLoadKg: 2100,
   structuralMaxMassKg: 4000,
+  signature: { radar: 1, optical: 1, thermal: 0.3, proximity: 1 },
   slots: [
     {
       id: "drive",
@@ -196,8 +199,97 @@ const chassis: ChassisDef = {
   ],
 };
 
+/** El mismo portador con el tren en cinco ranuras, para dañar un lado, el motor, la dirección o la transmisión. */
+const splitChassis: ChassisDef = {
+  // Copia entera: si compartieran objetos, cambiar un chasis cambiaría el otro.
+  ...structuredClone(chassis),
+  id: "chassis.trial_split",
+  name: "Portador de ensayo con el tren por partes",
+  slots: [
+    ...(
+      [
+        ["drive_left", "left", at(0, 1.2)],
+        ["drive_right", "right", at(0, -1.2)],
+        ["drive_engine", "rear", at(-0.8)],
+        ["drive_steering", "front", at(0.8)],
+        ["drive_transmission", "center", at(-0.2)],
+      ] as const
+    ).map(([id, zone, positionM]) => ({
+      ...chassis.slots[0],
+      accepts: ["movement" as const],
+      id,
+      zone,
+      positionM,
+    })),
+    ...structuredClone(chassis.slots.slice(1)),
+  ],
+};
+
+/** Entre las cinco pesan y cuestan lo que las orugas enteras. Sólo el motor lleva los números de marcha. */
+const trainPart = (role: DriveRole, name: string, massKg: number, costCredits: number, hp: number): ComponentDef => ({
+  id: `movement.trial_${role}`,
+  version: 1,
+  category: "movement",
+  name,
+  massKg,
+  costCredits,
+  size: "M",
+  hp,
+  maxPerVehicle: 1,
+  driveRole: role,
+  ...(role === "engine"
+    ? {
+        power: { passiveEUs: tracks.power.passiveEUs },
+        maxSpeedMs: tracks.maxSpeedMs,
+        accelerationMs2: tracks.accelerationMs2,
+        turnRateRads: tracks.turnRateRads,
+        ratedLoadKg: tracks.ratedLoadKg,
+        fuelUse: { resource: "fuel.trial_diesel", unitsPerSecond: 30 },
+      }
+    : {}),
+});
+
+/** Pesa, cuesta y gasta como el radar: cambiar uno por otro no mueve las cuentas. */
+const trialSensor = (
+  id: string,
+  name: string,
+  sensorType: "optical" | "thermal" | "emissions",
+  rangeM: number,
+  fovRad: number,
+): ComponentDef => ({
+  id,
+  version: 1,
+  category: "sensor",
+  name,
+  massKg: radar.massKg,
+  costCredits: radar.costCredits,
+  size: "M",
+  hp: radar.hp,
+  power: { passiveEUs: radar.power.passiveEUs },
+  sensorType,
+  rangeM,
+  fovRad,
+});
+
 const components: ComponentDef[] = [
-  ...[ammoAp, steelFront, steelRear, tracks, radio, radar, cannon].map(existing),
+  ...[steelFront, steelRear, tracks, radar].map(existing),
+  // Las fichas reales con lo que se nota de ellas, que es de ensayo.
+  { ...existing(ammoAp), signature: { radar: 0.1, acoustic: 0.5 }, penetration: 0.15 },
+  { ...existing(radio), signature: { emissions: 1 } },
+  {
+    ...existing(cannon),
+    signature: { thermal: 0.5 },
+    // A su cadencia máxima se enfría entre un disparo y el siguiente.
+    heat: { milliPerEU: 500, coolMilliPerTick: 300, shutdownMilli: 90_000, restartMilli: 50_000 },
+  },
+  trialSensor("sensor.trial_camera", "Cámara de ensayo", "optical", 60, 1.5708),
+  trialSensor("sensor.trial_thermal", "Sensor térmico de ensayo", "thermal", 45, 2.0944),
+  trialSensor("sensor.trial_emissions", "Detector de emisiones de ensayo", "emissions", 80, 6.2832),
+  trainPart("left", "Oruga izquierda de ensayo", 130, 30, 60),
+  trainPart("right", "Oruga derecha de ensayo", 130, 30, 60),
+  trainPart("engine", "Motor de ensayo", 90, 40, 80),
+  trainPart("steering", "Dirección de ensayo", 20, 10, 40),
+  trainPart("transmission", "Transmisión de ensayo", 30, 10, 50),
   {
     ...existing(tracks),
     id: "movement.trial_tracks_fuel",
@@ -357,10 +449,21 @@ export const EXAMPLE_CATALOG: VehicleCatalog = deepFreeze({
   version: "trial_vehicle_systems@1",
   model: "systems",
   profile: "trial",
-  chassis: [chassis],
+  chassis: [chassis, splitChassis],
   components,
   resources,
   containers,
+  terrains: [
+    {
+      id: "terrain.trial_mud",
+      version: 1,
+      name: "Barro de ensayo",
+      gripPermille: 500,
+      dragPermille: 250,
+      fuelPermille: 1500,
+      noisePermille: 800,
+    },
+  ],
 });
 
 const JERRY = "can.trial_jerry@1";
@@ -397,12 +500,13 @@ const inHold: VehicleConfig = {
   ],
 };
 
-/** Copia del vehículo de la bodega con un cambio. */
-const variant = (change: (c: VehicleConfig) => void): VehicleConfig => {
-  const c = structuredClone(inHold);
+const edited = (from: VehicleConfig, change: (c: VehicleConfig) => void): VehicleConfig => {
+  const c = structuredClone(from);
   change(c);
   return deepFreeze(c);
 };
+/** Copia del vehículo de la bodega con un cambio. */
+const variant = (change: (c: VehicleConfig) => void): VehicleConfig => edited(inHold, change);
 
 /** Bidón en la bodega: sin estorbo. */
 export const VEHICLE_HOLD: VehicleConfig = variant(() => {});
@@ -413,7 +517,22 @@ export const VEHICLE_RACK: VehicleConfig = variant((c) => {
   c.carried[0].carrier = "rack";
 });
 
-/** Cifras de salida de los dos, escritas a mano: 1500 de chasis + 1655 de piezas + 5 de bidón + 210 de contenido. */
+/** El de la bodega con el tren por partes. Pesa y cuesta lo mismo. */
+export const VEHICLE_SPLIT: VehicleConfig = variant((c) => {
+  c.loadoutId = "ldt_trialsplit";
+  c.name = "Portador con el tren por partes";
+  c.chassis = "chassis.trial_split@1";
+  c.modules = [
+    ...DRIVE_ROLES.map((role) => ({
+      instanceId: role,
+      slot: `drive_${role}`,
+      moduleId: `movement.trial_${role}@1`,
+    })),
+    ...c.modules.slice(1),
+  ];
+});
+
+/** Cifras de salida de todos, escritas a mano: 1500 de chasis + 1655 de piezas + 5 de bidón + 210 de contenido. */
 export const EXAMPLE_TOTALS = { massKg: 3370, costCredits: 1380 } as const;
 
 export interface RejectedVehicle {
@@ -495,6 +614,14 @@ export const REJECTED_VEHICLES: readonly RejectedVehicle[] = [
     }),
     rules: free,
     code: "invalid_units",
+  },
+  {
+    name: "tren por partes: falta la transmisión",
+    config: edited(VEHICLE_SPLIT, (c) => {
+      c.modules = c.modules.filter((m) => m.slot !== "drive_transmission");
+    }),
+    rules: free,
+    code: "drive_incomplete",
   },
   {
     name: "competir con un catálogo de ensayo",
