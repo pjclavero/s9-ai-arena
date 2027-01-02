@@ -21,13 +21,6 @@ import {
 import { Battle, type BattleConfig, type BotAgent } from "../src/sim/battle.js";
 import { initPhysics } from "../src/sim/physics.js";
 
-/**
- * El catálogo de ejemplo con una batería que puede dar de golpe los 12 EU de un disparo. Con los 20 EU/s del ejemplo (0,67 EU
- * por tick) el cañón no dispara nunca: lo comprueba [SIN_DESCARGA].
- */
-const CATALOG = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
-CATALOG.components.find((c) => c.id === "power.trial_generator")!.battery!.maxDischargeEUs = 600;
-
 const DIESEL = "fuel.trial_diesel@1";
 const withFuel = (config: VehicleConfig, units: number): VehicleConfig => {
   const c = structuredClone(config);
@@ -42,7 +35,13 @@ interface Setup {
   ticks?: number;
   rules?: Record<string, unknown>;
 }
-function config({ hold = VEHICLE_HOLD, rack = VEHICLE_RACK, catalog = CATALOG, ticks = 300, rules = {} }: Setup) {
+function config({
+  hold = VEHICLE_HOLD,
+  rack = VEHICLE_RACK,
+  catalog = EXAMPLE_CATALOG,
+  ticks = 300,
+  rules = {},
+}: Setup) {
   const systems = structuredClone(
     battleSystemsInput(catalog, [
       { botId: "b1", config: hold },
@@ -124,7 +123,7 @@ beforeAll(async () => initPhysics());
 
 describe("salida de la tanda 1", () => {
   it("[SALIDA] el 1v1 se repite, se vuelve a simular y no cambia al editar después el catálogo o la variante", async () => {
-    const catalog = structuredClone(CATALOG);
+    const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
     const hold = structuredClone(VEHICLE_HOLD) as VehicleConfig;
     const cfg = config({ catalog, hold });
     const a = await record(cfg, fighters);
@@ -207,19 +206,23 @@ describe("salida de la tanda 1", () => {
     b.free();
 
     const empty = structuredClone(VEHICLE_HOLD) as VehicleConfig;
-    empty.stock = empty.stock.filter((s) => s.container !== "magazine");
+    empty.stock.find((s) => s.container === "magazine")!.units = 1;
     const bot = new Script("b1", () => ({ fire: ["turret_main"] }));
     const none = await play(config({ hold: empty }), bot);
-    steps(none, 40);
+    steps(none, 90);
+    expect(unitsIn(none, "veh_1", "magazine")).toBe(0);
     const reasons = bot.events.filter((e: any) => e.kind === "rejected_action");
     expect(reasons.map((e: any) => e.reason)).toContain("no_ammo");
     none.free();
   });
 
-  it("[SIN_DESCARGA] un disparo que la batería no puede dar se rechaza, no gasta y deja el arma encendida", async () => {
+  it("[SIN_ENERGIA] un disparo que no cabe en lo almacenado se rechaza, no gasta y deja el arma encendida", async () => {
     const bot = new Script("b1", () => ({ fire: ["turret_main"] }));
-    const idle = await play(config({ catalog: EXAMPLE_CATALOG }), new Script("b1", () => ({})));
-    const b = await play(config({ catalog: EXAMPLE_CATALOG }), bot);
+    const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
+    // 10 EU de batería más 0,73 por tick del generador, contra los 12 de un disparo: las piezas funcionan y el arma no dispara.
+    catalog.components.find((c) => c.id === "power.trial_generator")!.capacityEU = 10;
+    const idle = await play(config({ catalog }), new Script("b1", () => ({})));
+    const b = await play(config({ catalog }), bot);
     steps(b, 40);
     steps(idle, 40);
     expect(unitsIn(b, "veh_1", "magazine")).toBe(40);
@@ -289,7 +292,7 @@ describe("lo que no se juega ni se vuelve a simular", () => {
     await expect(Battle.create(spec)).rejects.toThrow(/ficha de b1/);
     const rearm = { respawn: { enabled: true, delayTicks: 5, rearmPolicy: "all_alive_participants" } };
     await expect(Battle.create(config({ rules: rearm }))).rejects.toThrow(/rearmar a todos/);
-    const catalog = structuredClone(CATALOG);
+    const catalog = structuredClone(EXAMPLE_CATALOG) as VehicleCatalog;
     Object.assign(catalog.components.find((c) => c.id === "weapon.cannon")!.power!, { passiveEUs: 4, minEUs: 1 });
     await expect(Battle.create(config({ catalog }))).rejects.toThrow(/alimentación parcial/);
   });

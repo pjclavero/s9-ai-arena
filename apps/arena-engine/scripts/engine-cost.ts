@@ -114,7 +114,14 @@ function compare(title: string, a: () => Sample, b: () => Sample, rounds: number
   const rows = METRICS.map((m) => {
     const ratios = all.map((r) => (r.b[0][m] + r.b[1][m]) / (r.a[0][m] + r.a[1][m]));
     const mid = (side: "a" | "b") => median(all.flatMap((r) => r[side].map((s) => s[m])));
-    return { metric: m, a: mid("a"), b: mid("b"), ratio: median(ratios), min: Math.min(...ratios), max: Math.max(...ratios) };
+    return {
+      metric: m,
+      a: mid("a"),
+      b: mid("b"),
+      ratio: median(ratios),
+      min: Math.min(...ratios),
+      max: Math.max(...ratios),
+    };
   });
   const hashes = (side: "a" | "b") => [...new Set(all.flatMap((r) => r[side].map((s) => s.finalHash)))];
   return { title, rounds, rows, hashesA: hashes("a"), hashesB: hashes("b") };
@@ -134,9 +141,24 @@ async function main(): Promise<void> {
   const A = resolve(base);
   const B = resolve(import.meta.dirname, "../../..");
   const reports = [
-    compare("ruido: base contra base", () => measure(A, "classic"), () => measure(A, "classic"), rounds),
-    compare("clásica: base → candidato", () => measure(A, "classic"), () => measure(B, "classic"), rounds),
-    compare("candidato: clásica → con sistemas", () => measure(B, "classic"), () => measure(B, "systems"), rounds),
+    compare(
+      "ruido: base contra base",
+      () => measure(A, "classic"),
+      () => measure(A, "classic"),
+      rounds,
+    ),
+    compare(
+      "clásica: base → candidato",
+      () => measure(A, "classic"),
+      () => measure(B, "classic"),
+      rounds,
+    ),
+    compare(
+      "candidato: clásica → con sistemas",
+      () => measure(B, "classic"),
+      () => measure(B, "systems"),
+      rounds,
+    ),
   ];
   const n = (x: number) => x.toFixed(x < 10 ? 2 : 1);
   const text = reports.flatMap((r) => [
@@ -144,14 +166,18 @@ async function main(): Promise<void> {
     "",
     "| Medida | A | B | B/A (mín–máx) |",
     "|---|---|---|---|",
-    ...r.rows.map((x) => `| ${x.metric} | ${n(x.a)} | ${n(x.b)} | ${x.ratio.toFixed(3)} (${x.min.toFixed(3)}–${x.max.toFixed(3)}) |`),
+    ...r.rows.map(
+      (x) =>
+        `| ${x.metric} | ${n(x.a)} | ${n(x.b)} | ${x.ratio.toFixed(3)} (${x.min.toFixed(3)}–${x.max.toFixed(3)}) |`,
+    ),
     "",
   ]);
   console.log(text.join("\n"));
   const out = option("--out");
   if (out) writeFileSync(out, text.join("\n"));
   const classic = reports[1];
-  const same = classic.hashesA.length === 1 && classic.hashesB.length === 1 && classic.hashesA[0] === classic.hashesB[0];
+  const same =
+    classic.hashesA.length === 1 && classic.hashesB.length === 1 && classic.hashesA[0] === classic.hashesB[0];
   if (!same) throw new Error("la batalla clásica no da el mismo hash en la base y en el candidato");
 }
 
