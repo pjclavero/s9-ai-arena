@@ -1075,7 +1075,7 @@ No hay datos que recuperar: el servicio no guardaba nada.
        AND has_table_privilege('s9_worker', to_regclass('public.battle_systems'), 'SELECT');
     ```
 
-  - **Orden:** después de la 045. Lleva permisos nuevos: aplica los roles. Después de la comprobación, `api`, `tournament-worker`, `bot-build-worker` (imagen `bot-manager`) y `web`, juntos. Probada en `apps/api/src/db/migration-046.test.ts`.
+  - **Orden:** después de la 045. Lleva permisos nuevos: aplica los roles. Después de la comprobación, `api`, `tournament-worker`, `bot-manager`, `bot-build-worker` (los dos usan la misma imagen) y `web`, juntos. Probada en `apps/api/src/db/migration-046.test.ts`.
   - **Vuelta atrás:** apaga el ajuste y espera a que no queden prácticas de ensayo en la cola; el código anterior funciona con ella aplicada, y una práctica de ensayo que quedara en la cola falla por falta de catálogo, no se juega con otro. `rollback:name 046_trial_catalog` se niega si hay variantes, vehículos o batallas de ensayo, porque los borraría. El reset previo a V1 del código anterior se niega mientras siga aplicada.
 - **Dobles envíos y sondas (#393):** sin migración, contrato ni variables nuevas.
   - **En el cierre de V1 manda el [procedimiento único](#cierre-de-v1)**, también en el orden.
