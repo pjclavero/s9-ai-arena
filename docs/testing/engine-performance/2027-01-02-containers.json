@@ -1,19 +1,32 @@
 {
- "run": "53331285194",
- "candidate": "dd0436ee13afca3e1315ac10de64d37275323090",
+ "run": "53334931541",
+ "candidate": "a5bdb9ec1067bfb82a45053813a0a32adc001263",
  "results": [
   {
    "kind": "classic",
+   "heavy": false,
+   "disqualified": 0,
+   "lostSamples": 0,
+   "startupCpuMs": [
+    513.769,
+    549.794,
+    389.172,
+    399.601,
+    527.459,
+    490.839,
+    367.637,
+    349.536
+   ],
    "ticks": 9000,
-   "seconds": 306.1881,
+   "seconds": 305.7873,
    "idealSeconds": 300,
-   "botsCpu": 0.0455,
-   "botCpuMax": 0.0074,
-   "botsMemMiB": 166.7,
-   "botMemMaxMiB": 30.16,
-   "processCpu": 0.0494,
-   "processRssMiB": 187.082,
-   "machineMemMiB": 225.6758,
+   "botsCpu": 0.0615,
+   "botCpuMax": 0.0122,
+   "botsMemMiB": 177,
+   "botMemMaxMiB": 29.86,
+   "processCpu": 0.0673,
+   "processRssMiB": 193.7852,
+   "machineMemMiB": 295.9102,
    "observations": 24008,
    "observationBytes": {
     "p50": 1649,
@@ -21,89 +34,188 @@
     "max": 2006
    },
    "answerMs": {
-    "p50": 1.1392,
-    "p95": 2.1878,
-    "p99": 2.8915
+    "p50": 1.882,
+    "p95": 3.3392,
+    "p99": 4.2732
    },
    "unanswered": 0,
    "lateCommands": 0,
    "loopDelayMs": {
-    "p50": 5.12,
-    "p99": 6.4225,
-    "max": 13.6561
+    "p50": 5.0749,
+    "p99": 7.4424,
+    "max": 16.2284
    },
    "activity": [
     {
-     "distanceM": 389.3174,
+     "distanceM": 388.8369,
      "shots": 178
     },
     {
-     "distanceM": 382.3484,
-     "shots": 189
-    },
-    {
-     "distanceM": 332.2801,
-     "shots": 193
-    },
-    {
-     "distanceM": 318.0946,
+     "distanceM": 382.5194,
      "shots": 187
     },
     {
-     "distanceM": 354.8776,
+     "distanceM": 332.8052,
      "shots": 196
     },
     {
-     "distanceM": 326.3161,
-     "shots": 183
+     "distanceM": 317.9126,
+     "shots": 186
     },
     {
-     "distanceM": 335.1408,
-     "shots": 192
+     "distanceM": 354.8731,
+     "shots": 196
     },
     {
-     "distanceM": 326.3125,
+     "distanceM": 325.2564,
+     "shots": 182
+    },
+    {
+     "distanceM": 336.2169,
+     "shots": 193
+    },
+    {
+     "distanceM": 326.0947,
      "shots": 184
     },
     {
-     "distanceM": 330.4726,
+     "distanceM": 330.6616,
      "shots": 188
     },
     {
-     "distanceM": 318.7194,
+     "distanceM": 319.0958,
      "shots": 189
     }
    ]
   },
   {
    "kind": "systems",
+   "heavy": false,
+   "disqualified": 0,
+   "lostSamples": 0,
+   "startupCpuMs": [
+    563.893,
+    602.636,
+    426.32,
+    431.33,
+    585.099,
+    558.568,
+    375.563,
+    346.306
+   ],
    "ticks": 9000,
-   "seconds": 307.4155,
+   "seconds": 303.7166,
    "idealSeconds": 300,
-   "botsCpu": 0.0746,
-   "botCpuMax": 0.015,
-   "botsMemMiB": 171.92,
-   "botMemMaxMiB": 27.54,
-   "processCpu": 0.0954,
-   "processRssMiB": 205.3867,
-   "machineMemMiB": 264.2305,
+   "botsCpu": 0.1212,
+   "botCpuMax": 0.0282,
+   "botsMemMiB": 174.99,
+   "botMemMaxMiB": 29.75,
+   "processCpu": 0.1481,
+   "processRssMiB": 195.668,
+   "machineMemMiB": 294.0078,
    "observations": 24008,
    "observationBytes": {
-    "p50": 6291,
-    "p95": 6787,
-    "max": 6948
+    "p50": 6290,
+    "p95": 6786,
+    "max": 6946
    },
    "answerMs": {
-    "p50": 2.7894,
-    "p95": 4.5158,
-    "p99": 5.4882
+    "p50": 4.5183,
+    "p95": 7.4529,
+    "p99": 9.0812
    },
    "unanswered": 0,
    "lateCommands": 0,
    "loopDelayMs": {
-    "p50": 5.1159,
-    "p99": 8.2125,
-    "max": 15.9007
+    "p50": 5.0749,
+    "p99": 11.3705,
+    "max": 23.0031
+   },
+   "activity": [
+    {
+     "distanceM": 303.9749,
+     "shots": 120
+    },
+    {
+     "distanceM": 322.7805,
+     "shots": 149
+    },
+    {
+     "distanceM": 311.2549,
+     "shots": 142
+    },
+    {
+     "distanceM": 327.883,
+     "shots": 147
+    },
+    {
+     "distanceM": 253.5978,
+     "shots": 144
+    },
+    {
+     "distanceM": 284.5336,
+     "shots": 147
+    },
+    {
+     "distanceM": 310.7485,
+     "shots": 157
+    },
+    {
+     "distanceM": 307.5244,
+     "shots": 150
+    },
+    {
+     "distanceM": 327.5268,
+     "shots": 147
+    },
+    {
+     "distanceM": 270.608,
+     "shots": 160
+    }
+   ]
+  },
+  {
+   "kind": "systems",
+   "heavy": false,
+   "disqualified": 0,
+   "lostSamples": 0,
+   "startupCpuMs": [
+    549.112,
+    559.811,
+    390.151,
+    402.145,
+    577.308,
+    550.597,
+    382.939,
+    359.441
+   ],
+   "ticks": 9000,
+   "seconds": 303.7746,
+   "idealSeconds": 300,
+   "botsCpu": 0.1246,
+   "botCpuMax": 0.0293,
+   "botsMemMiB": 187.56,
+   "botMemMaxMiB": 32.73,
+   "processCpu": 0.15,
+   "processRssMiB": 198.3945,
+   "machineMemMiB": 295.2344,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 6290,
+    "p95": 6786,
+    "max": 6946
+   },
+   "answerMs": {
+    "p50": 4.5864,
+    "p95": 7.5554,
+    "p99": 9.0379
+   },
+   "unanswered": 0,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.0749,
+    "p99": 11.5589,
+    "max": 20.906
    },
    "activity": [
     {
@@ -119,32 +231,290 @@
      "shots": 142
     },
     {
-     "distanceM": 327.8833,
+     "distanceM": 327.4158,
+     "shots": 145
+    },
+    {
+     "distanceM": 254.063,
+     "shots": 146
+    },
+    {
+     "distanceM": 284.5336,
      "shots": 147
     },
     {
-     "distanceM": 253.5969,
-     "shots": 144
-    },
-    {
-     "distanceM": 284.535,
-     "shots": 147
-    },
-    {
-     "distanceM": 310.7486,
+     "distanceM": 310.7485,
      "shots": 157
     },
     {
-     "distanceM": 307.517,
+     "distanceM": 307.524,
      "shots": 150
     },
     {
-     "distanceM": 328.0259,
+     "distanceM": 327.5268,
      "shots": 147
     },
     {
-     "distanceM": 270.1115,
+     "distanceM": 270.608,
      "shots": 160
+    }
+   ]
+  },
+  {
+   "kind": "classic",
+   "heavy": false,
+   "disqualified": 0,
+   "lostSamples": 1,
+   "startupCpuMs": [
+    558.542,
+    590.645,
+    424.242,
+    416.726,
+    550.961,
+    517.877,
+    384.069,
+    354.685
+   ],
+   "ticks": 9000,
+   "seconds": 305.7124,
+   "idealSeconds": 300,
+   "botsCpu": 0.0625,
+   "botCpuMax": 0.0126,
+   "botsMemMiB": 170.19,
+   "botMemMaxMiB": 25.66,
+   "processCpu": 0.067,
+   "processRssMiB": 184.6055,
+   "machineMemMiB": 318.4883,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 1649,
+    "p95": 1895,
+    "max": 2006
+   },
+   "answerMs": {
+    "p50": 1.9014,
+    "p95": 3.3504,
+    "p99": 4.2262
+   },
+   "unanswered": 0,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.0749,
+    "p99": 7.4629,
+    "max": 19.9721
+   },
+   "activity": [
+    {
+     "distanceM": 389.3234,
+     "shots": 178
+    },
+    {
+     "distanceM": 382.7031,
+     "shots": 189
+    },
+    {
+     "distanceM": 331.9366,
+     "shots": 193
+    },
+    {
+     "distanceM": 317.6784,
+     "shots": 187
+    },
+    {
+     "distanceM": 355.2668,
+     "shots": 196
+    },
+    {
+     "distanceM": 325.7832,
+     "shots": 183
+    },
+    {
+     "distanceM": 335.4413,
+     "shots": 191
+    },
+    {
+     "distanceM": 326.5575,
+     "shots": 185
+    },
+    {
+     "distanceM": 330.4705,
+     "shots": 188
+    },
+    {
+     "distanceM": 318.7101,
+     "shots": 189
+    }
+   ]
+  },
+  {
+   "kind": "classic",
+   "heavy": true,
+   "disqualified": 0,
+   "lostSamples": 1,
+   "startupCpuMs": [
+    1055.685,
+    1515.411,
+    1350.953,
+    1367.342,
+    1484.268,
+    1462.706,
+    1330.644,
+    1257.078
+   ],
+   "ticks": 9000,
+   "seconds": 310.1646,
+   "idealSeconds": 300,
+   "botsCpu": 3.5149,
+   "botCpuMax": 0.4428,
+   "botsMemMiB": 205.78,
+   "botMemMaxMiB": 33.7,
+   "processCpu": 0.0645,
+   "processRssMiB": 193.9062,
+   "machineMemMiB": 289.1562,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 1655,
+    "p95": 1889,
+    "max": 1997
+   },
+   "answerMs": {
+    "p50": 89.4494,
+    "p95": 97.3649,
+    "p99": 101.3998
+   },
+   "unanswered": 621,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.0831,
+    "p99": 14.4097,
+    "max": 85.0657
+   },
+   "activity": [
+    {
+     "distanceM": 407.3286,
+     "shots": 169
+    },
+    {
+     "distanceM": 369.1148,
+     "shots": 195
+    },
+    {
+     "distanceM": 323.9656,
+     "shots": 195
+    },
+    {
+     "distanceM": 333.9963,
+     "shots": 192
+    },
+    {
+     "distanceM": 318.5088,
+     "shots": 187
+    },
+    {
+     "distanceM": 342.5467,
+     "shots": 198
+    },
+    {
+     "distanceM": 329.2784,
+     "shots": 186
+    },
+    {
+     "distanceM": 292.7236,
+     "shots": 189
+    },
+    {
+     "distanceM": 341.6917,
+     "shots": 179
+    },
+    {
+     "distanceM": 337.5274,
+     "shots": 185
+    }
+   ]
+  },
+  {
+   "kind": "systems",
+   "heavy": true,
+   "disqualified": 0,
+   "lostSamples": 0,
+   "startupCpuMs": [
+    971.458,
+    1425.229,
+    1271.15,
+    1249.678,
+    1410.163,
+    1382.884,
+    1203.565,
+    1211.461
+   ],
+   "ticks": 9000,
+   "seconds": 312.7139,
+   "idealSeconds": 300,
+   "botsCpu": 3.5493,
+   "botCpuMax": 0.4533,
+   "botsMemMiB": 230.5,
+   "botMemMaxMiB": 40.74,
+   "processCpu": 0.1372,
+   "processRssMiB": 211.8516,
+   "machineMemMiB": 324.8164,
+   "observations": 24008,
+   "observationBytes": {
+    "p50": 6298,
+    "p95": 6776,
+    "max": 7008
+   },
+   "answerMs": {
+    "p50": 89.1136,
+    "p95": 98.5751,
+    "p99": 104.1362
+   },
+   "unanswered": 2153,
+   "lateCommands": 0,
+   "loopDelayMs": {
+    "p50": 5.1323,
+    "p99": 28.0822,
+    "max": 107.0858
+   },
+   "activity": [
+    {
+     "distanceM": 276.4086,
+     "shots": 117
+    },
+    {
+     "distanceM": 271.2136,
+     "shots": 125
+    },
+    {
+     "distanceM": 296.3157,
+     "shots": 136
+    },
+    {
+     "distanceM": 269.6213,
+     "shots": 146
+    },
+    {
+     "distanceM": 278.3237,
+     "shots": 144
+    },
+    {
+     "distanceM": 266.0137,
+     "shots": 154
+    },
+    {
+     "distanceM": 274.0262,
+     "shots": 147
+    },
+    {
+     "distanceM": 260.0204,
+     "shots": 151
+    },
+    {
+     "distanceM": 291.8083,
+     "shots": 154
+    },
+    {
+     "distanceM": 264.6662,
+     "shots": 145
     }
    ]
   }
