@@ -51,6 +51,7 @@ import type { S9rFs } from "../../replay-service/src/s9r/io.js";
 import type { SpectateGateway } from "../../api/src/spectate/gateway.js";
 import { legacyBudgetOf, resolveBattleRuleset } from "../../api/src/services/battle-ruleset-resolver.js";
 import { rulesOf } from "../../api/src/services/battle-rules.js";
+import { frozenTrialBattle, trialCatalogEnabled } from "../../api/src/services/trial-catalog.js"; // v2x:H
 import { InfrastructureFailure, toInfrastructureFailure } from "./errors.js";
 import type { AgentsKind, BattleContext, BattleExecution, BattleExecutor } from "./battle-runner.js";
 import type { BotRunDiagnostics } from "./bot-diagnostics.js";
@@ -227,6 +228,18 @@ function faultText(cause: unknown): string {
   return `${name}: ${code}${typeof e?.message === "string" ? e.message : String(cause)}`;
 }
 
+/** El motor de esta versión todavía no aplica los sistemas del vehículo: una práctica de ensayo falla antes de empezar. */
+async function assertNoTrialCatalog(db: Knex, battleId: string, botIds: string[]): Promise<void> {
+  let why = "el motor todavía no juega con el catálogo de ensayo";
+  try {
+    if ((await frozenTrialBattle(db, battleId, botIds)) === null) return;
+    if (!(await trialCatalogEnabled(db))) why = "el catálogo de ensayo está desactivado en Ajustes";
+  } catch (err) {
+    why = faultText(err);
+  }
+  throw new InfrastructureFailure("engine_start_failure", `trial_catalog: ${why}`);
+}
+
 export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor {
   if (opts.agents && opts.agentResolver) {
     throw new Error("makeEngineExecutor: `agents` y `agentResolver` son excluyentes (no se adivina cuál usar)");
@@ -274,6 +287,13 @@ export function makeEngineExecutor(opts: EngineExecutorOptions): BattleExecutor 
     } catch (err) {
       throw new InfrastructureFailure("map_unavailable", `mapa ${battle.map_id} no convertible: ${String(err)}`);
     }
+
+    // --- v2x:H · catálogo de ensayo. Nunca se juega ignorándolo: si no se puede usar, la batalla no empieza.
+    await assertNoTrialCatalog(
+      db,
+      battle.id,
+      participants.map((p) => p.bot_id),
+    );
 
     // --- R-RULES (ADR-021) · COPIA INMUTABLE de reglas: si la batalla la tiene, se
     //     juega ESA copia (ruleset completo del motor y catálogo fijados al crearla) y

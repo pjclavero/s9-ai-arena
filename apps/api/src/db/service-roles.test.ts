@@ -91,8 +91,8 @@ describe("[ROLES-MATRIZ] lo declarado", () => {
   it("las tablas que alcanza cada servicio expuesto son exactamente estas", () => {
     const tables = (role: ServiceRole) => [...new Set(privilegesOf(role).map((p) => p.table))].sort().join(" ");
     expect(tables("s9_worker")).toBe(
-      "app_runtime_settings artifacts audit_log battle_deployments battle_lineups battle_stats battles " +
-        "bot_loadouts bot_versions bots builds catalog_versions entries formations jobs lineup_history " +
+      "app_runtime_settings artifacts audit_log battle_deployments battle_lineups battle_stats battle_systems " +
+        "battles bot_loadouts bot_versions bots builds catalog_versions entries formations jobs lineup_history " +
         "maintenance_state map_decisions map_versions maps match_lineup_windows matches memory_battles " +
         "memory_journal memory_settings memory_snapshots memory_spaces memory_tournament_policies " +
         "module_definitions participants rating_events rating_season_profiles ratings replay_artifacts " +

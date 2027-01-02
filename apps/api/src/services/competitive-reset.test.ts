@@ -319,6 +319,21 @@ async function seed(db: Db): Promise<void> {
     policy: JSON.stringify({}),
     bots: JSON.stringify([]),
   });
+  // v2x:H · catálogo de ensayo (046): la copia de la práctica se va con ella; la variante y el vehículo se quedan.
+  const [variant] = await db("trial_catalogs").insert({ owner_id: U1, name: "v" }).returning("id");
+  await db("trial_catalog_versions").insert({
+    catalog_id: variant.id,
+    version: 1,
+    content: JSON.stringify({ profile: "trial" }),
+  });
+  await db("bot_vehicles").insert({
+    bot_id: B1,
+    revision: 1,
+    catalog_id: variant.id,
+    catalog_version: 1,
+    config: JSON.stringify({}),
+  });
+  await db("battle_systems").insert({ battle_id: BA3, input: JSON.stringify({}), hash: "0".repeat(64) });
   const [space] = await db("memory_spaces")
     .insert({
       scope: "bot_version",
@@ -464,6 +479,7 @@ describe("pre-0.5 competitive reset · inventario", () => {
       "match_lineup_windows",
       "battle_deployments",
       "memory_battles",
+      "battle_systems",
       "battles",
       "map_decisions",
       "matches",

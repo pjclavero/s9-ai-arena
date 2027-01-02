@@ -12,6 +12,7 @@
 import type { SettingDef } from "./registry.js";
 
 export const CTF_ENABLED = "battles.ctf_enabled";
+export const TRIAL_CATALOG_ENABLED = "battles.trial_catalog_enabled";
 export const STREAM_RATE_CONTROL = "streaming.rate_control";
 export const BACKUP_DAILY_TIME_UTC = "backup.daily_time_utc";
 export const BACKUP_REPLAY_RETENTION_DAYS = "backup.replay_retention_days";
@@ -30,6 +31,17 @@ export const OPERATION_SETTING_DEFS: readonly SettingDef[] = [
     description:
       "Batallas de captura de bandera. Deshabilitadas: no se crean, no se reencolan y las que ya estaban en la cola " +
       `esperan sin ejecutarse. Sin valor guardado vale ${CTF_ENABLED_ENV}.`,
+  },
+  {
+    key: TRIAL_CATALOG_ENABLED,
+    type: "boolean",
+    default: false,
+    consumer: "api y tournament-worker",
+    apply: "hot",
+    description:
+      "Catálogo de ensayo: variantes de piezas y vehículos con carga, sólo en batallas de práctica; nunca en torneos ni " +
+      "con Elo. Apagado, no se crean variantes, vehículos ni prácticas con él, y las que esperaban en la cola fallan al " +
+      "empezar. No se borra nada.",
   },
   {
     key: STREAM_RATE_CONTROL,

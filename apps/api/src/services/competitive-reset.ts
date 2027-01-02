@@ -138,6 +138,8 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   // v1x:F · memoria (044): lo aprendido y su registro son de su dueño y se conservan más abajo.
   memory_battles: { klass: "RESET", reason: "de qué memoria partió cada batalla borrada (044, FK CASCADE)" },
   memory_tournament_policies: { klass: "RESET", reason: "política de memoria de torneos borrados (044, FK CASCADE)" },
+  // v2x:H · catálogo de ensayo (046): las variantes y los vehículos son de su dueño y se conservan más abajo.
+  battle_systems: { klass: "RESET", reason: "catálogo y vehículos de cada práctica borrada (046, FK CASCADE)" },
   // ---------------------------------------------------------------- PARTIAL
   jobs: {
     klass: "PARTIAL",
@@ -235,6 +237,9 @@ export const INVENTORY: Readonly<Record<string, TableSpec>> = Object.freeze({
   memory_spaces: { klass: "PRESERVE", reason: "espacios de memoria de cada cuenta (044)" },
   memory_snapshots: { klass: "PRESERVE", reason: "instantáneas de memoria (044)" },
   memory_journal: { klass: "PRESERVE", reason: "registro legible de aprendizaje (044)" },
+  trial_catalogs: { klass: "PRESERVE", reason: "variantes del catálogo de ensayo (046)" },
+  trial_catalog_versions: { klass: "PRESERVE", reason: "versiones de cada variante (046)" },
+  bot_vehicles: { klass: "PRESERVE", reason: "vehículos de ensayo de cada bot (046)" },
   knex_migrations: { klass: "PRESERVE", reason: "historial de migraciones" },
   knex_migrations_lock: { klass: "PRESERVE", reason: "candado de migraciones" },
 });
@@ -261,6 +266,7 @@ export const RESET_STEPS: readonly Step[] = Object.freeze([
   { table: "match_lineup_windows", sql: "DELETE FROM match_lineup_windows" },
   { table: "battle_deployments", sql: "DELETE FROM battle_deployments" },
   { table: "memory_battles", sql: "DELETE FROM memory_battles" },
+  { table: "battle_systems", sql: "DELETE FROM battle_systems" },
   { table: "battles", sql: "DELETE FROM battles" },
   { table: "map_decisions", sql: "DELETE FROM map_decisions" },
   { table: "matches", sql: "DELETE FROM matches" },
