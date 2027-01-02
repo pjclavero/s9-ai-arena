@@ -332,6 +332,21 @@ describe("inventario · entradas malformadas", () => {
     expect(r.results).toMatchObject([{ ok: false, code: "tick_in_past" }]);
   });
 
+  it("la versión se escribe de una sola forma, en recursos y en bidones", () => {
+    const s = exampleInventory();
+    for (const v of ["@01", "@1.0", "@+1", "@ 1", "@1e0", "@0", "", "@1@1"]) {
+      const resource = `fuel.trial_diesel${v}`;
+      fails(s, 0, { ...give(1), resource } as InventoryOp, "unknown_resource");
+      fails(s, 0, { id: id("engine"), op: "supply", to: TANK_A, resource, units: 1 }, "unknown_resource");
+      const full = exampleHolder("alfa");
+      full.containers.find((c) => c.id === "tank")!.resource = resource;
+      expect(() => createInventory(rules, [full]), v).toThrow("unknown_resource");
+      const can = exampleHolder("alfa");
+      can.containers.find((c) => c.portable)!.portable!.ref = `can.trial_jerry${v}`;
+      expect(() => createInventory(rules, [can]), v).toThrow("invalid_op");
+    }
+  });
+
   it("el nombre del motor no sirve ni para un resto", () => {
     const op: InventoryOp = { id: id("engine"), op: "destroy", holder: "alfa", wreckId: "engine", storagePermille: 1 };
     fails(exampleInventory(), 0, op, "invalid_id");
@@ -970,11 +985,16 @@ describe("inventario · restaurar un estado roto", () => {
     ["reserva de quien no operó", (s) => (s.reservations[0].id = "alfa#9")],
     ["reserva adelantada", (s) => (s.reservations[1].doneUnits += 1)],
     ["reserva más rápida", (s) => (s.reservations[1].rateTicks -= 1)],
+    [
+      "reserva al mismo ritmo, escrito de otra forma",
+      (s) => Object.assign(s.reservations[1], twice(s.reservations[1])),
+    ],
     ["reserva que empieza en el futuro", (s) => (s.reservations[0].startTick = 99)],
     ["reserva de un recipiente que no existe", (s) => (s.reservations[1].from.container = "nada")],
     ["reserva de otro tipo", (s) => (s.reservations[0].kind = "__proto__")],
     ["reserva repetida", (s) => s.reservations.push(structuredClone(s.reservations[0]))],
   ];
+  const twice = (r: any) => ({ rateUnits: 2 * r.rateUnits, rateTicks: 2 * r.rateTicks });
   const fuelLedger = (s: any) => s.ledger.find((l: any) => l.resource === FUEL_REF);
 
   it.each(broken)("se rechaza: %s", (_why, edit) => {

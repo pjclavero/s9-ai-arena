@@ -6,7 +6,6 @@
  *  - `queueDamage` (al cerrar `damage`): anota disparos y derrames, que se descuentan en el `stepCargo` siguiente.
  * Todo son enteros y nada depende del orden en que lleguen vehículos, disparos o impactos.
  */
-import { canonicalHashInput } from "../competition/contracts.js";
 import type { ImpactEffect } from "./control.js";
 import {
   applyInventoryTick,
@@ -18,6 +17,7 @@ import {
   type InventoryState,
 } from "./inventory.js";
 import {
+  addPendingOps,
   drainFeeds,
   feedsOf,
   numberEngineOps,
@@ -171,16 +171,12 @@ export function queueDamage(
     // Como estará al aplicarlo: con los disparos, destrucciones y cesiones que se cumplen hasta el comienzo del siguiente.
     const next = previewInventory(rules, battle.inventory, tick + 1, numberEngineOps(battle.inventory, pending));
     for (const { holder, container, before, after } of hits.values()) {
-      const h = next.holders.find((x) => x.id === holder);
-      // Destruido: `destroy` ya da cuenta de todo lo que llevaba. Una pieza que no guarda nada no derrama.
-      const held = h && !h.destroyed ? h.containers.find((c) => c.id === container) : undefined;
+      // Un destruido ya no tiene recipientes (`destroy` da cuenta de lo que llevaba) y una pieza que no guarda no derrama.
+      const held = next.holders.find((x) => x.id === holder)?.containers.find((c) => c.id === container);
       const units = held ? spillUnits(held.units, before, after) : 0;
       if (units > 0) pending.push({ op: "lose", from: { holder, container }, units });
     }
   }
 
-  const sorted = pending
-    .map((op) => ({ op, text: canonicalHashInput(op) }))
-    .sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
-  return { ...battle, pendingOps: sorted.map(({ op }) => op) };
+  return { ...battle, pendingOps: addPendingOps([], pending) };
 }

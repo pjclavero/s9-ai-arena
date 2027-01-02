@@ -223,9 +223,13 @@ const sameRef = (a: ContainerRef, b: ContainerRef) => a.holder === b.holder && a
 const copyRef = ({ holder, container }: ContainerRef): ContainerRef => ({ holder, container });
 const baseOf = (ref: VersionedRef) => splitVersioned(ref).base;
 
+/** Una ficha sólo tiene un nombre: `x@01` no es `x@1`, aunque se lea el mismo número. */
+const VERSIONED_REF = /^[^@]+@[1-9][0-9]{0,8}$/;
+const findResource = (rules: InventoryRules, ref: VersionedRef): ResourceDef | undefined =>
+  rules.resources.find((r) => `${r.id}@${r.version}` === ref);
+
 export function resourceOf(rules: InventoryRules, ref: VersionedRef): ResourceDef {
-  const { base, version } = splitVersioned(ref);
-  const def = rules.resources.find((r) => r.id === base && r.version === version);
+  const def = findResource(rules, ref);
   if (!def) throw new InventoryError("unknown_resource");
   return def;
 }
@@ -535,6 +539,7 @@ function checkHolderShape(rules: InventoryRules, h: HolderState): void {
   const portable = (p: ContainerState["portable"]) =>
     isObject(p) &&
     typeof p!.ref === "string" &&
+    VERSIONED_REF.test(p!.ref) &&
     typeof p!.carrier === "string" &&
     isUnits(p!.massMg) &&
     isUnits(p!.outerVolumeMl) &&
@@ -628,6 +633,7 @@ function run(rules: InventoryRules, s: InventoryState, tick: number, op: Invento
     case "supply": {
       onlyFor(ENGINE_ACTOR);
       needUnits(op.units);
+      resourceOf(rules, op.resource);
       const c = containerOf(s, op.to);
       if (isHauled(s, op.to)) throw new InventoryError("container_busy", op.to.holder);
       if (c.resource !== null && c.resource !== op.resource) throw new InventoryError("mixed_resources", op.to.holder);
@@ -1066,11 +1072,6 @@ function reservationProblem(rules: InventoryRules, s: InventoryState, r: Reserva
   return r.doneUnits === due && due < r.units ? null : "avance que no corresponde al tiempo";
 }
 
-const hasResource = (rules: InventoryRules, ref: VersionedRef): boolean => {
-  const { base, version } = splitVersioned(ref);
-  return rules.resources.some((r) => r.id === base && r.version === version);
-};
-
 /** Forma de todo el estado; vacía = correcta. No lanza. Con un solo fallo aquí, lo demás no se puede calcular. */
 export function auditInventoryShape(rules: InventoryRules, s: InventoryState): string[] {
   if (!hasKeys(s, KEYS.state) || !isUnits(s.tick)) return ["estado: campos que faltan o sobran"];
@@ -1079,7 +1080,7 @@ export function auditInventoryShape(rules: InventoryRules, s: InventoryState): s
   if (!listOf(s.applied, KEYS.applied)) return ["operaciones: campos que faltan o sobran"];
   const out: string[] = [];
   for (const l of s.ledger) {
-    if (!isText(l.resource) || !hasResource(rules, l.resource)) out.push("contabilidad: recurso sin ficha");
+    if (!isText(l.resource) || !findResource(rules, l.resource)) out.push("contabilidad: recurso sin ficha");
     for (const k of ["initialUnits", "suppliedUnits", "consumedUnits", "lostUnits"] as const) {
       if (!isUnits(l[k])) out.push(`${l.resource}: ${k} no es válido (${l[k]})`);
     }
