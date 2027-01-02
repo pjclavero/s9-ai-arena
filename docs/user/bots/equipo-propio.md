@@ -166,6 +166,7 @@ if kits and danadas and not observation["systems"]["activeOrders"]:
 ```
 
 - **Tardan**. Mientras duran, están en `activeOrders`. Sólo puede haber una a la vez.
+- Una orden se ve en `activeOrders` **dos observaciones después** de enviarla (6 ticks). Si la repites antes, la segunda responde `busy`; no pasa nada, pero sobra.
 - Para **reparar** tienes que estar parado y no pedir movimiento. La pieza que se repara no se puede usar hasta que termine; las demás, sí.
 - Si te hacen daño o te empujan, la reparación se interrumpe. Si te mueves, la cancelas o apagas el kit, también se para. **Lo ya gastado y lo ya reparado se conservan**: puedes pedirla otra vez para seguir.
 - Cada pieza tiene un tope de salud que se puede recuperar en una batalla. Lo que queda está en `repairLeft`.

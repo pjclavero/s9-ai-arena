@@ -10,6 +10,8 @@ import { ArenaBot, angleDiff, angleTo, distance, findComponents } from "@arena/s
 
 const AIM_TOLERANCE_RAD = 0.05;
 const LOW_FUEL = 0.2;
+/** Una orden sale un ciclo tarde y se ve en marcha al siguiente: antes de eso, repetirla sólo daría `busy`. */
+const ORDER_VISIBLE_TICKS = 6;
 const VEHICLE_SIGNALS = ["echo", "shape", "heat", "transmission"];
 
 const clampSteer = (v) => Math.max(-1, Math.min(1, v));
@@ -20,10 +22,12 @@ export class SentinelBot extends ArenaBot {
   vehicleSystems = true;
   mapCenter = { x: 60, y: 40 };
   weaponSlots = [];
+  repairAskedAt = -Infinity;
 
   onWelcome(welcome) {
     this.mapCenter = { x: welcome.map.widthM / 2, y: welcome.map.heightM / 2 };
     this.weaponSlots = welcome.vehicle.modules.filter((m) => m.category === "weapon").map((m) => m.slot);
+    this.repairAskedAt = -Infinity;
   }
 
   onObservation(observation) {
@@ -49,7 +53,11 @@ export class SentinelBot extends ArenaBot {
     const fix = target ? null : this.repairPlan(observation);
     if (fix) {
       move = { throttle: 0, steer: 0 };
-      if (observation.systems.activeOrders.length === 0) orders.push(this.repair(fix.kit, fix.part));
+      const visible = observation.tick - this.repairAskedAt >= ORDER_VISIBLE_TICKS;
+      if (visible && observation.systems.activeOrders.length === 0) {
+        orders.push(this.repair(fix.kit, fix.part));
+        this.repairAskedAt = observation.tick;
+      }
     }
     const hint = this.strongestSignal(observation);
     const weapons = findComponents(observation, "fire", true);

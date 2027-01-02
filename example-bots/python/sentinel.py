@@ -14,6 +14,8 @@ from arena_sdk import ArenaBot, angle_diff, angle_to, distance, find_components
 
 AIM_TOLERANCE_RAD = 0.05
 LOW_FUEL = 0.2
+# Una orden sale un ciclo tarde y se ve en marcha al siguiente: antes de eso, repetirla sólo daría `busy`.
+ORDER_VISIBLE_TICKS = 6
 VEHICLE_SIGNALS = ("echo", "shape", "heat", "transmission")
 
 
@@ -26,10 +28,12 @@ class SentinelBot(ArenaBot):
         super().__init__(bot_id)
         self.map_center = {"x": 60, "y": 40}
         self.weapon_slots: list[str] = []
+        self.repair_asked_at = float("-inf")
 
     def on_welcome(self, welcome):
         self.map_center = {"x": welcome["map"]["widthM"] / 2, "y": welcome["map"]["heightM"] / 2}
         self.weapon_slots = [m["slot"] for m in welcome["vehicle"]["modules"] if m["category"] == "weapon"]
+        self.repair_asked_at = float("-inf")
 
     def on_observation(self, observation):
         me = observation["self"]
@@ -53,8 +57,10 @@ class SentinelBot(ArenaBot):
         fix = None if target else self.repair_plan(observation)
         if fix:
             move = {"throttle": 0, "steer": 0}
-            if not observation["systems"]["activeOrders"]:
+            visible = observation["tick"] - self.repair_asked_at >= ORDER_VISIBLE_TICKS
+            if visible and not observation["systems"]["activeOrders"]:
                 orders.append(self.repair(*fix))
+                self.repair_asked_at = observation["tick"]
         hint = self.strongest_signal(observation)
         weapons = find_components(observation, "fire", only_working=True)
         for mount in find_components(observation, "aim", only_working=True):

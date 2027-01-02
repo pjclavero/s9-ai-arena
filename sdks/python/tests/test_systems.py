@@ -160,3 +160,19 @@ def test_sentinel_ignores_allies() -> None:
 
     assert see(ally, rival)["turret"] == {"targetPoint": rival["position"]}
     assert "fire" not in see(ally)
+
+
+def test_sentinel_does_not_repeat_a_repair_still_on_its_way() -> None:
+    messages = RUNS[1]["receives"]
+    first = next(m["payload"] for m in messages if m["type"] == "OBSERVATION")
+    bot = SentinelBot("bot_guion1")
+    bot.welcome = messages[0]["payload"]
+    assert bot.systems_active
+
+    def repairs_at(tick):
+        orders = bot.on_observation({**first, "tick": tick})["orders"]
+        return len([o for o in orders if o["action"] == "repair"])
+
+    assert [repairs_at(t) for t in (0, 3, 6, 9, 12)] == [1, 0, 1, 0, 1]
+    bot.on_welcome(messages[0]["payload"])
+    assert repairs_at(0) == 1

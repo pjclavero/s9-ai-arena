@@ -459,3 +459,16 @@ it("el centinela no apunta a un compañero aunque esté más cerca", () => {
   expect(see(ally, rival).turret).toEqual({ targetPoint: rival.position });
   expect(see(ally)).not.toHaveProperty("fire");
 });
+
+it("el centinela no repite la reparación mientras la orden aún no se ve en marcha, y la pide otra vez si se perdió", () => {
+  const messages = RUNS[1].receives;
+  const first = messages.find((m) => m.type === "OBSERVATION")!.payload;
+  const bot = new SentinelBot("bot_guion1");
+  Object.defineProperty(bot, "systemsActive", { value: true });
+  const repairsAt = (tick: number) =>
+    (bot.onObservation({ ...first, tick }) as any).orders.filter((o: any) => o.action === "repair").length;
+  expect([0, 3, 6, 9, 12].map(repairsAt)).toEqual([1, 0, 1, 0, 1]);
+  // Batalla nueva: el reloj vuelve a cero y la primera reparación no espera.
+  bot.onWelcome(messages[0].payload);
+  expect(repairsAt(0)).toBe(1);
+});
