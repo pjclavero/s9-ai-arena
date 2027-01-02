@@ -35,8 +35,16 @@ interface Sample {
   overBudget: number;
   rssStartMb: number;
   rssPeakMb: number;
-  /** Cada décima parte de la batalla: memoria viva tras recoger basura, RAM del proceso y actividad. */
-  curve: { tick: number; heapMb: number; rssMb: number; distanceM: number; shots: number; deaths: number }[];
+  /** Cada décima parte de la batalla: memoria viva tras recoger basura (`externalMb`: WASM y búferes), RAM del proceso y actividad. */
+  curve: {
+    tick: number;
+    heapMb: number;
+    externalMb: number;
+    rssMb: number;
+    distanceM: number;
+    shots: number;
+    deaths: number;
+  }[];
   recipeBytes: number;
   viewBytes: number;
   released: { heapMb: number; descriptors: number; tempFiles: number; physicsFreed: boolean };
@@ -49,13 +57,22 @@ const BUDGET_US = 1e6 / 30;
 const WARMUP_TICKS = 300;
 const PARTS = 10;
 
-/** Patrulla, apunta al contacto enemigo más cercano y dispara. Sólo depende de lo que ve: es igual en todas las versiones. */
+const CENTER = { x: 60, y: 40 };
+/**
+ * Patrulla, apunta al contacto enemigo más cercano y dispara. Sólo depende de lo que ve: es igual en todas las versiones.
+ * La munición sólo vuelve al reaparecer, así que tras un rato vivo se mete en la zona de daño del centro. Sin eso, una batalla
+ * larga acaba con todos dando vueltas sin munición y mide otra cosa.
+ */
 function benchBot(botId: string, index: number) {
+  let born = 0;
+  let last: { x: number; y: number } | undefined;
   const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
   return {
     botId,
     decide(obs: any) {
       const me = obs.self;
+      if (last && Math.hypot(me.position.x - last.x, me.position.y - last.y) > 10) born = obs.tick;
+      last = { ...me.position };
       const range = (c: any) => Math.hypot(c.position.x - me.position.x, c.position.y - me.position.y);
       const enemy = (obs.sensors?.radar ?? [])
         .flatMap((r: any) => r.contacts ?? [])
@@ -63,7 +80,8 @@ function benchBot(botId: string, index: number) {
         .sort((a: any, b: any) => range(a) - range(b))[0];
       // Cada uno da vueltas a su propio ritmo alrededor del centro: siempre hay marcha y encuentros.
       const phase = obs.tick / 600 + index * 0.9;
-      const goal = { x: 60 + 28 * Math.cos(phase), y: 40 + 18 * Math.sin(phase * 1.3) };
+      const spent = obs.tick - born > 1800 + 150 * index;
+      const goal = spent ? CENTER : { x: CENTER.x + 28 * Math.cos(phase), y: CENTER.y + 18 * Math.sin(phase * 1.3) };
       const bearing = Math.atan2(goal.y - me.position.y, goal.x - me.position.x);
       const cmd: any = {
         forTick: obs.tick,
@@ -109,6 +127,7 @@ async function battle(job: Job, dir: string): Promise<Sample> {
     specs = systems.vehicles.map((v: any) => vehicleSpecOf(v.config, examples.EXAMPLE_CATALOG));
   }
   const map = emptyArena();
+  map.zones = [{ id: "rearm", position: CENTER, radiusM: 6, kind: "damage", damagePerSecond: 200 }];
   map.spawns = ["red", "blue"].flatMap((team, side) =>
     Array.from({ length: perSide }, (_, i) => ({
       team,
@@ -197,6 +216,7 @@ async function battle(job: Job, dir: string): Promise<Sample> {
       curve.push({
         tick: b.tick,
         heapMb: m.heapUsed / MB,
+        externalMb: m.external / MB,
         rssMb: m.rss / MB,
         distanceM: distanceM + closing.distanceM,
         shots: shots + closing.shots,
@@ -332,6 +352,7 @@ function table(c: Comparison): string {
   const total = (s: Sample, k: "distanceM" | "shots" | "deaths") => Math.round(s.curve.reduce((t, p) => t + p[k], 0));
   const side = (name: string, s: Sample) => [
     `- ${name}: memoria viva por décimas (MB): ${s.curve.map((p) => n(p.heapMb)).join(" · ")}`,
+    `  - fuera del heap (WASM y búferes): ${s.curve.map((p) => n(p.externalMb)).join(" · ")}; RAM del proceso: ${s.curve.map((p) => n(p.rssMb)).join(" · ")}`,
     `  - ${s.ticks} ticks, ${total(s, "distanceM")} m, al menos ${total(s, "shots")} disparos y ${total(s, "deaths")} bajas; ${s.overBudget} ticks por encima de 33,3 ms`,
     `  - al acabar quedan ${n(s.released.heapMb)} MB, ${s.released.descriptors} descriptores y ${s.released.tempFiles} temporales; física ${s.released.physicsFreed ? "liberada" : "SIN LIBERAR"}`,
   ];
