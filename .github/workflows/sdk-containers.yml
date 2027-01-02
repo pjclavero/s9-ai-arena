@@ -1,0 +1,72 @@
+# Prueba los SDK de la rama dentro de las imágenes de bots, con el sandbox real. No publica nada, no usa secretos y no toca
+# runtimes/DIGESTS.lock: las imágenes viven en un registro del propio runner. Qué demuestra y qué no:
+# docs/technical/sdk-en-contenedores.md.
+name: sdk-containers
+
+on:
+  pull_request:
+    paths:
+      - "sdks/**"
+      - "runtimes/**"
+      - "example-bots/**"
+      - "apps/bot-manager/src/sandbox-bootstrap/**"
+      - "apps/tournament-worker/src/sdk-containers-e2e.test.ts"
+      - "tests/sdk-containers/**"
+      - ".github/workflows/sdk-containers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sdk-containers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sdk-containers:
+    name: SDK de la rama en contenedores reales
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOCKER_SOCKET: /var/run/docker.sock
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.15.0"
+          cache: npm
+      - run: npm ci
+      - name: Construir las dos imágenes y obtener su digest en un registro local
+        timeout-minutes: 15
+        run: |
+          out="$RUNNER_TEMP/sdk-containers"
+          bash tests/sdk-containers/run.sh prepare "$out"
+          echo "RUNTIME_DIGESTS_LOCK=$out/DIGESTS.lock" >> "$GITHUB_ENV"
+          echo "S9_SANDBOX_ADVERTISE_HOST=$(cat "$out/engine-host")" >> "$GITHUB_ENV"
+      - name: Batallas en contenedores (nuevas, publicadas y el fallo por SDK antiguo)
+        timeout-minutes: 15
+        env:
+          S9_RUN_SDK_CONTAINERS_E2E: "1"
+        run: >-
+          npx vitest run apps/tournament-worker/src/sdk-containers-e2e.test.ts
+          --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/sdk-containers/batallas.json"
+      - name: De subir el código a la batalla, con las imágenes nuevas
+        timeout-minutes: 15
+        env:
+          S9_RUN_DOCKER_SANDBOX_E2E: "1"
+          S9_RUN_REAL_DOCKER_E2E: "1"
+        run: >-
+          npx vitest run
+          apps/bot-manager/tests/build-sandbox-docker.test.ts
+          apps/tournament-worker/src/container-battle-e2e.test.ts
+          --maxWorkers=1 --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/sdk-containers/validacion.json"
+      - name: Veredicto (una prueba saltada no cuenta)
+        run: |
+          node scripts/ci/assert-functional-e2e.mjs vitest "$RUNNER_TEMP/sdk-containers/batallas.json" \
+            apps/tournament-worker/src/sdk-containers-e2e.test.ts
+          node scripts/ci/assert-functional-e2e.mjs vitest "$RUNNER_TEMP/sdk-containers/validacion.json" \
+            apps/bot-manager/tests/build-sandbox-docker.test.ts \
+            apps/tournament-worker/src/container-battle-e2e.test.ts
+      - name: Limpieza
+        if: always()
+        run: bash tests/sdk-containers/run.sh cleanup
